@@ -41,6 +41,7 @@ import time
 from pathlib import Path
 
 import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+from queue_land import queue_then_land  # noqa: E402
 
 
 def run(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess:
@@ -217,27 +218,17 @@ def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slot
             if not should_fail and not ok:
                 raise RuntimeError(f"vepo valid worker {tid} unexpectedly failed")
 
-        # Queue + verify + land all candidates in one atomic speculative batch
+        # Queue-check all candidates in one speculative batch, then compose and land the accepted
+        # ones. (`vepo queue --land` is unavailable, see queue_land.py.)
         cand_ids = [t["id"] for t in tasks]
-        q_res = run(
-            [str(vepo_bin), "queue", "--land", "--json", *cand_ids, "--", "sh", "test.sh"],
-            repo,
-            env,
-            check=False,
-        )
+        ql = queue_then_land(vepo_bin, cand_ids, ["sh", "test.sh"], repo, env, include_new=True)
         wall_ms = (time.perf_counter() - t0) * 1000.0
+        if ql.rc != 0 or (ql.accepted and not ql.landed_oid):
+            raise RuntimeError(f"vepo queue + land failed at {ql.stage} (rc={ql.rc}): {ql.stderr[-800:]}")
 
-        accepted = []
-        rejected = []
-        conflicts = 0
-        if q_res.stdout.strip():
-            try:
-                q_json = json.loads(q_res.stdout)
-                accepted = q_json.get("accepted", [])
-                rejected = q_json.get("solo_failed", [])
-                conflicts = len(q_json.get("incompatible", []))
-            except json.JSONDecodeError:
-                pass
+        accepted = ql.accepted
+        rejected = ql.report.get("solo_failed", [])
+        conflicts = len(ql.report.get("incompatible", []))
 
         present, total_valid, bad_markers = verify_landed_tree(repo, tasks)
         if bad_markers != 0:

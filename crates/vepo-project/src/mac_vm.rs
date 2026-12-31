@@ -1,7 +1,5 @@
 use crate::linux_overlay::shell_escape;
-use crate::{
-    ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet,
-};
+use crate::{ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWriteSet};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -156,44 +154,22 @@ impl Projector for MacMicroVMProjector {
             });
         };
         let guest_upper = format!("{}/upper", guest_tmp.display());
-        let list_out = Command::new("limactl")
-            .args([
-                "shell",
-                &self.vm_name,
-                "--",
-                "find",
-                &guest_upper,
-                "-type",
-                "f",
-                "-printf",
-                "%P\\n",
-            ])
-            .output()?;
-
-        let mut writes = Vec::new();
-        if list_out.status.success() {
-            for rel in String::from_utf8_lossy(&list_out.stdout).lines() {
-                if rel.is_empty() {
-                    continue;
-                }
+        crate::upper_capture::capture_upper(
+            &format!("Lima VM `{}`", self.vm_name),
+            &guest_upper,
+            |executable| {
+                Command::new("limactl")
+                    .args(["shell", &self.vm_name, "--"])
+                    .args(crate::upper_capture::find_argv(&guest_upper, executable))
+                    .output()
+            },
+            |rel| {
                 let full_guest = format!("{guest_upper}/{rel}");
-                let cat = Command::new("limactl")
+                Command::new("limactl")
                     .args(["shell", &self.vm_name, "--", "cat", &full_guest])
-                    .output()?;
-                if cat.status.success() {
-                    writes.push(RawWrite {
-                        path: rel.to_string(),
-                        content: Some(cat.stdout),
-                        executable: false,
-                        symlink_target: None,
-                    });
-                }
-            }
-        }
-        Ok(RawWriteSet {
-            writes,
-            ignored_artifacts: Vec::new(),
-        })
+                    .output()
+            },
+        )
     }
 
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {

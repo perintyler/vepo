@@ -1,7 +1,5 @@
 use crate::linux_overlay::shell_escape;
-use crate::{
-    ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet,
-};
+use crate::{ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWriteSet};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -177,34 +175,22 @@ impl Projector for RemoteOverlayProjector {
             });
         };
         let upper = format!("{}/upper", remote_tmp.display());
-        let list_cmd = format!("find {} -type f -printf '%P\\n'", shell_escape(&upper));
-        let list_out = Command::new("ssh")
-            .args([&self.remote_host, &list_cmd])
-            .output()?;
-        let mut writes = Vec::new();
-        if list_out.status.success() {
-            for rel in String::from_utf8_lossy(&list_out.stdout).lines() {
-                if rel.is_empty() {
-                    continue;
-                }
+        crate::upper_capture::capture_upper(
+            &format!("remote host `{}`", self.remote_host),
+            &upper,
+            |executable| {
+                let list_cmd = crate::upper_capture::find_command_line(&upper, executable);
+                Command::new("ssh")
+                    .args([&self.remote_host, &list_cmd])
+                    .output()
+            },
+            |rel| {
                 let cat_cmd = format!("cat {}", shell_escape(&format!("{upper}/{rel}")));
-                let cat = Command::new("ssh")
+                Command::new("ssh")
                     .args([&self.remote_host, &cat_cmd])
-                    .output()?;
-                if cat.status.success() {
-                    writes.push(RawWrite {
-                        path: rel.to_string(),
-                        content: Some(cat.stdout),
-                        executable: false,
-                        symlink_target: None,
-                    });
-                }
-            }
-        }
-        Ok(RawWriteSet {
-            writes,
-            ignored_artifacts: Vec::new(),
-        })
+                    .output()
+            },
+        )
     }
 
     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError> {

@@ -210,6 +210,76 @@ pub struct ServiceConfig {
     pub url: Option<String>,
 }
 
+/// Why `<repo>/vepo.toml` cannot be used; see [`VepoConfig::validate_repo_file`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigFileError {
+    pub path: std::path::PathBuf,
+    /// Dotted key the problem is at (for example `verify.fast.timeout_sec`), when it is known.
+    pub key: Option<String>,
+    /// 1-based line of the problem, when it is known.
+    pub line: Option<usize>,
+    pub problem: String,
+}
+
+impl std::fmt::Display for ConfigFileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "INVALID_CONFIG: {}", self.path.display())?;
+        if let Some(line) = self.line {
+            write!(f, " line {line}")?;
+        }
+        if let Some(key) = &self.key {
+            write!(f, ", key `{key}`")?;
+        }
+        write!(f, ": {}", self.problem)
+    }
+}
+
+impl std::error::Error for ConfigFileError {}
+
+/// The dotted key whose value contains byte `offset` of a TOML document: the nearest
+/// `key = ...` line at or above the offset, prefixed by the `[table]` it belongs to. A problem
+/// on a `[table]` line itself is reported as that table.
+fn toml_key_at(raw: &str, offset: usize) -> Option<String> {
+    let line_of_offset = raw[..offset].matches('\n').count();
+    let lines: Vec<&str> = raw.lines().collect();
+    let table_name = |line: &str| -> Option<String> {
+        let t = line.trim();
+        let inner = t
+            .strip_prefix("[[")
+            .and_then(|r| r.split_once("]]"))
+            .or_else(|| t.strip_prefix('[').and_then(|r| r.split_once(']')))?;
+        Some(inner.0.trim().to_string())
+    };
+    let mut key: Option<String> = None;
+    for line in lines.iter().take(line_of_offset + 1).rev() {
+        let t = line.trim();
+        if t.starts_with('#') {
+            continue;
+        }
+        if t.starts_with('[') {
+            if let Some(table) = table_name(t) {
+                return Some(match key {
+                    Some(key) => format!("{table}.{key}"),
+                    None => table,
+                });
+            }
+        }
+        if key.is_none() {
+            if let Some((name, _)) = t.split_once('=') {
+                let name = name.trim();
+                let is_key = !name.is_empty()
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "_-.\"'".contains(c));
+                if is_key {
+                    key = Some(name.to_string());
+                }
+            }
+        }
+    }
+    key
+}
+
 /// Optional repo-level configuration loaded from `<repo>/vepo.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VepoConfig {
@@ -350,6 +420,41 @@ impl VepoConfig {
             }
         }
         cfg
+    }
+
+    /// Check that `<repo>/vepo.toml`, if present, can be read in full.
+    ///
+    /// [`VepoConfig::load`] replaces a file it cannot parse with the defaults and prints a
+    /// warning, which drops `check_cmd`, `setup_cmd` and every `[verify.<name>]` policy. That is
+    /// acceptable for commands that only read the repository. A command that runs or verifies
+    /// something must call this first and stop on an error, so it never runs with a
+    /// configuration other than the one written in the file.
+    pub fn validate_repo_file(repo_root: &Path) -> Result<(), ConfigFileError> {
+        let path = repo_root.join("vepo.toml");
+        let raw = match fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => {
+                return Err(ConfigFileError {
+                    path,
+                    key: None,
+                    line: None,
+                    problem: format!("cannot read the file: {e}"),
+                })
+            }
+        };
+        match toml::from_str::<VepoConfig>(&raw) {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                let offset = e.span().map(|span| span.start.min(raw.len()));
+                Err(ConfigFileError {
+                    path,
+                    key: offset.and_then(|at| toml_key_at(&raw, at)),
+                    line: offset.map(|at| raw[..at].matches('\n').count() + 1),
+                    problem: e.message().to_string(),
+                })
+            }
+        }
     }
 
     fn apply_local_override(cfg: &mut VepoConfig, path: &Path) {
@@ -692,6 +797,64 @@ pub fn detect_default_config(repo_root: &Path) -> String {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    fn validation_error(toml: &str) -> ConfigFileError {
+        let tmp = TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("vepo.toml"), toml).unwrap();
+        let err = VepoConfig::validate_repo_file(tmp.path()).unwrap_err();
+        assert_eq!(err.path, tmp.path().join("vepo.toml"));
+        let shown = err.to_string();
+        assert!(shown.starts_with("INVALID_CONFIG: "), "{shown}");
+        assert!(shown.contains("vepo.toml"), "{shown}");
+        err
+    }
+
+    #[test]
+    fn validate_repo_file_names_the_key_and_the_problem() {
+        let err = validation_error("backend = \"auto\"\ncheck_cmd = 5\n");
+        assert_eq!(err.key.as_deref(), Some("check_cmd"));
+        assert_eq!(err.line, Some(2));
+        assert!(err.problem.contains("expected a string"), "{err}");
+        assert!(
+            err.to_string().contains("line 2, key `check_cmd`: "),
+            "{err}"
+        );
+
+        let err = validation_error(
+            "check_cmd = \"make\"\n\n[verify.fast]\n# how long\ncommand = [\"make\", \"test\"]\ntimeout_sec = \"soon\"\n",
+        );
+        assert_eq!(err.key.as_deref(), Some("verify.fast.timeout_sec"));
+        assert_eq!(err.line, Some(6));
+
+        let err = validation_error("sync_files = [\n  \".env\",\n  7,\n]\n");
+        assert_eq!(err.key.as_deref(), Some("sync_files"));
+        assert_eq!(err.line, Some(3));
+
+        // A syntax error has a line and a problem, and whatever key it is next to.
+        let err = validation_error("check_cmd = \"make\"\nbackend = = \"auto\"\n");
+        assert_eq!(err.line, Some(2));
+        assert!(!err.problem.is_empty());
+    }
+
+    #[test]
+    fn validate_repo_file_accepts_a_missing_or_valid_file() {
+        let tmp = TempDir::new().unwrap();
+        assert_eq!(VepoConfig::validate_repo_file(tmp.path()), Ok(()));
+        std::fs::write(
+            tmp.path().join("vepo.toml"),
+            "schema_version = 1\ncheck_cmd = \"make\"\nunknown_key = 1\n\n[verify.fast]\ncommand = [\"make\", \"test\"]\n",
+        )
+        .unwrap();
+        assert_eq!(VepoConfig::validate_repo_file(tmp.path()), Ok(()));
+    }
+
+    #[test]
+    fn validate_repo_file_rejects_a_file_it_cannot_read() {
+        let tmp = TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("vepo.toml"), [0xff, 0xfe, b'\n']).unwrap();
+        let err = VepoConfig::validate_repo_file(tmp.path()).unwrap_err();
+        assert!(err.problem.starts_with("cannot read the file"), "{err}");
+    }
 
     #[test]
     fn parses_cache_section() {

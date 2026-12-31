@@ -1179,6 +1179,15 @@ fn dispatch_tool<'a>(
         op_id,
         cancellation,
     } = call;
+    // Like the CLI commands of the same names: a tool that runs a command or produces a
+    // verification result refuses a `vepo.toml` it cannot read in full, instead of running with
+    // the defaults `VepoConfig::load` falls back to.
+    if matches!(
+        name,
+        "vepo_run" | "vepo_check" | "vepo_verify" | "vepo_live"
+    ) {
+        vepo_core::VepoConfig::validate_repo_file(repo_root).map_err(|e| e.to_string())?;
+    }
     match name {
         "vepo_syntax" => {
             let request = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
@@ -1258,11 +1267,18 @@ fn dispatch_tool<'a>(
                 return Ok(without_store(repo_root, json!({ "deltas": [] })));
             };
             let refs = store.list_ref_summaries().map_err(|e| e.to_string())?;
-            let items: Vec<Value> = refs
+            // Like `vepo list`, a ref whose Delta cannot be loaded fails the listing: leaving it
+            // out would tell the caller that the name is free and its work is gone.
+            let items = refs
                 .into_iter()
-                .filter_map(|r| {
-                    let d = r.summary.ok()?;
-                    Some(json!({
+                .map(|r| {
+                    let d = r.summary.map_err(|e| {
+                        format!(
+                            "cannot list Deltas: ref `{}` ({}) could not be loaded: {e}",
+                            r.name, r.id.0
+                        )
+                    })?;
+                    Ok(json!({
                         "name": r.name,
                         "base_oid": d.base.git_oid,
                         "delta_id": r.id.0,
@@ -1270,7 +1286,7 @@ fn dispatch_tool<'a>(
                         "conflicts": d.conflicts
                     }))
                 })
-                .collect();
+                .collect::<Result<Vec<Value>, String>>()?;
             Ok(json!({ "deltas": items }))
         }
         "vepo_read" => {
@@ -1912,7 +1928,7 @@ fn dispatch_tool<'a>(
             let merge_parent = str_arg("merge_parent");
             if d.has_conflicts() {
                 return Err(format!(
-                    "cannot export delta `{dref}` with {} unresolved conflict(s)",
+                    "UNRESOLVED_CONFLICTS: cannot export delta `{dref}` with {} unresolved conflict(s)",
                     d.conflicts.len()
                 ));
             }
@@ -2173,11 +2189,13 @@ fn dispatch_tool<'a>(
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .ok_or("TARGET_REQUIRED: `vepo_drop` requires an explicit `delta` ref")?;
-            if vepo_core::looks_like_delta_id(dref) {
-                return Err("IMMUTABLE_TARGET: cannot drop a bare delta_id; specify a ref".into());
-            }
             let store = ensure_writable_store(repo_root, store)?;
             if store.get_ref_id(dref).map_err(|e| e.to_string())?.is_none() {
+                if vepo_core::looks_like_delta_id(dref) {
+                    return Err(
+                        "IMMUTABLE_TARGET: cannot drop a bare delta_id; specify a ref".into(),
+                    );
+                }
                 return Err(format!("UNKNOWN_REF: ref `{dref}` not found"));
             }
             // Spec §3.3: refuse while the Delta's open Slot holds unsaved work, unless `force`
@@ -2235,15 +2253,14 @@ fn dispatch_tool<'a>(
         }
         "vepo_logs" => {
             let log_id = args["log_id"].as_str().ok_or("missing `log_id`")?;
-            let stream = args["stream"].as_str().unwrap_or("combined");
-            let ext = match stream {
-                "stdout" => "stdout",
-                "stderr" => "stderr",
-                _ => "combined",
+            let ext = match &args["stream"] {
+                Value::Null => "combined",
+                Value::String(stream) => vepo_core::interface::validate_log_stream(stream)?,
+                other => return Err(format!("`stream` must be a string, got {other}")),
             };
             let offset = args["offset"].as_u64().unwrap_or(0) as usize;
             let limit = args["limit"].as_u64().unwrap_or(65536) as usize;
-            let bytes = vepo_core::interface::persisted_log_path(repo_root, log_id, stream)
+            let bytes = vepo_core::interface::persisted_log_path(repo_root, log_id, ext)
                 .and_then(|path| std::fs::read(path).ok())
                 .ok_or_else(|| format!("log `{log_id}` ({ext}) not found"))?;
             let start = offset.min(bytes.len());
@@ -2338,12 +2355,21 @@ fn resolve_writable_delta(repo_root: &Path, args: &Value) -> Result<String, Stri
                 .to_string(),
         );
     }
-    if vepo_core::looks_like_delta_id(&delta) {
+    // Delta ID syntax is refused unless a ref of exactly that name already exists (one made
+    // before such names were reserved).
+    if vepo_core::looks_like_delta_id(&delta) && !is_existing_ref(repo_root, &delta) {
         return Err(format!(
             "IMMUTABLE_TARGET: `{delta}` is an immutable delta_id; create a ref with `vepo fork {delta} <ref>` (MCP: vepo_delta_create with `from`)"
         ));
     }
     Ok(delta)
+}
+
+fn is_existing_ref(repo_root: &Path, name: &str) -> bool {
+    VepoStore::open_readonly(repo_root)
+        .ok()
+        .and_then(|store| store.get_ref_id(name).ok().flatten())
+        .is_some()
 }
 
 fn is_test_path(p: &str) -> bool {
@@ -2486,6 +2512,13 @@ fn get_or_load_cached<'a, 'b>(
                 file_cache: std::collections::HashMap::new(),
             });
             Ok(cache.as_mut().unwrap())
+        }
+        // Only a target that resolved to nothing is "not found". A store that could not be
+        // read, or a Delta row that could not be decoded, keeps its own error.
+        // An ambiguous Delta ID prefix keeps its `AMBIGUOUS_TARGET` code at the front.
+        Err(e) if e.starts_with("AMBIGUOUS_TARGET") => Err(e),
+        Err(e) if !vepo_git::read_target::is_not_found(&e) => {
+            Err(format!("cannot resolve `{dref}`: {e}"))
         }
         Err(_) => {
             let env_delta = std::env::var("VEPO_DELTA").unwrap_or_default();
@@ -2966,6 +2999,26 @@ mod tests {
         let ok = logs("log_ok").unwrap();
         assert_eq!(ok["chunk"], "kept");
         assert_eq!(ok["eof"], true);
+
+        // Only the documented streams are accepted. An unknown one used to read the combined log.
+        std::fs::write(vepo.join("logs").join("log_ok.stderr"), "errs").unwrap();
+        let stream = |stream: Value| {
+            dispatch_tool(
+                &dir,
+                &mut None,
+                &cas,
+                &mut None,
+                "vepo_logs",
+                &json!({"log_id": "log_ok", "stream": stream}),
+                "op",
+            )
+        };
+        assert_eq!(stream(json!("combined")).unwrap()["chunk"], "kept");
+        assert_eq!(stream(json!("stderr")).unwrap()["chunk"], "errs");
+        for unknown in [json!("bogus"), json!("STDERR"), json!(""), json!(2)] {
+            let err = stream(unknown.clone()).unwrap_err();
+            assert!(err.contains("stream"), "{unknown}: {err}");
+        }
         let absolute = dir.join("abs");
         for id in ["../outside", absolute.to_str().unwrap()] {
             let err = logs(id).unwrap_err();
@@ -4241,5 +4294,240 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
             Ok(None),
             "stale socket (ConnectionRefused) must still fall back to fresh mount"
         );
+    }
+
+    /// A named Delta whose stored row cannot be decoded. The listing used to leave it out and
+    /// reads used to call it "not found", both of which say the work does not exist.
+    #[test]
+    fn unloadable_delta_is_an_error_not_a_missing_delta() {
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-unloadable-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "init"]);
+
+        let mut store = Some(VepoStore::init(&dir).unwrap());
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
+        let mut cache = None;
+        let mut call = |name: &str, args: Value| {
+            dispatch_tool(&dir, &mut store, &cas, &mut cache, name, &args, "test-op")
+        };
+        let mut ids = Vec::new();
+        for name in ["good", "broken"] {
+            let made = call("vepo_delta_create", json!({"name": name})).unwrap();
+            ids.push(made["delta_id"].as_str().unwrap().to_string());
+        }
+        assert_eq!(
+            call("vepo_delta_list", json!({})).unwrap()["deltas"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+
+        rusqlite::Connection::open(dir.join(".vepo").join("vepo.db"))
+            .unwrap()
+            .execute(
+                "UPDATE deltas SET ops_json = 'not json' WHERE id = ?1",
+                [&ids[1]],
+            )
+            .unwrap();
+
+        let err = call("vepo_delta_list", json!({})).unwrap_err();
+        assert!(err.contains("ref `broken`"), "{err}");
+        assert!(err.contains(&ids[1]), "{err}");
+
+        // By name and by ID, a read reports why the Delta could not be loaded.
+        for target in ["broken", ids[1].as_str()] {
+            let err = call("vepo_read", json!({"delta": target, "path": "a.txt"})).unwrap_err();
+            assert!(err.contains("cannot resolve"), "{target}: {err}");
+            assert!(err.contains("JSON error"), "{target}: {err}");
+            assert!(!err.contains("not found"), "{target}: {err}");
+        }
+        // The other Delta still reads, and a name that resolves to nothing is still "not found".
+        assert_eq!(
+            call("vepo_read", json!({"delta": "good", "path": "a.txt"})).unwrap()["content"],
+            "a\n"
+        );
+        let err = call("vepo_read", json!({"delta": "nope", "path": "a.txt"})).unwrap_err();
+        assert!(err.contains("delta or git ref not found: `nope`"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn run_and_verify_tools_refuse_an_unparseable_vepo_toml() {
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-invalid-config-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "init"]);
+
+        let mut store = Some(VepoStore::init(&dir).unwrap());
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
+        let mut cache = None;
+        let mut call = |name: &str, args: Value| {
+            dispatch_tool(&dir, &mut store, &cas, &mut cache, name, &args, "test-op")
+        };
+        call("vepo_delta_create", json!({"name": "work"})).unwrap();
+        std::fs::write(dir.join("vepo.toml"), "check_cmd = [\"true\"\n").unwrap();
+
+        for (tool, args) in [
+            ("vepo_run", json!({"delta": "work", "command": ["true"]})),
+            ("vepo_check", json!({"delta": "work"})),
+            ("vepo_verify", json!({"delta": "work"})),
+            ("vepo_live", json!({"delta": "work"})),
+        ] {
+            let err = call(tool, args).unwrap_err();
+            assert!(err.starts_with("INVALID_CONFIG: "), "{tool}: {err}");
+            assert!(err.contains("vepo.toml"), "{tool}: {err}");
+        }
+        // Tools that neither run nor verify keep working with the file as it is.
+        assert_eq!(
+            call("vepo_read", json!({"delta": "work", "path": "a.txt"})).unwrap()["content"],
+            "a\n"
+        );
+        assert_eq!(
+            call("vepo_delta_list", json!({})).unwrap()["deltas"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn write_tools_refuse_delta_ids_as_immutable_targets() {
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-immutable-target-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.email", "t@t.dev"],
+            &["config", "user.name", "Test"],
+            &["commit", "-q", "--allow-empty", "-m", "init"],
+        ] {
+            assert!(Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        }
+        let mut store = Some(VepoStore::init(&dir).unwrap());
+        let cas = CasStore::open_readonly(dir.join(".vepo").join("objects"));
+        let mut cache = None;
+        let base = BaseRef {
+            repo_root: dir.display().to_string(),
+            git_oid: vepo_git::current_head(&dir).unwrap(),
+        };
+        let (root, tip) = {
+            let s = store.as_ref().unwrap();
+            let root = s
+                .create_root_delta("line", base, vec![], Provenance::new("t", "root"), false)
+                .unwrap();
+            let tip = s
+                .create_delta(
+                    Some("line"),
+                    vec![root.id.clone()],
+                    root.base.clone(),
+                    vec![],
+                    Provenance::new("t", "tip"),
+                )
+                .unwrap();
+            (root, tip)
+        };
+        let mut call = |name: &str, args: Value| {
+            dispatch_tool(&dir, &mut store, &cas, &mut cache, name, &args, "op")
+        };
+
+        // IDs as vepo prints them: full 64 hex digits and the 12-digit short form.
+        for id in [tip.id.as_str(), tip.id.short()] {
+            for (tool, args) in [
+                ("vepo_rewind", json!({ "delta": id, "steps": 1 })),
+                ("vepo_redo", json!({ "delta": id })),
+                ("vepo_rm", json!({ "delta": id, "path": "a.txt" })),
+                (
+                    "vepo_mv",
+                    json!({ "delta": id, "from": "a.txt", "to": "b.txt" }),
+                ),
+                ("vepo_drop", json!({ "delta": id })),
+            ] {
+                let err = call(tool, args).unwrap_err();
+                assert!(err.starts_with("IMMUTABLE_TARGET"), "{tool} {id}: {err}");
+            }
+        }
+        // Names that are not ID syntax keep their own errors.
+        for name in ["abc123", "fix-auth", "feat/oauth-2", "bbn-plan-a"] {
+            let err = call("vepo_drop", json!({ "delta": name })).unwrap_err();
+            assert!(err.starts_with("UNKNOWN_REF"), "{name}: {err}");
+            let err = call("vepo_rewind", json!({ "delta": name })).unwrap_err();
+            assert!(err.contains("not found"), "{name}: {err}");
+        }
+
+        // A named ref still rewinds and redoes; nothing above made or moved a ref.
+        let rewound = call("vepo_rewind", json!({ "delta": "line", "steps": 1 })).unwrap();
+        assert_eq!(rewound["delta_id"], root.id.as_str());
+        let redone = call("vepo_redo", json!({ "delta": "line" })).unwrap();
+        assert_eq!(redone["previous_delta_id"], root.id.as_str());
+        assert_eq!(redone["delta_id"], tip.id.as_str());
+        assert_eq!(redone["ref"], "line");
+        let again = call("vepo_redo", json!({ "delta": "line" })).unwrap();
+        assert_eq!(again["redone"], false);
+
+        // A ref that already has an all-hex name (made before such names were reserved)
+        // stays usable.
+        {
+            let s = VepoStore::open(&dir).unwrap();
+            s.set_ref("deadbeef", &tip.id).unwrap();
+        }
+        let legacy = call("vepo_rewind", json!({ "delta": "deadbeef", "steps": 1 })).unwrap();
+        assert_eq!(legacy["delta_id"], root.id.as_str());
+        let refs = VepoStore::open(&dir).unwrap().list_refs().unwrap();
+        let names: Vec<&str> = refs.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["deadbeef", "line"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

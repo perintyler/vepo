@@ -894,15 +894,21 @@ mod tests {
     fn checkpoint_timed_out_when_daemon_stalls() {
         let sock = temp_sock_path("timeout");
         let listener = UnixListener::bind(&sock).unwrap();
+        // The daemon reads the request and then holds the connection open, without replying,
+        // until the client has given up. A fixed sleep here raced the client's timeout: on a
+        // loaded machine the connection could close first, which the client reports as a
+        // failure and not as a timeout.
+        let (client_done, wait_for_client) = std::sync::mpsc::channel::<()>();
         let handle = thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
             let mut line = String::new();
             let _ = BufReader::new(&stream).read_line(&mut line);
-            thread::sleep(Duration::from_millis(250));
+            let _ = wait_for_client.recv_timeout(Duration::from_secs(60));
             drop(stream);
         });
 
         let outcome = checkpoint_active_lease_at_sock(&sock, Duration::from_millis(60));
+        let _ = client_done.send(());
         handle.join().unwrap();
         let _ = std::fs::remove_file(&sock);
 

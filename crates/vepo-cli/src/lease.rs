@@ -3068,28 +3068,61 @@ fn scan_slot_dirty_paths_git(slot_dir: &Path) -> Option<Vec<String>> {
         return None;
     }
     let mut paths = Vec::new();
-    let mut it = out.stdout.split(|&b| b == 0).peekable();
-    while let Some(rec) = it.next() {
-        if rec.len() < 4 {
-            continue;
+    for entry in parse_status_porcelain_z(&out.stdout) {
+        if !reserved_path(&entry.path)
+            && (&entry.xy != b"??" || !should_skip_watch_path(&entry.path))
+        {
+            paths.push(entry.path);
         }
-        let xy = &rec[0..2];
-        let path_bytes = &rec[3..];
-        let rel = String::from_utf8_lossy(path_bytes).to_string();
-        if !reserved_path(&rel) && (xy != b"??" || !should_skip_watch_path(&rel)) {
-            paths.push(rel);
-        }
-        // Renames/copies emit a second NUL-terminated source path entry.
-        if xy[0] == b'R' || xy[0] == b'C' || xy[1] == b'R' || xy[1] == b'C' {
-            if let Some(orig) = it.next() {
-                let orig_rel = String::from_utf8_lossy(orig).to_string();
-                if !reserved_path(&orig_rel) {
-                    paths.push(orig_rel);
-                }
+        if let Some(orig) = entry.orig_path {
+            if !reserved_path(&orig) {
+                paths.push(orig);
             }
         }
     }
     Some(paths)
+}
+
+/// One record of `git status --porcelain -z`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StatusEntry {
+    /// The two status letters (`XY`), for example `b" M"`, `b"??"` or `b"R "`.
+    pub xy: [u8; 2],
+    /// The path, unquoted. A directory reported as a whole ends in `/`.
+    pub path: String,
+    /// The source path of a rename or copy.
+    pub orig_path: Option<String>,
+}
+
+/// Parse the output of `git status --porcelain -z`.
+///
+/// Only the `-z` form is safe to parse: without it Git quotes paths that contain spaces or
+/// non-ASCII bytes and prints a rename as `old -> new` on one line. With `-z` each record is
+/// `XY <path>` terminated by NUL, and a rename or copy is followed by a second NUL-terminated
+/// record holding the source path.
+pub(crate) fn parse_status_porcelain_z(stdout: &[u8]) -> Vec<StatusEntry> {
+    let mut entries = Vec::new();
+    let mut it = stdout.split(|&b| b == 0);
+    while let Some(rec) = it.next() {
+        if rec.len() < 4 {
+            continue;
+        }
+        let xy = [rec[0], rec[1]];
+        let path = String::from_utf8_lossy(&rec[3..]).to_string();
+        let renamed = xy.iter().any(|c| matches!(c, b'R' | b'C'));
+        let orig_path = if renamed {
+            it.next()
+                .map(|orig| String::from_utf8_lossy(orig).to_string())
+        } else {
+            None
+        };
+        entries.push(StatusEntry {
+            xy,
+            path,
+            orig_path,
+        });
+    }
+    entries
 }
 
 #[cfg(not(unix))]
@@ -3709,7 +3742,8 @@ fn handle_lease_rg_query(
                         {
                             continue;
                         }
-                        if !q.globs.is_empty() && !vepo_direct::path_matches_globs(&clean, &q.globs)
+                        if !q.globs.is_empty()
+                            && !vepo_direct::path_matches_globs(&clean, &q.globs).unwrap_or(false)
                         {
                             continue;
                         }
@@ -3888,6 +3922,27 @@ fn handle_lease_rg_query(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_porcelain_z_keeps_odd_paths_whole_and_pairs_renames() {
+        let out = b" M sp ace.txt\0R  new name.txt\0old -> name.txt\0?? caf\xc3\xa9/\0!! build/\0A  \"q\".txt\0";
+        let entries = parse_status_porcelain_z(out);
+        let got: Vec<(&[u8; 2], &str, Option<&str>)> = entries
+            .iter()
+            .map(|e| (&e.xy, e.path.as_str(), e.orig_path.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (b" M", "sp ace.txt", None),
+                (b"R ", "new name.txt", Some("old -> name.txt")),
+                (b"??", "caf\u{e9}/", None),
+                (b"!!", "build/", None),
+                (b"A ", "\"q\".txt", None),
+            ]
+        );
+        assert!(parse_status_porcelain_z(b"").is_empty());
+    }
 
     #[test]
     fn lease_req_omits_optional_metrics_fields_and_is_ignored_by_old_daemon() {

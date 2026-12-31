@@ -27,6 +27,7 @@ pub mod remote_overlay;
 pub mod slot_guidance;
 pub mod slot_head;
 pub mod split_plane;
+mod upper_capture;
 pub mod vfs_engine;
 pub mod vfs_server;
 

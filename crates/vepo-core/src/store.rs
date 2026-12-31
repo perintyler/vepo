@@ -48,6 +48,29 @@ pub enum StoreError {
     },
     #[error("cannot compose deltas with different base commits ({left} vs {right})")]
     BaseMismatch { left: String, right: String },
+    /// A Delta ID prefix that names more than one Delta. `candidates` is a short printable list.
+    #[error(
+        "AMBIGUOUS_TARGET: Delta ID prefix `{prefix}` matches {count} Deltas ({candidates}); \
+         use a longer prefix"
+    )]
+    AmbiguousPrefix {
+        prefix: String,
+        count: usize,
+        candidates: String,
+    },
+    /// A ref-moving operation was given a Delta ID instead of a ref name.
+    #[error(
+        "IMMUTABLE_TARGET: `{given}` is a Delta ID ({id}), not a ref, so there is nothing to \
+         {action}; name it first with `vepo fork {given} <ref>`"
+    )]
+    ImmutableTarget {
+        given: String,
+        id: String,
+        action: &'static str,
+    },
+    /// A well-formed request the store refuses without changing anything.
+    #[error("{0}")]
+    Refused(String),
 }
 
 impl StoreError {
@@ -794,7 +817,60 @@ impl VepoStore {
         if count != 1 {
             return Err(rusqlite::Error::StatementChangedRows(count).into());
         }
+        // A new write starts a new line of history: what was rewound or undone before it can
+        // no longer be redone. `rewind`, `undo` and `redo` move refs through `move_ref_in_history`.
+        if old.as_deref() != Some(new_id.as_str()) {
+            tx.execute("DELETE FROM ref_redo_stack WHERE ref_name = ?1", [name])?;
+        }
         Ok(())
+    }
+
+    /// Move an existing ref from `expected` to `new_id` for `rewind`/`redo`, recording `action`
+    /// in the op log and leaving the redo stack to the caller.
+    fn move_ref_in_history(
+        tx: &Transaction<'_>,
+        name: &str,
+        expected: &DeltaId,
+        new_id: &DeltaId,
+        action: &str,
+    ) -> Result<(), StoreError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        let moved = tx.execute(
+            "UPDATE refs SET delta_id = ?3, updated_at = ?4 WHERE name = ?1 AND delta_id = ?2",
+            params![name, expected.as_str(), new_id.as_str(), now],
+        )?;
+        if moved != 1 {
+            let actual: Option<String> = tx
+                .query_row("SELECT delta_id FROM refs WHERE name = ?1", [name], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            return Err(StoreError::ConcurrentUpdate {
+                name: name.into(),
+                expected: expected.0.clone(),
+                actual: actual.unwrap_or_else(|| "<missing>".into()),
+            });
+        }
+        tx.execute(
+            "INSERT INTO op_log (timestamp, action, ref_name, old_delta_id, new_delta_id)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![now, action, name, expected.as_str(), new_id.as_str()],
+        )?;
+        Ok(())
+    }
+
+    /// The ID a ref-moving command acts on. A Delta ID or prefix is refused as
+    /// `IMMUTABLE_TARGET` (naming `action`) instead of becoming a new ref of that name.
+    pub fn require_ref(&self, name: &str, action: &'static str) -> Result<DeltaId, StoreError> {
+        if let Some(id) = self.get_ref_id(name)? {
+            return Ok(id);
+        }
+        let delta = self.resolve(name)?;
+        Err(StoreError::ImmutableTarget {
+            given: name.into(),
+            id: delta.id.short().into(),
+            action,
+        })
     }
 
     fn bind_ref(
@@ -926,6 +1002,8 @@ impl VepoStore {
                      VALUES (?1, 'delete', ?2, ?3, NULL)",
                     params![now, name, old_id],
                 )?;
+                self.conn
+                    .execute("DELETE FROM ref_redo_stack WHERE ref_name = ?1", [name])?;
             }
             Ok(rows > 0)
         })();
@@ -976,6 +1054,8 @@ impl VepoStore {
                      VALUES (?1, 'delete', ?2, ?3, NULL)",
                     params![now, name, expected_id.as_str()],
                 )?;
+                self.conn
+                    .execute("DELETE FROM ref_redo_stack WHERE ref_name = ?1", [name])?;
             }
             Ok(rows > 0)
         })();
@@ -1116,6 +1196,23 @@ impl VepoStore {
                  VALUES (?1, 'undo', ?2, ?3, ?4)",
                 params![now, entry.ref_name, current, entry.old_delta_id],
             )?;
+            // `redo` returns the ref to where this undo found it. An undo that deletes the ref
+            // leaves nothing to redo onto.
+            match (&current, &entry.old_delta_id) {
+                (Some(cur), Some(old)) if cur != old => {
+                    self.conn.execute(
+                        "INSERT INTO ref_redo_stack (ref_name, delta_id, created_at) VALUES (?1, ?2, ?3)",
+                        params![entry.ref_name, cur, now],
+                    )?;
+                }
+                (_, None) => {
+                    self.conn.execute(
+                        "DELETE FROM ref_redo_stack WHERE ref_name = ?1",
+                        params![entry.ref_name],
+                    )?;
+                }
+                _ => {}
+            }
             Ok(entry.clone())
         })();
         match res {
@@ -1305,8 +1402,14 @@ impl VepoStore {
         .map(Some)
     }
 
-    /// Resolve a ref name, full DeltaId, or unique DeltaId prefix (escaping LIKE wildcards).
+    /// Resolve a ref name, a full Delta ID, or a unique Delta ID prefix of at least
+    /// [`MIN_DELTA_ID_PREFIX_LEN`](crate::interface::MIN_DELTA_ID_PREFIX_LEN) hex digits.
+    ///
+    /// An exact ref name always wins. A prefix matching several Deltas is
+    /// [`StoreError::AmbiguousPrefix`], never `NotFound`; anything else that names nothing is
+    /// `NotFound`, which callers may take as leave to try a Git revision.
     pub fn resolve(&self, name_or_id: &str) -> Result<Delta, StoreError> {
+        use crate::interface::{DELTA_ID_LEN, MIN_DELTA_ID_PREFIX_LEN};
         if name_or_id.is_empty() {
             return Err(StoreError::NotFound("<empty>".to_string()));
         }
@@ -1315,23 +1418,49 @@ impl VepoStore {
             return Ok(delta);
         }
 
-        // 2. Exact DeltaId or unique escaped hex prefix
-        let escaped = name_or_id
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
-        let pattern = format!("{escaped}%");
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id FROM deltas WHERE id LIKE ?1 ESCAPE '\\' LIMIT 2")?;
+        // 2. Exact Delta ID or unique prefix. IDs are lowercase hex, so every ID with this
+        //    prefix sorts in [prefix, prefix + 'g').
+        if name_or_id.len() > DELTA_ID_LEN || !name_or_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(StoreError::NotFound(name_or_id.to_string()));
+        }
+        let prefix = name_or_id.to_ascii_lowercase();
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM deltas WHERE id >= ?1 AND id < ?1 || 'g' ORDER BY id LIMIT 3",
+        )?;
         let mut ids: Vec<String> = stmt
-            .query_map(params![pattern], |row| row.get(0))?
+            .query_map(params![prefix], |row| row.get(0))?
             .collect::<Result<Vec<_>, _>>()?;
+        if ids.is_empty() {
+            return Err(StoreError::NotFound(name_or_id.to_string()));
+        }
+        if prefix.len() < MIN_DELTA_ID_PREFIX_LEN {
+            return Err(StoreError::NotFound(format!(
+                "{name_or_id} (a Delta ID prefix needs at least {MIN_DELTA_ID_PREFIX_LEN} hex digits)"
+            )));
+        }
         if ids.len() == 1 {
             return self.get_delta(&HashId(ids.remove(0)));
         }
-
-        Err(StoreError::NotFound(name_or_id.to_string()))
+        let count: i64 = self.conn.query_row(
+            "SELECT count(*) FROM deltas WHERE id >= ?1 AND id < ?1 || 'g'",
+            params![prefix],
+            |row| row.get(0),
+        )?;
+        // Show enough of each candidate to tell them apart from the prefix that was typed.
+        let shown = (prefix.len() + 4).clamp(12, DELTA_ID_LEN);
+        let mut candidates = ids
+            .iter()
+            .map(|id| &id[..shown.min(id.len())])
+            .collect::<Vec<_>>()
+            .join(", ");
+        if count as usize > ids.len() {
+            candidates.push_str(", ...");
+        }
+        Err(StoreError::AmbiguousPrefix {
+            prefix: name_or_id.to_string(),
+            count: count as usize,
+            candidates,
+        })
     }
 
     pub fn get_delta(&self, id: &DeltaId) -> Result<Delta, StoreError> {
@@ -1520,29 +1649,57 @@ impl VepoStore {
 
     /// Rewind a named ref `steps` back along its first-parent chain without deserializing
     /// intermediate Deltas (walks only parent IDs in SQLite, then loads the destination Delta).
+    ///
+    /// `ref_name` must be an existing ref: a Delta ID is `IMMUTABLE_TARGET`, not a new ref named
+    /// after the ID. Asking for more steps than the ref has ancestors is refused without moving
+    /// it. The move is atomic with the read of the ref, and the previous head is pushed onto the
+    /// redo stack so [`redo_op`](Self::redo_op) can return to it.
     pub fn rewind(&self, ref_name: &str, steps: usize) -> Result<Delta, StoreError> {
-        let mut cur_id = match self.get_ref_id(ref_name)? {
-            Some(id) => id,
-            None => self.resolve(ref_name)?.id,
-        };
-        let mut stmt = self.conn.prepare(
-            "SELECT parent_id FROM delta_parents WHERE delta_id = ?1 AND ord = 0 LIMIT 1",
-        )?;
-        for _ in 0..steps {
-            let next: Option<String> = stmt
-                .query_row(params![cur_id.as_str()], |row| row.get(0))
-                .optional()?;
-            match next {
-                Some(pid) => cur_id = HashId(pid),
-                None => break,
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let head = self.require_ref(ref_name, "rewind")?;
+        let mut cur_id = head.clone();
+        let mut walked = 0;
+        {
+            let mut stmt = tx.prepare(
+                "SELECT parent_id FROM delta_parents WHERE delta_id = ?1 AND ord = 0 LIMIT 1",
+            )?;
+            while walked < steps {
+                let next: Option<String> = stmt
+                    .query_row(params![cur_id.as_str()], |row| row.get(0))
+                    .optional()?;
+                match next {
+                    Some(pid) => cur_id = HashId(pid),
+                    None => break,
+                }
+                walked += 1;
             }
         }
+        if walked < steps {
+            let earlier = match walked {
+                0 => "it is already at its root".to_string(),
+                1 => format!("only 1 earlier revision exists (root {})", cur_id.short()),
+                n => format!("only {n} earlier revisions exist (root {})", cur_id.short()),
+            };
+            return Err(StoreError::Refused(format!(
+                "cannot rewind `{ref_name}` by {steps}: {earlier}; nothing changed"
+            )));
+        }
         let target = self.get_delta(&cur_id)?;
-        self.set_ref(ref_name, &target.id)?;
+        if target.id != head {
+            Self::move_ref_in_history(&tx, ref_name, &head, &target.id, "rewind")?;
+            tx.execute(
+                "INSERT INTO ref_redo_stack (ref_name, delta_id, created_at) VALUES (?1, ?2, ?3)",
+                params![ref_name, head.as_str(), chrono::Utc::now().to_rfc3339()],
+            )?;
+        }
+        tx.commit()?;
         Ok(target)
     }
 
     /// Unrecord (drop) a specific operation by `(path, key)` from a Delta, creating a new child Delta.
+    ///
+    /// Refused, writing nothing, when the Delta has no such operation. When `update_ref` already
+    /// points at the Delta being edited it moves only if it still does.
     pub fn unrecord_op(
         &self,
         ref_or_id: &str,
@@ -1557,6 +1714,13 @@ impl VepoStore {
             .filter(|op| !(op.path == path && op.key == key))
             .cloned()
             .collect();
+        if remaining.len() == current.ops.len() {
+            return Err(StoreError::Refused(format!(
+                "no operation `{path}::{key}` in `{ref_or_id}` ({}, {} ops); nothing changed",
+                current.id.short(),
+                current.ops.len()
+            )));
+        }
         let next = Delta::new(
             vec![current.id.clone()],
             current.base.clone(),
@@ -1564,10 +1728,16 @@ impl VepoStore {
             current.conflicts.clone(),
             Provenance::new("vepo", format!("unrecord {path}::{key}")),
         );
-        if let Some(r) = update_ref {
-            self.put_delta_and_set_ref(&next, r)?;
-        } else {
-            self.put_delta(&next)?;
+        match update_ref {
+            Some(r) if self.get_ref_id(r)?.as_ref() == Some(&current.id) => {
+                self.put_delta_and_cas_ref(&next, r, &current.id)?;
+            }
+            Some(r) => {
+                self.put_delta_and_set_ref(&next, r)?;
+            }
+            None => {
+                self.put_delta(&next)?;
+            }
         }
         Ok(next)
     }
@@ -2441,27 +2611,48 @@ impl VepoStore {
         Ok(())
     }
 
-    /// Pop the latest undone `DeltaId` from `ref_redo_stack` and restore `ref_name` to it.
+    /// Pop the head that the latest `rewind` or `undo` moved `ref_name` away from and restore
+    /// the ref to it, returning `(previous, restored)`; `None` when there is nothing to redo.
+    ///
+    /// The stack is emptied by any other write to the ref, so a redo never discards newer work.
     pub fn redo_op(&self, ref_name: &str) -> Result<Option<(DeltaId, DeltaId)>, StoreError> {
-        let current = self
-            .get_ref_id(ref_name)?
-            .ok_or_else(|| StoreError::NotFound(ref_name.to_string()))?;
-        let row: Option<(i64, String)> = self
-            .conn
-            .query_row(
-                "SELECT id, delta_id FROM ref_redo_stack WHERE ref_name = ?1 ORDER BY id DESC LIMIT 1",
-                params![ref_name],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((row_id, target_str)) = row else {
-            return Ok(None);
-        };
-        let target = HashId(target_str);
-        self.set_ref(ref_name, &target)?;
-        self.conn
-            .execute("DELETE FROM ref_redo_stack WHERE id = ?1", params![row_id])?;
-        Ok(Some((current, target)))
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let current = self.require_ref(ref_name, "redo")?;
+        loop {
+            let row: Option<(i64, String)> = tx
+                .query_row(
+                    "SELECT id, delta_id FROM ref_redo_stack WHERE ref_name = ?1 ORDER BY id DESC LIMIT 1",
+                    params![ref_name],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((row_id, target_str)) = row else {
+                tx.commit()?;
+                return Ok(None);
+            };
+            let target = HashId(target_str);
+            if target != current {
+                let stored: Option<i64> = tx
+                    .query_row(
+                        "SELECT 1 FROM deltas WHERE id = ?1",
+                        params![target.as_str()],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if stored.is_none() {
+                    return Err(StoreError::Refused(format!(
+                        "cannot redo `{ref_name}`: Delta {} is no longer in the store; nothing changed",
+                        target.short()
+                    )));
+                }
+                Self::move_ref_in_history(&tx, ref_name, &current, &target, "redo")?;
+            }
+            tx.execute("DELETE FROM ref_redo_stack WHERE id = ?1", params![row_id])?;
+            if target != current {
+                tx.commit()?;
+                return Ok(Some((current, target)));
+            }
+        }
     }
 
     /// List recently dropped or unreferenced delta IDs still present in the store (before `gc`).
@@ -3665,5 +3856,264 @@ mod tests {
         );
         assert!(!store.cas().contains(&orphan_blob));
         assert_eq!(store.get_delta(&delta.id).unwrap().ops, delta.ops);
+    }
+
+    /// A ref `line` with `len` revisions, oldest first; revision `i` has `i` ops.
+    fn linear_history(store: &VepoStore, dir: &Path, len: usize) -> Vec<Delta> {
+        let blob = store.put_blob(b"x").unwrap();
+        let root = store
+            .create_root_delta(
+                "line",
+                test_base(dir),
+                vec![],
+                Provenance::new("t", "root"),
+                false,
+            )
+            .unwrap();
+        let mut chain = vec![root];
+        for i in 1..len {
+            let tip = chain.last().unwrap();
+            let mut ops = tip.ops.clone();
+            ops.push(put_file_op(&format!("f{i}.txt"), &blob));
+            let next = store
+                .create_delta(
+                    Some("line"),
+                    vec![tip.id.clone()],
+                    tip.base.clone(),
+                    ops,
+                    Provenance::new("t", format!("edit {i}")),
+                )
+                .unwrap();
+            chain.push(next);
+        }
+        chain
+    }
+
+    fn redo_depth(store: &VepoStore, name: &str) -> i64 {
+        store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM ref_redo_stack WHERE ref_name = ?1",
+                [name],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn rewind_refuses_a_delta_id_instead_of_creating_a_ref_named_after_it() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let chain = linear_history(&store, dir.path(), 3);
+        let tip = &chain[2].id;
+        for given in [tip.as_str(), tip.short(), &tip.as_str()[..10]] {
+            let text = store.rewind(given, 1).unwrap_err().to_string();
+            assert!(text.starts_with("IMMUTABLE_TARGET"), "{text}");
+            assert!(text.contains(&format!("vepo fork {given} <ref>")), "{text}");
+        }
+        assert!(matches!(
+            store.rewind("no-such-ref", 1),
+            Err(StoreError::NotFound(_))
+        ));
+        let refs = store.list_refs().unwrap();
+        assert_eq!(refs, vec![("line".to_string(), tip.clone())]);
+    }
+
+    #[test]
+    fn rewind_past_the_root_is_refused_and_moves_nothing() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let chain = linear_history(&store, dir.path(), 3);
+        let log_len = store.list_op_log(50, None).unwrap().len();
+
+        let err = store.rewind("line", 3).unwrap_err().to_string();
+        assert!(err.contains("cannot rewind `line` by 3"), "{err}");
+        assert!(err.contains("only 2 earlier revisions exist"), "{err}");
+        assert!(err.contains(chain[0].id.short()), "{err}");
+        assert_eq!(store.get_ref_id("line").unwrap().unwrap(), chain[2].id);
+        assert_eq!(store.list_op_log(50, None).unwrap().len(), log_len);
+        assert_eq!(redo_depth(&store, "line"), 0);
+
+        // Exactly to the root is allowed; one more from there says so.
+        assert_eq!(store.rewind("line", 2).unwrap().id, chain[0].id);
+        let err = store.rewind("line", 1).unwrap_err().to_string();
+        assert!(err.contains("already at its root"), "{err}");
+        // Zero steps is a no-op, not a history entry.
+        let log_len = store.list_op_log(50, None).unwrap().len();
+        assert_eq!(store.rewind("line", 0).unwrap().id, chain[0].id);
+        assert_eq!(store.list_op_log(50, None).unwrap().len(), log_len);
+    }
+
+    #[test]
+    fn unrecord_without_a_matching_op_fails_and_writes_nothing() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let chain = linear_history(&store, dir.path(), 3);
+        let count = |table: &str| -> i64 {
+            store
+                .conn
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap()
+        };
+        let before = (count("deltas"), count("op_log"));
+
+        for (path, key) in [("nope.txt", "file:*"), ("f1.txt", "decl:nope")] {
+            let err = store
+                .unrecord_op("line", path, key, Some("line"))
+                .unwrap_err();
+            let text = err.to_string();
+            assert!(
+                text.contains(&format!("no operation `{path}::{key}` in `line`")),
+                "{text}"
+            );
+            assert!(text.contains("nothing changed"), "{text}");
+        }
+        assert_eq!((count("deltas"), count("op_log")), before);
+        assert_eq!(store.get_ref_id("line").unwrap().unwrap(), chain[2].id);
+
+        // A real match still works and moves the ref.
+        let next = store
+            .unrecord_op("line", "f1.txt", "file:*", Some("line"))
+            .unwrap();
+        assert_eq!(next.ops.len(), 1);
+        assert_eq!(store.get_ref_id("line").unwrap().unwrap(), next.id);
+    }
+
+    #[test]
+    fn resolve_reports_ambiguous_prefixes_and_requires_eight_hex_digits() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let chain = linear_history(&store, dir.path(), 2);
+        let tip = chain[1].id.as_str();
+
+        // Full ID, the printed 12-digit form and the 8-digit minimum all resolve, in any case.
+        for given in [tip, &tip[..12], &tip[..8]] {
+            assert_eq!(store.resolve(given).unwrap().id, chain[1].id, "{given}");
+            let upper = given.to_ascii_uppercase();
+            assert_eq!(store.resolve(&upper).unwrap().id, chain[1].id, "{upper}");
+        }
+        // Shorter prefixes are not targets, even when exactly one Delta matches.
+        for given in [&tip[..1], &tip[..4], &tip[..7]] {
+            let err = store.resolve(given).unwrap_err();
+            assert!(matches!(err, StoreError::NotFound(_)), "{given}: {err}");
+            assert!(err.to_string().contains("at least 8 hex digits"), "{err}");
+        }
+        // Names that are not hex stay plain `NotFound`, so callers can still try Git.
+        for given in ["HEAD", "main", "zz", "d_12345678", "abc%", "a_c"] {
+            let err = store.resolve(given).unwrap_err();
+            assert!(matches!(err, StoreError::NotFound(_)), "{given}: {err}");
+            assert_eq!(err.to_string(), format!("delta or ref not found: {given}"));
+        }
+
+        // Four more Deltas sharing the tip's first 10 hex digits.
+        for n in 0..4 {
+            let twin = format!("{}{}", &tip[..10], format!("{n:x}").repeat(54));
+            store
+                .conn
+                .execute(
+                    "INSERT INTO deltas (id, base_json, ops_json, conflicts_json, prov_json, created_at)
+                     SELECT ?1, base_json, ops_json, conflicts_json, prov_json, created_at
+                     FROM deltas WHERE id = ?2",
+                    params![twin, tip],
+                )
+                .unwrap();
+        }
+        let given = &tip[..10];
+        let text = store.resolve(given).unwrap_err().to_string();
+        assert!(text.starts_with("AMBIGUOUS_TARGET"), "{text}");
+        assert!(!text.contains("not found"), "{text}");
+        assert!(text.contains("matches 5 Deltas"), "{text}");
+        // The typed prefix once, then three candidates and a marker that there are more.
+        assert_eq!(text.matches(given).count(), 4, "{text}");
+        assert!(text.contains(", ...)"), "{text}");
+        assert!(text.contains("use a longer prefix"), "{text}");
+        // A longer prefix or the full ID still picks one, and a ref of that name wins outright.
+        assert_eq!(store.resolve(tip).unwrap().id, chain[1].id);
+        store.set_ref(given, &chain[0].id).unwrap();
+        assert_eq!(store.resolve(given).unwrap().id, chain[0].id);
+    }
+
+    #[test]
+    fn redo_restores_what_rewind_and_undo_moved_away_from() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let chain = linear_history(&store, dir.path(), 4);
+        let head = |s: &VepoStore| s.get_ref_id("line").unwrap().unwrap();
+
+        assert_eq!(store.redo_op("line").unwrap(), None);
+
+        // One redo per rewind, most recent first, however many steps each rewind took.
+        store.rewind("line", 2).unwrap();
+        store.rewind("line", 1).unwrap();
+        assert_eq!(head(&store), chain[0].id);
+        assert_eq!(
+            store.redo_op("line").unwrap(),
+            Some((chain[0].id.clone(), chain[1].id.clone()))
+        );
+        assert_eq!(
+            store.redo_op("line").unwrap(),
+            Some((chain[1].id.clone(), chain[3].id.clone()))
+        );
+        assert_eq!(head(&store), chain[3].id);
+        assert_eq!(store.redo_op("line").unwrap(), None);
+        let actions: Vec<String> = store
+            .list_op_log(4, Some("line"))
+            .unwrap()
+            .into_iter()
+            .map(|e| e.action)
+            .collect();
+        assert_eq!(actions, ["redo", "redo", "rewind", "rewind"]);
+
+        // `undo` of the latest op is redoable too.
+        store.undo_op(None, Some("line"), false).unwrap();
+        assert_eq!(head(&store), chain[1].id);
+        assert_eq!(
+            store.redo_op("line").unwrap(),
+            Some((chain[1].id.clone(), chain[3].id.clone()))
+        );
+
+        // Redo targets are GC roots while they are on the stack.
+        store.rewind("line", 3).unwrap();
+        store.gc_prune_unreferenced(false).unwrap();
+        assert!(store.get_delta(&chain[3].id).is_ok());
+
+        // A redo on an ID is refused like any other ref move.
+        let err = store.redo_op(chain[3].id.short()).unwrap_err().to_string();
+        assert!(err.starts_with("IMMUTABLE_TARGET"), "{err}");
+    }
+
+    #[test]
+    fn a_new_write_or_a_delete_clears_the_redo_stack() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let chain = linear_history(&store, dir.path(), 3);
+
+        // New work on the rewound ref: the rewound-away head is no longer redoable.
+        store.rewind("line", 1).unwrap();
+        assert_eq!(redo_depth(&store, "line"), 1);
+        let fresh = store
+            .create_delta(
+                Some("line"),
+                vec![chain[1].id.clone()],
+                chain[1].base.clone(),
+                vec![],
+                Provenance::new("t", "new work"),
+            )
+            .unwrap();
+        assert_eq!(redo_depth(&store, "line"), 0);
+        assert_eq!(store.redo_op("line").unwrap(), None);
+        assert_eq!(store.get_ref_id("line").unwrap().unwrap(), fresh.id);
+
+        // Rebinding a ref to the ID it already has is not new work.
+        store.rewind("line", 1).unwrap();
+        store.set_ref("line", &chain[1].id).unwrap();
+        assert_eq!(redo_depth(&store, "line"), 1);
+
+        // Deleting the ref drops its stack, so a later ref of that name starts clean.
+        assert!(store.delete_ref("line").unwrap());
+        assert_eq!(redo_depth(&store, "line"), 0);
+        store.set_ref("line", &chain[0].id).unwrap();
+        assert_eq!(store.redo_op("line").unwrap(), None);
+        store.rewind("other", 1).unwrap_err();
     }
 }

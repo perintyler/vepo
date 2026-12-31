@@ -53,6 +53,8 @@ import threading
 import time
 from typing import Any, Callable
 
+from queue_land import queue_then_land  # scripts/ is on sys.path when run as a script
+
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VEPO_CODEX_SCRIPT = REPO_ROOT / "scripts" / "vepo-codex"
@@ -1203,22 +1205,24 @@ def s3_parallel_codex_same_file_compose_queue(
     if conflicts:
         raise CheckError(f"Expected 0 conflicts on `combined`, got {len(conflicts)}: {conflicts}")
 
-    require_ok(
-        [str(cfg.vepo_bin), "queue", "--land", "cx-a", "cx-b", "--", "node", "math.test.mjs"],
-        repo_dir,
-        env,
-        "vepo queue --land cx-a cx-b -- node math.test.mjs",
-    )
+    # `vepo queue --land` is unavailable (exit 6): queue-check, then compose and land the accepted set.
+    ql = queue_then_land(cfg.vepo_bin, ["cx-a", "cx-b"], ["node", "math.test.mjs"], repo_dir, env, strict=True)
+    if ql.rc != 0 or not ql.landed_oid:
+        raise CheckError(
+            f"vepo queue cx-a cx-b -- node math.test.mjs, then compose + land, failed at {ql.stage} (rc={ql.rc})\n"
+            f"  stdout: {snippet(ql.stdout)}\n"
+            f"  stderr: {snippet(ql.stderr)}"
+        )
     test_out, _, _ = require_ok(["node", "math.test.mjs"], repo_dir, env, "node math.test.mjs (s3)")
 
     notes = [
         f"parallel_wall={parallel_dt:.2f}s",
         "compose_conflicts=0",
-        "queue_land=ok",
+        "queue_then_land=ok (queue check is diagnostic; land is unattested)",
         f"node_test={test_out.strip()}",
         *format_telemetry_notes(tel),
     ]
-    return "2 concurrent Codex agents edited same math.ts -> 0 conflicts -> queue landed", notes, tel
+    return "2 concurrent Codex agents edited same math.ts -> 0 conflicts -> queue check passed, landed", notes, tel
 
 
 def s3_baseline(sandbox_root: Path, cfg: Config) -> BaselineResult:

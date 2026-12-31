@@ -12,7 +12,8 @@ The same tasks run through three workflows:
   into the main checkout one by one, then the full suite.
 * **Worktrunk**: `wt switch --create` + `wt step copy-ignored` per agent, then the same merges.
 * **vepo**: one Delta per agent (`vepo grep` / `vepo edit` without a checkout), tests in a
-  `vepo slot`, then `vepo queue --land` (compose, test the combined tree, land).
+  `vepo slot`, then `vepo queue` (compose, test the combined tree), `vepo compose` and
+  `vepo land`. (`vepo queue --land` is unavailable, see queue_land.py.)
 
 Measured per run: total wall time, per-phase wall time, peak resident memory of every process
 involved (including detached vepo lease daemons), growth in used disk space on the volume
@@ -49,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import git_workflow_bench as gwb  # noqa: E402
 import bench_guard  # noqa: E402
 from proc_sampler import PeakRss  # noqa: E402
+from queue_land import queue_then_land  # noqa: E402
 
 SOURCE_TASKS = [
     # (file, anchor line that opens a function body, search symbol, spec)
@@ -199,7 +201,9 @@ def flow_vepo(E, repo: Path):
     phases.update(run_agents(agent))
     phases["agents"] = time.perf_counter() - t0
     t1 = time.perf_counter()
-    run([V, "queue", "--land", "--strict", "--delete", *[f"agent{i}" for i in range(len(TASKS))], "--", *FINAL_TEST], repo, env)
+    ql = queue_then_land(V, [f"agent{i}" for i in range(len(TASKS))], FINAL_TEST, repo, env, strict=True, delete=True)
+    if ql.rc != 0 or not ql.landed_oid:
+        raise RuntimeError(f"vepo queue + land failed at {ql.stage} (rc={ql.rc})\n{ql.stdout[-800:]}\n{ql.stderr[-800:]}")
     phases["integrate"] = time.perf_counter() - t1
     return phases
 

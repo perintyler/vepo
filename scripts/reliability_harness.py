@@ -46,6 +46,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from queue_land import queue_then_land  # scripts/ is on sys.path when run as a script
+
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -295,15 +297,29 @@ def incident_04_queue_exact_tree(vepo: str) -> CheckOutcome:
             f"echo run >> '{log_file}'; "
             "if [ -f f1.txt ] && [ -f f4.txt ]; then exit 1; else exit 0; fi"
         )
-        rc_q, out_q, err_q, _ = run(
+        # `vepo queue --land` must refuse (exit 6) before running the check or publishing anything.
+        head_before = run(["git", "rev-parse", "HEAD"], repo, env)[1].strip()
+        rc_refuse, _, err_refuse, _ = run(
             [vepo, "queue", "--land", "d1", "d2", "d3", "d4", "--", "sh", "-c", verify_cmd],
             repo,
             env,
         )
+        refused_ok = (
+            rc_refuse == 6
+            and "VERIFIED_LAND_UNAVAILABLE" in err_refuse
+            and not log_file.exists()
+            and run(["git", "rev-parse", "HEAD"], repo, env)[1].strip() == head_before
+        )
+
+        # The supported sequence: queue check, compose the accepted Deltas, `vepo land`.
+        ql = queue_then_land(vepo, ["d1", "d2", "d3", "d4"], ["sh", "-c", verify_cmd], repo, env)
+        rc_q, out_q, err_q = ql.rc, ql.stdout, ql.stderr
         calls = len(log_file.read_text().splitlines()) if log_file.is_file() else 0
-        # Verify landed tree has f1, f2, f3 and NOT f4 (exact verified tree!)
+        # Verify landed tree has f1, f2, f3 and NOT f4 (exactly the accepted set)
         landed_ok = (
             rc_q == 0
+            and ql.accepted == ["d1", "d2", "d3"]
+            and bool(ql.landed_oid)
             and (repo / "f1.txt").is_file()
             and (repo / "f2.txt").is_file()
             and (repo / "f3.txt").is_file()
@@ -312,15 +328,24 @@ def incident_04_queue_exact_tree(vepo: str) -> CheckOutcome:
 
         # All-failing queue MUST exit non-zero
         run([vepo, "new", "always-bad"], repo, env)
-        rc_fail, _, _, _ = run([vepo, "queue", "--land", "always-bad", "--", "false"], repo, env)
+        head_landed = run(["git", "rev-parse", "HEAD"], repo, env)[1].strip()
+        ql_fail = queue_then_land(vepo, ["always-bad"], ["false"], repo, env)
+        rc_fail = ql_fail.rc
+        all_fail_ok = (
+            rc_fail not in (0, 6)
+            and ql_fail.stage == "queue"
+            and ql_fail.landed_oid is None
+            and run(["git", "rev-parse", "HEAD"], repo, env)[1].strip() == head_landed
+        )
 
-        ok = landed_ok and rc_fail != 0
+        ok = refused_ok and landed_ok and all_fail_ok
         return CheckOutcome(
             "incident_04_queue_exact_tree",
             ok,
             (time.perf_counter() - t0) * 1000,
-            f"landed_ok={landed_ok} verify_calls={calls} all_fail_rc={rc_fail}",
-            {"rc_q": rc_q, "out_q": out_q, "err_q": err_q, "verify_calls": calls, "all_fail_rc": rc_fail},
+            f"land_flag_refused={refused_ok} landed_ok={landed_ok} verify_calls={calls} all_fail_rc={rc_fail}",
+            {"rc_q": rc_q, "out_q": out_q, "err_q": err_q, "verify_calls": calls, "all_fail_rc": rc_fail,
+             "queue_land_flag_rc": rc_refuse, "queue_land": ql.summary()},
         )
 
 

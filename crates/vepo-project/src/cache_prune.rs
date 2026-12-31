@@ -974,7 +974,18 @@ fn age_of(now: SystemTime, t: SystemTime) -> Duration {
 }
 
 #[cfg(unix)]
-struct LockGuard(#[allow(dead_code)] fs::File);
+struct LockGuard(fs::File);
+
+/// Unlock explicitly. Closing the file is not enough: a child process this program is spawning
+/// holds a copy of the descriptor from `fork` until its `exec`, and `flock` keeps the lock until
+/// the last copy is closed. The next prune would then find the lock held and do nothing.
+#[cfg(unix)]
+impl Drop for LockGuard {
+    fn drop(&mut self) {
+        use std::os::unix::io::AsRawFd;
+        unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
 #[cfg(not(unix))]
 struct LockGuard;
 
@@ -1398,6 +1409,38 @@ mod tests {
         assert_eq!(r.removed.len(), 2);
         assert!(r.removed.iter().all(|e| e.reason == PruneReason::Age));
         assert!(r.bytes_freed >= 8 * 1024);
+    }
+
+    /// A prune must release its lock when it returns, even while other threads are spawning
+    /// processes. The lock used to be released only by closing the file, so a child between
+    /// `fork` and `exec` kept it held and the next prune reported `locked` and removed nothing.
+    #[cfg(unix)]
+    #[test]
+    fn prune_lock_is_released_while_processes_are_being_spawned() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let stop = AtomicBool::new(false);
+        let f = fixture();
+        let repo = TempDir::new().unwrap();
+        let (h8, _pool) = register_repo(&f, "r", repo.path());
+        make_entry(&f, "cargo-target", &h8, "slot-0", 64, 3.0);
+        let locked = std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    while !stop.load(Ordering::Relaxed) {
+                        let _ = std::process::Command::new("true").status();
+                    }
+                });
+            }
+            let locked = (0..800)
+                .filter(|_| prune(&opts(&f, CachePolicy::default())).locked)
+                .count();
+            stop.store(true, Ordering::Relaxed);
+            locked
+        });
+        assert_eq!(
+            locked, 0,
+            "prunes that found their own earlier lock still held"
+        );
     }
 
     #[test]

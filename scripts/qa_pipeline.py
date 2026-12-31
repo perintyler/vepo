@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+from queue_land import queue_then_land  # noqa: E402
 
 
 BUDGETS_MS = {
@@ -444,19 +445,18 @@ def run_pipeline_b(vepo: str, metrics: dict[str, float]) -> list[CheckResult]:
                 mcp.stdin.close()
             mcp.wait(timeout=5)
 
-        rc_q, out_q, err_q, _ = run(
-            [
-                vepo, "queue", "q-good1", "q-bad", "q-incompat",
-                "--land", "--delete", "--json", "--",
-                "sh", "-c", "test ! -f src/bad.ts && ! (test -f src/g1.ts && test -f src/incompat.ts)",
-            ],
-            repo,
+        # `vepo queue --land` is unavailable (exit 6): queue-check, then land the accepted set.
+        ql = queue_then_land(
+            vepo, ["q-good1", "q-bad", "q-incompat"],
+            ["sh", "-c", "test ! -f src/bad.ts && ! (test -f src/g1.ts && test -f src/incompat.ts)"],
+            repo, delete=True,
         )
-        q_json = json.loads(out_q) if out_q.strip().startswith("{") else {}
+        rc_q, err_q = ql.rc, f"[{ql.stage}] {ql.stderr}"
+        q_json = ql.report
         accepted = q_json.get("accepted", [])
         solo_failed = q_json.get("solo_failed", [])
         incompat = [x.get("delta") if isinstance(x, dict) else x for x in q_json.get("incompatible", [])]
-        landed_oid = q_json.get("landed_oid")
+        landed_oid = ql.landed_oid
         # Verify op log + undo on a fresh drop
         run([vepo, "new", "undo-me"], repo)
         run([vepo, "drop", "undo-me"], repo)

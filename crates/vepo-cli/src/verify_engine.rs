@@ -70,12 +70,8 @@ pub fn read_persisted_log(
     offset: usize,
     limit: usize,
 ) -> Result<(String, usize, bool)> {
-    let ext = match stream {
-        "stdout" => "stdout",
-        "stderr" => "stderr",
-        _ => "combined",
-    };
-    let path = vepo_core::interface::persisted_log_path(repo_root, log_id, stream)
+    let ext = vepo_core::interface::validate_log_stream(stream).map_err(anyhow::Error::msg)?;
+    let path = vepo_core::interface::persisted_log_path(repo_root, log_id, ext)
         .filter(|path| path.is_file());
     let Some(path) = path else {
         bail!("log `{log_id}` ({ext}) not found");
@@ -1452,6 +1448,22 @@ mod tests {
         for id in ["../outside", absolute.to_str().unwrap()] {
             let err = read_persisted_log(tmp.path(), id, "combined", 0, 65536).unwrap_err();
             assert!(err.to_string().contains("not found"), "{id}: {err}");
+        }
+    }
+
+    #[test]
+    fn read_persisted_log_rejects_unknown_streams() {
+        let tmp = TempDir::new().unwrap();
+        let logs = tmp.path().join(".vepo").join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        fs::write(logs.join("log_ok.combined"), "kept").unwrap();
+        fs::write(logs.join("log_ok.stderr"), "errs").unwrap();
+
+        let read = |stream: &str| read_persisted_log(tmp.path(), "log_ok", stream, 0, 65536);
+        assert_eq!(read("stderr").unwrap().0, "errs");
+        for unknown in ["bogus", "STDERR", ""] {
+            let err = read(unknown).unwrap_err().to_string();
+            assert!(err.contains("unknown log stream"), "{unknown}: {err}");
         }
     }
 

@@ -15,8 +15,8 @@ pub use algebra::{
 pub use build::{build_info, set_build_info, BuildInfo};
 pub use cas::{CasError, CasStore};
 pub use config::{
-    CacheConfig, HooksConfig, IndexPrewarmPolicy, RemoteConfig, ServiceConfig, VepoConfig,
-    VerificationPolicy, WorkspaceConfig,
+    CacheConfig, ConfigFileError, HooksConfig, IndexPrewarmPolicy, RemoteConfig, ServiceConfig,
+    VepoConfig, VerificationPolicy, WorkspaceConfig,
 };
 pub use interface::{
     check_ref_df_collision, looks_like_delta_id, validate_ref_name, Advisories, AssumptionKind,
@@ -29,6 +29,7 @@ pub use interface::{
     StatusResult, SwitchResult, VerdictRecord, VerificationStatus, WorkerTier, WorkspaceClass,
     WorkspaceInfo, WorkspaceState, SCHEMA_VERSION,
 };
+pub use interface::{DELTA_ID_LEN, MIN_DELTA_ID_PREFIX_LEN};
 pub use store::{DeltaSummary, GcGuard, OpLogEntry, RefSummary, StoreError, VepoStore};
 pub use types::{
     is_slot_marker_path, validate_rel_path, BaseRef, BlobId, ComposeResult, Conflict, ConflictSide,
@@ -223,8 +224,11 @@ mod tests {
         assert_eq!(rewound.id, d1.id);
     }
 
+    /// Checks the results of a 256-hop LCA and a 6,000-hunk compose. The timings are printed for
+    /// the record and are not asserted: this is a correctness test at scale, not a performance
+    /// gate (wall-clock bounds live in `scripts/perf_gate.py`, against a release build).
     #[test]
-    fn phase1_lca_256_deep_and_6000_hunk_perf_gate() {
+    fn phase1_lca_256_deep_and_6000_hunk_compose_are_correct() {
         let dir = TempDir::new().unwrap();
         let store = VepoStore::init(dir.path()).unwrap();
 

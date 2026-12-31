@@ -10,6 +10,18 @@ use vepo_core::{validate_rel_path, ServiceConfig};
 
 static LEASE_SEQ: AtomicU64 = AtomicU64::new(1);
 
+/// Runs an `ephemeral-cmd` service (`$1`) with a watcher beside it in the same process group.
+///
+/// Standard input is a pipe whose only write end is held by the vepo process that started the
+/// service. The watcher blocks reading it and, at end of file, kills the whole group. End of
+/// file comes when that vepo process is gone for any reason — an interrupt, a termination
+/// signal, a crash or `kill -9` — so a service never outlives the command it was started for,
+/// whether or not `Drop` ran. The service itself is `exec`ed in the foreground with standard
+/// input from `/dev/null`, so it keeps the PID vepo spawned and default signal dispositions.
+#[cfg(unix)]
+const SERVICE_WRAPPER: &str =
+    r#"exec 3<&0 </dev/null; ( read -r _ <&3; kill -s KILL 0 ) & exec 3<&-; exec sh -c "$1""#;
+
 enum CleanupAction {
     RemoveFile(PathBuf),
     KillChildAndDir(Child, PathBuf),
@@ -100,15 +112,28 @@ impl ServiceLease {
                         .replace("{dir}", &dir_str)
                         .replace("{slot}", &slot_index.to_string());
 
-                    let child = Command::new("sh")
-                        .args(["-c", &expanded_cmd])
+                    let mut command = Command::new("sh");
+                    #[cfg(unix)]
+                    {
+                        // Its own process group, so that stopping the service reaches
+                        // everything the command started and not only the `sh` that ran it.
+                        // In that group the service no longer gets the terminal's Ctrl-C, and
+                        // nothing would stop it if this process died before `Drop` ran, so
+                        // `SERVICE_WRAPPER` adds a watcher tied to this process's life.
+                        command
+                            .args(["-c", SERVICE_WRAPPER, "vepo-service", &expanded_cmd])
+                            .stdin(Stdio::piped());
+                        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+                    }
+                    #[cfg(not(unix))]
+                    command.args(["-c", &expanded_cmd]);
+                    command
                         .current_dir(repo_root)
                         .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .spawn()
-                        .map_err(|e| {
-                            ProjectError::Backend(format!("failed to spawn service `{name}`: {e}"))
-                        })?;
+                        .stderr(Stdio::null());
+                    let child = command.spawn().map_err(|e| {
+                        ProjectError::Backend(format!("failed to spawn service `{name}`: {e}"))
+                    })?;
 
                     lease
                         .cleanups
@@ -239,6 +264,13 @@ impl Drop for ServiceLease {
                     let _ = fs::remove_file(p);
                 }
                 CleanupAction::KillChildAndDir(mut child, dir) => {
+                    // The child leads its own process group (see `start`). It has not been
+                    // waited for yet, so its PID still names that group even if it has exited
+                    // and left a server it started running.
+                    #[cfg(unix)]
+                    unsafe {
+                        libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
                     let _ = fs::remove_dir_all(dir);
@@ -932,6 +964,46 @@ env_var = "CH_DB_NAME"
         assert_eq!(queries.len(), 2);
         assert_eq!(queries[0], "CREATE DATABASE IF NOT EXISTS vepo_2");
         assert_eq!(queries[1], "DROP DATABASE IF EXISTS vepo_2");
+    }
+
+    /// A compound `cmd` (`setup && server`) leaves `sh` as the service's child and the server as
+    /// its grandchild. Stopping the service must stop the server too, or it keeps its port.
+    #[cfg(unix)]
+    #[test]
+    fn ephemeral_cmd_stop_kills_processes_started_by_the_command() {
+        let scratch = TempDir::new().unwrap();
+        let pid_file = scratch.path().join("server.pid");
+        let raw = format!(
+            "[services.web]\nmode = \"ephemeral-cmd\"\nenv_var = \"WEB\"\ncmd = \"sleep 300 & echo $! > '{}.tmp' && mv '{}.tmp' '{}'; wait\"\n",
+            pid_file.display(),
+            pid_file.display(),
+            pid_file.display()
+        );
+        let (dir, cfg) = load_cfg_from_toml(&raw);
+        let alive = |pid: libc::pid_t| unsafe { libc::kill(pid, 0) } == 0;
+        let wait_until = |cond: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !cond() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            cond()
+        };
+
+        let lease = ServiceLease::start(dir.path(), 0, &cfg.services).unwrap();
+        assert!(wait_until(&|| pid_file.exists()), "service never started");
+        let server: libc::pid_t = fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(alive(server));
+
+        drop(lease);
+        let gone = wait_until(&|| !alive(server));
+        if !gone {
+            unsafe { libc::kill(server, libc::SIGKILL) };
+        }
+        assert!(gone, "process {server} outlived its service");
     }
 
     #[test]

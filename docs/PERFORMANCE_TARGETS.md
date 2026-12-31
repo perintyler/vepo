@@ -6,7 +6,7 @@ This document defines the priority-ordered correctness, UX, performance, scale, 
 
 Every target is meant to be verified automatically by [`scripts/perf_gate.py`](../scripts/perf_gate.py) and `cargo test --workspace` against a release build (`target/release/vepo`).
 
-> **Status (note added 2026-12-31).** These are targets with historical reference values, not current measurements; for measured comparisons see [BENCHMARKS.md](BENCHMARKS.md#current-verdicts). The gate has not been recorded as passing since revision `468287f` ([RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md)). Two things are known to stand in its way on current `main`: `lease_exec_nocap_3k_ms` is not met (note under P1), and the queue metrics (`queue_exit_and_bisect_ops`, `queue_4d_1bad_ms`) are defined on `vepo queue --land`, which now exits 6 without running the queue. `scripts/perf_gate.py` still calls it and requires exit 0, so those steps fail until the script measures `vepo queue` without `--land`.
+> **Status (note added 2026-12-31).** These are targets with historical reference values, not current measurements; for measured comparisons see [BENCHMARKS.md](BENCHMARKS.md#current-verdicts). The gate has not been recorded as passing since revision `468287f` ([RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md)). Two things are known to stand in its way on current `main`: `lease_exec_nocap_3k_ms` is not met (note under P1), and the queue metrics (`queue_exit_and_bisect_ops`, `queue_bisect_3d_ms`, `queue_4d_1bad_ms`) were defined on `vepo queue --land`, which now exits 6 (`VERIFIED_LAND_UNAVAILABLE`) without running the queue. `scripts/perf_gate.py` now measures the supported sequence through [`scripts/queue_land.py`](../scripts/queue_land.py): `vepo queue --json`, then `vepo compose` of the accepted Deltas, then `vepo land`. `queue_bisect_3d_ms` and `queue_4d_1bad_ms` are the sum of the three commands (three process starts and a separate land), with the queue check alone reported as `queue_bisect_3d_check_ms` and `queue_4d_1bad_check_ms`. They are not comparable with the historical values in the tables, which timed one `queue --land` command, and the targets have not been re-derived for the new sequence.
 
 ---
 
@@ -16,7 +16,7 @@ Every target is meant to be verified automatically by [`scripts/perf_gate.py`](.
 |---|---|---:|---|---:|---:|
 | `grep_parity_correctness` | Regex (`[abc]at`), >2 MiB files, broad & scoped grep | **PASS** (historical `VTR3`; current `VTR7`) | `git grep` / `rg`: 100% recall | **100% parity** | 100% |
 | `slot_lifecycle_safety` | Disjoint concurrent edits on close, `gc --dry-run` on live slot, `feat/test` vs `feat_test`, slot-cwd discovery | **PASS** (`review_07`) | `git worktree` / `jj` workspace durability | **0 lost edits, 0 live-slot GC** | 0 |
-| `queue_exit_and_bisect_ops` | `vepo queue --land` (4 deltas, 1 bad; + all-fail case) | Non-zero exit PASS; bisect checks TBD | Optimal binary bisect: ≤ 5 checks; `SwarmOps` | **≤ 5 checks** & non-zero exit on all-fail | ≤ 4 checks |
+| `queue_exit_and_bisect_ops` | `vepo queue` (4 deltas, 1 bad; + all-fail case); defined on `vepo queue --land`, see the status note | Non-zero exit PASS; bisect checks TBD | Optimal binary bisect: ≤ 5 checks; `SwarmOps` | **≤ 5 checks** & non-zero exit on all-fail | ≤ 4 checks |
 | `ast_structural_coverage_pct` | Real-world TS/JS/JSON commits (`history_replay` on Barry 114 commits, 1,260 modified supported files) | **28.3%** (356/1,260) | `Mergiraf`: 84.1% real-world; `Weave`: 100% 31-case suite | **≥ 75%** real-world Tier-1 coverage (100% byte-exact) | ≥ 85% |
 
 ---
@@ -38,7 +38,7 @@ Every target is meant to be verified automatically by [`scripts/perf_gate.py`](.
 | `cli_grep_3k_warm_ms` | CLI `vepo grep` warm miss (3k files, broad & scoped) | **9.8 / 10.2 ms** | M4 `git grep` warm: **49.5 ms**; `rg` warm: **53.6 ms**; `Zoekt`: 10–20 ms | **≤ 12 ms** | ≤ 10 ms |
 | `trigram_inc_update_5f_ms` | Merkle-incremental `VTR7` trigram update after 5-file commit (3k files; historical `VTR5`) | *(measure)* | O(changed files) incremental shard patch | **≤ 15.0 ms** | ≤ 8.0 ms |
 | `cli_grep_2char_3k_ms` | CLI `vepo grep` 2-char literal `"zz"` via `VTR7` 64-bit bigram Bloom pre-filter (3k files; historical `VTR5`) | *(measure)* | M4 `git grep` / `rg`: ~50 ms; `VTR7` bigram Bloom | **≤ 15.0 ms** | ≤ 10.0 ms |
-| `queue_4d_1bad_ms` | `vepo queue --land` (4 deltas, 1 bad) | 892.6 ms (3d serial) | Parallel warm slot waves + binary bisection | **≤ 350 ms** | ≤ 180 ms |
+| `queue_4d_1bad_ms` | `vepo queue`, then `vepo compose` + `vepo land` (4 deltas, 1 bad); the historical value timed one `vepo queue --land` | 892.6 ms (3d serial) | Parallel warm slot waves + binary bisection | **≤ 350 ms** | ≤ 180 ms |
 | `merge_driver_file_ms` | Standalone `vepo merge-driver` per file | **8.4–10 ms** | M4 `git merge-file`: 7–11 ms; `Mergiraf`: 17–21 ms | **≤ 15 ms** | ≤ 10 ms |
 | `spawn_4_agents_ms` | 4 × `vepo new` | **84.3 ms** | `git worktree` ×4 (no deps): 169–749 ms | **≤ 60 ms** | ≤ 30 ms |
 

@@ -83,7 +83,7 @@ pub fn run_export(repo_root: &Path, req: &ExportReq, origin: Origin) -> Result<E
     let branch = publish::export_branch(&store, &req.target, &d, req.branch.as_deref())?;
     if d.has_conflicts() {
         bail!(
-            "cannot export delta `{}` with {} unresolved conflict(s)",
+            "UNRESOLVED_CONFLICTS: cannot export delta `{}` with {} unresolved conflict(s)",
             req.target,
             d.conflicts.len()
         );

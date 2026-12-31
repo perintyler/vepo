@@ -662,6 +662,23 @@ pub struct CompareResult {
 // Persisted logs (`vepo logs` / `vepo_logs`)
 // ---------------------------------------------------------------------------
 
+/// The `stream` values `vepo logs --stream` and the `vepo_logs` MCP tool accept.
+pub const LOG_STREAMS: [&str; 3] = ["stdout", "stderr", "combined"];
+
+/// Checks a caller-supplied log `stream`: one of [`LOG_STREAMS`], or an error naming them. Callers
+/// run this before [`persisted_log_path`], which reads the combined log for any other name.
+pub fn validate_log_stream(stream: &str) -> Result<&'static str, String> {
+    LOG_STREAMS
+        .into_iter()
+        .find(|known| *known == stream)
+        .ok_or_else(|| {
+            format!(
+                "unknown log stream `{stream}` (expected one of: {})",
+                LOG_STREAMS.join(", ")
+            )
+        })
+}
+
 /// Path of one persisted log stream, `<repo>/.vepo/logs/<log_id>.<stream>`.
 ///
 /// `log_id` comes straight from the command line or an MCP client, so it must be
@@ -694,26 +711,38 @@ pub fn persisted_log_path(
 }
 
 // ---------------------------------------------------------------------------
-// Ref Name Validation (§1.1 — git check-ref-format + no d_<8+hex> collision)
+// Ref Name Validation (§1.1 — git check-ref-format + no delta_id collision)
 // ---------------------------------------------------------------------------
 
-/// Returns true if `s` looks like a `delta_id` or `delta_id` prefix (`d_<8+ hex>`).
+/// Shortest Delta ID prefix accepted as a target (§1.1: "unambiguous ≥8-char prefix").
+pub const MIN_DELTA_ID_PREFIX_LEN: usize = 8;
+/// Length of a full Delta ID (hex-encoded BLAKE3).
+pub const DELTA_ID_LEN: usize = 64;
+
+/// Returns true if `s` has the syntax of a `delta_id` or `delta_id` prefix: 8 to 64 hex digits,
+/// as IDs are stored and printed today, optionally in the spec's `d_<hex>` spelling. This is
+/// purely syntactic; it does not say that such a Delta exists.
 pub fn looks_like_delta_id(s: &str) -> bool {
-    if let Some(rest) = s.strip_prefix("d_") {
-        return rest.len() >= 8 && rest.bytes().all(|b| b.is_ascii_hexdigit());
-    }
-    false
+    let hex = s.strip_prefix("d_").unwrap_or(s);
+    (MIN_DELTA_ID_PREFIX_LEN..=DELTA_ID_LEN).contains(&hex.len())
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Validate a ref name against `git check-ref-format` rules under `refs/vepo/<name>`
-/// and ensure it cannot collide with `delta_id` syntax.
+/// and ensure it cannot collide with `delta_id` syntax. This is the only ref-name validator:
+/// the CLI, drafts and flow plans all call it.
 pub fn validate_ref_name(name: &str) -> Result<(), String> {
     if name.is_empty() {
         return Err("ref name cannot be empty".into());
     }
     if looks_like_delta_id(name) {
         return Err(format!(
-            "ref name `{name}` cannot start with `d_` followed by 8+ hex digits (reserved for delta IDs)"
+            "ref name `{name}` is reserved for Delta IDs (8 to 64 hex digits, with or without a `d_` prefix); add a non-hex character"
+        ));
+    }
+    if name.starts_with('-') {
+        return Err(format!(
+            "invalid ref name `{name}`: a leading `-` would be read as a command-line option"
         ));
     }
     if name.starts_with('/') || name.ends_with('/') || name.ends_with('.') {
@@ -770,6 +799,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn validate_log_stream_rejects_undocumented_names() {
+        for stream in LOG_STREAMS {
+            assert_eq!(validate_log_stream(stream), Ok(stream));
+        }
+        for stream in ["", "out", "STDOUT", "stdout ", "combined.bak"] {
+            let err = validate_log_stream(stream).unwrap_err();
+            assert!(err.contains("stdout, stderr, combined"), "{err}");
+        }
+    }
+
+    #[test]
     fn persisted_log_path_stays_inside_the_logs_directory() {
         let repo = std::path::Path::new("/repo");
         let logs = repo.join(".vepo").join("logs");
@@ -801,9 +841,43 @@ mod tests {
         assert!(validate_ref_name("feat.lock").is_err());
         assert!(validate_ref_name("d_12345678").is_err());
         assert!(validate_ref_name("a..b").is_err());
+        assert!(validate_ref_name("-x").is_err());
 
         assert!(check_ref_df_collision("feat/sub", ["feat"].into_iter()).is_err());
         assert!(check_ref_df_collision("feat", ["feat/sub"].into_iter()).is_err());
         assert!(check_ref_df_collision("feat-2", ["feat"].into_iter()).is_ok());
+    }
+
+    #[test]
+    fn delta_id_syntax_is_bare_hex_and_reserved_from_ref_names() {
+        let full = "91fe5ecee654".repeat(6)[..64].to_string();
+        // What `vepo` prints: full 64-hex IDs and their 12-hex short form.
+        for id in [&full[..], &full[..12], &full[..8], "DEADBEEF", "d_12345678"] {
+            assert!(looks_like_delta_id(id), "{id}");
+            assert!(validate_ref_name(id).is_err(), "{id}");
+        }
+        // Too short, too long, or containing any non-hex character: ordinary names.
+        let too_long = format!("{full}0");
+        for name in [
+            "abc123",
+            "beef",
+            "deadbee",
+            "fix-auth",
+            "feat/oauth-2",
+            "bbn-plan-a",
+            "w2-store",
+            "deadbeef-fix",
+            "feat/deadbeef",
+            "deadbeefg",
+            "d_1234567",
+            "d_main",
+            "HEAD",
+            "main",
+            "recovered/fix-auth-20261231T000000Z",
+            too_long.as_str(),
+        ] {
+            assert!(!looks_like_delta_id(name), "{name}");
+            assert!(validate_ref_name(name).is_ok(), "{name}");
+        }
     }
 }
