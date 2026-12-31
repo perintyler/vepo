@@ -1578,10 +1578,13 @@ impl MacWarmSkeletonProjector {
                             ensure_slot_git_info_excludes(&slot_git, &common_git);
                         }
                     }
-                    let _ = crate::python_venv::ensure_slot_venvs_isolated_filtered(
-                        &self.repo_root,
+                    crate::python_venv::warn_if_not_isolated(
                         slot_dir,
-                        |name| self.has_tracked_under(Path::new(name)),
+                        crate::python_venv::ensure_slot_venvs_isolated_filtered(
+                            &self.repo_root,
+                            slot_dir,
+                            |name| self.has_tracked_under(Path::new(name)),
+                        ),
                     );
                     // An index written by an older vepo build may carry stat data that was
                     // never verified: re-verify it once (unverifiable entries are re-hashed by
@@ -1608,10 +1611,13 @@ impl MacWarmSkeletonProjector {
                             slot_dir.display()
                         ))
                     })?;
-                    let _ = crate::python_venv::ensure_slot_venvs_isolated_filtered(
-                        &self.repo_root,
+                    crate::python_venv::warn_if_not_isolated(
                         slot_dir,
-                        |name| self.has_tracked_under(Path::new(name)),
+                        crate::python_venv::ensure_slot_venvs_isolated_filtered(
+                            &self.repo_root,
+                            slot_dir,
+                            |name| self.has_tracked_under(Path::new(name)),
+                        ),
                     );
                     return Ok(SlotSetup {
                         is_cold_rebuild: false,
@@ -1714,11 +1720,14 @@ impl MacWarmSkeletonProjector {
                         if let Some((_, common_git)) = resolve_git_dirs(&self.repo_root) {
                             ensure_slot_git_info_excludes(&slot_git, &common_git);
                         }
-                        let _ = crate::python_venv::retarget_or_isolate_slot_venvs_filtered(
-                            &self.repo_root,
-                            &sibling,
+                        crate::python_venv::warn_if_not_isolated(
                             slot_dir,
-                            |name| self.has_tracked_under(Path::new(name)),
+                            crate::python_venv::retarget_or_isolate_slot_venvs_filtered(
+                                &self.repo_root,
+                                &sibling,
+                                slot_dir,
+                                |name| self.has_tracked_under(Path::new(name)),
+                            ),
                         );
                         // The sibling's index vouches only for sibling files whose stat data
                         // is unchanged since Git (or a verified sync) recorded it; anything a
@@ -2114,10 +2123,13 @@ impl MacWarmSkeletonProjector {
                 }
             }
 
-            let _ = crate::python_venv::isolate_slot_venvs_filtered(
-                &self.repo_root,
+            crate::python_venv::warn_if_not_isolated(
                 slot_dir,
-                |name| self.has_tracked_under(Path::new(name)),
+                crate::python_venv::isolate_slot_venvs_filtered(
+                    &self.repo_root,
+                    slot_dir,
+                    |name| self.has_tracked_under(Path::new(name)),
+                ),
             );
 
             // Create an isolated worktree-style `.git` file (`gitdir: <pool>/.git-slots/<slot>`)

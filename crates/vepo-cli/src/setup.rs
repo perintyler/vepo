@@ -656,6 +656,110 @@ fn remove_json_hook(json_path: &Path, event: &str, command: &str) -> Result<bool
 
 const CODEX_MCP_BEGIN: &str = "# BEGIN vepo-mcp";
 const CODEX_MCP_END: &str = "# END vepo-mcp";
+const CODEX_MCP_HEADER: &str = "[mcp_servers.vepo]";
+
+/// Whether this line of a Codex `config.toml` opens the `[mcp_servers.vepo]` table.
+fn is_codex_mcp_header(line: &str) -> bool {
+    line.trim()
+        .strip_prefix(CODEX_MCP_HEADER)
+        .is_some_and(|rest| rest.trim_start().is_empty() || rest.trim_start().starts_with('#'))
+}
+
+fn codex_mcp_table_present(config: &str) -> bool {
+    config.lines().any(is_codex_mcp_header)
+}
+
+/// Append `block` (lines without a final newline) to a Codex `config.toml`.
+///
+/// The existing bytes are kept exactly and the block is separated from them by one blank line.
+/// The result ends in a newline exactly when `existing` did (or was empty), so
+/// [`remove_codex_mcp_table`] can tell what was inserted and restore `existing` byte for byte.
+fn append_codex_mcp_table(existing: &str, block: &str) -> String {
+    let mut out = String::with_capacity(existing.len() + block.len() + 2);
+    out.push_str(existing);
+    if existing.is_empty() {
+        out.push_str(block);
+        out.push('\n');
+    } else if existing.ends_with('\n') {
+        out.push('\n');
+        out.push_str(block);
+        out.push('\n');
+    } else {
+        out.push_str("\n\n");
+        out.push_str(block);
+    }
+    out
+}
+
+/// Remove the `[mcp_servers.vepo]` table that `vepo setup codex --global` or
+/// `vepo setup codex-app` added to a Codex `config.toml`. Returns `None` when there is nothing
+/// to remove.
+///
+/// A block between the `# BEGIN vepo-mcp` and `# END vepo-mcp` marker lines is removed whole.
+/// With `unmarked`, a table without markers is removed too: its header, its keys and its
+/// `[mcp_servers.vepo.*]` sub-tables, up to the next table. Comments and blank lines directly
+/// above the next table stay, since they describe that table. Whole lines are removed, together
+/// with the blank line that separated the table from the text above it, so every other byte of
+/// the file is kept.
+fn remove_codex_mcp_table(existing: &str, unmarked: bool) -> Option<String> {
+    let mut lines: Vec<(usize, &str)> = Vec::new();
+    let mut offset = 0;
+    for line in existing.split_inclusive('\n') {
+        lines.push((offset, line));
+        offset += line.len();
+    }
+    let is_header = |i: usize| is_codex_mcp_header(lines[i].1);
+    // Last line of the table whose header is line `header`.
+    let table_end = |header: usize| {
+        let mut last = header;
+        for (k, (_, line)) in lines.iter().enumerate().skip(header + 1) {
+            let t = line.trim();
+            let own_subtable =
+                t.starts_with("[mcp_servers.vepo.") || t.starts_with("[[mcp_servers.vepo.");
+            if t.starts_with('[') && !own_subtable {
+                break;
+            }
+            if !t.is_empty() && !t.starts_with('#') {
+                last = k;
+            }
+        }
+        last
+    };
+
+    let begin = lines.iter().position(|(_, l)| l.trim() == CODEX_MCP_BEGIN);
+    let (first, last) = if let Some(begin) = begin {
+        let end = (begin + 1..lines.len()).find(|&k| lines[k].1.trim() == CODEX_MCP_END);
+        match end {
+            Some(end) => (begin, end),
+            // A begin marker whose end marker is gone: remove the marker, and the table when it
+            // still follows directly.
+            None if begin + 1 < lines.len() && is_header(begin + 1) => {
+                (begin, table_end(begin + 1))
+            }
+            None => (begin, begin),
+        }
+    } else if unmarked {
+        let header = (0..lines.len()).find(|&i| is_header(i))?;
+        (header, table_end(header))
+    } else {
+        return None;
+    };
+
+    let mut start = lines[first].0;
+    let end = lines[last].0 + lines[last].1.len();
+    let before = &existing[..start];
+    if existing[..end].ends_with('\n') {
+        // Also drop the blank line that separated the table from the text above.
+        if before.ends_with("\n\n") || before == "\n" {
+            start -= 1;
+        }
+    } else if before.ends_with("\n\n") {
+        // The table is the unterminated last line of the file: the file had no final newline
+        // before the table was appended.
+        start -= 2;
+    }
+    Some(format!("{}{}", &existing[..start], &existing[end..]))
+}
 
 fn merge_codex_mcp_server(config_path: &Path) -> Result<bool> {
     let existing = if config_path.is_file() {
@@ -663,62 +767,80 @@ fn merge_codex_mcp_server(config_path: &Path) -> Result<bool> {
     } else {
         String::new()
     };
-    if existing.contains("[mcp_servers.vepo]") {
+    if codex_mcp_table_present(&existing) {
         return Ok(false);
     }
     if let Some(parent) = config_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut out = existing;
-    if !out.is_empty() && !out.ends_with('\n') {
-        out.push('\n');
-    }
-    if !out.is_empty() {
-        out.push('\n');
-    }
-    out.push_str(CODEX_MCP_BEGIN);
-    out.push('\n');
-    out.push_str("[mcp_servers.vepo]\n");
-    out.push_str("command = \"vepo\"\n");
-    out.push_str("args = [\"mcp\"]\n");
-    out.push_str(CODEX_MCP_END);
-    out.push('\n');
-    fs::write(config_path, out)?;
+    let block = format!(
+        "{CODEX_MCP_BEGIN}\n{CODEX_MCP_HEADER}\ncommand = \"vepo\"\nargs = [\"mcp\"]\n{CODEX_MCP_END}"
+    );
+    fs::write(config_path, append_codex_mcp_table(&existing, &block))?;
     Ok(true)
 }
 
-fn remove_codex_mcp_server(config_path: &Path) -> Result<bool> {
+/// Remove the vepo MCP table from a Codex `config.toml`; see [`remove_codex_mcp_table`].
+fn remove_codex_mcp_server(config_path: &Path, unmarked: bool) -> Result<bool> {
     if !config_path.is_file() {
         return Ok(false);
     }
     let existing = fs::read_to_string(config_path)?;
-    let Some(start) = existing.find(CODEX_MCP_BEGIN) else {
+    let Some(updated) = remove_codex_mcp_table(&existing, unmarked) else {
         return Ok(false);
     };
-    let after = &existing[start..];
-    let end_rel = after
-        .find(CODEX_MCP_END)
-        .map(|i| i + CODEX_MCP_END.len())
-        .unwrap_or(after.len());
-    let mut end = start + end_rel;
-    if existing.as_bytes().get(end) == Some(&b'\n') {
-        end += 1;
-    }
-    let prefix = existing[..start].trim_end_matches('\n');
-    let suffix = existing[end..].trim_start_matches('\n');
-    let mut out = String::new();
-    if !prefix.is_empty() {
-        out.push_str(prefix);
-        out.push('\n');
-    }
-    if !suffix.is_empty() {
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(suffix);
-    }
-    fs::write(config_path, out)?;
+    fs::write(config_path, updated)?;
     Ok(true)
+}
+
+/// The matcher `vepo setup codex` wrote for its `PostToolUse` hook before `Bash` was added.
+const CODEX_STALE_HOOK_MATCHER: &str = "apply_patch|shell";
+const CODEX_HOOK_MATCHER: &str = "apply_patch|shell|Bash";
+
+/// Replace the matcher of a hook entry that an older `vepo setup` wrote.
+///
+/// Only an entry that is exactly what setup wrote is changed: the `stale` matcher and a single
+/// command hook running `command`, with no other keys. An entry the user edited (another
+/// matcher, more hooks, extra keys such as a timeout) is left alone.
+fn upgrade_json_hook_matcher(
+    json_path: &Path,
+    event: &str,
+    command: &str,
+    stale: &str,
+    current: &str,
+) -> Result<bool> {
+    if !json_path.is_file() {
+        return Ok(false);
+    }
+    let raw = fs::read_to_string(json_path)
+        .with_context(|| format!("failed to read {}", json_path.display()))?;
+    if raw.trim().is_empty() {
+        return Ok(false);
+    }
+    let mut root: Value = serde_json::from_str(&raw)
+        .with_context(|| format!("invalid JSON in {}", json_path.display()))?;
+    let written_by_setup = json!({
+        "matcher": stale,
+        "hooks": [{ "type": "command", "command": command }],
+    });
+    let mut upgraded = false;
+    if let Some(entries) = root
+        .get_mut("hooks")
+        .and_then(|h| h.get_mut(event))
+        .and_then(|e| e.as_array_mut())
+    {
+        for entry in entries.iter_mut().filter(|e| **e == written_by_setup) {
+            entry["matcher"] = json!(current);
+            upgraded = true;
+        }
+    }
+    if upgraded {
+        fs::write(
+            json_path,
+            format!("{}\n", serde_json::to_string_pretty(&root)?),
+        )?;
+    }
+    Ok(upgraded)
 }
 
 pub fn setup_codex(
@@ -750,7 +872,7 @@ pub fn setup_codex(
             println!("Removed vepo hooks from {}", hooks_path.display());
         }
         if let Some(ref cfg_path) = codex_config_path {
-            if remove_codex_mcp_server(cfg_path)? {
+            if remove_codex_mcp_server(cfg_path, false)? {
                 println!("Removed [mcp_servers.vepo] from {}", cfg_path.display());
             }
         }
@@ -769,10 +891,17 @@ pub fn setup_codex(
         return Ok(());
     }
 
+    let upgraded = upgrade_json_hook_matcher(
+        &hooks_path,
+        "PostToolUse",
+        "vepo slot sync --from-hook",
+        CODEX_STALE_HOOK_MATCHER,
+        CODEX_HOOK_MATCHER,
+    )?;
     let a1 = merge_json_hook(
         &hooks_path,
         "PostToolUse",
-        Some("apply_patch|shell|Bash"),
+        Some(CODEX_HOOK_MATCHER),
         "vepo slot sync --from-hook",
     )?;
     let a2 = merge_json_hook(
@@ -786,6 +915,8 @@ pub fn setup_codex(
         hooks_path.display(),
         if a1 || a2 {
             "installed"
+        } else if upgraded {
+            "updated: the PostToolUse hook now also matches Bash"
         } else {
             "already configured"
         }
@@ -1039,18 +1170,7 @@ pub fn setup_codex_app(repo_root: &Path, global: bool, uninstall: bool) -> Resul
         .join("environment.toml");
 
     if uninstall {
-        if cfg_path.is_file() {
-            let raw = fs::read_to_string(&cfg_path)?;
-            if let Some(idx) = raw.find("[mcp_servers.vepo]") {
-                let rest = &raw[idx + "[mcp_servers.vepo]".len()..];
-                let end = rest
-                    .find("\n[")
-                    .map(|off| idx + "[mcp_servers.vepo]".len() + off + 1)
-                    .unwrap_or(raw.len());
-                let updated = format!("{}{}", raw[..idx].trim_end(), &raw[end..]);
-                fs::write(&cfg_path, updated)?;
-            }
-        }
+        remove_codex_mcp_server(&cfg_path, true)?;
         if !global && env_path.is_file() {
             let raw = fs::read_to_string(&env_path)?;
             if raw.contains("# vepo-codex-env") {
@@ -1066,15 +1186,9 @@ pub fn setup_codex_app(repo_root: &Path, global: bool, uninstall: bool) -> Resul
         fs::create_dir_all(parent)?;
     }
     let existing_cfg = fs::read_to_string(&cfg_path).unwrap_or_default();
-    if !existing_cfg.contains("[mcp_servers.vepo]") {
-        let mut updated = existing_cfg;
-        if !updated.is_empty() && !updated.ends_with('\n') {
-            updated.push('\n');
-        }
-        updated.push_str(&format!(
-            "\n[mcp_servers.vepo]\ncommand = {vepo_bin:?}\nargs = [\"mcp\"]\n"
-        ));
-        fs::write(&cfg_path, updated)?;
+    if !codex_mcp_table_present(&existing_cfg) {
+        let block = format!("{CODEX_MCP_HEADER}\ncommand = {vepo_bin:?}\nargs = [\"mcp\"]");
+        fs::write(&cfg_path, append_codex_mcp_table(&existing_cfg, &block))?;
         println!("Codex MCP: {} (installed)", cfg_path.display());
     } else {
         println!("Codex MCP: {} (already configured)", cfg_path.display());

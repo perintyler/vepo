@@ -270,7 +270,10 @@ impl Outcome {
             E::NotInitialized(_) | E::NotInitializedLinkedWorktree { .. } => Self::NotInitialized,
             E::ConcurrentUpdate { .. } | E::RefExists(_) => Self::ConcurrentUpdate,
             E::BaseMismatch { .. } => Self::BaseMismatch,
-            E::InvalidPath(_) => Self::InvalidInput,
+            E::InvalidPath(_)
+            | E::AmbiguousPrefix { .. }
+            | E::ImmutableTarget { .. }
+            | E::Refused(_) => Self::InvalidInput,
             E::Io(_) => Self::Io,
             E::Sql(_) | E::Cas(_) | E::Json(_) => Self::Store,
         }

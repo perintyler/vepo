@@ -263,6 +263,8 @@ pub fn cmd_mount(
         .try_lock()
         .context("mount already starting, active or closing")?;
     ensure_mount_available(&pid_file)?;
+    // Refuse an occupied `--path` before a Slot is prepared for it.
+    inspect_link_path(&link_path)?;
     let checkout = projector.mount(&view, &opts)?;
     let _services = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
     let stop_file = mounts_dir.join(format!("{safe_name}.stop"));
@@ -270,7 +272,11 @@ pub fn cmd_mount(
     let _ = fs::remove_file(mounts_dir.join(format!("{safe_name}.recovery")));
     let _ = fs::remove_file(&stop_file);
     let _ = fs::remove_file(&switch_file);
-    let _ = fs::remove_file(&link_path);
+    if inspect_link_path(&link_path)? == LinkPath::StaleMountLink {
+        fs::remove_file(&link_path).with_context(|| {
+            format!("failed to remove stale mount link {}", link_path.display())
+        })?;
+    }
     if let Some(parent) = link_path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -642,6 +648,71 @@ pub fn cmd_mount(
     result
 }
 
+/// What is at the path where `vepo mount` is about to create its link.
+#[derive(Debug, PartialEq, Eq)]
+enum LinkPath {
+    /// Nothing is there.
+    Free,
+    /// A link left by an earlier mount, which the new one replaces.
+    StaleMountLink,
+}
+
+/// Decides whether `vepo mount` may put its link at `link_path`, which with `--path` is anywhere
+/// the user named. The only thing a mount ever has to clear there is the link of an earlier
+/// mount that did not remove it: a symlink to a Slot, or one whose Slot is gone. Any other file,
+/// directory or symlink is the user's, and replacing it is refused.
+fn inspect_link_path(link_path: &Path) -> Result<LinkPath> {
+    let meta = match fs::symlink_metadata(link_path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(LinkPath::Free),
+        Err(e) => return Err(e).with_context(|| format!("cannot inspect {}", link_path.display())),
+    };
+    let file_type = meta.file_type();
+    let target = if file_type.is_symlink() {
+        let target = fs::read_link(link_path)?;
+        match link_path.parent() {
+            Some(parent) => parent.join(target),
+            None => target,
+        }
+    } else if cfg!(not(unix)) && file_type.is_file() {
+        // Without symlinks the link is a file holding the Slot path.
+        match fs::read_to_string(link_path) {
+            Ok(text) if !text.contains('\n') && Path::new(&text).is_absolute() => {
+                PathBuf::from(text)
+            }
+            _ => bail!(
+                "refusing to replace {}: it is an existing file, not a link left by `vepo mount`. Remove it or choose another --path",
+                link_path.display()
+            ),
+        }
+    } else {
+        let kind = if file_type.is_dir() {
+            "directory"
+        } else {
+            "file"
+        };
+        bail!(
+            "refusing to replace {}: it is an existing {kind}, not a link left by `vepo mount`. Remove it or choose another --path",
+            link_path.display()
+        );
+    };
+    let slot_gone = matches!(
+        fs::symlink_metadata(&target),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound
+    );
+    let is_slot = vepo_core::SLOT_MARKER_FILES
+        .iter()
+        .any(|marker| target.join(marker).symlink_metadata().is_ok());
+    if slot_gone || is_slot {
+        return Ok(LinkPath::StaleMountLink);
+    }
+    bail!(
+        "refusing to replace {}: it points to {}, which is not a Vepo Slot. Remove it or choose another --path",
+        link_path.display(),
+        target.display()
+    )
+}
+
 fn ensure_mount_available(pid_file: &Path) -> Result<()> {
     if pid_file.try_exists()? {
         bail!(
@@ -672,6 +743,7 @@ pub fn cmd_mount_daemon(
     let pid_file = mounts_dir.join(format!("{safe_name}.pid"));
     let log_file = mounts_dir.join(format!("{safe_name}.log"));
     ensure_mount_available(&pid_file)?;
+    inspect_link_path(&link_path)?;
 
     let exe = std::env::current_exe()?;
     let mut cmd = std::process::Command::new(exe);
@@ -838,4 +910,101 @@ fn mount_refuses_fskit_before_opening_a_store_or_starting_a_daemon() {
         assert!(err.to_string().contains("Use --backend auto"), "{err}");
     }
     assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn mount_link_path_replaces_only_links_left_by_a_mount() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let slot = root.join("slot-3");
+    let other = root.join("not-a-slot");
+    fs::create_dir_all(&slot).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    fs::write(slot.join(".vepo-slot-meta"), "{}").unwrap();
+    fs::write(other.join("notes.txt"), "mine").unwrap();
+
+    assert_eq!(
+        inspect_link_path(&root.join("absent")).unwrap(),
+        LinkPath::Free
+    );
+
+    // Links an earlier mount left: to a Slot (absolute or relative), or to a Slot since removed.
+    symlink(&slot, root.join("to-slot")).unwrap();
+    symlink("slot-3", root.join("to-slot-relative")).unwrap();
+    symlink(root.join("slot-9-removed"), root.join("dangling")).unwrap();
+    for stale in ["to-slot", "to-slot-relative", "dangling"] {
+        assert_eq!(
+            inspect_link_path(&root.join(stale)).unwrap(),
+            LinkPath::StaleMountLink,
+            "{stale}"
+        );
+    }
+
+    // Anything else belongs to the user.
+    fs::write(root.join("file.txt"), "mine").unwrap();
+    fs::create_dir(root.join("empty-dir")).unwrap();
+    symlink(&other, root.join("to-dir")).unwrap();
+    symlink(other.join("notes.txt"), root.join("to-file")).unwrap();
+    for (kept, why) in [
+        ("file.txt", "existing file"),
+        ("empty-dir", "existing directory"),
+        ("not-a-slot", "existing directory"),
+        ("to-dir", "not a Vepo Slot"),
+        ("to-file", "not a Vepo Slot"),
+    ] {
+        let err = inspect_link_path(&root.join(kept)).unwrap_err().to_string();
+        assert!(err.contains("refusing to replace"), "{kept}: {err}");
+        assert!(err.contains(why), "{kept}: {err}");
+    }
+}
+
+/// `vepo mount --path <file>` used to delete the file. It must fail before touching it, and
+/// before preparing a Slot or starting a daemon.
+#[cfg(unix)]
+#[test]
+fn mount_refuses_a_path_holding_a_user_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    fs::write(repo.join("a.txt"), "a\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "init"]);
+    let store = VepoStore::init(&repo).unwrap();
+    store
+        .create_delta(
+            Some("work"),
+            vec![],
+            vepo_core::BaseRef {
+                repo_root: repo.display().to_string(),
+                // No such commit: were the path check ever skipped, preparing the Slot fails
+                // and this test fails, instead of mounting for real and never returning.
+                git_oid: "0".repeat(40),
+            },
+            vec![],
+            Provenance::new("t", "work"),
+        )
+        .unwrap();
+    drop(store);
+
+    let precious = dir.path().join("precious.txt");
+    fs::write(&precious, "do not delete").unwrap();
+    for mount in [cmd_mount, cmd_mount_daemon] {
+        let err = mount(&repo, "work", Some(precious.clone()), 150, "auto").unwrap_err();
+        assert!(err.to_string().contains("refusing to replace"), "{err}");
+        assert_eq!(fs::read_to_string(&precious).unwrap(), "do not delete");
+    }
+    assert!(!repo.join(".vepo/mounts/work.pid").exists());
 }

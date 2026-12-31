@@ -14,6 +14,8 @@ vepo doctor
 
 When launching `codex` in an opted-in repository, look for the `[vepo] workspace ready` banner. Inside any leased slot, `rg` and `vepo mcp` auto-discover the active slot via `.vepo-slot-meta` without extra environment setup. Pass `-C <dir>` or set `VEPO_NO_SHIM=1` to bypass the shim for a single invocation.
 
+To undo the setup, run `vepo setup codex --global --uninstall`. It removes vepo's hooks, the shim, and the `[mcp_servers.vepo]` block it added to `~/.codex/config.toml` between the `# BEGIN vepo-mcp` and `# END vepo-mcp` lines; the rest of that file is left byte for byte as it was, and a `[mcp_servers.vepo]` table without those markers is not touched. `vepo setup codex-app --uninstall` removes the table with or without the markers, including its `[mcp_servers.vepo.*]` sub-tables, and likewise changes nothing else in the file.
+
 ## Verify a Vepo upgrade
 
 Record the full source revision, executable SHA-256, and `vepo --version` output for the candidate. Stage the candidate at a separate path and keep a copy of the previous executable before replacing the default. Leave experimental builds at explicit paths so an experiment can record and select its own executable.
@@ -24,7 +26,7 @@ Start a fresh terminal Codex session from a disposable opted-in repository. Omit
 
 If `codex exec` reports that interactive approval is unavailable, use an invocation-specific approval for the read used by the fixture. Add `-c 'mcp_servers.vepo.tools.vepo_read.approval_mode="approve"'` to that smoke command. This keeps the approval scoped to one read-only tool.
 
-Codex 0.177.1 matches shell and unified command execution as `Bash`. `vepo setup codex` writes the `PostToolUse` matcher `apply_patch|shell|Bash`. Earlier builds wrote `apply_patch|shell`, and running setup again leaves an existing hook entry unchanged. If the older matcher is in your hooks file, add `Bash` as in the example below and review the updated hook in Codex. A `SessionEnd` checkpoint can succeed even when the per-tool matcher misses shell calls. Compare trace timestamps around the MCP read to verify both checkpoints.
+Codex 0.177.1 matches shell and unified command execution as `Bash`. `vepo setup codex` writes the `PostToolUse` matcher `apply_patch|shell|Bash`. Earlier builds wrote `apply_patch|shell`. Running `vepo setup codex` again (with or without `--global`) rewrites that entry to the current matcher and prints `updated: the PostToolUse hook now also matches Bash`, provided the entry is exactly the one vepo wrote: the matcher `apply_patch|shell` and the single `vepo slot sync --from-hook` command hook. An entry with another matcher, another hook next to vepo's or an extra setting on the hook is left unchanged; add `Bash` to it by hand as in the example below. Review the updated hook in Codex either way. A `SessionEnd` checkpoint can succeed even when the per-tool matcher misses shell calls. Compare trace timestamps around the MCP read to verify both checkpoints.
 
 Record what the check actually ran. This repository's `vepo check` can run formatting only when no Rust crate changed. On macOS, a check running inside Seatbelt may also fail to launch a second Seatbelt sandbox. If you need to verify those cases, run the same revision's targeted tests from a shell outside the outer sandbox on a suitable host, with the tests' own isolation enabled. Keep both results in the release evidence.
 

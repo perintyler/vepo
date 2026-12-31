@@ -42,6 +42,8 @@ pub enum DirectError {
     Store(#[from] StoreError),
     #[error("invalid regex: {0}")]
     Regex(#[from] regex::Error),
+    #[error("invalid glob `{glob}`: {reason}")]
+    InvalidGlob { glob: String, reason: String },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -777,16 +779,44 @@ fn index_dir_for_repo(repo_root: &Path) -> PathBuf {
     let repo_hash = format!("{h:016x}");
     let base = std::env::var_os("VEPO_INDEX_DIR")
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| {
-                PathBuf::from(home)
-                    .join(".cache")
-                    .join("vepo")
-                    .join("indexes")
-            })
-        })
+        .or_else(default_index_base)
         .unwrap_or_else(|| std::env::temp_dir().join("vepo-indexes"));
     base.join(repo_hash)
+}
+
+/// Where indexes go when `VEPO_INDEX_DIR` is not set: the user's cache.
+#[cfg(not(test))]
+fn default_index_base() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|home| {
+        PathBuf::from(home)
+            .join(".cache")
+            .join("vepo")
+            .join("indexes")
+    })
+}
+
+/// This crate's unit tests index throwaway repositories. Their index files go to a temporary
+/// directory that is removed when the test process exits, never to the user's cache.
+#[cfg(test)]
+fn default_index_base() -> Option<PathBuf> {
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    extern "C" fn remove_dir() {
+        if let Some(dir) = DIR.get() {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+    Some(
+        DIR.get_or_init(|| {
+            let dir = tempfile::Builder::new()
+                .prefix("vepo-direct-unit-indexes-")
+                .tempdir()
+                .expect("temporary index directory")
+                .keep();
+            unsafe { libc::atexit(remove_dir) };
+            dir
+        })
+        .clone(),
+    )
 }
 
 fn trigram_index_path(repo_root: &Path, base_oid: &str) -> PathBuf {
@@ -3072,10 +3102,16 @@ fn format_matched_line(
     )
 }
 
-fn compile_globset(globs: &[String]) -> Option<(Option<GlobSet>, Option<GlobSet>)> {
+/// Compile ripgrep-style include and `!exclude` globs. A glob that cannot be compiled is an
+/// error naming it: ignoring it would silently widen the search to every path.
+fn compile_globset(globs: &[String]) -> Result<(Option<GlobSet>, Option<GlobSet>), DirectError> {
     if globs.is_empty() {
-        return Some((None, None));
+        return Ok((None, None));
     }
+    let invalid = |glob: &str, e: globset::Error| DirectError::InvalidGlob {
+        glob: glob.to_string(),
+        reason: e.kind().to_string(),
+    };
     let mut inc = GlobSetBuilder::new();
     let mut exc = GlobSetBuilder::new();
     let mut has_inc = false;
@@ -3098,7 +3134,7 @@ fn compile_globset(globs: &[String]) -> Option<(Option<GlobSet>, Option<GlobSet>
         let compiled = GlobBuilder::new(&eff)
             .literal_separator(false)
             .build()
-            .ok()?;
+            .map_err(|e| invalid(raw, e))?;
         if neg {
             exc.add(compiled);
             has_exc = true;
@@ -3107,9 +3143,10 @@ fn compile_globset(globs: &[String]) -> Option<(Option<GlobSet>, Option<GlobSet>
             has_inc = true;
         }
     }
-    let inc_set = if has_inc { inc.build().ok() } else { None };
-    let exc_set = if has_exc { exc.build().ok() } else { None };
-    Some((inc_set, exc_set))
+    let build = |set: GlobSetBuilder| set.build().map_err(|e| invalid(&globs.join(", "), e));
+    let inc_set = has_inc.then(|| build(inc)).transpose()?;
+    let exc_set = has_exc.then(|| build(exc)).transpose()?;
+    Ok((inc_set, exc_set))
 }
 
 fn path_matches_globset(path: &str, inc: Option<&GlobSet>, exc: Option<&GlobSet>) -> bool {
@@ -3639,9 +3676,9 @@ pub(crate) fn external_merge_preserves_both_sides(
 }
 
 /// Check whether a repo-relative path matches ripgrep-style include/exclude glob patterns.
-pub fn path_matches_globs(path: &str, globs: &[String]) -> bool {
-    let (inc, exc) = compile_globset(globs).unwrap_or((None, None));
-    path_matches_globset(path, inc.as_ref(), exc.as_ref())
+pub fn path_matches_globs(path: &str, globs: &[String]) -> Result<bool, DirectError> {
+    let (inc, exc) = compile_globset(globs)?;
+    Ok(path_matches_globset(path, inc.as_ref(), exc.as_ref()))
 }
 
 /// Pre-compiled byte matcher + path/glob filter for scanning live dirty files with exact
@@ -3667,7 +3704,7 @@ impl CompiledGrep {
         };
         let eff_fixed = opts.fixed_strings && !opts.word_regexp;
         let matcher = FastByteMatcher::build(&eff_pattern, opts.ignore_case, eff_fixed)?;
-        let (inc_glob, exc_glob) = compile_globset(&opts.globs).unwrap_or((None, None));
+        let (inc_glob, exc_glob) = compile_globset(&opts.globs)?;
         let norm_filters = opts
             .path_filters
             .iter()
@@ -3802,7 +3839,7 @@ impl<'a> VirtualView<'a> {
             .filter(|p| !p.is_empty());
         let query_lower = query.map(|q| q.to_ascii_lowercase());
         let globs_vec: Vec<String> = glob.map(|g| vec![g.to_string()]).unwrap_or_default();
-        let (inc_glob, exc_glob) = compile_globset(&globs_vec).unwrap_or((None, None));
+        let (inc_glob, exc_glob) = compile_globset(&globs_vec)?;
 
         let mut total_matched = 0usize;
         let mut files = Vec::new();
@@ -5918,6 +5955,84 @@ export function handleSubmit(payload: SubmitPayload): string {
     }
 
     #[test]
+    fn an_invalid_glob_is_an_error_naming_it_in_grep_and_find() {
+        let dir = TempDir::new().unwrap();
+        init_git_repo(dir.path());
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/a.rs"), "let needle = 1;\n").unwrap();
+        fs::write(dir.path().join("src/b.ts"), "let needle = 2;\n").unwrap();
+        git_cmd(dir.path(), &["add", "."]);
+        git_cmd(dir.path(), &["commit", "-m", "seed"]);
+        let head = git_cmd(dir.path(), &["rev-parse", "HEAD"]);
+        let store = VepoStore::init(dir.path()).unwrap();
+        let d = store
+            .create_delta(
+                Some("agent"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.path().display().to_string(),
+                    git_oid: head,
+                },
+                vec![],
+                Provenance::new("agent", "init"),
+            )
+            .unwrap();
+        let view = VirtualView::for_delta(dir.path(), &d, store.cas());
+        let grep = |globs: &[&str]| {
+            let opts = GrepOptions {
+                globs: globs.iter().map(|g| g.to_string()).collect(),
+                ..GrepOptions::default()
+            };
+            view.grep_with_options("needle", &opts)
+                .map(|hits| hits.into_iter().map(|h| h.path).collect::<Vec<_>>())
+        };
+        let is_invalid = |err: DirectError, glob: &str| {
+            let shown = err.to_string();
+            assert!(
+                matches!(&err, DirectError::InvalidGlob { glob: g, .. } if g == glob),
+                "{err:?}"
+            );
+            assert!(
+                shown.starts_with(&format!("invalid glob `{glob}`: ")),
+                "{shown}"
+            );
+        };
+
+        assert_eq!(grep(&["*.rs"]).unwrap(), ["src/a.rs"]);
+        assert_eq!(grep(&["*.rs", "!src/a.*"]).unwrap(), Vec::<String>::new());
+        // One invalid glob used to switch off the valid `*.rs` next to it and return both files.
+        is_invalid(grep(&["*.rs", "*.{ts"]).unwrap_err(), "*.{ts");
+        is_invalid(grep(&["src/[ab.rs"]).unwrap_err(), "src/[ab.rs");
+        is_invalid(grep(&["*.rs", "!*.{ts"]).unwrap_err(), "!*.{ts");
+
+        let found = view.find_files(Some("*.rs"), None, None, 0).unwrap();
+        assert_eq!(found.files.len(), 1);
+        is_invalid(
+            view.find_files(Some("*.{rs"), None, None, 0).unwrap_err(),
+            "*.{rs",
+        );
+
+        assert!(path_matches_globs("src/a.rs", &["*.rs".to_string()]).unwrap());
+        assert!(!path_matches_globs("src/b.ts", &["*.rs".to_string()]).unwrap());
+        is_invalid(
+            path_matches_globs("src/b.ts", &["*.rs".to_string(), "[".to_string()]).unwrap_err(),
+            "[",
+        );
+        is_invalid(
+            CompiledGrep::new(
+                "needle",
+                &GrepOptions {
+                    globs: vec!["[".to_string()],
+                    ..GrepOptions::default()
+                },
+            )
+            .err()
+            .unwrap(),
+            "[",
+        );
+    }
+
+    #[test]
     fn grep_with_options_parallel_fallback_parity_and_sorted_output() {
         let dir = TempDir::new().unwrap();
         init_git_repo(dir.path());
@@ -6320,30 +6435,76 @@ export function handleSubmit(payload: SubmitPayload): string {
         }
         semis.extend_from_slice(b"end;\n");
 
-        let cases: [(&str, &[u8], usize); 5] = [
-            (r#"[^"]*ERROR"#, &log, LINES + 1),
-            (r"\s*x", &blanks, LINES + 1),
-            (r"\W*x", &blanks, LINES + 1),
-            (r"[^;]*;", &semis, LINES + 1),
-            (r#"[^"]*NOWHERE"#, &log, 0),
+        let (log, blanks, semis) = (
+            std::sync::Arc::new(log),
+            std::sync::Arc::new(blanks),
+            std::sync::Arc::new(semis),
+        );
+        let cases = [
+            (r#"[^"]*ERROR"#, log.clone(), LINES + 1),
+            (r"\s*x", blanks.clone(), LINES + 1),
+            (r"\W*x", blanks.clone(), LINES + 1),
+            (r"[^;]*;", semis.clone(), LINES + 1),
+            (r#"[^"]*NOWHERE"#, log.clone(), 0),
         ];
-        let start = std::time::Instant::now();
-        for (pattern, bytes, line) in cases {
+        fn scan(pattern: &str, bytes: &[u8]) -> Vec<usize> {
             let compiled = CompiledGrep::new(pattern, &GrepOptions::default()).unwrap();
-            let got: Vec<usize> = compiled
+            compiled
                 .scan_bytes("f", bytes, &GrepOptions::default())
                 .map(|h| h.lines.iter().map(|l| l.line_number).collect())
-                .unwrap_or_default();
-            let want = if line == 0 { vec![] } else { vec![line] };
+                .unwrap_or_default()
+        }
+
+        // The budget is relative to this machine as it is right now, not a fixed wall-clock
+        // number: one pass over the same inputs with a pattern that was never affected. Linear
+        // scans cost a small multiple of that pass. The quadratic behaviour cost about `LINES`
+        // (60,000) times as much, so 200 passes separates the two under any load, and the 20 s
+        // floor keeps a fast machine from being held to a budget of a few milliseconds.
+        let calibrate = std::time::Instant::now();
+        for bytes in [&log, &blanks, &semis] {
+            assert_eq!(scan("NOWHERE", bytes), Vec::<usize>::new());
+        }
+        let budget = (calibrate.elapsed() * 200).max(std::time::Duration::from_secs(20));
+
+        // Scan on another thread so that a regression fails at the budget, instead of after the
+        // minutes or hours a quadratic scan takes. (That thread then runs on until the test
+        // process exits; a scan cannot be cancelled.)
+        let (tx, rx) = std::sync::mpsc::channel();
+        let count = cases.len();
+        std::thread::spawn(move || {
+            for (pattern, bytes, line) in cases {
+                let want = if line == 0 { vec![] } else { vec![line] };
+                if tx.send((pattern, scan(pattern, &bytes), want)).is_err() {
+                    return;
+                }
+            }
+        });
+        let start = std::time::Instant::now();
+        for _ in 0..count {
+            let (pattern, got, want) = rx
+                .recv_timeout(budget.saturating_sub(start.elapsed()))
+                .unwrap_or_else(|e| panic!("line-oriented scan: {e:?} (budget {budget:?})"));
             assert_eq!(got, want, "{pattern:?}");
         }
-        // Linear scans of ~5 MB take well under a second even in a debug build; the old
-        // quadratic behaviour needed minutes. The bound is generous for loaded CI machines.
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(20),
-            "line-oriented scan took {:?}",
-            start.elapsed()
+    }
+
+    /// Unit tests must not write index files into the user's `~/.cache/vepo/indexes`.
+    #[test]
+    fn unit_test_indexes_stay_out_of_the_user_cache() {
+        let dir = TempDir::new().unwrap();
+        let index_dir = index_dir_for_repo(dir.path());
+        if std::env::var_os("VEPO_INDEX_DIR").is_some() {
+            return; // an explicit override is the caller's choice
+        }
+        assert_eq!(
+            index_dir.parent(),
+            default_index_base().as_deref(),
+            "{index_dir:?}"
         );
+        if let Some(home) = std::env::var_os("HOME") {
+            let user_cache = PathBuf::from(home).join(".cache").join("vepo");
+            assert!(!index_dir.starts_with(&user_cache), "{index_dir:?}");
+        }
     }
 
     #[test]

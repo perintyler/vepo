@@ -2313,6 +2313,7 @@ dependencies = [
  "gix",
  "globset",
  "ignore",
+ "libc",
  "memchr",
  "memmap2",
  "rayon",
@@ -2366,6 +2367,7 @@ name = "vepo-mcp"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "rusqlite",
  "serde",
  "serde_json",
  "similar",

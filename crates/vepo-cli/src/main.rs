@@ -812,7 +812,7 @@ enum Cmd {
         #[arg(required = true)]
         deltas: Vec<String>,
         /// Verification mode: standard | counterfactual
-        #[arg(long, default_value = "standard")]
+        #[arg(long, default_value = "standard", value_parser = VERIFY_MODES)]
         mode: String,
         /// Named verification policy from `vepo.toml` (`[verify.<name>]`)
         #[arg(long)]
@@ -884,7 +884,7 @@ enum Cmd {
         offset: usize,
         #[arg(long, default_value_t = 65536)]
         limit: usize,
-        #[arg(long, default_value = "combined")]
+        #[arg(long, default_value = "combined", value_parser = vepo_core::interface::LOG_STREAMS)]
         stream: String,
         #[arg(long)]
         json: bool,
@@ -996,7 +996,7 @@ enum Cmd {
         /// Request automatic queue publication (currently unavailable, exits 6)
         #[arg(long)]
         land: bool,
-        /// Delete landed Delta refs after landing
+        /// Delete landed Delta refs after landing (only with `--land`, which is unavailable)
         #[arg(long)]
         delete: bool,
         /// Automatically rebase any queued Delta whose base is strictly behind pinned HEAD before
@@ -1006,8 +1006,9 @@ enum Cmd {
         /// Automatically drop conflicts when all composed conflicts are on regenerable lockfiles
         #[arg(long)]
         regen_lockfiles: bool,
-        #[arg(short, long, default_value = "Land verified queue from vepo")]
-        message: String,
+        /// Commit message for the landed queue (only with `--land`, which is unavailable)
+        #[arg(short, long)]
+        message: Option<String>,
         /// Output structured JSON report
         #[arg(long)]
         json: bool,
@@ -1414,6 +1415,48 @@ impl std::fmt::Display for CliExit {
 
 impl std::error::Error for CliExit {}
 
+/// The modes `vepo verify` can run, for `--mode` and for `mode` in a `[verify.<name>]` policy.
+const VERIFY_MODES: [&str; 2] = ["standard", "counterfactual"];
+
+/// Print `Error: <message>` and exit `2`, the exit code for invalid arguments.
+fn usage_error(message: impl std::fmt::Display) -> anyhow::Error {
+    eprintln!("Error: {message}");
+    CliExit::new(2, vepo_core::events::Outcome::InvalidInput).into()
+}
+
+/// The verification policy `name` from `vepo.toml`, or the `POLICY_REQUIRED` error that
+/// `verify --policy` and `compare --policy` share.
+fn named_policy<'a>(cfg: &'a VepoConfig, name: &str) -> Result<&'a vepo_core::VerificationPolicy> {
+    cfg.verify
+        .get(name)
+        .ok_or_else(|| anyhow::anyhow!("POLICY_REQUIRED: unknown policy `{name}` in vepo.toml"))
+}
+
+/// Exit code for a finished child: its own code, or `128 + signal` when a signal killed it.
+fn child_exit_code(status: std::process::ExitStatus) -> i32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status
+            .code()
+            .or_else(|| status.signal().map(|s| 128 + s))
+            .unwrap_or(1)
+    }
+    #[cfg(not(unix))]
+    {
+        status.code().unwrap_or(1)
+    }
+}
+
+/// The one notice `vepo grep` prints when `--max` cut the output short. `total` is the number
+/// of matches found, when the search counted them.
+fn grep_truncation_notice(max: usize, total: Option<usize>) -> String {
+    let of_total = total.map(|t| format!(" of {t}")).unwrap_or_default();
+    format!(
+        "[vepo grep] truncated at {max} matches{of_total} — pass a path filter or --max <N> for more"
+    )
+}
+
 // A successful child and a synthetic tree_<delta prefix> identify neither the
 // actual checkout nor mutations during the check. Until we can attest both,
 // no legacy verdict or queue result can authorize publication.
@@ -1595,7 +1638,7 @@ fn main() -> Result<()> {
             Some(&op_id),
         );
     }
-    let res = run_cli(cli, repo_root.clone(), &op_id);
+    let res = run_cli(cli, repo_root.clone(), &op_id).map_err(target_usage_exit);
     let duration_us = t0.elapsed().as_micros() as u64;
     match res {
         Ok(()) => {
@@ -1742,6 +1785,9 @@ fn stream_syntax(root: &Path) -> Result<()> {
 
 fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
     let is_try_cmd = matches!(&cli.cmd, Cmd::Try { .. });
+    if runs_or_verifies(&cli.cmd) {
+        VepoConfig::validate_repo_file(&repo_root)?;
+    }
     match cli.cmd {
         Cmd::Init { detect } => {
             VepoStore::init(&repo_root)?;
@@ -3243,6 +3289,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         }
         Cmd::Unrecord { target, path, key } => {
             let store = VepoStore::open(&repo_root)?;
+            store.require_ref(&target, "unrecord from")?;
             let d = store.unrecord_op(&target, &path, &key, Some(&target))?;
             println!(
                 "Unrecorded `{path}::{key}` -> `{target}` is now {} ({} ops)",
@@ -3415,9 +3462,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     );
                 }
                 if max > 0 && total > max {
-                    eprintln!(
-                        "[vepo grep --def] truncated at {max} of {total} matches — pass a path filter or --max <N> for more"
-                    );
+                    eprintln!("{}", grep_truncation_notice(max, Some(total)));
                 }
                 if count == 0 {
                     return Err(CliExit::new(1, vepo_core::events::Outcome::Ok).into());
@@ -3445,9 +3490,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     spawn_background_index_build(&repo_root, &d.base.git_oid);
                 }
                 if count >= max && max > 0 {
-                    eprintln!(
-                        "[vepo grep] truncated at {max} matches — pass a path filter or --max <N> for more"
-                    );
+                    eprintln!("{}", grep_truncation_notice(max, None));
                 }
                 if count == 0 {
                     return Err(CliExit::new(1, vepo_core::events::Outcome::Ok).into());
@@ -3457,7 +3500,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         Cmd::Symbols { target, path } => {
             let (read_cas, d) = resolve_read_target(&repo_root, &target)?;
             let view = VirtualView::for_delta(&repo_root, &d, read_cas.cas());
-            let file_bytes = view.read_file(&path)?.map(|(b, _)| b).unwrap_or_default();
+            let Some((file_bytes, _)) = view.read_file(&path)? else {
+                bail!("file `{path}` not found on `{target}`");
+            };
             let byte_to_line = |off: usize| -> usize {
                 let capped = off.min(file_bytes.len());
                 file_bytes[..capped].iter().filter(|&&b| b == b'\n').count() + 1
@@ -4941,23 +4986,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let view = VirtualView::for_delta(&repo_root, &d, store.cas());
             let touched = view.touched_paths();
             if !force {
-                let st_out = std::process::Command::new("git")
-                    .arg("-C")
-                    .arg(&repo_root)
-                    .args(["status", "--porcelain"])
-                    .output()?;
-                let touched_set: std::collections::HashSet<&str> =
-                    touched.iter().map(String::as_str).collect();
-                for line in String::from_utf8_lossy(&st_out.stdout).lines() {
-                    if line.len() < 4 {
-                        continue;
-                    }
-                    let entry_path = line[3..].trim();
-                    if touched_set.contains(entry_path) {
-                        bail!(
-                            "working-tree file `{entry_path}` has local changes that collide with delta `{target}`; pass --force to overwrite"
-                        );
-                    }
+                if let Some(local) = apply_collision(&repo_root, &touched)? {
+                    bail!(
+                        "working-tree file `{local}` has local changes that collide with delta `{target}`; pass --force to overwrite"
+                    );
                 }
             }
             let mut applied = 0usize;
@@ -5139,7 +5171,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     break 128 + sig;
                 }
                 if let Some(status) = child.try_wait()? {
-                    break status.code().unwrap_or(0);
+                    break child_exit_code(status);
                 }
                 let wake = std::time::Instant::now() + poll_dur;
                 while std::time::Instant::now() < wake && serve_proc::pending_signal().is_none() {
@@ -5322,7 +5354,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let out = std::process::Command::new("git")
                 .arg("-C")
                 .arg(&repo_root)
-                .args(["rev-parse", "--verify", &onto])
+                // Peel an annotated tag to its commit: a Delta's base is always a commit.
+                .args(["rev-parse", "--verify", "--end-of-options"])
+                .arg(format!("{onto}^{{commit}}"))
                 .output()?;
             if !out.status.success() {
                 bail!(
@@ -5390,10 +5424,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let (effective_cmd, effective_mode, policy_digest) = if let Some(ref pname) = policy {
-                let pol = cfg
-                    .verify
-                    .get(pname)
-                    .ok_or_else(|| anyhow::anyhow!("POLICY_REQUIRED: unknown policy `{pname}` in vepo.toml"))?;
+                let pol = named_policy(&cfg, pname)?;
                 let cmd = if !command.is_empty() {
                     command.clone()
                 } else {
@@ -5424,6 +5455,14 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             } else {
                 bail!("POLICY_REQUIRED: specify `--policy <name>` or `-- <cmd...>`");
             };
+            // `--mode` is checked by clap; this catches a policy whose `mode` is not one.
+            if !VERIFY_MODES.contains(&effective_mode.as_str()) {
+                bail!(
+                    "invalid verification mode `{effective_mode}` in policy `{}` (vepo.toml): expected one of {}",
+                    policy.as_deref().unwrap_or("default"),
+                    VERIFY_MODES.join(", ")
+                );
+            }
 
             let refs: Vec<&str> = deltas.iter().map(String::as_str).collect();
             let (pinned_ids,composed,pins) = vepo_direct::compose_retained(&repo_root,&store,&refs,"vepo-verify")?;
@@ -5571,13 +5610,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         } => {
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
-            let effective_cmd = if !command.is_empty() {
+            let effective_cmd = if let Some(ref pname) = policy {
+                let pol = named_policy(&cfg, pname)?;
+                if !command.is_empty() {
+                    command
+                } else if pol.command.is_empty() {
+                    bail!("POLICY_REQUIRED: policy `{pname}` has no command");
+                } else {
+                    pol.command.clone()
+                }
+            } else if !command.is_empty() {
                 command
-            } else if let Some(ref pname) = policy {
-                cfg.verify
-                    .get(pname)
-                    .map(|p| p.command.clone())
-                    .unwrap_or_default()
             } else {
                 cfg.verify
                     .get("default")
@@ -5631,6 +5674,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         println!("{}", serde_json::to_string_pretty(&list)?);
                     } else if list.is_empty() {
                         println!("No recorded assumptions.");
+                        // Recording is planned (INTERFACE_SPEC §4.3): an empty list is not
+                        // evidence that nothing was assumed.
+                        eprintln!(
+                            "note: this version of vepo does not record assumptions, so the list \
+                             can only hold ones recorded by an older version"
+                        );
                     } else {
                         for a in list {
                             println!(
@@ -6005,10 +6054,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             deltas,
             verify,
             land,
-            delete: _,
+            delete,
             auto_rebase,
             regen_lockfiles,
-            message: _,
+            message,
             json,
             strict,
             command,
@@ -6016,6 +6065,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             // Refuse before running commands, auto-rebasing or deleting any refs.
             if land {
                 return refuse_verified_land();
+            }
+            // These two only ever configured `--land`. Without it they would be ignored.
+            for (given, flag) in [(delete, "--delete"), (message.is_some(), "--message")] {
+                if given {
+                    return Err(usage_error(format_args!(
+                        "`{flag}` only applies to `vepo queue --land`, which is unavailable \
+                         (VERIFIED_LAND_UNAVAILABLE); without `--land` the queue lands and deletes \
+                         nothing. Remove `{flag}`."
+                    )));
+                }
             }
             #[derive(Clone, Debug)]
             struct VerifyOutcome {
@@ -6938,6 +6997,27 @@ fn resolve_effective_base(
     Ok(current_head(repo_root)?)
 }
 
+/// Commands that execute a command or produce a verification result, and so must not fall back
+/// to the default configuration when `vepo.toml` cannot be read: that would silently drop
+/// `check_cmd`, `setup_cmd`, `[env]`, services and `[verify.<name>]` policies. Every other
+/// command keeps the warning printed by `VepoConfig::load`.
+fn runs_or_verifies(cmd: &Cmd) -> bool {
+    matches!(
+        cmd,
+        Cmd::Run { .. }
+            | Cmd::Check { .. }
+            | Cmd::Verify { .. }
+            | Cmd::Compare { .. }
+            | Cmd::Queue { .. }
+            | Cmd::Experiment(..)
+            | Cmd::Review(..)
+            | Cmd::Compute(..)
+            | Cmd::Live { .. }
+            | Cmd::Serve { .. }
+            | Cmd::Try { .. }
+    )
+}
+
 /// True for commands listed in `slot_guidance::HOST_SIDE_COMMANDS`.
 fn is_host_side_cmd(cmd: &Cmd) -> bool {
     matches!(
@@ -7065,28 +7145,28 @@ fn discover_repo_root(start: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Validate a Delta ref name against Git ref-name rules up front [#9].
+/// Validate a Delta ref name up front [#9]. The rules live in `vepo_core::validate_ref_name`.
 fn validate_delta_name(name: &str) -> Result<()> {
-    if name.is_empty()
-        || name.starts_with('-')
-        || name.starts_with('/')
-        || name.ends_with('/')
-        || name.ends_with('.')
-        || name.ends_with(".lock")
-        || name.contains("..")
-        || name.contains("@{")
-        || name.contains("//")
-        || name.chars().any(|c| {
-            c.is_whitespace()
-                || c.is_control()
-                || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
-        })
-    {
-        bail!(
-            "invalid delta name `{name}`: must be a valid Git ref name (no spaces, `..`, `~^:?*[\\`, leading `-`, or `.lock`)"
-        );
+    vepo_core::validate_ref_name(name).map_err(|why| anyhow::anyhow!("invalid delta name: {why}"))
+}
+
+/// Exit `2` (spec §3.2) for any command whose target is a Delta ID given where a ref is needed
+/// (`IMMUTABLE_TARGET`) or a Delta ID prefix shared by several Deltas (`AMBIGUOUS_TARGET`).
+/// Applied once in `main`, so every command agrees on the exit code. Read commands report the
+/// ambiguity as a message from `vepo_git::read_target`, hence the check on the text as well.
+fn target_usage_exit(e: anyhow::Error) -> anyhow::Error {
+    use vepo_core::StoreError as E;
+    let refused = matches!(
+        e.downcast_ref::<E>(),
+        Some(E::ImmutableTarget { .. } | E::AmbiguousPrefix { .. })
+    ) || e
+        .chain()
+        .any(|cause| cause.to_string().starts_with("AMBIGUOUS_TARGET:"));
+    if !refused {
+        return e;
     }
-    Ok(())
+    eprintln!("Error: {e:?}");
+    CliExit::new(2, vepo_core::events::Outcome::InvalidInput).into()
 }
 
 /// Render a compact, human-readable preview of a conflicted op instead of truncated JSON [#5].
@@ -7655,7 +7735,9 @@ fn list_pinned_mounts(repo_root: &Path) -> Vec<serde_json::Value> {
         let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if name.ends_with(".pid") || name.ends_with(".stop") {
+        // A mount is a symlink to its checkout. Regular files beside it are a mount's state
+        // (`<name>.pid`, `.owner`, `.log`, `.stop`, `.switch`, `.recovery`).
+        if entry.file_type().map_or(true, |t| t.is_file()) {
             continue;
         }
         names.push((name.to_string(), p));
@@ -7974,6 +8056,85 @@ fn truncate_tail(s: &str, max_chars: usize) -> String {
     } else {
         trimmed.chars().skip(total - max_chars).collect()
     }
+}
+
+/// The first working-tree path with local changes that `vepo apply` would overwrite, if any.
+///
+/// A path collides when it is one of the Delta's `touched` paths, when it is a directory that
+/// Git reports as a whole (untracked or ignored) and a touched path already exists inside it, or
+/// when one is a parent directory of the other. Modified, staged, renamed (both names),
+/// untracked and ignored files all count as local changes.
+fn apply_collision(repo_root: &Path, touched: &[String]) -> Result<Option<String>> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args([
+            "status",
+            "--porcelain",
+            "-z",
+            "--untracked-files=all",
+            "--ignored=matching",
+        ])
+        .output()
+        .context("failed to run `git status`")?;
+    if !out.status.success() {
+        bail!(
+            "cannot check the working tree for local changes: git status failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let entries = lease::parse_status_porcelain_z(&out.stdout);
+    Ok(first_apply_collision(&entries, touched, |rel| {
+        repo_root.join(rel).symlink_metadata().is_ok()
+    }))
+}
+
+fn first_apply_collision(
+    entries: &[lease::StatusEntry],
+    touched: &[String],
+    exists: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let touched_set: std::collections::HashSet<&str> = touched.iter().map(String::as_str).collect();
+    // Every parent directory of a touched path, to catch a local file where the Delta needs a
+    // directory.
+    let mut touched_parents: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for path in touched {
+        let mut rest = path.as_str();
+        while let Some(i) = rest.rfind('/') {
+            rest = &rest[..i];
+            touched_parents.insert(rest);
+        }
+    }
+    for entry in entries {
+        for local in std::iter::once(&entry.path).chain(entry.orig_path.as_ref()) {
+            if let Some(dir) = local.strip_suffix('/') {
+                // Git reported a whole untracked or ignored directory.
+                if touched_set.contains(dir) {
+                    return Some(local.clone());
+                }
+                if let Some(hit) = touched
+                    .iter()
+                    .find(|t| t.starts_with(local.as_str()) && exists(t))
+                {
+                    return Some(hit.clone());
+                }
+                continue;
+            }
+            if touched_set.contains(local.as_str()) || touched_parents.contains(local.as_str()) {
+                return Some(local.clone());
+            }
+            // A local file below a path the Delta turns into a file.
+            let mut rest = local.as_str();
+            while let Some(i) = rest.rfind('/') {
+                rest = &rest[..i];
+                if touched_set.contains(rest) {
+                    return Some(local.clone());
+                }
+            }
+        }
+    }
+    None
 }
 
 mod assumptions;

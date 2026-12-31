@@ -395,7 +395,27 @@ fn cow_copy_file(src: &Path, dst: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Reports a failed Slot venv isolation on stderr, for Slot setup paths that carry on without
+/// an isolated venv (a Slot is still usable for everything but Python). Without this the failure
+/// is invisible and Python run in the Slot can import the host checkout's sources.
+pub fn warn_if_not_isolated(slot_dir: &Path, res: io::Result<()>) {
+    if let Err(e) = res {
+        eprintln!("{}", not_isolated_warning(slot_dir, &e));
+    }
+}
+
+fn not_isolated_warning(slot_dir: &Path, err: &io::Error) -> String {
+    format!(
+        "[vepo] warning: could not isolate the Python virtual environment of Slot {}: {err}. \
+         Python run in this Slot may import the host checkout's sources. Recreate the virtual \
+         environment inside the Slot before trusting Python results.",
+        slot_dir.display()
+    )
+}
+
 /// Rewrite embedded `old_roots` references inside `venv_dir` to `new_root`.
+///
+/// Returns an error naming each file that could not be rewritten.
 pub fn rewrite_venv_paths(venv_dir: &Path, old_roots: &[&Path], new_root: &Path) -> io::Result<()> {
     let pairs: Vec<(&Path, &Path)> = old_roots.iter().map(|old| (*old, new_root)).collect();
     let replacements = build_replacements(&pairs);
@@ -405,14 +425,56 @@ pub fn rewrite_venv_paths(venv_dir: &Path, old_roots: &[&Path], new_root: &Path)
     rewrite_venv_paths_with_replacements(venv_dir, &replacements)
 }
 
+/// Paths under a venv that could not be rewritten, with the reason for each.
+#[derive(Default)]
+struct RewriteFailures(Vec<String>);
+
+impl RewriteFailures {
+    /// Records a failed step on `path` and carries on, so that one bad file does not leave the
+    /// rest of the venv pointing at the old root as well.
+    fn check<T>(&mut self, path: &Path, res: io::Result<T>) -> Option<T> {
+        match res {
+            Ok(v) => Some(v),
+            Err(e) => {
+                self.0.push(format!("{}: {e}", path.display()));
+                None
+            }
+        }
+    }
+
+    fn into_result(self, venv_dir: &Path) -> io::Result<()> {
+        const SHOWN: usize = 5;
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        let more = match self.0.len().saturating_sub(SHOWN) {
+            0 => String::new(),
+            n => format!("; and {n} more"),
+        };
+        let shown = self.0[..self.0.len().min(SHOWN)].join("; ");
+        Err(io::Error::other(format!(
+            "could not rewrite {} path(s) in virtual environment {} (it may still import \
+                 sources from the checkout it was copied from): {shown}{more}",
+            self.0.len(),
+            venv_dir.display()
+        )))
+    }
+}
+
+/// Rewrites every path-bearing file of `venv_dir`. A file that cannot be read or replaced is an
+/// error: an editable install or `pyvenv.cfg` left as it was keeps resolving to the old root, so
+/// code run in the Slot would silently import the host checkout's sources. Every file is still
+/// attempted, and the error names the ones that failed.
 fn rewrite_venv_paths_with_replacements(
     venv_dir: &Path,
     replacements: &[(String, String)],
 ) -> io::Result<()> {
+    let mut failed = RewriteFailures::default();
+
     // 1. `pyvenv.cfg`
     let pyvenv_cfg = venv_dir.join("pyvenv.cfg");
     if is_real_file(&pyvenv_cfg) {
-        let _ = rewrite_text_file(&pyvenv_cfg, replacements);
+        failed.check(&pyvenv_cfg, rewrite_text_file(&pyvenv_cfg, replacements));
     }
 
     // 2. `bin/` (and `Scripts/` if present): console script shebangs, `activate*` scripts,
@@ -422,20 +484,23 @@ fn rewrite_venv_paths_with_replacements(
         if !is_real_dir(&bin_dir) {
             continue;
         }
-        let Ok(rd) = fs::read_dir(&bin_dir) else {
+        let Some(rd) = failed.check(&bin_dir, fs::read_dir(&bin_dir)) else {
             continue;
         };
-        for entry in rd.flatten() {
-            let Ok(ft) = entry.file_type() else {
+        for entry in rd {
+            let Some(entry) = failed.check(&bin_dir, entry) else {
                 continue;
             };
             let path = entry.path();
+            let Some(ft) = failed.check(&path, entry.file_type()) else {
+                continue;
+            };
             if ft.is_symlink() {
-                let _ = rewrite_internal_symlink(&path, replacements);
+                failed.check(&path, rewrite_internal_symlink(&path, replacements));
             } else if ft.is_file() {
-                if let Ok(meta) = entry.metadata() {
+                if let Some(meta) = failed.check(&path, entry.metadata()) {
                     if meta.len() <= MAX_BIN_SCRIPT_BYTES {
-                        let _ = rewrite_text_file(&path, replacements);
+                        failed.check(&path, rewrite_text_file(&path, replacements));
                     }
                 }
             }
@@ -448,11 +513,14 @@ fn rewrite_venv_paths_with_replacements(
         if !is_real_dir(&lib_dir) {
             continue;
         }
-        let Ok(rd) = fs::read_dir(&lib_dir) else {
+        let Some(rd) = failed.check(&lib_dir, fs::read_dir(&lib_dir)) else {
             continue;
         };
-        for py_entry in rd.flatten() {
-            let Ok(ft) = py_entry.file_type() else {
+        for py_entry in rd {
+            let Some(py_entry) = failed.check(&lib_dir, py_entry) else {
+                continue;
+            };
+            let Some(ft) = failed.check(&py_entry.path(), py_entry.file_type()) else {
                 continue;
             };
             if !ft.is_dir() {
@@ -465,41 +533,51 @@ fn rewrite_venv_paths_with_replacements(
             }
             let site_packages = py_entry.path().join("site-packages");
             if is_real_dir(&site_packages) {
-                rewrite_site_packages(&site_packages, replacements);
+                rewrite_site_packages(&site_packages, replacements, &mut failed);
             }
         }
     }
 
-    Ok(())
+    failed.into_result(venv_dir)
 }
 
-fn rewrite_site_packages(site_packages: &Path, replacements: &[(String, String)]) {
-    let Ok(rd) = fs::read_dir(site_packages) else {
+fn rewrite_site_packages(
+    site_packages: &Path,
+    replacements: &[(String, String)],
+    failed: &mut RewriteFailures,
+) {
+    let Some(rd) = failed.check(site_packages, fs::read_dir(site_packages)) else {
         return;
     };
-    for entry in rd.flatten() {
-        let Ok(ft) = entry.file_type() else {
+    for entry in rd {
+        let Some(entry) = failed.check(site_packages, entry) else {
             continue;
         };
         let path = entry.path();
+        let Some(ft) = failed.check(&path, entry.file_type()) else {
+            continue;
+        };
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
 
         if ft.is_symlink() {
-            let _ = rewrite_internal_symlink(&path, replacements);
+            failed.check(&path, rewrite_internal_symlink(&path, replacements));
         } else if ft.is_file() {
             let is_editable_file = name_str.ends_with(".pth")
                 || name_str.ends_with(".egg-link")
                 || (name_str.starts_with("__editable__") && name_str.ends_with(".py"));
             if is_editable_file {
-                let _ = rewrite_text_file(&path, replacements);
+                failed.check(&path, rewrite_text_file(&path, replacements));
             }
         } else if ft.is_dir()
             && (name_str.ends_with(".dist-info") || name_str.ends_with(".egg-info"))
         {
             let direct_url = path.join("direct_url.json");
             if is_real_file(&direct_url) {
-                let _ = rewrite_direct_url_json(&direct_url, replacements);
+                failed.check(
+                    &direct_url,
+                    rewrite_direct_url_json(&direct_url, replacements),
+                );
             }
         }
     }
@@ -858,6 +936,59 @@ mod tests {
         let expected_url = format!("file://{}", percent_encode_path(&slot.to_string_lossy()));
         assert_eq!(updated["url"].as_str(), Some(expected_url.as_str()));
         assert_eq!(updated["dir_info"]["editable"], serde_json::json!(true));
+    }
+
+    /// An editable install's `.pth` that cannot be rewritten still names the old root, so the
+    /// venv keeps importing sources from there. That must be reported, not swallowed.
+    #[cfg(unix)]
+    #[test]
+    fn rewrite_venv_paths_reports_files_it_could_not_rewrite() {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("skipping: root can read files of any mode");
+            return;
+        }
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let (repo, slot) = (root.join("repo"), root.join("slot"));
+        let venv = slot.join(".venv");
+        let site = venv.join("lib/python3.12/site-packages");
+        fs::create_dir_all(&site).unwrap();
+        fs::create_dir_all(&repo).unwrap();
+        let old_line = format!("{}/src\n", repo.display());
+        fs::write(site.join("a_good.pth"), &old_line).unwrap();
+        fs::write(site.join("b_unreadable.pth"), &old_line).unwrap();
+        fs::write(site.join("c_good.pth"), &old_line).unwrap();
+        fs::set_permissions(
+            site.join("b_unreadable.pth"),
+            fs::Permissions::from_mode(0o000),
+        )
+        .unwrap();
+
+        let err = rewrite_venv_paths(&venv, &[&repo], &slot).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("b_unreadable.pth"), "{msg}");
+        assert!(msg.contains("1 path(s)"), "{msg}");
+        // Files around the failing one are still rewritten.
+        let new_line = format!("{}/src\n", slot.display());
+        for good in ["a_good.pth", "c_good.pth"] {
+            assert_eq!(fs::read_to_string(site.join(good)).unwrap(), new_line);
+        }
+        let warning = not_isolated_warning(&slot, &err);
+        assert!(warning.contains("b_unreadable.pth"), "{warning}");
+        assert!(warning.contains("host checkout's sources"), "{warning}");
+
+        // With the file readable again the same call succeeds and leaves no old root behind.
+        fs::set_permissions(
+            site.join("b_unreadable.pth"),
+            fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
+        rewrite_venv_paths(&venv, &[&repo], &slot).unwrap();
+        assert_eq!(
+            fs::read_to_string(site.join("b_unreadable.pth")).unwrap(),
+            new_line
+        );
     }
 
     #[test]

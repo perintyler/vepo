@@ -22,6 +22,9 @@ path = "../vepo-git"
 [dependencies.vepo-project]
 path = "../vepo-project"
 
+[dev-dependencies.rusqlite]
+workspace = true
+
 [package]
 name = "vepo-mcp"
 

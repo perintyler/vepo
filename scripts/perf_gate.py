@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+from queue_land import queue_then_land  # noqa: E402
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -524,12 +525,14 @@ def run_benchmarks(
         run([vepo, "edit", "qc", "ok.txt", "--stdin"], qrepo, env, stdin_data="ok\n")
         # Warm slot first so queue measures steady-state throughput
         run([vepo, "run", "--no-capture", "qa", "--", "/usr/bin/true"], qrepo, env)
-        rc, _, err, q_ms = run(
-            [vepo, "queue", "--land", "qa", "qb", "qc", "--", "python3", "test_calc.py"],
-            qrepo, env,
-        )
-        assert rc == 0, err
-        metrics["queue_bisect_3d_ms"] = q_ms
+        # `vepo queue --land` is unavailable (exit 6), so this times the supported sequence:
+        # queue check, compose the accepted Deltas, `vepo land`. See queue_land.py.
+        ql = queue_then_land(vepo, ["qa", "qb", "qc"], ["python3", "test_calc.py"], qrepo, env)
+        assert ql.rc == 0, f"{ql.stage}: {ql.stderr}"
+        assert ql.accepted == ["qa", "qc"] and ql.landed_oid, ql.summary()
+        assert (qrepo / "ok.txt").is_file() and "def bad" not in (qrepo / "calc.py").read_text(), ql.summary()
+        metrics["queue_bisect_3d_ms"] = ql.total_ms
+        metrics["queue_bisect_3d_check_ms"] = ql.queue_ms
 
         # -----------------------------------------------------------------
         # 3. Disk footprint: 100 deltas, 500 edits (via persistent MCP for speed)
@@ -664,7 +667,7 @@ def run_benchmarks(
         metrics["status_30d_ms"] = statistics.median(st_times)
 
         # -----------------------------------------------------------------
-        # 6. P1: Speculative `vepo queue --land` (4 deltas, 1 bad)
+        # 6. P1: Speculative `vepo queue` + `vepo land` (4 deltas, 1 bad)
         # -----------------------------------------------------------------
         q4repo = root / "repo-queue-4d"
         q4repo.mkdir()
@@ -696,13 +699,12 @@ def run_benchmarks(
         run([vepo, "new", "q3"], q4repo, env)
         run([vepo, "edit", "q3", "ok2.txt", "--stdin"], q4repo, env, stdin_data="ok2\n")
         run([vepo, "run", "--no-capture", "q0", "--", "/usr/bin/true"], q4repo, env)
-        rc, _, err, q4_ms = run(
-            [vepo, "queue", "--land", "q0", "q1", "q2", "q3", "--", "python3", "test_calc.py"],
-            q4repo,
-            env,
-        )
-        assert rc == 0, err
-        metrics["queue_4d_1bad_ms"] = q4_ms
+        ql4 = queue_then_land(vepo, ["q0", "q1", "q2", "q3"], ["python3", "test_calc.py"], q4repo, env)
+        assert ql4.rc == 0, f"{ql4.stage}: {ql4.stderr}"
+        assert ql4.accepted == ["q0", "q2", "q3"] and ql4.landed_oid, ql4.summary()
+        assert (q4repo / "ok2.txt").is_file() and "def bad" not in (q4repo / "calc.py").read_text(), ql4.summary()
+        metrics["queue_4d_1bad_ms"] = ql4.total_ms
+        metrics["queue_4d_1bad_check_ms"] = ql4.queue_ms
 
         # -----------------------------------------------------------------
         # 7. P1: Standalone `vepo merge-driver` on 3-way TypeScript file

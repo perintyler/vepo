@@ -11,7 +11,7 @@ Scenarios:
   1. slot_harness         - `vepo slot` create/sync/remove hooks, parallel slots, zero host churn
   2. rollforward_scale    - 3k-file repo: cold slot vs warm hit vs incremental roll-forward vs `git worktree`
   3. semantic_merge       - Multi-language AST compose (TS/Py/Rust/JSON/TOML/imports/LCA/rename) vs `git merge`
-  4. speculative_queue    - `vepo queue --land` bisection + `vepo export --append` multi-round PR workflow
+  4. speculative_queue    - `vepo queue` bisection, `vepo compose` + `vepo land` of the accepted Deltas + `vepo export --append` multi-round PR workflow
   5. direct_mode_mcp      - Zero-checkout read/grep/symbols/batch-edit + `vepo mcp` digest-CAS loop
   6. isolation_security   - `--readonly`, `--net-isolate`, dirty host isolation, linked worktree HEAD guard
   7. live_preview         - `vepo serve` live dev-server preview with hot-synced agent edits
@@ -53,6 +53,7 @@ from pathlib import Path
 from typing import Any
 
 import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+from queue_land import queue_then_land  # noqa: E402
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -450,20 +451,22 @@ def scenario_speculative_queue(vepo: str) -> list[CheckResult]:
         run([vepo, "new", "good-c"], repo)
         run([vepo, "edit", "good-c", "notes.txt", "--stdin"], repo, stdin_data="ok\n")
 
-        rc_q, out_q, err_q, ms_q = run(
-            [vepo, "queue", "--land", "good-a", "bad-b", "good-c", "--", "python3", "test_calc.py"],
-            repo,
-        )
+        # `vepo queue --land` is unavailable (exit 6): queue-check, then compose and land the accepted set.
+        ql = queue_then_land(vepo, ["good-a", "bad-b", "good-c"], ["python3", "test_calc.py"], repo)
+        out_q, err_q, ms_q = ql.stdout, f"[{ql.stage} rc={ql.rc}] {ql.stderr}", ql.total_ms
         ok_q = (
-            rc_q == 0
-            and "good-a" in out_q and "good-c" in out_q
+            ql.rc == 0
+            and ql.accepted == ["good-a", "good-c"]
+            and ql.report.get("solo_failed") == ["bad-b"]
+            and bool(ql.landed_oid)
             and (repo / "notes.txt").exists()
             and "def mul" in (repo / "calc.py").read_text()
             and "def bad" not in (repo / "calc.py").read_text()
         )
         results.append(CheckResult("speculative_queue", "queue_bisect_and_land", ok_q, ms_q,
                                    f"accepted good-a+good-c, rejected bad-b in {fmt_ms(ms_q)}" if ok_q else f"{out_q} {err_q}",
-                                   {"queue_bisect_ms": round(ms_q, 1)}))
+                                   {"queue_bisect_ms": round(ms_q, 1), "queue_check_ms": round(ql.queue_ms, 1),
+                                    "publication_verified": ql.publication_verified}))
 
         # Multi-round `vepo export --append` (3 fast-forward review commits, zero host churn)
         run([vepo, "new", "pr-feat"], repo)

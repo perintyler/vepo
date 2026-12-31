@@ -20,4 +20,5 @@ vepo-core = { path = "../vepo-core" }
 vepo-lift = { path = "../vepo-lift" }
 
 [dev-dependencies]
+libc.workspace = true
 tempfile.workspace = true
