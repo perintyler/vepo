@@ -124,6 +124,25 @@ fn script_run_by_cli_tests_selects_vepo_cli() {
     assert!(out.contains("scripts/vepo-wt -> vepo-cli"), "{out}");
 }
 
+#[test]
+fn interface_spec_selects_vepo_cli_and_other_docs_stay_formatting_only() {
+    let (code, out) = dry_run(&["docs/INTERFACE_SPEC.md"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("docs/INTERFACE_SPEC.md -> vepo-cli"), "{out}");
+    let steps = would_run(&out);
+    assert_eq!(steps.len(), 3, "{out}");
+    assert_eq!(
+        steps[1],
+        "cargo clippy -p vepo-cli --all-targets -- -D warnings"
+    );
+    assert_eq!(steps[2], "cargo test -p vepo-cli");
+
+    let (code, out) = dry_run(&["docs/CODEX.md"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(would_run(&out), vec![FMT], "{out}");
+    assert!(out.contains("formatting check only"), "{out}");
+}
+
 #[cfg(unix)]
 #[test]
 fn test_children_use_a_private_metrics_directory() {

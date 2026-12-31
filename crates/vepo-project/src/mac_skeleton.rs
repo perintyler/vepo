@@ -4258,10 +4258,7 @@ pub(crate) fn current_git_head_oid(repo_root: &Path) -> Option<String> {
     None
 }
 
-/// Write `slot/.git/HEAD` and maintain a slot-owned `.git/refs/` directory so that symbolic
-/// branch names (`## main`, `## feature/foo`) work in `git status --short --branch` while
-/// `git rev-parse HEAD` stays strictly frozen at `base_oid` even if the host repo commits to
-/// the same branch while this slot is warm.
+/// Best-effort recursive copy of one ref file or directory.
 fn copy_git_ref_entry(src: &Path, dst: &Path) {
     let Ok(meta) = fs::symlink_metadata(src) else {
         return;
@@ -4280,6 +4277,10 @@ fn copy_git_ref_entry(src: &Path, dst: &Path) {
     }
 }
 
+/// Write `slot/.git/HEAD` and maintain a slot-owned `.git/refs/` directory so that symbolic
+/// branch names (`## main`, `## feature/foo`) work in `git status --short --branch` while
+/// `git rev-parse HEAD` stays strictly frozen at `base_oid` even if the host repo commits to
+/// the same branch while this slot is warm.
 pub(crate) fn freeze_slot_git_head(
     slot_git: &Path,
     common_git: &Path,
@@ -4350,10 +4351,7 @@ pub(crate) fn freeze_slot_git_head(
     }
 }
 
-/// Create a real slot-owned `.git/info` directory (never mutating the host repo's `.git/info/exclude`),
-/// seeding `info/exclude` from `common_git/info/exclude` if present, symlinking any sibling `info/*`
-/// entries (such as `info/attributes`), and excluding vepo slot markers & `.worktrees/` so `git status`
-/// inside a slot stays spotless.
+/// Quote a path as a Git config value.
 fn format_git_config_path(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -4424,6 +4422,10 @@ fn init_isolated_slot_git(slot_dir: &Path, common_git: &Path) -> std::io::Result
     Ok(canon_slot_git)
 }
 
+/// Create a real slot-owned `.git/info` directory (never mutating the host repo's `.git/info/exclude`),
+/// seeding `info/exclude` from `common_git/info/exclude` if present, copying any sibling `info/*`
+/// entries (such as `info/attributes`), and excluding vepo slot markers & `.worktrees/` so `git status`
+/// inside a slot stays spotless.
 pub(crate) fn ensure_slot_git_info_excludes(slot_git: &Path, common_git: &Path) {
     if !slot_git.is_dir() {
         return;
@@ -7626,11 +7628,13 @@ mod tests {
     /// Manual benchmark: `VEPO_BENCH_REPO=<committed repo with installed node_modules>
     /// cargo test -p vepo-project --release writable_reuse_bench -- --ignored --nocapture`.
     #[test]
-    #[ignore]
+    #[ignore = "manual benchmark: needs VEPO_BENCH_REPO"]
     fn writable_reuse_bench() {
         let Some(repo) = std::env::var_os("VEPO_BENCH_REPO").map(PathBuf::from) else {
             return;
         };
+        // Never delete a store the repository already had.
+        let had_store = repo.join(".vepo").exists();
         let tmp = tempfile::tempdir().unwrap();
         let base = git_ok(&repo, &["rev-parse", "HEAD"]).trim().to_string();
         let store = vepo_core::VepoStore::init(&repo).unwrap();
@@ -7673,6 +7677,8 @@ mod tests {
             }
             proj.unmount(checkout).unwrap();
         }
-        let _ = fs::remove_dir_all(repo.join(".vepo"));
+        if !had_store {
+            let _ = fs::remove_dir_all(repo.join(".vepo"));
+        }
     }
 }

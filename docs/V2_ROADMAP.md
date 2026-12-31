@@ -1,5 +1,12 @@
 # vepo v2 Roadmap & Targets
 
+> **Status (note added 2026-12-31): historical.** This is the roadmap as written before `v0.1.0` (12 December 2026). Batches A–C record what was completed then and are not maintained; the table at the end lists targets, not measurements. Two statements no longer describe the binary:
+>
+> - **Queue landing.** `vepo queue --land` is unavailable: it exits 6 (`VERIFIED_LAND_UNAVAILABLE`) and publishes nothing, because a queue check cannot establish which source tree it exercised. `vepo queue` still composes, tests and reports which combinations pass; landing is a separate `vepo land`.
+> - **`vepo land` behind `HEAD`.** `vepo land` refuses a Delta whose base is behind `HEAD` and asks for `vepo rebase <name> --onto HEAD`; it does not rebase automatically.
+>
+> For what each command does today see `vepo <command> --help` and the status columns of [INTERFACE_SPEC.md](INTERFACE_SPEC.md); for measurements see [BENCHMARKS.md](BENCHMARKS.md).
+
 This document captures vepo's strategic priorities, large-monorepo performance targets, and "just works" workflow-integration roadmap.
 
 ## Core Moat & Strategic Focus

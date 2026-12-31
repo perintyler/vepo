@@ -140,10 +140,6 @@ impl MerkleNode {
             .flat_map(|dir| dir.files.keys().chain(dir.dirs.keys()))
     }
 
-    pub fn digest_hex(&self) -> String {
-        blake3::Hash::from(self.digest).to_hex().to_string()
-    }
-
     pub fn is_empty(&self) -> bool {
         self.files.is_empty() && self.dirs.is_empty()
     }

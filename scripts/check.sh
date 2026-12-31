@@ -23,6 +23,8 @@
 #   Cargo.toml, Cargo.lock, rust-toolchain*,
 #   .cargo/, .github/workflows/, vepo.toml,
 #   scripts/check.sh, scripts/check-select.py  -> all crates
+#   scripts/vepo-wt, scripts/vepo-codex,
+#   docs/INTERFACE_SPEC.md                     -> vepo-cli (its tests run or read them)
 #   anything else (docs, markdown, other scripts, ...) -> formatting check only
 #
 # Works with bash 3.2 (macOS) and needs python3 and cargo on PATH.

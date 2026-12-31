@@ -28,7 +28,7 @@ max_age_days = 7
 
 Sizes are allocated disk blocks (hard links counted once, symlinks not followed). APFS `clonefile`d data shares blocks on disk but is counted at its apparent size, so the measured total can exceed real disk use.
 
-Each Slot's `slot-N` directory is its own copy or clone of the repository's warm target (see the README), so an idle Slot directory without a lease is evicted like any other entry and seeded again on its next use. Leftovers of seeding next to the Slot directories are swept too: `.seed-slot-N-<pid>` staging directories older than an hour (unless a background copy still holds `.slot-N.seed-lock`) and `.slot-N.seed-skip` / `.slot-N.seed-lock` files whose `slot-N` directory no longer exists. A shell left in a Slot whose lease ended keeps a dangling `target` link after its directory is pruned, until the next `vepo run` or `vepo slot create`.
+Each Slot's `slot-N` directory is its own copy or clone of the repository's warm target (see the module comment in `crates/vepo-project/src/cargo_target.rs`), so an idle Slot directory without a lease is evicted like any other entry and seeded again on its next use. Leftovers of seeding next to the Slot directories are swept too: `.seed-slot-N-<pid>` staging directories older than an hour (unless a background copy still holds `.slot-N.seed-lock`) and `.slot-N.seed-skip` / `.slot-N.seed-lock` files whose `slot-N` directory no longer exists. A shell left in a Slot whose lease ended keeps a dangling `target` link after its directory is pruned, until the next `vepo run` or `vepo slot create`.
 
 ## What is never removed
 
@@ -49,9 +49,12 @@ Liveness and last-used time are read during a scan, and sizing every entry takes
 
 ## Slot pool safety and recovery data
 
-vepo deletes inside a Slot pool (`~/.vepo/slots.noindex/<repo>/` on macOS, `~/.vepo/<repo>/` on Linux) only names it creates: `slot-N`, `slot-N.lock`, legacy `<base12>` directories, `.trash-*` and `.vepo-repo-root`. Orphaned pools (source repo gone) are emptied of those names and removed only if nothing else is left. Unknown directories, for example an agent's `agent-recovery/`, are never deleted.
+vepo deletes inside a Slot pool (`~/.vepo/slots.noindex/<repo>/` on macOS, `~/.vepo/<repo>/` on Linux) only names it creates: `slot-N`, `slot-N.lock`, legacy `<base12>` directories, `.trash-*`, `.git-slots` and `.vepo-repo-root`. Orphaned pools (source repo gone) are emptied of those names and removed only if nothing else is left. Unknown directories, for example an agent's `agent-recovery/`, are never deleted.
 
-vepo's own recovery data (a Slot checkout refused at unmount, kept with all untracked files) is written to `~/.vepo/.recovery-<random>/worktree`, next to the repo pools and not inside any of them. No gc path touches it.
+vepo's own recovery data is written next to the repo pools and not inside any of them (`~/.vepo/slots.noindex/` on macOS, `~/.vepo/` on Linux). There are two kinds:
+
+- A Slot checkout refused at unmount is kept with all untracked files in `.recovery-<random>/worktree`. No gc path touches it.
+- Local files that a Slot reset would delete (`vepo slot remove`, the reopen after `vepo rebase`, `vepo drop`) are moved to `.recovery-<delta>-<random>/`, with a `VEPO-RECOVERY.txt` note naming the repository and the paths. `vepo gc` removes these for the current repository once they are older than 30 days, or older than 7 days and beyond the newest 20. `--dry-run` lists them.
 
 ## macOS Slot behaviour
 

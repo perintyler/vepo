@@ -267,7 +267,7 @@ impl Outcome {
         use crate::store::StoreError as E;
         match err {
             E::NotFound(_) => Self::NotFound,
-            E::NotInitialized(_) => Self::NotInitialized,
+            E::NotInitialized(_) | E::NotInitializedLinkedWorktree { .. } => Self::NotInitialized,
             E::ConcurrentUpdate { .. } | E::RefExists(_) => Self::ConcurrentUpdate,
             E::BaseMismatch { .. } => Self::BaseMismatch,
             E::InvalidPath(_) => Self::InvalidInput,

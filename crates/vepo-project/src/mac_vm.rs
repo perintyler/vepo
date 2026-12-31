@@ -33,26 +33,6 @@ impl MacMicroVMProjector {
             guest_repo_path,
         }
     }
-
-    pub fn detect_running_lima_vm() -> Option<String> {
-        let out = Command::new("limactl")
-            .args(["list", "--format", "{{.Name}}\t{{.Status}}"])
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&out.stdout);
-        for line in text.lines() {
-            let mut parts = line.split('\t');
-            if let (Some(name), Some(status)) = (parts.next(), parts.next()) {
-                if status.trim().eq_ignore_ascii_case("running") {
-                    return Some(name.trim().to_string());
-                }
-            }
-        }
-        None
-    }
 }
 
 impl Projector for MacMicroVMProjector {

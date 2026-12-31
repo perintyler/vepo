@@ -133,8 +133,8 @@ pub enum GitTreeEntry {
     Submodule,
 }
 
-/// Read a batch of paths from `base_oid` through ONE in-process `gix` tree handle (zero subprocesses).
-/// Returns `None` if the repo/commit cannot be opened via `gix`.
+/// Open `repo_root` through `gix`, reusing the handle cached for the last repository opened
+/// (zero subprocesses). Returns `None` if the repository cannot be opened.
 fn open_cached_gix_repo(repo_root: &Path) -> Option<gix::Repository> {
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<Option<(PathBuf, gix::ThreadSafeRepository)>>> = OnceLock::new();
@@ -4294,7 +4294,7 @@ impl<'a> VirtualView<'a> {
     }
 
     /// Return `(slice_text, start_line, end_line)` for `symbol_name` in `path`, including its
-    /// attached doc comment if present. Uses the warm in-memory `VSYM1` cache when available.
+    /// attached doc comment if present. Uses the warm in-memory `VSYM2` cache when available.
     pub fn read_symbol(
         &self,
         path: &str,

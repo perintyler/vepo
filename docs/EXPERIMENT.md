@@ -8,8 +8,8 @@ by compare and counterfactual verification. It never lands anything.
 
 ## Try the planner race
 
-Two real implementations of the subset planner in this PR passed the same
-coverage check. Which one should a reviewer choose when the budget runs out?
+Two real implementations of the subset planner, written while this command
+was developed, passed the same coverage check. Which one should a reviewer choose when the budget runs out?
 
 ```sh
 cargo build -p vepo-cli

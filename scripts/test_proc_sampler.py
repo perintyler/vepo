@@ -172,7 +172,11 @@ class SamplerTest(unittest.TestCase):
         self.assertIn("no ps", s.error)
 
 
-BUSY_THEN_IDLE = "import time\nt = time.time()\nwhile time.time() - t < 1.0: pass\ntime.sleep(60)  # {token}"
+# Busy until it has *used* one second of CPU, then idle. The loop is bounded by CPU time, not by
+# the wall clock: on a loaded machine a one-second wall-clock loop gets only a fraction of a
+# core (0.12-0.26 s measured at 4x oversubscription), and the sampler then correctly reports
+# less CPU than the test demands. Bounded by CPU time, load only makes the busy phase longer.
+BUSY_THEN_IDLE = "import time\nwhile time.process_time() < 1.0: pass\ntime.sleep(60)  # {token}"
 
 
 class LiveTest(unittest.TestCase):
@@ -210,7 +214,7 @@ class LiveTest(unittest.TestCase):
                 if token in p.cmd and pid != os.getpid():
                     os.kill(pid, signal.SIGKILL)
         self.assertIsNotNone(out, sampler.error)
-        self.assertIsNotNone(out["quiet_s"], "the process idles after one second; it must be seen to go quiet")
+        self.assertIsNotNone(out["quiet_s"], "the process idles after one CPU-second; it must be seen to go quiet")
         self.assertGreater(out["quiet_s"], 0.3)
         self.assertGreater(out["detached_cpu_s"], 0.3)
         self.assertGreater(out["idle_rss_kb"], 1000)

@@ -112,7 +112,7 @@ fn read_all_events(data_dir: &Path) -> Vec<Event> {
 }
 
 #[test]
-#[ignore]
+#[ignore = "child process of the concurrent-append test below; it sets VEPO_TEST_WORKER_ID"]
 fn append_worker_helper() {
     let worker_id: u64 = std::env::var("VEPO_TEST_WORKER_ID")
         .unwrap()

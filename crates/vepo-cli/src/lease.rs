@@ -3434,7 +3434,9 @@ pub fn cmd_lease_end(
     discard_staged: bool,
     parent_op_id: Option<&str>,
 ) -> Result<()> {
-    let meta: LeaseMeta = serde_json::from_slice(&fs::read(lease_meta_path(repo_root, target))?)?;
+    let raw = fs::read(lease_meta_path(repo_root, target))
+        .with_context(|| format!("no lease is registered for `{target}`"))?;
+    let meta: LeaseMeta = serde_json::from_slice(&raw)?;
     if meta.delta != target {
         bail!("lease registration mismatch for `{target}`");
     }

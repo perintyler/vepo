@@ -73,8 +73,10 @@ pub fn default_branch_name(target: &str) -> String {
         while seg.contains("..") {
             seg = seg.replace("..", ".");
         }
-        if seg.ends_with(".lock") {
+        // Git rejects any path component ending in `.lock`, however often it repeats.
+        while seg.ends_with(".lock") {
             seg.truncate(seg.len() - ".lock".len());
+            seg.truncate(seg.trim_end_matches(['-', '.']).len());
         }
         if !seg.is_empty() {
             parts.push(seg);
@@ -576,6 +578,8 @@ mod tests {
         assert_eq!(default_branch_name("fix-bug"), "vepo/fix-bug");
         assert_eq!(default_branch_name("a b:c"), "vepo/a-b-c");
         assert_eq!(default_branch_name("feat/x.lock"), "vepo/feat/x");
+        assert_eq!(default_branch_name("x.lock.lock"), "vepo/x");
+        assert_eq!(default_branch_name("x-.lock"), "vepo/x");
         assert_eq!(default_branch_name("..//"), "vepo/delta");
         assert_eq!(default_branch_name("a..b"), "vepo/a.b");
     }

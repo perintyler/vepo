@@ -43,7 +43,7 @@ from typing import Any
 import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
 
 
-DEFAULT_VEPO_BIN = "/Users/tyler/repos/vepo/target/release/vepo"
+DEFAULT_VEPO_BIN = os.environ.get("VEPO_BIN") or str(Path(__file__).resolve().parent.parent / "target" / "release" / "vepo")
 DEFAULT_CACHE_DIR = "/tmp/vepo-oss-qa-cache"
 
 

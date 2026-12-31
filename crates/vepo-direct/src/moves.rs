@@ -6,7 +6,6 @@ use source::{Kind, Leaf};
 impl VirtualView<'_> {
     /// Preserve explicit rename intent for future composition and check the
     /// transition against the very same parent before advancing its ref.
-    #[allow(clippy::too_many_arguments)]
     pub fn rename_file(
         store: &VepoStore,
         parent: &Delta,

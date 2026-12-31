@@ -1,5 +1,10 @@
 # Replaying the planner race
 
+> **Status.** A record of measurements and observations made on 2026-12-18
+> while `vepo experiment` was developed (pull request #57). The numbers
+> describe the builds named below, not current `main`. The replay script
+> and its fixtures are still in the repository.
+
 Run from the repository root with Python 3.9+, Rust and Git 2.38+. Set
 `VEPO` to an absolute binary path because the benchmark runs in a temporary
 repository.
@@ -11,7 +16,7 @@ VEPO="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sy
 
 Two authors wrote the same module at the same path in independent virtual
 Deltas. The benchmark replays their second revisions. These IDs identify the
-original local work. The files in this PR allow replay without that store.
+original local work. The files added with that pull request allow replay without that store.
 
 | Input | Original Delta | SHA-256 of replay source |
 | --- | --- | --- |
