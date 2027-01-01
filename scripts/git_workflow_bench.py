@@ -1835,27 +1835,92 @@ class TunedGit:
             raise RuntimeError(f"fsmonitor did not answer for {root}: {why}")
 
 
-def _git_status_paths(out: str) -> set[str]:
-    paths = set(re.findall(r"^\t(?:modified|new file|deleted|renamed|typechange):\s+(.+)$", out, re.M))
-    if "Untracked files:" in out:
-        paths.add("(untracked files listed)")
-    return paths
+def _git_status_check(out: str, want: set[str]) -> str | None:
+    if "Untracked files:" in out or re.search(r"^\t(?:new file|deleted|renamed|typechange):", out, re.M):
+        return "expected only modifications"
+    if ("nothing to commit, working tree clean" in out) != (not want):
+        return "wrong Git working tree state"
+    return _same_paths(set(re.findall(r"^\tmodified:\s+(.+)$", out, re.M)), want)
 
 
-def _git_diff_paths(out: str) -> set[str]:
-    return set(re.findall(r"^diff --git a/(.+) b/\1$", out, re.M))
+def _jj_status_check(out: str, want: set[str], phantom: set[str]) -> str | None:
+    if re.search(r"^[ADRC] ", out, re.M):
+        return "expected only modifications"
+    if ("The working copy has no changes." in out) != (not (want or phantom)):
+        return "wrong jj working copy state"
+    return _same_paths(_jj_status_paths(out) - phantom, want)
 
 
 def _jj_status_paths(out: str) -> set[str]:
     return set(re.findall(r"^[MADRC] (.+)$", out, re.M))
 
 
-def _jj_diff_paths(out: str) -> set[str]:
-    return set(re.findall(r"^(?:Modified|Added|Removed) (?:regular|executable) file (.+):$", out, re.M))
+def _vepo_status_check(out: str, stat: str, want: set[str]) -> str | None:
+    """Match the timed summary to an untimed path census of the same revision."""
+    row = re.findall(r"^ +work +(\w+) +\((\d+) ops\)$", out, re.M)
+    header = re.match(r"Delta (\w+) \((\d+) ops, 0 conflicts\):\n", stat)
+    if not header or row != [header.groups()]:
+        return "wrong work revision, operation count or conflict state"
+    counts = re.findall(r"^  (.+?) +\| (\d+) op\(s\)$", stat, re.M)
+    if (len(counts) != len(want) or sum(int(n) for _, n in counts) != int(header[2])
+            or any(int(n) == 0 for _, n in counts)):
+        return "inconsistent path or operation counts"
+    return _same_paths({path for path, _ in counts}, want)
 
 
-def _vepo_diff_paths(out: str) -> set[str]:
-    return set(re.findall(r"^--- a/(.+)$", out, re.M))
+def _check_append_diff(out: str, want: set[str], edits, *, vepo=False, phantom=frozenset()) -> str | None:
+    """Check the timed patch, including the exact appended line and hunk location.
+
+    These fixtures always append one line to a nonempty LF-terminated text file.
+    Git and jj --git emit Git headers. Vepo emits a Delta summary and unified hunks.
+    """
+    if vepo:
+        lines = out.split("\n")
+        header = re.fullmatch(r"Delta \w+ \((\d+) ops, 0 conflicts\):", lines[0])
+        if not header:
+            return "missing or conflicted Delta"
+        count = int(header[1])
+        if bool(count) != bool(want) or len(lines) < count + 1 or any(
+            not line.startswith("  [T") for line in lines[1:count + 1]
+        ):
+            return "wrong Delta operations"
+        out = "\n".join(lines[count + 1:]).lstrip("\n")
+    if not out:
+        return _same_paths(set(), want)
+
+    start = r"^--- a/" if vepo else r"^diff --git a/"
+    sections = re.split(start, out, flags=re.M)
+    if sections[0]:
+        return "unexpected diff output"
+    expected = {path: (old, new) for path, old, new in edits}
+    seen = set()
+    for section in sections[1:]:
+        first, _, body = section.partition("\n")
+        path = first if vepo else first.partition(" b/")[0]
+        if path in phantom and path not in want:
+            continue
+        if path not in want or path in seen:
+            return f"unexpected or duplicate diff for {path}"
+        seen.add(path)
+        if not vepo:
+            index, _, body = body.partition("\n")
+            if first != f"{path} b/{path}" or not index.startswith("index ") or not body.startswith(f"--- a/{path}\n"):
+                return f"wrong Git diff metadata for {path}"
+            body = body.partition("\n")[2]
+        target, _, body = body.partition("\n")
+        hunk, _, body = body.partition("\n")
+        span = re.fullmatch(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*", hunk)
+        if target != f"+++ b/{path}" or not span:
+            return f"wrong diff header for {path}"
+        old, new = expected[path]
+        start_old, n_old, start_new, n_new = (int(v or 1) for v in span.groups())
+        if start_old != start_new or n_new != n_old + 1 or start_old + n_old != old.count(b"\n") + 1:
+            return f"wrong diff range for {path}"
+        context = old.decode().rsplit("\n", n_old + 1)[-n_old - 1:-1]
+        patch = "".join(f" {line}\n" for line in context) + "+" + new[len(old):].decode()
+        if body != patch and not (vepo and body == patch + "\n"):
+            return f"wrong diff contents for {path}"
+    return _same_paths(seen, want)
 
 
 def _same_paths(got: set[str], want: set[str]) -> str | None:
@@ -1930,8 +1995,8 @@ def git_lane(tool: str, root: Path, env: dict, edits, notes: dict[str, str], tun
         tool,
         status=lambda: run("status"),
         diff=lambda: run("diff"),
-        check_status=lambda out, want: _same_paths(_git_status_paths(out), want),
-        check_diff=lambda out, want: _same_paths(_git_diff_paths(out), want),
+        check_status=_git_status_check,
+        check_diff=lambda out, want: _check_append_diff(out, want, edits),
         set_dirty=lambda dirty: write_edits(root, edits, dirty),
         settle=settle,
         chill=(lambda: tuned.restart(root)) if tuned else (lambda: None),
@@ -1948,6 +2013,7 @@ def jj_phantom_paths(root: Path, env: dict) -> set[str]:
 
 def jj_lane(tool: str, root: Path, env: dict, edits, notes: dict[str, str], wm: Watchman | None = None) -> Lane:
     run = lambda *args: sh(["jj", *args], root, env).stdout  # noqa: E731
+    notes = {state: text + "; diff uses jj diff --git for patch validation" for state, text in notes.items()}
     phantom = jj_phantom_paths(root, env)
     if phantom:
         extra = f"; ignores {len(phantom)} path(s) jj shows as modified in a clean checkout (Git end-of-line attributes)"
@@ -1962,9 +2028,9 @@ def jj_lane(tool: str, root: Path, env: dict, edits, notes: dict[str, str], wm: 
     return Lane(
         tool,
         status=lambda: run("status"),
-        diff=lambda: run("diff"),
-        check_status=lambda out, want: _same_paths(_jj_status_paths(out) - phantom, want),
-        check_diff=lambda out, want: _same_paths(_jj_diff_paths(out) - phantom, want),
+        diff=lambda: run("diff", "--git"),
+        check_status=lambda out, want: _jj_status_check(out, want, phantom),
+        check_diff=lambda out, want: _check_append_diff(out, want, edits, phantom=phantom),
         set_dirty=lambda dirty: write_edits(root, edits, dirty),
         settle=settle,
         chill=wm.restart if wm else (lambda: None),
@@ -2055,24 +2121,18 @@ def scenario_everyday_changed(E: Env) -> list[Case]:
             if dirty:
                 E.v(v, "edit", "work", "--batch", str(batch))
 
-        def v_check_status(out: str, want_paths: set[str]) -> str | None:
-            m = re.search(r"^\s+work\s+\S+\s+\((\d+) ops", out, re.M)
-            if not m:
-                return "Delta `work` not listed"
-            return None if (int(m.group(1)) > 0) == bool(want_paths) else f"wrong op count: {m.group(1)}"
-
         lanes.append(Lane(
             "vepo",
             status=lambda: vrun("status"),
             diff=lambda: vrun("diff", "work"),
-            check_status=v_check_status,
-            check_diff=lambda out, want_paths: _same_paths(_vepo_diff_paths(out), want_paths),
+            check_status=lambda out, want: _vepo_status_check(out, vrun("diff", "work", "--stat"), want),
+            check_diff=lambda out, want: _check_append_diff(out, want, edits, vepo=True),
             set_dirty=v_dirty,
             settle=lambda: vrun("status"),
             chill=lambda: None,
             notes={
                 "clean": "reads the Delta store; never scans a working tree. `vepo status` lists Deltas and Slots, not paths",
-                "edited": "the same edits recorded in a Delta with `vepo edit --batch`; `vepo diff` reads them back from the store",
+                "edited": "status summarizes a Delta; its paths are verified separately (untimed) using `vepo diff --stat`",
                 "cold": NO_DAEMON,
             },
         ))

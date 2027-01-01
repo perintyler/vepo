@@ -18,6 +18,51 @@ CLEAN_BINARY = {"path": "vepo", "sha256": "0" * 64, "size_bytes": 1, "version": 
                 "revision": "abc1234", "dirty": False}
 
 
+class EverydayOutputTest(unittest.TestCase):
+    edits = [("a.py", b"first\n", b"first\n# edit\n")]
+    hunk = "--- a/a.py\n+++ b/a.py\n@@ -1 +1,2 @@\n first\n+# edit\n"
+    git = "diff --git a/a.py b/a.py\nindex abc..def 100644\n"
+    vepo = "Delta 123456789012 (1 ops, 0 conflicts):\n  [T2] a.py :: hunk:1..1\n\n"
+
+    def test_garbage_or_deletion_is_not_the_requested_status(self):
+        self.assertIsNotNone(bench._git_status_check("", set()))
+        self.assertIsNotNone(bench._jj_status_check("garbage", set(), set()))
+        self.assertIsNotNone(bench._git_status_check("\tdeleted: a.py", {"a.py"}))
+        self.assertIsNotNone(bench._jj_status_check("D a.py", {"a.py"}, set()))
+
+    def test_status_requires_same_revision_and_per_path_operation_census(self):
+        status = "  work  123456789012  (3 ops)\n"
+        stat = ("Delta 123456789012 (3 ops, 0 conflicts):\n"
+                "  a.py     | 1 op(s)\n  b.py     | 2 op(s)\n 2 file(s) changed, 3 op(s)\n")
+        paths = {"a.py", "b.py"}
+        self.assertIsNone(bench._vepo_status_check(status, stat, paths))
+        for bad in (status.replace("3 ops", "1 ops"), status.replace("1234", "abcd"),
+                    status + status, status.replace("ops", "ops, 1 CONFLICTS")):
+            with self.subTest(bad=bad):
+                self.assertIsNotNone(bench._vepo_status_check(bad, stat, paths))
+        for bad in (stat.replace("b.py", "c.py"), stat.replace("2 op(s)", "3 op(s)"),
+                    stat.replace("0 conflicts", "1 conflicts")):
+            with self.subTest(bad=bad):
+                self.assertIsNotNone(bench._vepo_status_check(status, bad, paths))
+
+    def test_diff_requires_exact_patch_for_every_path(self):
+        for vepo, prefix in [(False, self.git), (True, self.vepo)]:
+            valid = prefix + self.hunk
+            self.assertIsNone(bench._check_append_diff(valid, {"a.py"}, self.edits, vepo=vepo))
+            for bad in (prefix, valid + valid, valid.replace("first", "wrong context"),
+                        valid.replace("edit", "wrong edit"), valid.replace("b/a.py", "b/b.py"),
+                        valid.replace("+1,2", "+2,2"), valid + "+extra\n"):
+                with self.subTest(vepo=vepo, bad=bad):
+                    self.assertIsNotNone(bench._check_append_diff(bad, {"a.py"}, self.edits, vepo=vepo))
+
+    def test_clean_diff_must_be_empty_apart_from_vepo_header(self):
+        clean = "Delta 123456789012 (0 ops, 0 conflicts):\n"
+        self.assertIsNone(bench._check_append_diff("", set(), self.edits))
+        self.assertIsNone(bench._check_append_diff(clean, set(), self.edits, vepo=True))
+        self.assertIsNotNone(bench._check_append_diff("garbage", set(), self.edits))
+        self.assertIsNotNone(bench._check_append_diff(clean + "unexpected", set(), self.edits, vepo=True))
+
+
 class WorkflowTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
