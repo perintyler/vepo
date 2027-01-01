@@ -603,6 +603,72 @@ pub fn remove_seed(repo_root: &Path, base_oid: &str) -> Result<(String, bool), P
     }
 }
 
+/// The valid seed for the tree of `base_oid`, if snapshots are enabled and the seed is on the
+/// pool's btrfs filesystem. Returns the tree OID and the seed directory.
+#[cfg(target_os = "linux")]
+fn usable_seed(repo_root: &Path, pool_root: &Path, base_oid: &str) -> Option<(String, PathBuf)> {
+    if !is_enabled() {
+        return None;
+    }
+    let tree_oid = resolve_tree_oid(repo_root, base_oid)?;
+    let seed_dir = seeds_root_for_pool(pool_root).join(&tree_oid);
+    (is_valid_seed(&seed_dir, &tree_oid) && same_btrfs_fs(pool_root, &seed_dir))
+        .then_some((tree_oid, seed_dir))
+}
+
+/// `btrfs subvolume snapshot <seed_dir> <dest>`. `dest` must not exist. Leaves nothing at
+/// `dest` on failure.
+#[cfg(target_os = "linux")]
+fn snapshot_subvolume(seed_dir: &Path, dest: &Path) -> bool {
+    let t_snap = Instant::now();
+    let snap_out = Command::new("btrfs")
+        .args(["subvolume", "snapshot"])
+        .arg(seed_dir)
+        .arg(dest)
+        .output();
+    crate::trace_slot_phase("btrfs_snapshot", t_snap);
+    match snap_out {
+        Ok(out) if out.status.success() => true,
+        Ok(_) => {
+            let _ = remove_subvolume(dest);
+            false
+        }
+        Err(_) => false,
+    }
+}
+
+/// Create the vacant `slot_dir` of a fresh lease as a writable snapshot of the seed for the
+/// tree of `base_oid`.
+///
+/// Returns false, leaving no `slot_dir`, when snapshots are off, no valid seed shares the
+/// pool's btrfs filesystem, or the snapshot fails: the caller then builds the Slot file by
+/// file. On success the snapshot holds the base tree plus [`SEED_INDEX_FILE`] and
+/// [`SEED_READY_MARKER`] and has no `.git`: the caller creates the Slot's own Git directory,
+/// adopts the index and applies the Delta.
+#[cfg(target_os = "linux")]
+pub(crate) fn snapshot_seed_for_lease(
+    repo_root: &Path,
+    pool_root: &Path,
+    slot_dir: &Path,
+    base_oid: &str,
+) -> bool {
+    if slot_dir.symlink_metadata().is_ok() {
+        return false;
+    }
+    usable_seed(repo_root, pool_root, base_oid)
+        .is_some_and(|(_, seed_dir)| snapshot_subvolume(&seed_dir, slot_dir))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn snapshot_seed_for_lease(
+    _repo_root: &Path,
+    _pool_root: &Path,
+    _slot_dir: &Path,
+    _base_oid: &str,
+) -> bool {
+    false
+}
+
 /// Attempt to materialize `slot_dir` by snapshotting a matching btrfs tree seed.
 ///
 /// Returns `Ok(true)` if the Slot was created from a btrfs snapshot and its Git state
@@ -616,19 +682,9 @@ pub(crate) fn try_snapshot_seed(
     slot_dir: &Path,
     base_oid: &str,
 ) -> Result<bool, ProjectError> {
-    if !is_enabled() {
-        return Ok(false);
-    }
-    let Some(tree_oid) = resolve_tree_oid(repo_root, base_oid) else {
+    let Some((tree_oid, seed_dir)) = usable_seed(repo_root, pool_root, base_oid) else {
         return Ok(false);
     };
-    let seed_dir = seeds_root_for_pool(pool_root).join(&tree_oid);
-    if !is_valid_seed(&seed_dir, &tree_oid) {
-        return Ok(false);
-    }
-    if !same_btrfs_fs(pool_root, &seed_dir) {
-        return Ok(false);
-    }
     let Some((host_git_dir, common_git)) = resolve_git_dirs(repo_root) else {
         return Ok(false);
     };
@@ -650,18 +706,7 @@ pub(crate) fn try_snapshot_seed(
         }
     }
 
-    let t_snap = Instant::now();
-    let snap_out = Command::new("btrfs")
-        .args(["subvolume", "snapshot"])
-        .arg(&seed_dir)
-        .arg(slot_dir)
-        .output();
-    crate::trace_slot_phase("btrfs_snapshot", t_snap);
-    let Ok(snap_out) = snap_out else {
-        return Ok(false);
-    };
-    if !snap_out.status.success() {
-        let _ = remove_subvolume(slot_dir);
+    if !snapshot_subvolume(&seed_dir, slot_dir) {
         return Ok(false);
     }
 
