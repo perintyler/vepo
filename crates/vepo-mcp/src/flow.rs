@@ -64,7 +64,7 @@ impl State {
     // Status takes its own snapshot before integration observes the plan.
     // Never attach a newer batch to older author IDs or the same ref at a
     // different commit. A caller may explicitly ask about another branch.
-    fn matches_status(&self, target_ref: &str, status: &Value) -> bool {
+    fn matches_status(&self, target_ref: Option<&str>, status: &Value) -> bool {
         if self.entries.is_empty() {
             return true;
         }
@@ -77,7 +77,7 @@ impl State {
             .collect();
         self.entries.iter().all(|entry| {
             let k = &entry.key;
-            (status["target_ref"] != target_ref || status["target_oid"] == k.target)
+            (status["target_ref"].as_str() != target_ref || status["target_oid"] == k.target)
                 && k.names
                     .iter()
                     .zip(&k.ids)
@@ -161,6 +161,9 @@ impl State {
             return json!({"candidates":[],"feedback":[],"status":"unknown","reason":"no matching complete combination","publication_eligible":false});
         }
         let mut report = json!({"target_ref":plan.target_ref,"publication_eligible":false});
+        if let Some(oid) = &plan.target_oid {
+            report["target_oid"] = json!(oid);
+        }
         if viewer.is_some() {
             report["feedback"] = Value::Array(feedback);
         }
@@ -351,6 +354,11 @@ pub(super) struct Flow {
 impl Flow {
     pub(super) fn start(repo: &Path, path: &Path) -> io::Result<Self> {
         let plan = plan::load(path).map_err(io::Error::other)?;
+        // Reject an unavailable pin before starting workers. Observations
+        // still authenticate it so lost objects detach previous results.
+        if plan.target_oid.is_some() {
+            identity::target(repo, &plan).map_err(io::Error::other)?;
+        }
         let store = VepoStore::open(repo).map_err(io::Error::other)?;
         let session = Arc::new(Session {
             repo: repo.to_owned(),
@@ -479,7 +487,9 @@ impl Flow {
             Ok(keys) => {
                 state.refresh(keys, schedule);
                 self.session.wake.notify_all();
-                if !schedule && !state.matches_status(&self.session.plan.target_ref, value) {
+                if !schedule
+                    && !state.matches_status(self.session.plan.target_ref.as_deref(), value)
+                {
                     json!({"candidates":[],"status":"unknown","reason":"status snapshot changed","publication_eligible":false})
                 } else {
                     state.report(
@@ -603,7 +613,7 @@ mod tests {
             "target_ref": "refs/heads/main", "target_oid": "tip",
             "deltas": [{"name":"review","delta_id":"same"}, {"name":"writer","delta_id":"one"}]
         });
-        let matches = |value: &Value| state.matches_status("refs/heads/main", value);
+        let matches = |value: &Value| state.matches_status(Some("refs/heads/main"), value);
         assert!(!matches(&status));
         status["deltas"][1]["delta_id"] = json!("two");
         assert!(matches(&status));

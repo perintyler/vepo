@@ -386,6 +386,11 @@ pub(crate) fn repo(root: &Path) -> Result<gix::Repository> {
     Ok(repo)
 }
 
+/// Authenticate a local commit and its root tree without resolving a revision expression.
+pub fn validate_commit_tree(root: &Path, oid: &str) -> Result<()> {
+    open_tree(&repo(root)?, oid).map(|_| ())
+}
+
 pub fn base_kind(root: &Path, oid: Option<&str>, path: &str) -> Result<Kind> {
     if let Some(oid) = pinned(oid) {
         return base_kind_with_repo(&repo(root)?, oid, path);
