@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use vepo_core::events::{
-    events_dir, parse_event_filename, Event, EventKind, Language, Outcome, RunWarmth,
+    events_dir, parse_event_filename, Event, EventKind, Language, Outcome, RunContext, RunWarmth,
     SlotBypassSurface,
 };
 
@@ -140,6 +140,8 @@ pub struct StatsReport {
     pub builds: Vec<BuildSummary>,
     pub operations: BTreeMap<String, LatencySummary>,
     pub run_overhead: RunOverheadReport,
+    /// A second grouping of the same overhead samples, one context per run.
+    pub run_context: BTreeMap<&'static str, LatencySummary>,
     pub declaration_coverage: BTreeMap<Language, DeclarationCoverage>,
     pub failures_by_category: BTreeMap<Outcome, usize>,
     pub saves: SaveReport,
@@ -241,11 +243,30 @@ fn op_label_and_duration(ev: &Event) -> Option<(String, u64)> {
     })
 }
 
+// Private jobs always start in fresh checkouts, even when they reuse a base.
+// The old warmth field alone cannot identify the execution context.
+fn run_context_bucket(leased: bool, context: RunContext, warmth: RunWarmth) -> &'static str {
+    if leased {
+        return "leased";
+    }
+    match context {
+        RunContext::PrivateBuild => "private_build",
+        RunContext::PrivateDiagnostic => "private_diagnostic",
+        RunContext::Projected => match warmth {
+            RunWarmth::Cold => "projected_cold",
+            RunWarmth::Warm => "projected_warm",
+            RunWarmth::Unknown => "projected_unknown",
+        },
+        RunContext::Unknown => "unclassified",
+    }
+}
+
 pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
     let mut commands_total = 0usize;
     let mut active_days: BTreeSet<NaiveDate> = BTreeSet::new();
     let mut build_counts: BTreeMap<(String, bool), usize> = BTreeMap::new();
     let mut op_samples: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut context_samples: BTreeMap<&'static str, Vec<u64>> = BTreeMap::new();
     let mut cold_overhead = Vec::new();
     let mut warm_overhead = Vec::new();
     let mut leased_overhead = Vec::new();
@@ -306,10 +327,15 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
                 total_us,
                 exec_us,
                 warmth,
+                context,
                 leased,
                 ..
             } => {
                 let overhead = total_us.saturating_sub(*exec_us);
+                context_samples
+                    .entry(run_context_bucket(*leased, *context, *warmth))
+                    .or_default()
+                    .push(overhead);
                 if *leased {
                     leased_overhead.push(overhead);
                 } else {
@@ -407,6 +433,10 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
         active_days: active_days.len(),
         builds,
         operations,
+        run_context: context_samples
+            .into_iter()
+            .map(|(key, samples)| (key, LatencySummary::from_samples(samples)))
+            .collect(),
         run_overhead: RunOverheadReport {
             cold: LatencySummary::from_samples(cold_overhead),
             warm: LatencySummary::from_samples(warm_overhead),
@@ -500,6 +530,7 @@ pub fn build_compare_report(
             total_us,
             exec_us,
             warmth,
+            context,
             leased,
             ..
         } = &ev.kind
@@ -515,6 +546,8 @@ pub fn build_compare_report(
                 }
             };
             entries.push((bucket.to_string(), overhead));
+            let context = run_context_bucket(*leased, *context, *warmth);
+            entries.push((format!("run_context:{context}"), overhead));
         }
         for (label, dur) in entries {
             all_ops.insert(label.clone());
@@ -581,6 +614,9 @@ fn print_stats_human(r: &StatsReport) {
     println!();
 
     println!("Run overhead (total - exec):");
+    if r.run_overhead.cold.samples > 0 {
+        println!("  Cold includes fresh private checkouts, which may reuse cached inputs.");
+    }
     println!("  {:<12} {}", "cold", r.run_overhead.cold.format_human());
     println!("  {:<12} {}", "warm", r.run_overhead.warm.format_human());
     println!(
@@ -596,6 +632,14 @@ fn print_stats_human(r: &StatsReport) {
         );
     }
     println!();
+
+    if !r.run_context.is_empty() {
+        println!("Run overhead by context (same runs):");
+        for (context, summary) in &r.run_context {
+            println!("  {:<20} {}", context, summary.format_human());
+        }
+        println!();
+    }
 
     println!("Declaration coverage by language:");
     if r.declaration_coverage.is_empty() {
@@ -793,6 +837,61 @@ mod tests {
     }
 
     #[test]
+    fn run_context_partitions_mixed_versions_without_changing_overhead() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lines = String::new();
+        for (i, (context, warmth, leased)) in [
+            (None, "cold", false),
+            (Some("future_context"), "cold", false),
+            (Some("private_build"), "cold", false),
+            (Some("private_diagnostic"), "cold", false),
+            (Some("projected"), "cold", false),
+            (Some("projected"), "warm", false),
+            (Some("projected"), "unknown", false),
+            (None, "warm", true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut run = serde_json::json!({
+                "schema": 1, "kind": "run", "time": "2026-01-01T00:00:00Z",
+                "build": {"sha": if i == 0 { "aaaaaaa" } else { "bbbbbbb" }, "dirty": false},
+                "op_id": i.to_string(), "total_us": 4000, "exec_us": 1000, "mount_us": 500,
+                "warmth": warmth, "leased": leased, "capture": false, "exit_class": "zero"
+            });
+            if let Some(context) = context {
+                run["context"] = context.into();
+            }
+            lines.push_str(&format!("{run}\n"));
+        }
+        fs::write(dir.path().join("2026-01-01.jsonl"), lines).unwrap();
+        let events = load_events_from_dir(dir.path(), None, None);
+        let report = build_stats_report(&events, "all".into());
+        assert_eq!(report.operations["run"].samples, 8);
+        assert_eq!(report.run_overhead.cold.samples, 5);
+        assert_eq!(report.run_overhead.warm.samples, 1);
+        assert_eq!(report.run_overhead.unknown.samples, 1);
+        assert_eq!(report.run_overhead.leased.samples, 1);
+        let compare = build_compare_report(&events, "all".into(), "aaaaaaa", "bbbbbbb");
+        assert_eq!(report.run_context.len(), 7);
+        for key in [
+            "private_build",
+            "private_diagnostic",
+            "leased",
+            "projected_cold",
+            "projected_warm",
+            "projected_unknown",
+            "unclassified",
+        ] {
+            let old = usize::from(key == "unclassified");
+            assert_eq!(report.run_context[key].samples, old + 1);
+            let row = &compare.operations[&format!("run_context:{key}")];
+            assert_eq!(row.a.samples, old);
+            assert_eq!(row.b.samples, 1);
+        }
+    }
+
+    #[test]
     fn percentiles_match_hand_computed_values() {
         // 20 samples: 1..=20 -> p50 = ceil(10)=10th = 10, p95 = ceil(19)=19th = 19
         let s20: Vec<u64> = (1..=20).collect();
@@ -871,6 +970,7 @@ mod tests {
                     exec_us: 1000,
                     mount_us: 500,
                     warmth: RunWarmth::Warm,
+                    context: RunContext::Projected,
                     leased: true,
                     capture: true,
                     exit_class: vepo_core::events::ExitClass::Zero,

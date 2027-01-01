@@ -881,6 +881,92 @@ fn default_data_dir_untouched_by_test_helpers() {
 }
 
 #[test]
+fn private_check_and_build_report_distinct_contexts_without_command_details() {
+    let repo = setup_git_repo();
+    let data = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
+    let marker = "private_context_marker_b818";
+    let run = |args: &[&str]| {
+        let (code, out, err) = run_vepo(
+            repo.path(),
+            data.path(),
+            args,
+            &[("HOME", home.path().to_str().unwrap())],
+            None,
+        );
+        assert_eq!(code, 0, "{args:?}: {out} {err}");
+        out
+    };
+    run(&["init"]);
+    run(&["new", marker]);
+    fs::write(
+        repo.path().join("vepo.toml"),
+        format!("check_cmd = 'echo {marker}'\n"),
+    )
+    .unwrap();
+    run(&["check", marker]);
+    run(&["run", marker, "--no-capture", "--", "echo", marker]);
+
+    for entry in fs::read_dir(data.path().join("events")).unwrap() {
+        assert!(!fs::read_to_string(entry.unwrap().path())
+            .unwrap()
+            .contains(marker));
+    }
+    let records: Vec<_> = read_all_events(data.path())
+        .into_iter()
+        .filter(|ev| matches!(ev.kind, EventKind::Run { .. }))
+        .map(|ev| serde_json::to_value(ev).unwrap())
+        .collect();
+    assert_eq!(records.len(), 2);
+    for (ev, context) in records.iter().zip(["private_diagnostic", "private_build"]) {
+        assert_eq!(ev["context"], context);
+        assert_eq!(ev["leased"], false);
+        assert_eq!(ev["capture"], false);
+    }
+
+    // Unclassified rows from older and newer writers still contribute to
+    // the cold aggregate. Never infer a private job from capture=false.
+    let mut row = records[0].clone();
+    let mut selector = row["build"]["sha"].as_str().unwrap().to_owned();
+    if row["build"]["dirty"] == true {
+        selector.push_str("-dirty");
+    }
+    row["build"] = serde_json::json!({"sha":"legacy","dirty":false});
+    row.as_object_mut().unwrap().remove("context");
+    row["op_id"] = "old-run".into();
+    let file = data
+        .path()
+        .join("events")
+        .join(format!("{}.jsonl", chrono::Utc::now().format("%Y-%m-%d")));
+    let mut log = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+        .unwrap();
+    writeln!(log, "{row}").unwrap();
+    row["context"] = "future_context".into();
+    row["op_id"] = "future-run".into();
+    writeln!(log, "{row}").unwrap();
+    drop(log);
+
+    let stats: serde_json::Value = serde_json::from_str(&run(&["stats", "--json"])).unwrap();
+    assert_eq!(stats["run_overhead"]["cold"]["samples"], 4);
+    assert_eq!(stats["run_context"]["unclassified"]["samples"], 2);
+    let cmp: serde_json::Value =
+        serde_json::from_str(&run(&["stats", "--compare", &selector, "legacy", "--json"])).unwrap();
+    for name in ["private_diagnostic", "private_build"] {
+        assert_eq!(stats["run_context"][name]["samples"], 1);
+        let op = &cmp["operations"][format!("run_context:{name}")];
+        assert_eq!(op["a"]["samples"], 1);
+        assert_eq!(op["b"]["samples"], 0);
+    }
+    assert_eq!(
+        cmp["operations"]["run_context:unclassified"]["b"]["samples"],
+        2
+    );
+}
+
+#[test]
 fn vepo_stats_writes_nothing_and_reports_summary_json_and_compare() {
     let repo = setup_git_repo();
     let empty_data = TempDir::new().unwrap();
@@ -942,6 +1028,7 @@ fn vepo_stats_writes_nothing_and_reports_summary_json_and_compare() {
                 exec_us: 10_000,
                 mount_us: 500,
                 warmth: vepo_core::events::RunWarmth::Warm,
+                context: vepo_core::events::RunContext::Projected,
                 leased: true,
                 capture: true,
                 exit_class: vepo_core::events::ExitClass::Zero,
@@ -1033,6 +1120,7 @@ fn vepo_stats_writes_nothing_and_reports_summary_json_and_compare() {
     assert_eq!(v["commands_total"], 30);
     assert_eq!(v["run_overhead"]["leased"]["p50_us"], 1000);
     assert_eq!(v["run_overhead"]["leased"]["p95_us"], 1900);
+    assert_eq!(v["run_context"]["leased"]["p95_us"], 1900);
     assert!(v["run_overhead"]["cold"]["p50_us"].is_null());
     assert_eq!(v["saves"]["large_saves"], 1);
 
@@ -1063,6 +1151,7 @@ fn vepo_stats_writes_nothing_and_reports_summary_json_and_compare() {
     assert_eq!(cj["operations"]["cmd:read"]["a"]["p50_us"], 1000);
     assert_eq!(cj["operations"]["cmd:read"]["a"]["p95_us"], 1900);
     assert_eq!(cj["operations"]["run_overhead:leased"]["a"]["p50_us"], 1000);
+    assert_eq!(cj["operations"]["run_context:leased"]["a"]["p50_us"], 1000);
     assert!(cj["operations"]["cmd:read"]["b"]["p50_us"].is_null());
     assert_eq!(cj["operations"]["cmd:read"]["b"]["samples"], 10);
 

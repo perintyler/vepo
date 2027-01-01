@@ -340,6 +340,22 @@ pub enum RunWarmth {
     Unknown,
 }
 
+/// How a run obtained its checkout. A fresh private checkout may still
+/// reuse source or build caches. The separate leased flag takes precedence.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum RunContext {
+    PrivateBuild,
+    PrivateDiagnostic,
+    Projected,
+    /// Legacy events, callers without context, and future contexts.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExitClass {
@@ -493,6 +509,8 @@ pub enum EventKind {
         exec_us: u64,
         mount_us: u64,
         warmth: RunWarmth,
+        #[serde(default)]
+        context: RunContext,
         leased: bool,
         capture: bool,
         exit_class: ExitClass,
@@ -775,6 +793,35 @@ pub fn record_run(
     capture: bool,
     exit_class: ExitClass,
 ) {
+    record_run_with_context(
+        repo_root,
+        op_id,
+        parent_op_id,
+        total_us,
+        exec_us,
+        mount_us,
+        warmth,
+        RunContext::Unknown,
+        leased,
+        capture,
+        exit_class,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn record_run_with_context(
+    repo_root: Option<&Path>,
+    op_id: &str,
+    parent_op_id: Option<&str>,
+    total_us: u64,
+    exec_us: u64,
+    mount_us: u64,
+    warmth: RunWarmth,
+    context: RunContext,
+    leased: bool,
+    capture: bool,
+    exit_class: ExitClass,
+) {
     if !events_enabled() {
         return;
     }
@@ -787,6 +834,7 @@ pub fn record_run(
             exec_us,
             mount_us,
             warmth,
+            context,
             leased,
             capture,
             exit_class,
@@ -904,6 +952,39 @@ pub fn accumulate_lifted_tiers(
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn run_context_accepts_legacy_and_future_schema_one_events() {
+        let mut row = serde_json::json!({
+            "schema": 1, "time": "2026-12-15T12:00:00Z",
+            "build": {"sha": "abcdef0", "dirty": false}, "op_id": "01234567",
+            "kind": "run", "total_us": 100, "exec_us": 60, "mount_us": 30,
+            "warmth": "cold", "leased": false, "capture": false, "exit_class": "zero"
+        });
+        for (tag, expected) in [
+            (None, RunContext::Unknown),
+            (Some("future_context"), RunContext::Unknown),
+            (Some("private_build"), RunContext::PrivateBuild),
+            (Some("private_diagnostic"), RunContext::PrivateDiagnostic),
+            (Some("projected"), RunContext::Projected),
+        ] {
+            if let Some(tag) = tag {
+                row["context"] = tag.into();
+            }
+            let event: Event = serde_json::from_value(row.clone()).unwrap();
+            let EventKind::Run {
+                context, warmth, ..
+            } = event.kind
+            else {
+                panic!("expected run event");
+            };
+            assert_eq!(context, expected);
+            assert_eq!(warmth, RunWarmth::Cold);
+            if expected != RunContext::Unknown {
+                assert_eq!(serde_json::to_value(event).unwrap(), row);
+            }
+        }
+    }
 
     #[test]
     fn language_from_path_maps_extensions() {

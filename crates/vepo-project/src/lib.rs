@@ -368,6 +368,11 @@ pub fn trace_slot_phase(name: &str, start: std::time::Instant) {
 }
 
 pub trait Projector {
+    /// Record how this checkout was obtained independently of Slot warmth.
+    fn run_context(&self) -> vepo_core::events::RunContext {
+        vepo_core::events::RunContext::Projected
+    }
+
     fn execution_site(&self) -> execution::ExecutionSite {
         execution::ExecutionSite::External
     }
@@ -1347,7 +1352,7 @@ pub fn run_in_virtual_checkout(
         let _ = std::fs::remove_file(p);
     }
     let total_us = t_total.elapsed().as_micros() as u64;
-    vepo_core::events::record_run(
+    vepo_core::events::record_run_with_context(
         Some(repo_root),
         &run_op_id,
         opts.parent_op_id.as_deref(),
@@ -1355,6 +1360,7 @@ pub fn run_in_virtual_checkout(
         recorded_exec_us,
         mount_us,
         warmth,
+        projector.run_context(),
         false,
         capture_to_delta,
         recorded_exit_class,
