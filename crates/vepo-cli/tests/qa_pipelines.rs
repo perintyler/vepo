@@ -1710,23 +1710,61 @@ fn incremental_skeleton_roll_forward_preserves_modes_symlinks_deletes_and_clean_
     assert_eq!(rc2, 0, "C2 roll-forward failed: out={out2} err={err2}");
     assert_eq!(out2.trim(), "v2");
 
-    // Verify `--net-isolate` runs cleanly on macOS (Seatbelt loopback-only) and Linux
-    let (rc_net, out_net, err_net) = run_cmd(
-        p,
-        vepo_bin(),
-        &[
-            "run",
-            "--no-capture",
-            "--net-isolate",
-            "d2",
-            "--",
-            "echo",
-            "net-ok",
-        ],
-        None,
-    );
-    assert_eq!(rc_net, 0, "--net-isolate failed: {err_net}");
-    assert_eq!(out_net.trim(), "net-ok");
+    // Check the host first, then force nesting on unsandboxed macOS hosts.
+    // Under `vepo check` the test process may already be inside Seatbelt.
+    let net_args = ["run", "--no-capture", "--net-isolate", "d2", "--"];
+    #[cfg(target_os = "macos")]
+    {
+        let sandbox = "/usr/bin/sandbox-exec";
+        let outer = "(version 1)(allow default)";
+        for prefix in [&[][..], &[sandbox, "-p", outer][..]] {
+            // Some kernels allow stacking a trivial profile but reject the
+            // actual restrictions. Probe them independently in a scratch Slot.
+            let dir = TempDir::new().unwrap();
+            let profile =
+                vepo_project::build_macos_seatbelt_profile(p, dir.path(), &[], true).unwrap();
+            let mut probe = prefix.to_vec();
+            probe.extend([sandbox, "-p", profile.as_str(), "/usr/bin/true"]);
+            let (status, _, reason) = run_cmd(dir.path(), probe[0], &probe[1..], None);
+
+            let marker = dir.path().join("ran");
+            let mut args = prefix.to_vec();
+            args.push(vepo_bin());
+            args.extend(net_args);
+            args.extend([
+                "/bin/sh",
+                "-c",
+                r#"echo ran > "$1" && echo net-ok"#,
+                "probe",
+                marker.to_str().unwrap(),
+            ]);
+            let (rc, out, err) = run_cmd(p, args[0], &args[1..], None);
+            if status == 0 {
+                assert_eq!(rc, 0, "--net-isolate failed under {prefix:?}: {err}");
+                assert_eq!(out.trim(), "net-ok");
+                assert_eq!(fs::read_to_string(marker).unwrap(), "ran\n");
+            } else {
+                assert_eq!(status, 71, "unexpected Seatbelt probe failure: {reason}");
+                assert!(
+                    reason.contains("sandbox_apply: Operation not permitted"),
+                    "{reason}"
+                );
+                assert_eq!(rc, 1, "{err}");
+                assert!(err.contains("cannot enforce --readonly or --net-isolate: outer kernel sandbox blocked nested Seatbelt"), "{err}");
+                assert!(out.is_empty(), "{out}");
+                assert!(!marker.try_exists().unwrap(), "command ran despite refusal");
+                break;
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut args = net_args.to_vec();
+        args.extend(["echo", "net-ok"]);
+        let (rc, out, err) = run_cmd(p, vepo_bin(), &args, None);
+        assert_eq!(rc, 0, "--net-isolate failed: {err}");
+        assert_eq!(out.trim(), "net-ok");
+    }
 }
 
 #[test]
