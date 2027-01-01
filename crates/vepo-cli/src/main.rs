@@ -1845,31 +1845,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 let d = store.get_delta(&id)?;
                 loaded.push((name, d));
             }
-            // Base relation by Git ancestry, not oid equality: a base that differs from HEAD
-            // may be ahead of it, diverged or unrelated, and rebasing those replaces valid
-            // edits with false conflicts.
-            let mut relation_cache: BTreeMap<String, vepo_git::ancestry::BaseRelation> =
-                BTreeMap::new();
-            let relations: Vec<vepo_git::ancestry::BaseRelation> = loaded
-                .iter()
-                .map(|(_, d)| {
-                    relation_cache
-                        .entry(d.base.git_oid.clone())
-                        .or_insert_with(|| {
-                            vepo_git::ancestry::base_relation(&repo_root, &d.base.git_oid, &head)
-                        })
-                        .clone()
-                })
-                .collect();
-            let landed_flags: Vec<bool> = loaded
-                .iter()
-                .zip(&relations)
-                .map(|((_, d), rel)| saved_matches_head(&repo_root, &store, d, &head, rel))
-                .collect();
+            let mut snapshot = vepo_git::status::HeadStatus::new(&repo_root, &store, &head);
+            let statuses: Vec<_> = loaded.iter().map(|(_, d)| snapshot.classify(d)).collect();
             let active_for_radar: Vec<(String, vepo_core::Delta)> = loaded
                 .iter()
-                .zip(landed_flags.iter())
-                .filter(|(_, &landed)| !landed)
+                .zip(&statuses)
+                .filter(|(_, status)| !status.landed)
                 .map(|(entry, _)| entry.clone())
                 .collect();
             let radar = compute_conflict_radar(&store, &active_for_radar);
@@ -1894,9 +1875,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             if json {
                 let deltas_json: Vec<serde_json::Value> = loaded
                     .iter()
-                    .zip(landed_flags.iter())
-                    .zip(relations.iter())
-                    .map(|(((name, d), &landed), rel)| {
+                    .zip(&statuses)
+                    .map(|((name, d), status)| {
+                        let rel = &status.relation;
                         let against = if target.oid.as_deref() == Some(head.as_str()) {
                             rel.clone()
                         } else {
@@ -1917,8 +1898,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             "base_oid": d.base.git_oid,
                             "ops": d.ops.len(),
                             "conflicts": d.conflicts.len(),
-                            "behind_head": rel.is_behind() && !landed,
-                            "landed": landed,
+                            "behind_head": status.behind_head,
+                            "landed": status.landed,
                             "base_relation": rel.label(),
                             "base_commits_ahead": rel.ahead_count(),
                             "base_commits_behind": rel.behind_count(),
@@ -1926,7 +1907,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             "target_commits_ahead": against.ahead_count(),
                             "target_commits_behind": against.behind_count(),
                             "target_advanced": against.is_behind(),
-                            "rebase_recommended": rel.is_behind() && !landed && !d.ops.is_empty(),
+                            "rebase_recommended": status.rebase_recommended,
                             "open_slots": slots,
                             "unsaved_changes": unsaved,
                             "unsaved_state": unsaved_state,
@@ -1993,12 +1974,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     println!("Deltas: (none)");
                 } else {
                     println!("Deltas ({}):", loaded.len());
-                    for (((name, d), &landed), rel) in loaded
-                        .iter()
-                        .zip(landed_flags.iter())
-                        .zip(relations.iter())
-                    {
-                        let mut behind = if landed {
+                    for ((name, d), status) in loaded.iter().zip(&statuses) {
+                        let rel = &status.relation;
+                        let mut behind = if status.landed {
                             " [saved changes match local HEAD]".to_string()
                         } else {
                             status_base_note(name, rel, !d.ops.is_empty())
@@ -2608,13 +2586,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let mut refs = store.list_refs()?;
             let mut pruned_landed = 0usize;
             if prune_landed {
-                let mut relations = BTreeMap::new();
+                let mut snapshot = vepo_git::status::HeadStatus::new(&repo_root, &store, &head);
                 for (name, id) in &refs {
                     let Ok(d) = store.get_delta(id) else { continue };
-                    let rel = relations.entry(d.base.git_oid.clone()).or_insert_with(|| {
-                        vepo_git::ancestry::base_relation(&repo_root, &d.base.git_oid, &head)
-                    });
-                    if !saved_matches_head(&repo_root, &store, &d, &head, rel) {
+                    if !snapshot.classify(&d).landed {
                         continue;
                     }
                     if dry_run {
@@ -7902,34 +7877,6 @@ fn report_status(
         }
         std::thread::sleep(std::time::Duration::from_secs(3));
     }
-}
-
-/// Status and explicit GC compare only saved edits with local HEAD.
-/// This cannot establish publication or account for unsaved work.
-fn saved_matches_head(
-    root: &Path,
-    store: &VepoStore,
-    d: &vepo_core::Delta,
-    head: &str,
-    relation: &vepo_git::ancestry::BaseRelation,
-) -> bool {
-    use vepo_direct::source::{self, Kind, Leaf};
-    if !relation.is_behind() || d.ops.is_empty() || d.has_conflicts() {
-        return false;
-    }
-    let view = VirtualView::for_delta(root, d, store.cas());
-    let touched = view.touched_paths();
-    !touched.is_empty()
-        && touched.iter().all(|rel| match view.leaf(rel) {
-            // A directory has no leaf bytes but is not an absent path.
-            Ok(Leaf::Absent) => {
-                matches!(source::base_kind(root, Some(head), rel), Ok(Kind::Absent))
-            }
-            Ok(saved) => {
-                source::read_base(root, Some(head), rel).is_ok_and(|actual| actual == saved)
-            }
-            Err(_) => false,
-        })
 }
 
 /// The bracketed base note `vepo status` prints after a Delta (empty when the base is HEAD).
