@@ -226,3 +226,27 @@ fn ordinary_land_refuses_ignored_collision_even_when_it_arrives_after_selection(
     );
     assert!(f.store().get_ref_id("work").unwrap().is_some());
 }
+
+#[test]
+fn ordinary_land_preserves_ignored_descendant_of_replaced_directory() {
+    let f = Fixture::new();
+    f.ok(&["rm", "work", FILE]);
+    f.edit("src", "replacement");
+    let before = git(&f, &["rev-parse", "HEAD"]);
+    let tracked = std::fs::read(f.repo.join(FILE)).unwrap();
+    let child = f.pause_writer(ARGS, "land-before-cas");
+    let local = f.repo.join("src/generated");
+    std::fs::write(f.repo.join(".git/info/exclude"), "src/generated\n").unwrap();
+    std::fs::write(&local, "local").unwrap();
+    git(&f, &["check-ignore", "src/generated"]);
+    let out = f.resume_writer(child, "land-before-cas");
+    assert_eq!(out.status.code(), Some(7), "{out:?}");
+    assert_eq!(git(&f, &["rev-parse", "HEAD"]), before);
+    assert_eq!(std::fs::read(f.repo.join(FILE)).unwrap(), tracked);
+    assert_eq!(std::fs::read(&local).unwrap(), b"local");
+    assert!(f.store().get_ref_id("work").unwrap().is_some());
+
+    std::fs::remove_file(local).unwrap();
+    f.ok(ARGS);
+    assert_eq!(std::fs::read(f.repo.join("src")).unwrap(), b"replacement");
+}
