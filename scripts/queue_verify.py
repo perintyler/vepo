@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -14,28 +15,51 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def manifest(root, fixture):
-    dirs = [root] if fixture else [root / "src", root / "tests"]
-    files = {
-        str(p.relative_to(root)): digest(p.read_bytes())
-        for d in dirs
-        for p in d.rglob("*")
-        if p.is_file()
-        and not any(x.startswith(".") or x == "__pycache__" for x in p.relative_to(root).parts)
-    }
-    if not fixture:
-        files["pyproject.toml"] = digest((root / "pyproject.toml").read_bytes())
+def manifest(root):
+    """Git-style leaf identity across both disposable fixtures.
+
+    Ignore only root Git/Vepo metadata and cached Python bytecode.
+    The Jinja fixture already copies only src, tests and pyproject.toml, so
+    unexpected files elsewhere (including hidden files) must fail the check.
+    Empty directories have no Git identity. Never follow symlinks.
+    """
+    files = {}
+
+    def visit(directory):
+        for path in directory.iterdir():
+            if directory == root and path.name in (".git", ".vepo"):
+                continue
+            name = path.relative_to(root).as_posix()
+            mode = path.lstat().st_mode
+            if stat.S_ISDIR(mode):
+                visit(path)
+            elif stat.S_ISLNK(mode):
+                files[name] = "120000:" + digest(os.readlink(os.fsencode(path)))
+            elif stat.S_ISREG(mode):
+                if directory.name == "__pycache__" and path.suffix == ".pyc":
+                    continue
+                prefix = "100755:" if mode & stat.S_IXUSR else "100644:"
+                files[name] = prefix + digest(path.read_bytes())
+            else:
+                raise ValueError(f"unsupported tree entry: {name}")
+
+    visit(root)
     return files
 
 
 def identify(spec):
-    actual = manifest(Path.cwd(), spec["case"] == "fixture6")
+    actual = manifest(Path.cwd())
     expected = spec["base"].copy()
     chosen = ""
     for label, (path, sha) in spec["edits"].items():
-        if actual.get(path) == sha:
+        # Patches replace regular file contents while preserving the base mode.
+        mode = spec["base"][path].split(":", 1)[0]
+        if mode not in ("100644", "100755"):
+            raise ValueError(f"expected regular patch target: {path}")
+        edited = f"{mode}:{sha}"
+        if actual.get(path) == edited:
             chosen += label
-            expected[path] = sha
+            expected[path] = edited
     if actual != expected:
         raise ValueError("unexpected tree: " + str(sorted(actual.items() ^ expected.items())[:5]))
     return chosen

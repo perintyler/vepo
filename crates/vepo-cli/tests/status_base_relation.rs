@@ -326,15 +326,17 @@ fn land_explains_a_base_ahead_of_head_instead_of_advising_rebase() {
     assert!(err.contains("vepo rebase behind --onto HEAD"), "{err}");
 }
 
-#[test]
-fn mcp_status_reports_base_relation_and_behind_head_only_when_behind() {
+fn mcp_status(fx: &Fixture) -> Value {
+    mcp_status_with(fx, serde_json::json!({}))
+}
+
+fn mcp_status_with(fx: &Fixture, arguments: Value) -> Value {
     use std::io::Write;
-    let fx = ancestry_fixture();
     let request = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
-        "params": { "name": "vepo_status", "arguments": {} },
+        "params": { "name": "vepo_status", "arguments": arguments },
     });
     let mut child = fx
         .command(&["mcp"])
@@ -348,7 +350,73 @@ fn mcp_status_reports_base_relation_and_behind_head_only_when_behind() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let resp: Value = serde_json::from_str(stdout.lines().next().unwrap()).unwrap();
     let text = resp["result"]["content"][0]["text"].as_str().unwrap();
-    let status: Value = serde_json::from_str(text).unwrap();
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn status_summary_matches_saved_counts_and_marks_skipped_checks() {
+    let fx = ancestry_fixture();
+    let target = "refs/heads/unavailable";
+    let summary: Value = serde_json::from_str(&fx.vepo_ok(&[
+        "status",
+        "--summary",
+        "--json",
+        "--target-ref",
+        target,
+    ]))
+    .unwrap();
+    let mcp = mcp_status_with(&fx, serde_json::json!({"summary":true,"target_ref":target}));
+    assert_eq!(summary, mcp);
+    assert_eq!(summary["summary"], true);
+    assert_eq!(summary["target_ref"], target);
+    assert_eq!(summary.get("target_oid"), Some(&Value::Null));
+    let full = fx.status_json();
+    assert_eq!(summary["head"], full["head"]);
+    assert_eq!(
+        summary["deltas"].as_array().unwrap().len(),
+        full["deltas"].as_array().unwrap().len()
+    );
+    for d in full["deltas"].as_array().unwrap() {
+        let entry = Fixture::delta_json(&summary, d["name"].as_str().unwrap());
+        assert_eq!(entry["delta_id"], d["id"]);
+        for field in ["ops", "conflicts", "base_oid"] {
+            assert_eq!(entry[field], d[field]);
+        }
+        for field in [
+            "behind_head",
+            "landed",
+            "rebase_recommended",
+            "unsaved_changes",
+        ] {
+            assert!(entry.get(field).is_none());
+        }
+    }
+    assert!(full.get("summary").is_none());
+    for field in ["radar", "active_slots", "unreachable_slots", "mounts"] {
+        assert!(summary.get(field).is_none());
+    }
+    let text = fx.vepo_ok(&["status", "--summary"]);
+    for check in [
+        "ancestry",
+        "radar",
+        "landed",
+        "slots",
+        "unsaved_changes",
+        "mounts",
+    ] {
+        assert!(summary["skipped"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == check));
+        assert!(text.contains(check), "{text}");
+    }
+}
+
+#[test]
+fn mcp_status_reports_base_relation_and_behind_head_only_when_behind() {
+    let fx = ancestry_fixture();
+    let status = mcp_status(&fx);
     for (name, relation, behind) in [
         ("same", "same", false),
         ("behind", "behind", true),
@@ -660,10 +728,22 @@ fn status_landed_requires_matching_leaf_kind_mode_and_successful_reads() {
     fx.git(&["commit", "-q", "-m", "different leaves"]);
 
     let status = fx.status_json();
+    let mcp = mcp_status(&fx);
     for name in ["link", "mode", "module", "deleted"] {
         let d = Fixture::delta_json(&status, name);
         assert_eq!(d["base_relation"], "behind", "{d}");
         assert_eq!(d["landed"], name == "deleted", "{d}");
+        let remote = Fixture::delta_json(&mcp, name);
+        assert_eq!(remote["delta_id"], d["id"]);
+        for field in [
+            "behind_head",
+            "landed",
+            "rebase_recommended",
+            "base_relation",
+            "target_advanced",
+        ] {
+            assert_eq!(remote[field], d[field], "{name}: {field}");
+        }
     }
 
     let preview = fx.vepo_ok(&["gc", "--dry-run", "--prune-landed"]);
@@ -676,4 +756,59 @@ fn status_landed_requires_matching_leaf_kind_mode_and_successful_reads() {
         .collect();
     assert_eq!(proposed, ["`deleted`"], "{preview}");
     assert_eq!(fx.status_json()["deltas"], status["deltas"]);
+}
+
+#[test]
+fn status_radar_deduplicates_paths_and_skips_related_heads_and_other_bases() {
+    let fx = Fixture::new();
+    fx.commit("one.txt", "old");
+    fx.commit("two.txt", "old");
+    fx.vepo_ok(&["init"]);
+    for name in ["a", "b", "c"] {
+        fx.vepo_ok(&["new", name]);
+        for file in ["one.txt", "two.txt"] {
+            fx.vepo_ok(&["edit", name, file, "--replace", "old", "--with", name]);
+        }
+    }
+    fx.vepo_ok(&["fork", "c", "child"]);
+    fx.vepo_ok(&[
+        "edit",
+        "child",
+        "one.txt",
+        "--replace",
+        "c",
+        "--with",
+        "child",
+    ]);
+    fx.commit("other.txt", "advance");
+    fx.vepo_ok(&["new", "other"]);
+    fx.vepo_ok(&[
+        "edit",
+        "other",
+        "one.txt",
+        "--replace",
+        "old",
+        "--with",
+        "other",
+    ]);
+    let status = fx.status_json();
+    let pairs: Vec<_> = status["radar"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|warning| warning["deltas"].clone())
+        .collect();
+    assert_eq!(
+        pairs,
+        serde_json::json!([
+            ["a", "b"],
+            ["a", "c"],
+            ["a", "child"],
+            ["b", "c"],
+            ["b", "child"]
+        ])
+        .as_array()
+        .unwrap()
+        .clone()
+    );
 }

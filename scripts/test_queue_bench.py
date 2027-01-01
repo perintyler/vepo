@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -86,7 +87,7 @@ class Search(unittest.TestCase):
             root = Path(directory)
             (root / "a").write_text("0")
             spec = {
-                "base": verifier.manifest(root, True),
+                "base": verifier.manifest(root),
                 "edits": {"A": ["a", verifier.digest(b"1")]},
                 "case": "fixture6",
             }
@@ -97,6 +98,90 @@ class Search(unittest.TestCase):
                 (root / "a").write_text("2")
                 with self.assertRaises(ValueError):
                     verifier.identify(spec)
+
+    def test_modes_and_link_replacements_are_not_content_edits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "target"
+            target.write_bytes(b"1")
+            patch_path = root / "a"
+            patch_path.write_bytes(b"0")
+            patch_path.chmod(0o755)
+            spec = {
+                "base": verifier.manifest(root),
+                "edits": {"A": ["a", verifier.digest(b"1")]},
+                "case": "fixture6",
+            }
+            with patch.object(Path, "cwd", return_value=root):
+                patch_path.write_bytes(b"1")
+                self.assertEqual(verifier.identify(spec), "A")
+                patch_path.chmod(0o644)
+                with self.assertRaisesRegex(ValueError, "unexpected tree"):
+                    verifier.identify(spec)
+                patch_path.unlink()
+                patch_path.symlink_to("target")
+                with self.assertRaisesRegex(ValueError, "unexpected tree"):
+                    verifier.identify(spec)
+
+    def test_records_link_bytes_without_following_directories_or_broken_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loop").symlink_to(".")
+            (root / "missing").symlink_to("not-found")
+            self.assertEqual(verifier.manifest(root), {
+                "loop": "120000:" + verifier.digest(b"."),
+                "missing": "120000:" + verifier.digest(b"not-found"),
+            })
+
+    def test_includes_hidden_and_unexpected_paths_in_jinja_fixture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path in (".git/config", ".vepo/index", "tests/__pycache__/test.pyc"):
+                (root / path).parent.mkdir(parents=True)
+                (root / path).write_text("ignored")
+            self.assertEqual(verifier.manifest(root), {})
+            spec = {"case": "clean4", "base": {}, "edits": {}}
+            with patch.object(Path, "cwd", return_value=root):
+                for path in (
+                    ".vepo-slot-notes", "tests/.hidden/file", "unexpected.py", "tests/__pycache__/source.py"
+                ):
+                    with self.subTest(path=path):
+                        (root / path).parent.mkdir(parents=True, exist_ok=True)
+                        (root / path).write_text("unexpected")
+                        with self.assertRaisesRegex(ValueError, "unexpected tree"):
+                            verifier.identify(spec)
+                        (root / path).unlink()
+
+    def test_passing_suite_cannot_change_mode_during_verification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            root.mkdir()
+            entry = root / "check.py"
+            entry.write_text("ok")
+            entry.chmod(0o644)
+            path = root.parent / "fixture.json"
+            path.write_text(json.dumps({
+                "base": verifier.manifest(root), "case": "fixture6", "edits": {},
+            }))
+
+            def passing_check(*args):
+                entry.chmod(0o755)
+                return True, "fixture"
+
+            with (
+                patch.object(Path, "cwd", return_value=root),
+                patch.object(verifier, "execute", side_effect=passing_check),
+                self.assertRaisesRegex(ValueError, "unexpected tree"),
+            ):
+                verifier.main(path)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX FIFO")
+    def test_unsupported_leaf_rejected_without_reading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            os.mkfifo(root / "pipe")
+            with self.assertRaisesRegex(ValueError, "unsupported tree entry"):
+                verifier.manifest(root)
 
     def test_missing_audit_and_failed_audit(self):
         row = {
