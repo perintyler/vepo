@@ -1,10 +1,10 @@
-"""Explore warm verification throughput on one disposable Linux Barry checkout.
+"""Explore warm verification throughput on a disposable Linux pnpm monorepo checkout.
 
 Run from a clean Git root with a frozen /work pnpm install matching the Vepo image.
 Set VEPO_PNPM_TOOLS as for prepare-pnpm. Save stdout outside the repository.
-Example: python3 warm.py /path/to/vepo INSTALLATION gateway.json --jobs 1 2
+Example: python3 warm.py /path/to/vepo INSTALLATION cases.json --jobs 1 2
 
-Use gateway.json as a template for distinct edits to tracked TypeScript files.
+Provide a JSON file of distinct edits to tracked TypeScript files.
 Each case requires a unique old string and the exact expected passing test
 count or a diagnostic with a TypeScript error code. Use trusted inputs only.
 Preflight and warmup are outside timed batches. Only verification is timed.
@@ -281,7 +281,7 @@ def main():
             virtual = side == "virtual"
             if virtual:
                 cmd = [binary, "run", task["id"], "--installation", args.installation,
-                       "--no-capture", "--sdk-build"]
+                       "--no-capture"]
             else:
                 cmd = git + ["--ro-bind", task["binding"], "/work/" + task["path"]]
             cmd.extend(["--", *TIMED, "sh", "-c", CHECK, "probe", task["workspace"], task["test"],

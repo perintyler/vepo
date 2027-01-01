@@ -312,7 +312,7 @@ pub fn cmd_mount(
     );
     let _ = std::io::stdout().flush();
 
-    let classifier = SplitPlaneClassifier::for_repo(repo_root);
+    let classifier = SplitPlaneClassifier::for_checkout(&checkout.mount_path, repo_root);
     let mut active_target = target.to_string();
     let mut cur_ops_by_path = group_ops(&cur.ops);
     let sync = MountSync {

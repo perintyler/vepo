@@ -26,8 +26,6 @@ pub struct Check {
         skip_serializing_if = "Option::is_none"
     )]
     pub installation: Option<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub sdk_build: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub readonly_paths: Vec<String>,
 }
@@ -76,10 +74,6 @@ impl Snapshot {
                         .iter()
                         .all(|id| full_id(id) && inputs.insert(id)),
                 "expected 1 to 16 distinct full Delta IDs"
-            );
-            ensure!(
-                !check.sdk_build || check.installation.is_some(),
-                "sdk_build requires a frozen installation"
             );
             if let Some(id) = &check.installation {
                 ensure!(full_id(id), "expected full installation ID");

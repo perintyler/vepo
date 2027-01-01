@@ -76,14 +76,30 @@ pub fn should_skip_watch_path(rel: &str) -> bool {
 
 impl SplitPlaneClassifier {
     pub fn for_repo(repo_root: &Path) -> Self {
-        let mut builder = GitignoreBuilder::new(repo_root);
-        let gi = repo_root.join(".gitignore");
+        Self::for_checkout(repo_root, repo_root)
+    }
+
+    /// Build a classifier for a Slot or virtual checkout rooted at `work_tree`, backed by
+    /// `host_repo_root`. Root and nested `.gitignore` files are read from `work_tree` so
+    /// uncommitted `.gitignore` edits (or a different branch) in the primary checkout never
+    /// cause Slot source files to be silently ignored as artifacts. Repository-level
+    /// `.git/info/exclude` rules are still loaded from `host_repo_root` (and `work_tree` if
+    /// it owns a private `.git/info/exclude`).
+    pub fn for_checkout(work_tree: &Path, host_repo_root: &Path) -> Self {
+        let mut builder = GitignoreBuilder::new(work_tree);
+        let gi = work_tree.join(".gitignore");
         if gi.is_file() {
             let _ = builder.add(&gi);
         }
-        let info_exclude = repo_root.join(".git").join("info").join("exclude");
-        if info_exclude.is_file() {
-            let _ = builder.add(&info_exclude);
+        let host_exclude = host_repo_root.join(".git").join("info").join("exclude");
+        if host_exclude.is_file() {
+            let _ = builder.add(&host_exclude);
+        }
+        if work_tree != host_repo_root {
+            let slot_exclude = work_tree.join(".git").join("info").join("exclude");
+            if slot_exclude.is_file() {
+                let _ = builder.add(&slot_exclude);
+            }
         }
         let repo_root_gitignore = builder.build().unwrap_or_else(|_| Gitignore::empty());
         for pat in ARTIFACT_PATTERNS {
@@ -92,10 +108,10 @@ impl SplitPlaneClassifier {
         let root_gitignore = builder.build().unwrap_or_else(|_| Gitignore::empty());
 
         let mut nested = Vec::new();
-        let mut walk = walkdir::WalkDir::new(repo_root).max_depth(6).into_iter();
+        let mut walk = walkdir::WalkDir::new(work_tree).max_depth(6).into_iter();
         while let Some(Ok(entry)) = walk.next() {
             let p = entry.path();
-            if p == repo_root {
+            if p == work_tree {
                 continue;
             }
             let name = entry.file_name().to_string_lossy();
@@ -133,7 +149,7 @@ impl SplitPlaneClassifier {
             }
             if name == ".gitignore" {
                 if let Some(dir) = p.parent() {
-                    if let Ok(rel_dir) = dir.strip_prefix(repo_root) {
+                    if let Ok(rel_dir) = dir.strip_prefix(work_tree) {
                         if !rel_dir.as_os_str().is_empty() {
                             let mut nb = GitignoreBuilder::new(dir);
                             let _ = nb.add(p);
@@ -294,5 +310,32 @@ mod tests {
         assert!(should_skip_watch_path(".vepo-slot-intent-added"));
         assert!(!should_skip_watch_path(".vepo-slot-notes"));
         assert!(!should_skip_watch_path("sub/.vepo-slot-meta"));
+    }
+
+    #[test]
+    fn for_checkout_uses_checkout_gitignore_and_host_info_exclude() {
+        let host = TempDir::new().unwrap();
+        let slot = TempDir::new().unwrap();
+        // Host checkout has an uncommitted `research/` ignore rule, plus an explicit
+        // `.git/info/exclude` rule for `private/`.
+        std::fs::write(host.path().join(".gitignore"), "research/\n").unwrap();
+        std::fs::create_dir_all(host.path().join(".git/info")).unwrap();
+        std::fs::write(host.path().join(".git/info/exclude"), "private/\n").unwrap();
+        // Slot checkout has its own clean `.gitignore` without `research/`.
+        std::fs::write(slot.path().join(".gitignore"), "*.tmp\n").unwrap();
+
+        let clf = SplitPlaneClassifier::for_checkout(slot.path(), host.path());
+        assert!(
+            !clf.is_artifact("research/report.md", false),
+            "uncommitted host .gitignore must not ignore Slot source files"
+        );
+        assert!(
+            clf.is_artifact("notes.tmp", false),
+            "Slot's own .gitignore must still apply"
+        );
+        assert!(
+            clf.is_artifact("private/secret.txt", false),
+            "host .git/info/exclude must still apply"
+        );
     }
 }

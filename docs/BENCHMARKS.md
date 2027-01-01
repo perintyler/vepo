@@ -335,24 +335,3 @@ This is an explore run (the default tier: one iteration, no warm-up); `--tools` 
 `--slot-focus` skips full Git worktree, Worktrunk and jj setup and trials. It retains vepo, clove when installed, sparse worktrees where the fixture has a cone, and the single-checkout control for start-edit. Select from `open1`, `open4`, `open16` and `start-edit` explicitly. The kernel fixture still skips `open16`. Omit `--slot-focus` and `--tools` and pass `--tier proof` for the full comparison. Keep published comparisons within the same interleaved run.
 
 Both modes write `progress.json` atomically after each measured round, including failures and verified sample counts. Warmups do not count. On interruption the last complete round is available for diagnosis. When a scenario finishes, the runner publishes `results.json` and removes the checkpoint. Start a fresh run for final results. With `VEPO_BENCH_LAZY_SLOT=1`, clove now records the same first-read and first-Git measurements as the other directory workflows.
-
-### Barry gateway diagnostics
-
-Run on a disposable, clean Linux Barry checkout with the [frozen pnpm prerequisites](DEPENDENCY_ISOLATION.md#frozen-pnpm-diagnostics-on-linux), Python 3.11 or newer and no `node_modules` or `sdk/dist`. Use a stable Vepo binary and the corresponding scripts. Set `V` to its absolute path and `D` to the absolute path of `scripts/virtual-pnpm`. Keep the logs outside the checkout.
-
-```sh
-set -eu
-vepo_logs=$(mktemp -d)
-"$V" init
-"$V" new gateway
-image=$("$V" prepare-pnpm gateway --filter @barry-rocks/agent-gateway-bag)
-python3 -B "$D/barry.py" "$V" "$image" gateway >"$vepo_logs/changes" 2>&1
-python3 -B "$D/seed_git.py" "$V" "$image"
-python3 -B "$D/warm.py" "$V" "$image" "$D/gateway.json" --jobs 1 2 >"$vepo_logs/pairs.jsonl"
-```
-
-The first script tests a changed lockfile, cancellation after output, a composed SDK change against a clean build, and a late result. Native benchmarking alone needs the seed script. It writes the verified dependency graph into the Git checkout once and restores the installation input timestamps. Use only trusted code and stores. The benchmark leaves the native installation and private Deltas for inspection.
-
-The paired workload includes a type error, its repair and an extra gateway test assertion. Git uses one private binding per edited file over the same checkout, one clean SDK build and disposable Vite caches. Vepo uses one shared build and private FUSE mounts. Both arms run the same probes in bubblewrap. Receipts, current heads, edited source hashes, package bytes, SDK file hashes, diagnostics, test counts and exit codes must agree with their respective checks. A rejection earns no delivery credit. Repeated batches replay the same tasks. No tickets are closed.
-
-The harness alternates arm order, excludes warmup from measurements and reports command overlap separately from invocation overlap. Read `outside_ms` as elapsed time outside typechecking and Vitest, including digest probes. The namespace CPU measurement covers the child commands. Outer process accounting may overlap it. Storage samples include allocated data on disk and exclude peak memory, transient mounts and tmpfs. All widths must fit the number of distinct cases. Record build profile and machine size, inspect the benchmark guard and discard noisy runs before drawing performance conclusions. These are verification timings. Authoring, preparation, reviewer time and publication are outside the measured batches.

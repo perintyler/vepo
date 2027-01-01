@@ -2957,7 +2957,11 @@ impl Projector for MacWarmSkeletonProjector {
 
         #[cfg(target_os = "macos")]
         let (output, exec_us) = if checkout.no_sandbox {
-            let _ = readonly_paths;
+            if !readonly_paths.is_empty() || checkout.net_isolate {
+                return Err(ProjectError::Backend(
+                    "cannot enforce --readonly or --net-isolate when --no-sandbox is set".into(),
+                ));
+            }
             let mut cmd = Command::new(program);
             cmd.args(args).current_dir(&checkout.mount_path);
             for (k, v) in extra_env {
@@ -2967,6 +2971,7 @@ impl Projector for MacWarmSkeletonProjector {
             let out = crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?;
             (out, t_exec.elapsed().as_micros() as u64)
         } else if checkout.direct_seatbelt {
+            let require_sandbox = !readonly_paths.is_empty() || checkout.net_isolate;
             let profile = crate::build_macos_seatbelt_profile(
                 &self.repo_root,
                 &checkout.mount_path,
@@ -2978,7 +2983,7 @@ impl Projector for MacWarmSkeletonProjector {
             for (k, v) in extra_env {
                 cmd.env(k, v);
             }
-            crate::apply_macos_seatbelt_pre_exec(&mut cmd, profile)?;
+            crate::apply_macos_seatbelt_pre_exec(&mut cmd, profile, require_sandbox)?;
             let t_exec = Instant::now();
             match crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty) {
                 Ok(out) => (out, t_exec.elapsed().as_micros() as u64),
@@ -2991,7 +2996,10 @@ impl Projector for MacWarmSkeletonProjector {
                         duration_us: t_exec.elapsed().as_micros() as u64,
                     });
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::PermissionDenied
+                        && !e.to_string().contains("sandbox_init failed") =>
+                {
                     return Ok(ExecReport {
                         exit_code: 126,
                         stdout: String::new(),
@@ -3003,51 +3011,14 @@ impl Projector for MacWarmSkeletonProjector {
                 Err(e) => return Err(e.into()),
             }
         } else {
+            let require_sandbox = !readonly_paths.is_empty() || checkout.net_isolate;
             let profile = crate::build_macos_seatbelt_profile(
                 &self.repo_root,
                 &checkout.mount_path,
                 readonly_paths,
                 checkout.net_isolate,
             )?;
-            let mut cmd = Command::new("sandbox-exec");
-            cmd.arg("-p")
-                .arg(&profile)
-                .arg(program)
-                .args(args)
-                .current_dir(&checkout.mount_path);
-            for (k, v) in extra_env {
-                cmd.env(k, v);
-            }
-            let t_exec = Instant::now();
-            let out = crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?;
-            let elapsed_us = t_exec.elapsed().as_micros() as u64;
-            let se_err = String::from_utf8_lossy(&out.stderr);
-            if out.status.code() == Some(71)
-                && se_err.contains("sandbox-exec: execvp(")
-                && (se_err.contains("No such file or directory")
-                    || se_err.contains("Permission denied"))
-            {
-                let code = if se_err.contains("Permission denied") {
-                    126
-                } else {
-                    127
-                };
-                return Ok(ExecReport {
-                    exit_code: code,
-                    stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-                    stderr: format!("vepo: command not found: {program}\n"),
-                    duration_ms: t0.elapsed().as_millis(),
-                    duration_us: elapsed_us,
-                });
-            }
-            if out.status.code() == Some(71)
-                && (se_err.contains("sandbox_apply: Operation not permitted")
-                    || String::from_utf8_lossy(&out.stdout)
-                        .contains("sandbox_apply: Operation not permitted"))
-            {
-                eprintln!(
-                    "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec; running inside slot without inner Seatbelt"
-                );
+            let run_plain = || -> Result<(std::process::Output, u64), ProjectError> {
                 let mut fb = Command::new(program);
                 fb.args(args).current_dir(&checkout.mount_path);
                 for (k, v) in extra_env {
@@ -3056,9 +3027,63 @@ impl Projector for MacWarmSkeletonProjector {
                 let t_fb = Instant::now();
                 let fb_out =
                     crate::run_command_exec(&mut fb, checkout.stream_output, checkout.pty)?;
-                (fb_out, t_fb.elapsed().as_micros() as u64)
+                Ok((fb_out, t_fb.elapsed().as_micros() as u64))
+            };
+            if crate::macos_nested_seatbelt_blocked() {
+                if require_sandbox {
+                    return Err(ProjectError::Backend(
+                        "cannot enforce --readonly or --net-isolate: outer kernel sandbox blocked nested Seatbelt".into(),
+                    ));
+                }
+                eprintln!("{}", crate::NESTED_SEATBELT_WARNING);
+                run_plain()?
             } else {
-                (out, elapsed_us)
+                let mut cmd = Command::new("sandbox-exec");
+                cmd.arg("-p")
+                    .arg(&profile)
+                    .arg(program)
+                    .args(args)
+                    .current_dir(&checkout.mount_path);
+                for (k, v) in extra_env {
+                    cmd.env(k, v);
+                }
+                let t_exec = Instant::now();
+                let out = crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty)?;
+                let elapsed_us = t_exec.elapsed().as_micros() as u64;
+                let se_err = String::from_utf8_lossy(&out.stderr);
+                if out.status.code() == Some(71)
+                    && se_err.contains("sandbox-exec: execvp(")
+                    && (se_err.contains("No such file or directory")
+                        || se_err.contains("Permission denied"))
+                {
+                    let code = if se_err.contains("Permission denied") {
+                        126
+                    } else {
+                        127
+                    };
+                    return Ok(ExecReport {
+                        exit_code: code,
+                        stdout: String::from_utf8_lossy(&out.stdout).to_string(),
+                        stderr: format!("vepo: command not found: {program}\n"),
+                        duration_ms: t0.elapsed().as_millis(),
+                        duration_us: elapsed_us,
+                    });
+                }
+                // Verify refusal with a benign `/usr/bin/true` probe so a command exiting 71 and
+                // printing `sandbox_apply: Operation not permitted` can never trigger an unsandboxed retry.
+                if crate::seatbelt_apply_refused(&out)
+                    && crate::macos_seatbelt_profile_blocked(&profile, &checkout.mount_path)
+                {
+                    if require_sandbox {
+                        return Err(ProjectError::Backend(
+                            "cannot enforce --readonly or --net-isolate: outer kernel sandbox blocked nested Seatbelt".into(),
+                        ));
+                    }
+                    eprintln!("{}", crate::NESTED_SEATBELT_WARNING);
+                    run_plain()?
+                } else {
+                    (out, elapsed_us)
+                }
             }
         };
 
@@ -3136,8 +3161,9 @@ impl Projector for MacWarmSkeletonProjector {
         let changes = self.changed_source(checkout)?;
         for (raw_path, &entry) in &changes {
             let path = raw_path.clone();
-            let clf =
-                classifier.get_or_insert_with(|| SplitPlaneClassifier::for_repo(&self.repo_root));
+            let clf = classifier.get_or_insert_with(|| {
+                SplitPlaneClassifier::for_checkout(&checkout.mount_path, &self.repo_root)
+            });
             // Tracked paths take precedence over ignores, including deletions.
             if clf.is_artifact(&path, false)
                 && !clf.is_cacheable_build_artifact(&path)

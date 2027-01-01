@@ -627,25 +627,53 @@ fn mcp_leased_capture_run_enforces_seatbelt_and_warns_when_it_cannot_nest() {
     }
 
     // The server under an outer sandbox: itself when already nested, a wrapper otherwise.
-    let server = if nested {
-        f.command(&["mcp"])
-    } else {
-        let inner = f.command(&["mcp"]);
-        let mut outer = Command::new("/usr/bin/sandbox-exec");
-        outer
-            .args(["-p", OUTER_SEATBELT_PROFILE])
-            .arg(inner.get_program())
-            .args(inner.get_args())
-            .current_dir(inner.get_current_dir().unwrap());
-        for (key, value) in inner.get_envs() {
-            match value {
-                Some(value) => outer.env(key, value),
-                None => outer.env_remove(key),
-            };
+    let wrap_outer = || {
+        if nested {
+            f.command(&["mcp"])
+        } else {
+            let inner = f.command(&["mcp"]);
+            let mut outer = Command::new("/usr/bin/sandbox-exec");
+            outer
+                .args(["-p", OUTER_SEATBELT_PROFILE])
+                .arg(inner.get_program())
+                .args(inner.get_args())
+                .current_dir(inner.get_current_dir().unwrap());
+            for (key, value) in inner.get_envs() {
+                match value {
+                    Some(value) => outer.env(key, value),
+                    None => outer.env_remove(key),
+                };
+            }
+            outer
         }
-        outer
     };
-    let report = run(server, "echo nested >> edits; exit 23");
+
+    // With explicit `readonly_paths`, nested Seatbelt MUST fail closed rather than dropping protection.
+    let (failed, message) = f.mcp_tool_from(
+        wrap_outer(),
+        "vepo_run",
+        json!({"delta":"work", "command":["sh","-c","echo escaped >> src/lib.ts"],
+               "capture":true, "readonly_paths":["src/"]}),
+    );
+    assert!(failed, "expected fail-closed refusal: {message}");
+    assert!(
+        message.contains("cannot enforce readonly_paths"),
+        "unexpected error: {message}"
+    );
+    assert_eq!(
+        f.delta_file("work", "src/lib.ts").as_deref(),
+        Some(ORIGINAL_LIB)
+    );
+
+    // Without explicit `readonly_paths`, nested Seatbelt warns and runs inside the leased Slot.
+    let (failed, message) = f.mcp_tool_from(
+        wrap_outer(),
+        "vepo_run",
+        json!({"delta":"work", "command":["sh","-c","echo nested >> edits; exit 23"],
+               "capture":true}),
+    );
+    assert!(!failed, "{message}");
+    let report: Value = serde_json::from_str(&message).unwrap();
     assert_eq!(report["exec"]["exit_code"], 23, "{report}");
     assert!(warned(&report), "{report}");
     assert_eq!(f.delta_file("work", "edits").as_deref(), Some("nested\n"));
@@ -654,8 +682,8 @@ fn mcp_leased_capture_run_enforces_seatbelt_and_warns_when_it_cannot_nest() {
 }
 
 /// The kernel can accept the trivial probe profile and still refuse the profile of the run
-/// (seen on macOS 26 under an outer sandbox). The run then degrades the same way: the command
-/// runs once without the policy and the report carries the warning.
+/// (seen on macOS 26 under an outer sandbox). Without explicit `readonly_paths`, the run degrades
+/// with a warning; with `readonly_paths`, it fails closed.
 #[cfg(target_os = "macos")]
 #[test]
 fn mcp_leased_capture_run_warns_when_only_the_run_profile_cannot_nest() {
@@ -684,13 +712,29 @@ fn mcp_leased_capture_run_warns_when_only_the_run_profile_cannot_nest() {
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap());
 
+    // 1. Explicit `readonly_paths` fails closed when the profile cannot be applied.
+    let mut server_ro = f.command(&["mcp"]);
+    server_ro.env("PATH", &path);
+    let (failed, message) = f.mcp_tool_from(
+        server_ro,
+        "vepo_run",
+        json!({"delta":"work", "command":["sh","-c","echo escaped >> src/lib.ts"],
+               "capture":true, "readonly_paths":["src/"]}),
+    );
+    assert!(failed, "expected fail-closed refusal: {message}");
+    assert!(
+        message.contains("cannot enforce readonly_paths"),
+        "unexpected error: {message}"
+    );
+
+    // 2. Without `readonly_paths`, the run degrades with a warning.
     let mut server = f.command(&["mcp"]);
     server.env("PATH", path);
     let (failed, message) = f.mcp_tool_from(
         server,
         "vepo_run",
         json!({"delta":"work", "command":["sh","-c","echo nested >> edits; exit 23"],
-               "capture":true, "readonly_paths":["src/"]}),
+               "capture":true}),
     );
     assert!(!failed, "{message}");
     let report: Value = serde_json::from_str(&message).unwrap();

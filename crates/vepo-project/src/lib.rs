@@ -1072,7 +1072,8 @@ pub fn run_in_virtual_checkout(
                 if raw_writes.writes.is_empty() {
                     return Ok(());
                 }
-                let classifier = SplitPlaneClassifier::for_repo(repo_root);
+                let classifier =
+                    SplitPlaneClassifier::for_checkout(&checkout.mount_path, repo_root);
                 let rule =
                     local_files::DisposableRule::new(&classifier, repo_root, &delta.base.git_oid);
                 // Hold a shared GC publication lock across `lift_file` (`cas.put`) through
@@ -1524,9 +1525,50 @@ fn canonicalize_best_effort(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
+#[cfg(target_os = "macos")]
+pub const NESTED_SEATBELT_WARNING: &str = "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec; running inside slot without inner Seatbelt";
+
+/// Whether `out` is `sandbox-exec` failing to apply its profile before launching the child.
+#[cfg(target_os = "macos")]
+pub fn seatbelt_apply_refused(out: &std::process::Output) -> bool {
+    out.status.code() == Some(71)
+        && String::from_utf8_lossy(&out.stderr).contains("sandbox_apply: Operation not permitted")
+}
+
+/// Whether this process already runs inside a kernel sandbox that refuses a second Seatbelt
+/// profile. Probed once with a benign `/usr/bin/true`, never from a user command's output.
+#[cfg(target_os = "macos")]
+pub fn macos_nested_seatbelt_blocked() -> bool {
+    static BLOCKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BLOCKED.get_or_init(|| {
+        std::process::Command::new("sandbox-exec")
+            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map(|o| seatbelt_apply_refused(&o))
+            .unwrap_or(false)
+    })
+}
+
+/// Whether the kernel refuses to apply exactly `profile` in `dir`, probed with benign
+/// `/usr/bin/true` so child stdout/stderr can never spoof an unsandboxed retry.
+#[cfg(target_os = "macos")]
+pub fn macos_seatbelt_profile_blocked(profile: &str, dir: &Path) -> bool {
+    std::process::Command::new("sandbox-exec")
+        .args(["-p", profile, "/usr/bin/true"])
+        .current_dir(dir)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map(|o| seatbelt_apply_refused(&o))
+        .unwrap_or(false)
+}
+
 /// Apply a macOS Seatbelt profile directly in the forked child via `sandbox_init` (`pre_exec`),
 /// avoiding the ~12-18ms `/usr/bin/sandbox-exec` process spawn while enforcing the exact same
 /// kernel Seatbelt profile.
+///
+/// When `fail_closed` is `true` (e.g. `--readonly` or `--net-isolate` was requested), nested
+/// `Operation not permitted` fails rather than silently running unsandboxed.
 ///
 /// SAFETY: Callers MUST only use this from single-threaded processes (or when no other threads
 /// are running), because `sandbox_init` may allocate inside `libsystem_sandbox` after `fork()`.
@@ -1534,6 +1576,7 @@ fn canonicalize_best_effort(path: &Path) -> PathBuf {
 pub fn apply_macos_seatbelt_pre_exec(
     cmd: &mut std::process::Command,
     profile: String,
+    fail_closed: bool,
 ) -> Result<(), ProjectError> {
     use std::ffi::CString;
     use std::os::unix::process::CommandExt;
@@ -1569,7 +1612,7 @@ pub fn apply_macos_seatbelt_pre_exec(
                 }
                 sandbox_free_error(errbuf);
             }
-            if is_nested {
+            if is_nested && !fail_closed {
                 let warn = b"[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox_init; running inside slot without inner Seatbelt\n";
                 let _ = libc::write(
                     libc::STDERR_FILENO,

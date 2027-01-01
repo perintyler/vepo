@@ -4566,6 +4566,20 @@ impl<'a> VirtualView<'a> {
         let rel_path = validate_rel_path(rel_path)?;
         let view = VirtualView::for_delta(repo_root, parent, store.cas());
         let (existing_rename, current_mode) = view.import_target(&rel_path)?;
+        let base_lookup_path = existing_rename
+            .as_ref()
+            .and_then(|op| match &op.op {
+                OpKind::RenameFile { from } => Some(from.as_str()),
+                _ => None,
+            })
+            .unwrap_or(&rel_path);
+        let base_hash =
+            match source::read_base(repo_root, Some(&parent.base.git_oid), base_lookup_path)? {
+                source::Leaf::File(base_bytes, _) => {
+                    Some(vepo_core::HashId::from_bytes(&base_bytes).0)
+                }
+                _ => None,
+            };
         let eff_exec = executable
             .or(current_mode)
             .unwrap_or_else(|| is_executable(src_path));
@@ -4588,7 +4602,7 @@ impl<'a> VirtualView<'a> {
             op: OpKind::PutBlob {
                 blob,
                 executable: eff_exec,
-                base_hash: None,
+                base_hash,
             },
         });
 
@@ -6622,6 +6636,76 @@ export function handleSubmit(payload: SubmitPayload): string {
         assert_eq!(
             has_tracked_entry_in_git_oid(dir.path(), "not-a-sha", "packages/a"),
             Some(false)
+        );
+    }
+
+    #[test]
+    fn edit_file_from_path_records_base_hash_for_large_tracked_overwrite() {
+        let dir = TempDir::new().unwrap();
+        git_cmd(dir.path(), &["init"]);
+        git_cmd(dir.path(), &["config", "user.email", "t@e.com"]);
+        git_cmd(dir.path(), &["config", "user.name", "t"]);
+        let base_bytes = vec![b'A'; 1_200_000];
+        fs::write(dir.path().join("big.bin"), &base_bytes).unwrap();
+        git_cmd(dir.path(), &["add", "."]);
+        git_cmd(dir.path(), &["commit", "-m", "seed"]);
+        let head = git_cmd(dir.path(), &["rev-parse", "HEAD"]);
+
+        let store = VepoStore::init(dir.path()).unwrap();
+        let root = store
+            .create_delta(
+                Some("task"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.path().display().to_string(),
+                    git_oid: head,
+                },
+                vec![],
+                Provenance::new("t", "new"),
+            )
+            .unwrap();
+
+        let edited_path = dir.path().join("tmp-big.bin");
+        let edited_bytes = vec![b'B'; 1_200_000];
+        fs::write(&edited_path, &edited_bytes).unwrap();
+
+        let next = VirtualView::edit_file_from_path(
+            &store,
+            dir.path(),
+            &root,
+            Some("task"),
+            "big.bin",
+            &edited_path,
+            None,
+            "t",
+            "overwrite large tracked file",
+        )
+        .unwrap();
+        let expected_hash = vepo_core::HashId::from_bytes(&base_bytes).0;
+        let put_op = next
+            .ops
+            .iter()
+            .find(|op| op.path == "big.bin")
+            .expect("PutBlob op missing");
+        match &put_op.op {
+            OpKind::PutBlob { base_hash, .. } => {
+                assert_eq!(base_hash.as_deref(), Some(expected_hash.as_str()));
+            }
+            other => panic!("expected PutBlob, got {other:?}"),
+        }
+
+        // Replaying onto a drifted upstream base must fail closed.
+        let drifted_base = vec![b'C'; 1_200_000];
+        assert!(
+            vepo_lift::project_file(
+                "big.bin",
+                Some(&drifted_base),
+                false,
+                &next.ops,
+                store.cas()
+            )
+            .is_err(),
+            "large PutBlob overwrite must reject drifted base on rebase"
         );
     }
 }

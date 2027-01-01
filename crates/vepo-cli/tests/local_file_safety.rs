@@ -582,3 +582,82 @@ fn land_consent_does_not_cross_a_saved_deletion() {
     );
     assert_eq!(git(f.path(), &["rev-parse", "HEAD"]), before);
 }
+
+#[test]
+fn slot_sync_captures_files_despite_uncommitted_host_gitignore() {
+    let f = Fixture::new();
+    // Simulate an uncommitted `.gitignore` edit in the primary checkout ignoring `research/`.
+    let mut gi = fs::read_to_string(f.path().join(".gitignore")).unwrap_or_default();
+    gi.push_str("\nresearch/\n");
+    fs::write(f.path().join(".gitignore"), gi).unwrap();
+
+    // The Slot is projected from committed HEAD (whose `.gitignore` does NOT ignore `research/`).
+    let slot = f.slot_create("import-research");
+    fs::create_dir_all(slot.join("research/sub")).unwrap();
+    fs::write(slot.join("research/a.md"), "# A\n").unwrap();
+    fs::write(slot.join("research/b.md"), "# B\n").unwrap();
+    fs::write(slot.join("research/sub/c.md"), "# C\n").unwrap();
+
+    let out = f.ok(&["slot", "sync", "import-research", "--json"]);
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["lifted"], 3, "expected all 3 files lifted: {report}");
+    assert_eq!(
+        report["artifacts_ignored"], 0,
+        "uncommitted host .gitignore must not cause Slot files to be ignored: {report}"
+    );
+
+    // Independent manifest check: every path round-trips byte-for-byte via immutable reads.
+    for (rel, expected) in [
+        ("research/a.md", "# A\n"),
+        ("research/b.md", "# B\n"),
+        ("research/sub/c.md", "# C\n"),
+    ] {
+        let got = f.ok(&["read", "import-research", rel]);
+        assert_eq!(got, expected, "mismatch on {rel}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_run_fails_closed_on_no_sandbox_readonly_and_blocks_seatbelt_spoof() {
+    let f = Fixture::new();
+    f.ok(&["new", "sbx"]);
+
+    // 1. `--no-sandbox` with `--readonly` must fail closed, never silently drop read-only protection.
+    let (rc, _, err) = f.vepo(&[
+        "run",
+        "sbx",
+        "--no-sandbox",
+        "--readonly",
+        "src/calc.ts",
+        "--",
+        "sh",
+        "-c",
+        "echo hacked > src/calc.ts",
+    ]);
+    assert_ne!(rc, 0, "expected --no-sandbox --readonly refusal");
+    assert!(
+        err.contains("--no-sandbox"),
+        "expected explicit refusal message, got: {err}"
+    );
+    assert!(f
+        .ok(&["read", "sbx", "src/calc.ts"])
+        .contains("export function add"));
+
+    // 2. A command exiting 71 and printing `sandbox_apply: Operation not permitted` must NOT be
+    //    re-run unsandboxed.
+    let (rc, _, _) = f.vepo(&[
+        "run",
+        "sbx",
+        "--",
+        "sh",
+        "-c",
+        "echo once >> spoof.txt; echo 'sandbox-exec: sandbox_apply: Operation not permitted' >&2; exit 71",
+    ]);
+    assert_eq!(rc, 71);
+    assert_eq!(
+        f.ok(&["read", "sbx", "spoof.txt"]),
+        "once\n",
+        "command must execute once, not retry unsandboxed"
+    );
+}

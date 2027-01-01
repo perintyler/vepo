@@ -8,7 +8,17 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_PATH="${1:-${REPO_ROOT}/target/vepo-reproduce-results.json}"
 VEPO_BIN="${REPO_ROOT}/target/release/vepo"
 
+EXPECTED_SHORT="$(git -C "${REPO_ROOT}" rev-parse --short=7 HEAD 2>/dev/null || echo "")"
+NEEDS_BUILD=0
 if [[ ! -x "${VEPO_BIN}" ]]; then
+  NEEDS_BUILD=1
+elif [[ -n "${EXPECTED_SHORT}" ]]; then
+  BIN_VER="$("${VEPO_BIN}" --version 2>/dev/null || true)"
+  if [[ "${BIN_VER}" != *"${EXPECTED_SHORT}"* ]]; then
+    NEEDS_BUILD=1
+  fi
+fi
+if [[ "${NEEDS_BUILD}" -eq 1 ]]; then
   echo "Building release binary (${VEPO_BIN})..." >&2
   (cd "${REPO_ROOT}" && cargo build --release -p vepo-cli)
 fi

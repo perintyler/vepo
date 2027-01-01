@@ -163,6 +163,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo test --doc --workspace
 
+      - name: Run Linux FUSE and bubblewrap integration tests
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          cargo nextest run --config-file .github/nextest.toml --profile ci --run-ignored only \
+            -p vepo-project -E 'test(/virtual_killed_producer_never_publishes_partial_output|virtual_cancellation_reaps_running_step_and_releases_pins/)'
+          cargo nextest run --config-file .github/nextest.toml --profile ci --run-ignored only \
+            -p vepo-cli -E 'test(/virtual_source_python_cli_and_mcp|virtual_source_live_reversion_needs_fresh_success|virtual_source_live_mcp_disconnect_retires_without_next_request|virtual_source_live_cancel_active_cli_and_mcp|virtual_source_artifact_publishes_after_retirement_only|virtual_source_team_fixed_build_and_approval|virtual_compute_shares_only_visible_inputs|virtual_plan_interrupts_blocked_report_output|virtual_verify_requires_the_exact_view_without_checkout_fallback|virtual_lease_save_policy|lazy_slot_pins_untouched_trees_and_checkpoints_writes/)'
+
       - name: Check frozen pnpm builds through CLI and MCP
         if: runner.os == 'Linux'
         timeout-minutes: 10

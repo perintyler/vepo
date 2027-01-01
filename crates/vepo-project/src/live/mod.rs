@@ -136,10 +136,6 @@ pub fn validate_artifact(snapshot: &Snapshot) -> Result<()> {
         snapshot.checks.len() >= 2,
         "artifact mode requires a producer and consumers"
     );
-    ensure!(
-        snapshot.checks.iter().all(|check| !check.sdk_build),
-        "sdk_build cannot be combined with an explicit artifact batch"
-    );
     let producer = &snapshot.checks[0];
     for consumer in &snapshot.checks[1..] {
         ensure!(
@@ -407,8 +403,7 @@ fn launch<'a>(
         };
         match task {
             Task::Normal => {
-                diagnostic::run_configured(&root, &store, request, &config, check.sdk_build)
-                    .map(|d| (d, None))
+                diagnostic::run_configured(&root, &store, request, &config).map(|d| (d, None))
             }
             Task::Build(dir) => diagnostic::produce(&root, &store, request, &config, &dir),
             Task::Consume(x) => {

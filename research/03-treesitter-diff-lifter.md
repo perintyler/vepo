@@ -6,7 +6,7 @@
 
 ## Experimental Setup
 
-- **Target file:** `/Users/tyler/repos/barry/sdk/src/bounds/merge-bounds.ts` (`9,985` bytes, `1` import, `16` top-level declarations).
+- **Target file:** `sdk/src/bounds/merge-bounds.ts` (`9,985` bytes, `1` import, `16` top-level declarations).
 - **Parser:** `tree-sitter` + `tree-sitter-typescript` (Python bindings).
 - **Lifter design:** Parses `(base_bytes, edited_bytes)` into Concrete Syntax Trees (CSTs) and emits:
   - **Tier 1 (Structural, commutative):** `add_import`, `remove_import`, `add_decl`, `remove_decl`, `replace_decl` (keyed by symbol name, not line numbers).

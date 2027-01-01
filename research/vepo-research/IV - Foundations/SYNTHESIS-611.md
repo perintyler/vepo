@@ -1,5 +1,0 @@
-# The geometry and reliability of shared investigation
-
-F605 solves two shared vector waves via balanced arcs and paired cuts. F606 proves that partial information forms a noncrossing partition and equal circular adjacencies count the endpoints still required. Equal-sized classes can differ arbitrarily in continuation cost. F607–608 price setup and arbitrary exact refinement via complementary gap blocks. F609 gives a different optimization when only action-changing differences matter, including strict complementarities. F610 separates independent comparisons from correlated failure of their endpoints. F611 gives a polynomial optimizer for all per-pair reliability demands with a parity obstruction when every endpoint is forced. Next implement and check this optimizer with an independent physical matching audit.
-
-Verified 1267 ledger rows and 296 immutable paths, seven outputs matched under 1777312 replay units. F608's initial failed construction remains frozen, corrected generator replayed.

@@ -2,9 +2,6 @@
 //! CLI and MCP. A directory backend is never a substitute for this request.
 #[cfg(target_os = "linux")]
 mod attempt;
-mod build;
-pub use build::run_sdk;
-pub(crate) use build::run_sdk_configured;
 #[cfg(target_os = "linux")]
 pub(crate) mod deps;
 mod inputs;
@@ -167,8 +164,6 @@ pub struct Receipt {
     pub tools_pinned: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     artifact: Option<ArtifactReceipt>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub build_reused: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -200,15 +195,9 @@ impl ArtifactReceipt {
 pub(crate) enum Transfer<'a> {
     None,
     Produce(&'a str),
-    ProduceWith {
-        path: &'a str,
-        always_keyed_prefixes: &'a [String],
-        ignored_prefixes: &'a [String],
-    },
     Consume {
         artifact: &'a Artifact,
         producer: &'a str,
-        current: Option<(&'a str, bool)>,
     },
 }
 
@@ -324,16 +313,7 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
     }
     let opts = diagnostic_options(root, request.target, cfg, request.readonly)?;
     let selected = select(root, store, request.target, request.draft_token)?;
-    if let Transfer::Consume {
-        current: Some((expected, _)),
-        ..
-    } = transfer
-    {
-        ensure!(
-            request.draft_token.is_none() && selected.delta.id.as_str() == expected,
-            "source changed during SDK build"
-        );
-    } else if !matches!(transfer, Transfer::None) {
+    if !matches!(transfer, Transfer::None) {
         ensure!(
             request.draft_token.is_none() && selected.delta.id.as_str() == request.target,
             "artifact jobs require exact saved revisions"
@@ -364,15 +344,6 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
     match transfer {
         Transfer::None => {}
         Transfer::Produce(path) => engine.require_artifact_destination(path)?,
-        Transfer::ProduceWith {
-            path,
-            always_keyed_prefixes,
-            ignored_prefixes,
-        } => engine.require_artifact_destination_with(
-            path,
-            always_keyed_prefixes.to_vec(),
-            ignored_prefixes.to_vec(),
-        )?,
         Transfer::Consume { artifact, .. } => engine.install_artifact(artifact)?,
     }
     let engine = Arc::new(Mutex::new(engine));
@@ -406,7 +377,7 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
     // The sandbox, FUSE worker and attempt directory have retired. Only
     // this owner may seal the in-memory files. Do not publish on journal error.
     let sealed = match transfer {
-        Transfer::Produce(path) | Transfer::ProduceWith { path, .. } if exec.exit_code == 0 => {
+        Transfer::Produce(path) if exec.exit_code == 0 => {
             check_cancelled(request.cancellation)?;
             let mut engine = Arc::try_unwrap(engine)
                 .map_err(|_| anyhow::anyhow!("artifact producer still mounted"))?
@@ -417,13 +388,6 @@ pub(crate) fn run_attempt<'a, I: Copy + Into<Option<&'a str>>, O>(
         _ => None,
     };
     let receipt = Receipt {
-        build_reused: match transfer {
-            Transfer::Consume {
-                current: Some((_, reused)),
-                ..
-            } => Some(reused),
-            _ => None,
-        },
         artifact: match transfer {
             Transfer::Consume {
                 artifact, producer, ..

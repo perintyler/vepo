@@ -1,5 +1,5 @@
 {
-  "vepo": "/Users/tyler/repos/vepo/target/prof/release/vepo",
+  "vepo": "target/prof/release/vepo",
   "mergiraf": "/opt/homebrew/bin/mergiraf",
   "controlled": {
     "compatible_total": 14,

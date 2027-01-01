@@ -115,12 +115,7 @@ pub(super) fn report(result: diagnostic::Diagnostic) -> Result<()> {
     let build = result
         .receipt
         .build()
-        .map(|(producer, digest)| {
-            format!(
-                " producer={producer} build={digest} reuse={}",
-                result.receipt.build_reused.unwrap_or(false)
-            )
-        })
+        .map(|(producer, digest)| format!(" producer={producer} build={digest}"))
         .unwrap_or_default();
     writeln!(
         err,
