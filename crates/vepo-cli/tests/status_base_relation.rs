@@ -812,3 +812,50 @@ fn status_radar_deduplicates_paths_and_skips_related_heads_and_other_bases() {
         .clone()
     );
 }
+
+#[test]
+fn status_radar_interleaved_aliases_preserve_pair_order_with_or_without_named_base() {
+    let fx = Fixture::new();
+    fx.commit("one.txt", "old");
+    fx.vepo_ok(&["init"]);
+    fx.vepo_ok(&["new", "parent"]);
+    fx.vepo_ok(&[
+        "edit",
+        "parent",
+        "one.txt",
+        "--replace",
+        "old",
+        "--with",
+        "base",
+    ]);
+    for name in ["a", "b", "c"] {
+        fx.vepo_ok(&["fork", "parent", name]);
+        fx.vepo_ok(&["edit", name, "one.txt", "--replace", "base", "--with", name]);
+    }
+    let original = fx.status_json();
+    assert_eq!(original["radar"].as_array().unwrap().len(), 3);
+    for (head, alias) in [("a", "d"), ("b", "e")] {
+        fx.vepo_ok(&["fork", head, alias]);
+    }
+    // "a" and "d" name the same head, as do "b" and "e".
+    let expected: Vec<_> = [
+        ["a", "b"],
+        ["a", "c"],
+        ["a", "e"],
+        ["b", "c"],
+        ["b", "d"],
+        ["c", "d"],
+        ["c", "e"],
+        ["d", "e"],
+    ]
+    .into_iter()
+    .map(|names| {
+        let mut warning = original["radar"][0].clone();
+        warning["deltas"] = serde_json::json!(names);
+        warning
+    })
+    .collect();
+    assert_eq!(fx.status_json()["radar"], Value::Array(expected.clone()));
+    fx.vepo_ok(&["drop", "parent"]);
+    assert_eq!(fx.status_json()["radar"], Value::Array(expected));
+}

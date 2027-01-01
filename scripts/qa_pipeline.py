@@ -449,7 +449,7 @@ def run_pipeline_b(vepo: str, metrics: dict[str, float]) -> list[CheckResult]:
         ql = queue_then_land(
             vepo, ["q-good1", "q-bad", "q-incompat"],
             ["sh", "-c", "test ! -f src/bad.ts && ! (test -f src/g1.ts && test -f src/incompat.ts)"],
-            repo, delete=True,
+            repo,
         )
         rc_q, err_q = ql.rc, f"[{ql.stage}] {ql.stderr}"
         q_json = ql.report

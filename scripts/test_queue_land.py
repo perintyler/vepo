@@ -10,16 +10,25 @@ import queue_land
 
 REPO = Path("/repo")
 HEAD = "1111111111111111111111111111111111111111"
+BRANCH = "refs/heads/main"
 COMMIT = "2222222222222222222222222222222222222222"
 
 
+A, B, C, CANDIDATE = [char * 64 for char in "abcd"]
+
+
 def queue_reply(accepted, rc=0, pinned_head=HEAD, **extra):
-    report = {"accepted": accepted, "pinned_head": pinned_head, **extra}
+    report = {"accepted": accepted, "pinned_head": pinned_head, "pinned_branch": BRANCH,
+              "accepted_delta_ids": [name * 64 for name in (accepted or [])], **extra}
     return (rc, json.dumps(report), "", 10.0)
 
 
 LANDED = (0, json.dumps({"commit_oid": COMMIT}), "", 4.0)
-OK = (0, "", "", 2.0)
+
+
+def composed(pins, **extra):
+    report = {"delta_id": CANDIDATE, "pinned_delta_ids": pins, "base_oid": HEAD, "clean": True, **extra}
+    return (0, json.dumps(report), "", 2.0)
 
 
 class Runner:
@@ -44,8 +53,8 @@ class Runner:
 
 class QueueThenLand(unittest.TestCase):
     def test_never_calls_queue_with_land(self):
-        runner = Runner(queue_reply(["a", "b"]), OK, LANDED, OK)
-        runner.run(["a", "b"], strict=True, delete=True, include_new=True)
+        runner = Runner(queue_reply(["a", "b"]), composed([A, B]), LANDED)
+        runner.run(["a", "b"], strict=True, include_new=True)
         queue = runner.calls[0]
         self.assertEqual(queue, ["vepo", "queue", "--json", "--strict", "a", "b", "--", "sh", "test.sh"])
         for flag in ("--land", "--delete", "-m"):
@@ -56,7 +65,8 @@ class QueueThenLand(unittest.TestCase):
         res = runner.run(["a", "b"])
         self.assertEqual(
             runner.calls[1],
-            ["vepo", "land", "a", "--json", "-m", queue_land.DEFAULT_MESSAGE, "--expected-head", HEAD],
+            ["vepo", "land", A, "--json", "-m", queue_land.DEFAULT_MESSAGE, "--expected-head", HEAD,
+             "--expected-branch", BRANCH, "--expected-delta-id", A],
         )
         self.assertEqual((res.rc, res.stage, res.accepted, res.landed_oid), (0, "land", ["a"], COMMIT))
         self.assertEqual(res.report["solo_failed"], ["b"])
@@ -64,45 +74,62 @@ class QueueThenLand(unittest.TestCase):
         self.assertFalse(res.publication_verified)
         self.assertFalse(res.summary()["publication_verified"])
 
-    def test_one_accepted_delta_is_deleted_only_on_request(self):
-        runner = Runner(queue_reply(["a"]), LANDED)
-        runner.run(["a"], delete=True, include_new=True, message="msg")
+    def test_land_uses_the_accepted_revision_and_leaves_moving_names_alone(self):
+        # The accepted name "a" could already point elsewhere before queue returns.
+        runner = Runner(queue_reply(["a"], accepted_delta_ids=[B]), LANDED)
+        res = runner.run(["a"], include_new=True, message="msg")
         self.assertEqual(
             runner.calls[1],
-            ["vepo", "land", "a", "--json", "-m", "msg", "--expected-head", HEAD, "--delete", "--include-new"],
+            ["vepo", "land", B, "--json", "-m", "msg", "--expected-head", HEAD,
+             "--expected-branch", BRANCH, "--expected-delta-id", B, "--include-new"],
         )
+        self.assertEqual(res.candidate_id, B)
 
-    def test_several_accepted_deltas_are_composed_then_landed(self):
-        runner = Runner(queue_reply(["a", "c"]), OK, LANDED)
+    def test_several_accepted_deltas_are_composed_then_landed_without_creating_or_deleting_refs(self):
+        runner = Runner(queue_reply(["a", "c"]), composed([A, C]), LANDED)
         res = runner.run(["a", "b", "c"])
-        ref = queue_land.COMPOSED_REF
-        self.assertEqual(runner.calls[1], ["vepo", "compose", "a", "c", "--as", ref, "--fail-on-conflict"])
-        # The composed ref is temporary and always dropped by the land; the inputs are kept.
+        self.assertEqual(runner.calls[1], ["vepo", "compose", A, C, "--json", "--fail-on-conflict"])
         self.assertEqual(
             runner.calls[2],
-            ["vepo", "land", ref, "--json", "-m", queue_land.DEFAULT_MESSAGE, "--expected-head", HEAD, "--delete"],
+            ["vepo", "land", CANDIDATE, "--json", "-m", queue_land.DEFAULT_MESSAGE, "--expected-head", HEAD,
+             "--expected-branch", BRANCH, "--expected-delta-id", CANDIDATE],
         )
         self.assertEqual((res.rc, res.stage, res.landed_oid), (0, "land", COMMIT))
         self.assertEqual((res.queue_ms, res.land_ms), (10.0, 6.0))
+        self.assertEqual(res.summary()["accepted_delta_ids"], [A, C])
+        self.assertEqual(res.summary()["candidate_id"], CANDIDATE)
+        self.assertFalse(res.publication_verified)
 
-    def test_delete_drops_the_composed_inputs_after_the_land(self):
-        runner = Runner(queue_reply(["a", "c"]), OK, LANDED, (0, "", "dropped", 1.0))
-        res = runner.run(["a", "b", "c"], delete=True)
-        self.assertEqual(runner.calls[3], ["vepo", "drop", "a", "c"])
-        self.assertEqual((res.rc, res.land_ms), (0, 7.0))
-        self.assertIn("dropped", res.stderr)
+    def test_invalid_or_missing_pins_fail_closed(self):
+        legacy = (0, json.dumps({"accepted": ["a"], "pinned_head": HEAD}), "", 1.0)
+        for reply in (legacy, queue_reply(["a"], pinned_head=None), queue_reply(["a"], pinned_head="main"),
+                      queue_reply(["a"], accepted_delta_ids=[A[:12]]), queue_reply(["a"], accepted_delta_ids="a"),
+                      queue_reply(["a", "b"], accepted_delta_ids=[A]), queue_reply(None), queue_reply(["x"]),
+                      queue_reply(["a", "a"])):
+            runner = Runner(reply)
+            res = runner.run(["a", "b"])
+            self.assertEqual((res.rc, res.stage, res.landed_oid), (1, "queue", None))
+            self.assertEqual(len(runner.calls), 1)
 
-        failing = Runner(queue_reply(["a", "c"]), OK, LANDED, (1, "", "busy", 1.0))
-        res = failing.run(["a", "c"], delete=True)
-        self.assertEqual((res.rc, res.landed_oid), (1, COMMIT))
+    def test_missing_or_detached_branch_blocks_publication(self):
+        missing = (0, json.dumps({"accepted": ["a"], "accepted_delta_ids": [A], "pinned_head": HEAD}), "", 1.0)
+        for reply in (missing, queue_reply(["a"], pinned_branch=None), queue_reply(["a"], pinned_branch="main"),
+                      queue_reply(["a"], pinned_branch="refs/tags/main"), queue_reply(["a"], pinned_branch="refs/heads/")):
+            res = Runner(reply).run(["a"])
+            self.assertEqual((res.rc, res.stage, res.landed_oid), (1, "queue", None))
+            self.assertIn("pinned_branch", res.stderr)
 
-    def test_no_head_pin_without_a_pinned_head(self):
-        runner = Runner(queue_reply(["a"], pinned_head=None), LANDED)
-        runner.run(["a"])
-        self.assertNotIn("--expected-head", runner.calls[1])
+    def test_shadowed_reordered_or_unconfirmed_inputs_block_landing(self):
+        for reply in (composed([C, B]), composed([B, A]), composed([A, B], clean=False),
+                      composed([A, B], base_oid=COMMIT), composed([A, B], delta_id="queue-landed"),
+                      (0, "bad json", "", 1.0)):
+            runner = Runner(queue_reply(["a", "b"]), reply)
+            res = runner.run(["a", "b"])
+            self.assertEqual((res.rc, res.stage, res.landed_oid), (1, "compose", None))
+            self.assertEqual(len(runner.calls), 2)
 
     def test_a_failed_or_empty_queue_lands_nothing(self):
-        for reply in (queue_reply(["a"], rc=3), queue_reply([], rc=1), queue_reply([]), queue_reply(None)):
+        for reply in (queue_reply(["a"], rc=3), queue_reply([], rc=1), queue_reply([])):
             runner = Runner(reply)
             res = runner.run(["a", "b"], strict=True)
             self.assertEqual(len(runner.calls), 1)
@@ -120,22 +147,22 @@ class QueueThenLand(unittest.TestCase):
 
     def test_a_failed_compose_stops_before_the_land(self):
         runner = Runner(queue_reply(["a", "b"]), (2, "", "conflict in f.py", 3.0))
-        res = runner.run(["a", "b"], delete=True)
+        res = runner.run(["a", "b"])
         self.assertEqual(len(runner.calls), 2)
         self.assertEqual((res.rc, res.stage, res.landed_oid, res.land_ms), (2, "compose", None, 3.0))
         self.assertIn("conflict in f.py", res.stderr)
 
     def test_a_failed_land_is_reported_and_drops_nothing(self):
-        runner = Runner(queue_reply(["a", "b"]), OK, (4, "", "HEAD is x, not the expected y", 5.0))
-        res = runner.run(["a", "b"], delete=True)
+        runner = Runner(queue_reply(["a", "b"]), composed([A, B]), (4, "", "HEAD is x, not the expected y", 5.0))
+        res = runner.run(["a", "b"])
         self.assertEqual(len(runner.calls), 3)
         self.assertEqual((res.rc, res.stage, res.landed_oid), (4, "land", None))
         self.assertIn("not the expected", res.stderr)
 
     def test_a_land_that_reports_no_commit_is_a_failure(self):
         for out in ("", "{}", "[]", json.dumps({"commit_oid": None})):
-            runner = Runner(queue_reply(["a", "b"]), OK, (0, out, "", 5.0))
-            res = runner.run(["a", "b"], delete=True)
+            runner = Runner(queue_reply(["a", "b"]), composed([A, B]), (0, out, "", 5.0))
+            res = runner.run(["a", "b"])
             self.assertEqual(len(runner.calls), 3, out)
             self.assertEqual((res.rc, res.stage, res.landed_oid), (1, "land", None), out)
             self.assertIn("reported no commit_oid", res.stderr)

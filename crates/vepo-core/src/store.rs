@@ -903,14 +903,32 @@ impl VepoStore {
         id: &DeltaId,
         publish: impl FnOnce() -> T,
     ) -> Result<T, StoreError> {
+        self.while_refs_match(&[(name, id)], publish)
+    }
+
+    /// Check every selected ref in one writer transaction and exclude ref
+    /// changes until external publication returns. Run verification before
+    /// entering this guard. The callback must not write to this store.
+    pub fn while_refs_match<T>(
+        &self,
+        expected: &[(&str, &DeltaId)],
+        publish: impl FnOnce() -> T,
+    ) -> Result<T, StoreError> {
+        if expected.is_empty() {
+            return Err(StoreError::Refused(
+                "publication requires at least one pinned ref".into(),
+            ));
+        }
         let _guard = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        let current = self.get_ref_id(name)?;
-        if current.as_ref() != Some(id) {
-            return Err(StoreError::ConcurrentUpdate {
-                name: name.into(),
-                expected: id.0.clone(),
-                actual: current.map_or_else(|| "<missing>".into(), |v| v.0),
-            });
+        for &(name, id) in expected {
+            let current = self.get_ref_id(name)?;
+            if current.as_ref() != Some(id) {
+                return Err(StoreError::ConcurrentUpdate {
+                    name: name.into(),
+                    expected: id.0.clone(),
+                    actual: current.map_or_else(|| "<missing>".into(), |v| v.0),
+                });
+            }
         }
         Ok(publish())
     }
@@ -3333,6 +3351,69 @@ mod tests {
             )
             .unwrap();
         assert_eq!(counts, (5, 2));
+    }
+
+    #[test]
+    fn while_refs_match_excludes_writers_until_publication_returns() {
+        let dir = TempDir::new().unwrap();
+        let publisher = VepoStore::init(dir.path()).unwrap();
+        let writer = VepoStore::open(dir.path()).unwrap();
+        writer.conn.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let chain = linear_history(&publisher, dir.path(), 3);
+        let earlier = &chain[0].id;
+        let replacement = &chain[1].id;
+        let tip = &chain[2].id;
+        writer.create_ref("other", earlier).unwrap();
+        let expected = [("line", tip), ("other", earlier)];
+
+        // A second connection attempts both moves from inside the callback.
+        // Zero busy timeout makes exclusion deterministic without sleeps.
+        let outcome = publisher
+            .while_refs_match(&expected, || {
+                for (name, pin) in expected {
+                    let err = writer.cas_ref(name, pin, replacement).unwrap_err();
+                    assert!(
+                        matches!(err, StoreError::Sql(ref e)
+                    if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)),
+                        "{err}"
+                    );
+                }
+                "published"
+            })
+            .unwrap();
+        assert_eq!(outcome, "published");
+        for (name, pin) in expected {
+            writer.cas_ref(name, pin, replacement).unwrap();
+        }
+    }
+
+    #[test]
+    fn while_refs_match_refuses_empty_moved_and_removed_inputs_before_publication() {
+        let dir = TempDir::new().unwrap();
+        let publisher = VepoStore::init(dir.path()).unwrap();
+        let writer = VepoStore::open(dir.path()).unwrap();
+        let chain = linear_history(&publisher, dir.path(), 2);
+        let old = &chain[0].id;
+        let tip = &chain[1].id;
+        writer.create_ref("other", old).unwrap();
+        let expected = [("line", tip), ("other", old)];
+        let publish = || panic!("published stale or unguarded inputs");
+        assert!(matches!(
+            publisher.while_refs_match(&[], publish),
+            Err(StoreError::Refused(_))
+        ));
+        writer.cas_ref("other", old, tip).unwrap();
+        assert!(matches!(
+            publisher.while_refs_match(&expected, publish),
+            Err(StoreError::ConcurrentUpdate { name, expected, actual })
+                if name == "other" && expected == old.as_str() && actual == tip.as_str()
+        ));
+        writer.delete_ref("other").unwrap();
+        assert!(matches!(
+            publisher.while_refs_match(&expected, publish),
+            Err(StoreError::ConcurrentUpdate { name, actual, .. })
+                if name == "other" && actual == "<missing>"
+        ));
     }
 
     #[test]
