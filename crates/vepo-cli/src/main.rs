@@ -1328,6 +1328,20 @@ fn notify_post_merge(repo_root: &Path, oid: &str) {
     }
 }
 
+fn radar_paths(delta: &vepo_core::Delta) -> impl Iterator<Item = &str> {
+    delta
+        .ops
+        .iter()
+        .flat_map(|op| {
+            let source = match &op.op {
+                vepo_core::OpKind::RenameFile { from } => Some(from.as_str()),
+                _ => None,
+            };
+            std::iter::once(op.path.as_str()).chain(source)
+        })
+        .chain(delta.conflicts.iter().map(|c| c.path.as_str()))
+}
+
 // Index by base and path. Visit pairs in ref order and deduplicate each row separately
 // so even a popular path needs only linear scratch space before emitting warnings.
 fn compute_conflict_radar(
@@ -1338,6 +1352,7 @@ fn compute_conflict_radar(
     use std::collections::HashMap;
     use vepo_core::store::PairBase;
     let mut index = HashMap::<(&str, &str), Vec<usize>>::new();
+    let mut by_base = HashMap::<_, Vec<_>>::new();
     let mut heads = HashMap::new();
     let mut aliased = vec![false; loaded.len()];
     for (i, ((_, d), status)) in loaded.iter().zip(statuses).enumerate() {
@@ -1348,18 +1363,70 @@ fn compute_conflict_radar(
             aliased[previous] = true;
             aliased[i] = true;
         }
-        for op in &d.ops {
-            let entries = index.entry((&d.base.git_oid, &op.path)).or_default();
+        by_base
+            .entry(d.base.git_oid.as_str())
+            .or_default()
+            .push((i, &d.id));
+        for path in radar_paths(d) {
+            let entries = index.entry((&d.base.git_oid, path)).or_default();
             if entries.last() != Some(&i) {
                 entries.push(i);
             }
         }
     }
     use vepo_core::algebra::RadarInput;
-    // Build path indexes only for heads participating in an independent pair.
+    // Build path indexes lazily for fork descendants and overlapping heads.
     let inputs: Vec<_> = loaded.iter().map(|_| std::cell::OnceCell::new()).collect();
     let input = |i: usize| inputs[i].get_or_init(|| RadarInput::new(&loaded[i].1));
     let mut ancestry = store.pair_ancestry()?;
+    // A missing operation can be an explicit revert to Git. A disjoint
+    // pair can therefore conflict if one head still writes a path inherited
+    // from their common base. Restrict that expansion to descendants of
+    // actual forks, including unnamed ones. Share sorted postings per fork
+    // instead of expanding a popular inherited path into a table of pairs.
+    use std::rc::Rc;
+    let mut inherited = vec![Vec::<Rc<[usize]>>::new(); loaded.len()];
+    for group in by_base.values() {
+        // A universally shared path already puts every pair on the list.
+        let first = &loaded[group[0].0].1;
+        if radar_paths(first).any(|p| index[&(first.base.git_oid.as_str(), p)].len() == group.len())
+        {
+            continue;
+        }
+        ancestry.visit_forks(group, |id, descendants| {
+            let unnamed;
+            let base = if let Some(&k) = heads.get(id) {
+                &loaded[k].1
+            } else {
+                unnamed = store.get_delta(id)?;
+                &unnamed
+            };
+            if base.ops.is_empty() {
+                return Ok(());
+            }
+            let prior = RadarInput::new(base);
+            let writers: Rc<[usize]> = descendants
+                .iter()
+                .copied()
+                .filter(|&i| input(i).may_conflict_with_revert(&prior))
+                .collect();
+            if writers.is_empty() {
+                return Ok(());
+            }
+            let all: Rc<[usize]> = descendants.into();
+            for &i in descendants {
+                let peers = if writers.binary_search(&i).is_ok() {
+                    &all
+                } else {
+                    &writers
+                };
+                if peers.last().is_some_and(|&j| j > i) {
+                    inherited[i].push(Rc::clone(peers));
+                }
+            }
+            Ok(())
+        })?;
+    }
     let mut warnings = Vec::<serde_json::Value>::new();
     // Siblings usually share a single base. Reuse any named head directly,
     // plus the most recently decoded unnamed base, regardless of pair count.
@@ -1374,11 +1441,14 @@ fn compute_conflict_radar(
         }
         candidates.clear();
         let mut seen = std::collections::HashSet::new();
-        for op in &da.ops {
-            if !seen.insert(op.path.as_str()) {
+        for peers in &inherited[i] {
+            candidates.extend(peers[peers.partition_point(|&j| j <= i)..].iter().copied());
+        }
+        for path in radar_paths(da) {
+            if !seen.insert(path) {
                 continue;
             }
-            let entries = &index[&(da.base.git_oid.as_str(), op.path.as_str())];
+            let entries = &index[&(da.base.git_oid.as_str(), path)];
             candidates.extend(
                 entries[entries.partition_point(|&j| j <= i)..]
                     .iter()

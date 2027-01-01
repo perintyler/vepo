@@ -29,6 +29,19 @@ impl<'a> RadarInput<'a> {
         self.paths.get(path).map(Vec::as_slice).unwrap_or_default()
     }
 
+    /// Can this head conflict with a disjoint peer that reverted an
+    /// inherited path? An absent or unchanged sequence cannot do so.
+    /// For moves, conservatively include either end of the routing.
+    pub fn may_conflict_with_revert(&self, ancestor: &RadarInput<'_>) -> bool {
+        self.paths.iter().any(|(path, ops)| {
+            let prior = ancestor.ops(path);
+            !prior.is_empty() && (self.routed || ops.as_slice() != prior)
+        }) || (self.routed
+            && self.delta.ops.iter().any(|op| {
+                matches!(&op.op, OpKind::RenameFile { from } if ancestor.paths.contains_key(from.as_str()))
+            }))
+    }
+
     /// Identical to composing these two heads and discarding the merged operations.
     /// This result cannot authorize publication or produce a merged Delta.
     pub fn conflicts(&self, other: &Self, ancestor: Option<&RadarInput<'_>>) -> Vec<Conflict> {

@@ -34,18 +34,70 @@ impl VepoStore {
 }
 
 impl PairAncestry<'_> {
-    pub fn classify(&mut self, a: &DeltaId, b: &DeltaId) -> Result<PairBase, StoreError> {
-        let graph = Ancestry::load([a, b].into_iter(), |id| {
-            if let Some(parents) = self.parents.get(id) {
-                return Ok(parents.clone());
+    fn parents_of(&mut self, id: &DeltaId) -> Result<Vec<DeltaId>, StoreError> {
+        if let Some(parents) = self.parents.get(id) {
+            return Ok(parents.clone());
+        }
+        let rows = self
+            .statement
+            .query_map([id.as_str()], |row| row.get::<_, String>(0).map(HashId))?;
+        let parents = rows.collect::<Result<Vec<_>, _>>()?;
+        self.parents.insert(id.clone(), parents.clone());
+        Ok(parents)
+    }
+
+    /// Visit possible bases for independent pairs with the indexes of their
+    /// strict descendants. Shortest paths to a minimum-distance common base
+    /// must arrive via distinct children, or that child would score better.
+    /// Keep only reverse edges and one fork's traversal, never a pair table.
+    pub fn visit_forks(
+        &mut self,
+        heads: &[(usize, &DeltaId)],
+        mut visit: impl FnMut(&DeltaId, &[usize]) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
+        use std::collections::HashSet;
+        let mut refs = HashMap::<_, Vec<usize>>::new();
+        for &(index, id) in heads {
+            refs.entry(id).or_default().push(index);
+        }
+        if refs.len() < 2 {
+            return Ok(());
+        }
+        let mut children = HashMap::<DeltaId, Vec<DeltaId>>::new();
+        let mut pending: Vec<_> = refs.keys().map(|id| (*id).clone()).collect();
+        let mut seen = HashSet::new();
+        while let Some(child) = pending.pop() {
+            if seen.insert(child.clone()) {
+                for parent in self.parents_of(&child)? {
+                    pending.push(parent.clone());
+                    children.entry(parent).or_default().push(child.clone());
+                }
             }
-            let rows = self
-                .statement
-                .query_map([id.as_str()], |row| row.get::<_, String>(0).map(HashId))?;
-            let parents = rows.collect::<Result<Vec<_>, _>>()?;
-            self.parents.insert(id.clone(), parents.clone());
-            Ok(parents)
-        })?;
+        }
+        for (fork, branches) in children.iter().filter(|(_, c)| c.len() >= 2) {
+            let mut descendants = Vec::new();
+            let mut visited = HashSet::new();
+            let mut stack: Vec<_> = branches.iter().collect();
+            while let Some(id) = stack.pop() {
+                if visited.insert(id) {
+                    if let Some(rows) = refs.get(id) {
+                        descendants.extend_from_slice(rows);
+                    }
+                    if let Some(next) = children.get(id) {
+                        stack.extend(next);
+                    }
+                }
+            }
+            if descendants.len() >= 2 {
+                descendants.sort_unstable();
+                visit(fork, &descendants)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn classify(&mut self, a: &DeltaId, b: &DeltaId) -> Result<PairBase, StoreError> {
+        let graph = Ancestry::load([a, b].into_iter(), |id| self.parents_of(id))?;
         if graph.maximal().count() < 2 {
             Ok(PairBase::Comparable)
         } else {
