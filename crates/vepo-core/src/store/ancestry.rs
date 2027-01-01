@@ -8,6 +8,52 @@
 use super::{DeltaId, HashId, StoreError, VepoStore};
 use std::collections::{HashMap, VecDeque};
 
+/// Read the immutable parent rows needed by many pair queries once per report.
+/// Keep the memo local so subsequent reports cannot reuse rows across GC.
+pub struct PairAncestry<'a> {
+    statement: rusqlite::Statement<'a>,
+    parents: HashMap<DeltaId, Vec<DeltaId>>,
+}
+
+pub enum PairBase {
+    /// Identical revisions or one already includes the other.
+    Comparable,
+    /// Independent heads, possibly without a common ancestor.
+    Independent(Option<DeltaId>),
+}
+
+impl VepoStore {
+    pub fn pair_ancestry(&self) -> Result<PairAncestry<'_>, StoreError> {
+        Ok(PairAncestry {
+            statement: self
+                .conn
+                .prepare("SELECT parent_id FROM delta_parents WHERE delta_id = ?1")?,
+            parents: HashMap::new(),
+        })
+    }
+}
+
+impl PairAncestry<'_> {
+    pub fn classify(&mut self, a: &DeltaId, b: &DeltaId) -> Result<PairBase, StoreError> {
+        let graph = Ancestry::load([a, b].into_iter(), |id| {
+            if let Some(parents) = self.parents.get(id) {
+                return Ok(parents.clone());
+            }
+            let rows = self
+                .statement
+                .query_map([id.as_str()], |row| row.get::<_, String>(0).map(HashId))?;
+            let parents = rows.collect::<Result<Vec<_>, _>>()?;
+            self.parents.insert(id.clone(), parents.clone());
+            Ok(parents)
+        })?;
+        if graph.maximal().count() < 2 {
+            Ok(PairBase::Comparable)
+        } else {
+            Ok(PairBase::Independent(graph.raw_base()))
+        }
+    }
+}
+
 #[derive(Default)]
 struct Node {
     parents: Vec<usize>,
@@ -313,6 +359,37 @@ impl Ancestry {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn radar_pair_cache_matches_separate_queries_in_both_orders() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TABLE delta_parents(delta_id TEXT, parent_id TEXT, ord INTEGER);
+             INSERT INTO delta_parents VALUES
+                ('b','a',0), ('c','a',0), ('d','b',0), ('d','c',1),
+                ('e','c',0), ('e','b',1), ('f','e',0);",
+            )
+            .unwrap();
+        let ids = ["a", "b", "c", "d", "e", "f", "unrelated"].map(|s| HashId(s.into()));
+        let mut cache = store.pair_ancestry().unwrap();
+        for a in &ids {
+            for b in &ids {
+                let comparable =
+                    store.is_ancestor(a, b).unwrap() || store.is_ancestor(b, a).unwrap();
+                match cache.classify(a, b).unwrap() {
+                    PairBase::Comparable => assert!(comparable),
+                    PairBase::Independent(base) => {
+                        assert!(!comparable);
+                        assert_eq!(base, store.find_lca_id(&[a.clone(), b.clone()]).unwrap());
+                    }
+                }
+            }
+        }
+        assert_eq!(cache.parents.len(), ids.len());
+    }
 
     #[test]
     fn one_occurrence_can_change_the_strict_winner() {

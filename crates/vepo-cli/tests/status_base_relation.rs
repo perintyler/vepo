@@ -693,3 +693,58 @@ fn status_landed_requires_matching_leaf_kind_mode_and_successful_reads() {
     assert_eq!(proposed, ["`deleted`"], "{preview}");
     assert_eq!(fx.status_json()["deltas"], status["deltas"]);
 }
+
+#[test]
+fn status_radar_deduplicates_paths_and_skips_related_heads_and_other_bases() {
+    let fx = Fixture::new();
+    fx.commit("one.txt", "old");
+    fx.commit("two.txt", "old");
+    fx.vepo_ok(&["init"]);
+    for name in ["a", "b", "c"] {
+        fx.vepo_ok(&["new", name]);
+        for file in ["one.txt", "two.txt"] {
+            fx.vepo_ok(&["edit", name, file, "--replace", "old", "--with", name]);
+        }
+    }
+    fx.vepo_ok(&["fork", "c", "child"]);
+    fx.vepo_ok(&[
+        "edit",
+        "child",
+        "one.txt",
+        "--replace",
+        "c",
+        "--with",
+        "child",
+    ]);
+    fx.commit("other.txt", "advance");
+    fx.vepo_ok(&["new", "other"]);
+    fx.vepo_ok(&[
+        "edit",
+        "other",
+        "one.txt",
+        "--replace",
+        "old",
+        "--with",
+        "other",
+    ]);
+    let status = fx.status_json();
+    let pairs: Vec<_> = status["radar"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|warning| warning["deltas"].clone())
+        .collect();
+    assert_eq!(
+        pairs,
+        serde_json::json!([
+            ["a", "b"],
+            ["a", "c"],
+            ["a", "child"],
+            ["b", "c"],
+            ["b", "child"]
+        ])
+        .as_array()
+        .unwrap()
+        .clone()
+    );
+}

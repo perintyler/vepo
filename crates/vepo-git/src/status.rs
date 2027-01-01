@@ -1,8 +1,36 @@
 //! Classify saved changes against one pinned local HEAD per request.
 use crate::ancestry::{base_relation, BaseRelation};
 use std::{collections::BTreeMap, path::Path};
-use vepo_core::{Delta, VepoStore};
+use vepo_core::{Delta, DeltaId, GcGuard, StoreError, VepoStore};
 use vepo_direct::VirtualView;
+
+/// One statement pins the name-to-ID mapping. Exclude collection until the
+/// last saved Delta, ancestry and blob read, even if writers move those names.
+/// Release before talking to Slot owners. GC already holds an exclusive guard
+/// when it calls HeadStatus directly, so it must not acquire this snapshot.
+pub struct SavedRefs {
+    pub entries: Vec<(String, DeltaId)>,
+    _guard: Option<GcGuard>,
+}
+
+impl SavedRefs {
+    pub fn load(store: &VepoStore) -> Result<Self, StoreError> {
+        // A freshly initialized empty store need not have a lock file. Avoid
+        // creating one on a read-only status call. If a writer raced this
+        // check and published a ref, re-read the list under the shared lock.
+        if !store.vepo_dir().join("gc.lock").try_exists()? && store.list_refs()?.is_empty() {
+            return Ok(Self {
+                entries: Vec::new(),
+                _guard: None,
+            });
+        }
+        let guard = store.acquire_pub_lock()?;
+        Ok(Self {
+            entries: store.list_refs()?,
+            _guard: Some(guard),
+        })
+    }
+}
 
 pub struct HeadStatus<'a> {
     root: &'a Path,
@@ -71,4 +99,54 @@ fn saved_matches_head(
             }
             Err(_) => false,
         })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use vepo_core::{BaseRef, Provenance};
+
+    #[test]
+    fn status_snapshot_excludes_collection_but_allows_ref_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let writer = VepoStore::init(dir.path()).unwrap();
+        let reader = VepoStore::open_readonly(dir.path()).unwrap();
+        let lock = writer.vepo_dir().join("gc.lock");
+        let existed = lock.exists();
+        assert!(SavedRefs::load(&reader).unwrap().entries.is_empty());
+        assert_eq!(lock.exists(), existed);
+
+        let delta = writer
+            .create_delta(
+                Some("example"),
+                vec![],
+                BaseRef {
+                    repo_root: dir.path().display().to_string(),
+                    git_oid: "test".into(),
+                },
+                vec![],
+                Provenance::new("test", "save"),
+            )
+            .unwrap();
+        let collector = fs::File::open(&lock).unwrap();
+        let permissions = fs::metadata(&lock).unwrap().permissions();
+        fs::set_permissions(&lock, fs::Permissions::from_mode(0o444)).unwrap();
+        let refs = SavedRefs::load(&reader).unwrap();
+        fs::set_permissions(&lock, permissions).unwrap();
+        assert!(writer.delete_ref("example").unwrap());
+        assert!(reader.list_refs().unwrap().is_empty());
+        assert_eq!(
+            refs.entries,
+            vec![("example".to_string(), delta.id.clone())]
+        );
+        assert_eq!(reader.get_delta(&refs.entries[0].1).unwrap().id, delta.id);
+        assert!(matches!(
+            collector.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+        drop(refs);
+        collector.try_lock().unwrap();
+    }
 }

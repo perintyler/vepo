@@ -1308,79 +1308,78 @@ fn fast_forward_head(repo_root: &Path, oid: &str) -> Result<()> {
     Ok(())
 }
 
-// Pairwise conflict radar across active Deltas sharing a base commit.
-// Uses an O(N) inverted path index so disjoint Deltas do zero pair comparisons/compositions.
+// Index by base and path. Visit pairs in ref order and deduplicate each row separately
+// so even a popular path needs only linear scratch space before emitting warnings.
 fn compute_conflict_radar(
     store: &VepoStore,
     loaded: &[(String, vepo_core::Delta)],
-) -> Vec<serde_json::Value> {
-    let mut path_index: std::collections::HashMap<String, Vec<usize>> =
-        std::collections::HashMap::new();
-    for (idx, (_, d)) in loaded.iter().enumerate() {
-        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    statuses: &[vepo_git::status::SavedStatus],
+) -> anyhow::Result<Vec<serde_json::Value>> {
+    use vepo_core::store::PairBase;
+    let mut index = std::collections::HashMap::<(&str, &str), Vec<usize>>::new();
+    for (i, ((_, d), status)) in loaded.iter().zip(statuses).enumerate() {
+        if status.landed {
+            continue;
+        }
         for op in &d.ops {
-            if seen.insert(op.path.as_str()) {
-                path_index.entry(op.path.clone()).or_default().push(idx);
+            let entries = index.entry((&d.base.git_oid, &op.path)).or_default();
+            if entries.last() != Some(&i) {
+                entries.push(i);
             }
         }
     }
-    let mut candidate_pairs: std::collections::BTreeSet<(usize, usize)> =
-        std::collections::BTreeSet::new();
-    for indices in path_index.values() {
-        if indices.len() < 2 {
-            continue;
-        }
-        for a in 0..indices.len() {
-            for b in (a + 1)..indices.len() {
-                let i = indices[a];
-                let j = indices[b];
-                let pair = if i < j { (i, j) } else { (j, i) };
-                candidate_pairs.insert(pair);
-            }
-        }
-    }
+    let mut ancestry = store.pair_ancestry()?;
     let mut warnings = Vec::new();
-    for (i, j) in candidate_pairs {
-        let (name_a, da) = &loaded[i];
-        let (name_b, db) = &loaded[j];
-        if da.id == db.id || da.base.git_oid != db.base.git_oid {
+    let mut candidates = std::collections::BTreeSet::new();
+    for (i, ((name_a, da), status)) in loaded.iter().zip(statuses).enumerate() {
+        if status.landed {
             continue;
         }
-        if store.is_ancestor(&da.id, &db.id).unwrap_or(false)
-            || store.is_ancestor(&db.id, &da.id).unwrap_or(false)
-        {
-            continue;
+        candidates.clear();
+        let mut seen = std::collections::HashSet::new();
+        for op in &da.ops {
+            if !seen.insert(op.path.as_str()) {
+                continue;
+            }
+            let entries = &index[&(da.base.git_oid.as_str(), op.path.as_str())];
+            candidates.extend(
+                entries[entries.partition_point(|&j| j <= i)..]
+                    .iter()
+                    .copied(),
+            );
         }
-        let lca = store
-            .find_lca_id(&[da.id.clone(), db.id.clone()])
-            .ok()
-            .flatten()
-            .and_then(|id| store.get_delta(&id).ok());
-        let composed = vepo_core::compose_deltas_with_lca(&[da, db], lca.as_ref());
-        let existing_ids: std::collections::HashSet<&str> = da
-            .conflicts
-            .iter()
-            .chain(db.conflicts.iter())
-            .map(|c| c.id.as_str())
-            .collect();
-        let new_confs: Vec<&vepo_core::Conflict> = composed
-            .conflicts
-            .iter()
-            .filter(|c| !existing_ids.contains(c.id.as_str()))
-            .collect();
-        if !new_confs.is_empty() {
-            let keys: Vec<String> = new_confs
+        for &j in &candidates {
+            let (name_b, db) = &loaded[j];
+            let PairBase::Independent(base) = ancestry.classify(&da.id, &db.id)? else {
+                continue;
+            };
+            let lca = base.as_ref().map(|id| store.get_delta(id)).transpose()?;
+            let composed = vepo_core::compose_deltas_with_lca(&[da, db], lca.as_ref());
+            let existing_ids: std::collections::HashSet<&str> = da
+                .conflicts
                 .iter()
-                .map(|c| format!("{}::{}", c.path, c.key))
+                .chain(db.conflicts.iter())
+                .map(|c| c.id.as_str())
                 .collect();
-            warnings.push(serde_json::json!({
-                "deltas": [name_a, name_b],
-                "conflicts": new_confs.len(),
-                "keys": keys,
-            }));
+            let new_confs: Vec<&vepo_core::Conflict> = composed
+                .conflicts
+                .iter()
+                .filter(|c| !existing_ids.contains(c.id.as_str()))
+                .collect();
+            if !new_confs.is_empty() {
+                let keys: Vec<String> = new_confs
+                    .iter()
+                    .map(|c| format!("{}::{}", c.path, c.key))
+                    .collect();
+                warnings.push(serde_json::json!({
+                    "deltas": [name_a, name_b],
+                    "conflicts": new_confs.len(),
+                    "keys": keys,
+                }));
+            }
         }
     }
-    warnings
+    Ok(warnings)
 }
 
 #[derive(Debug)]
@@ -1829,6 +1828,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             println!("Forked `{from}` -> `{to}` ({})", d.id.short());
         }
         Cmd::Status { json, target_ref, watch_target } => report_status(&repo_root, target_ref.as_deref(), watch_target, |mut target| {
+            let started = std::time::Instant::now();
             let store = VepoStore::open_readonly(&repo_root)?;
             let head = current_head(&repo_root)?;
             let branch_out = std::process::Command::new("git")
@@ -1839,21 +1839,20 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let branch = String::from_utf8_lossy(&branch_out.stdout)
                 .trim()
                 .to_string();
-            let refs = store.list_refs()?;
-            let mut loaded: Vec<(String, vepo_core::Delta)> = Vec::with_capacity(refs.len());
-            for (name, id) in refs {
-                let d = store.get_delta(&id)?;
-                loaded.push((name, d));
+            let after_head = std::time::Instant::now();
+            let refs = vepo_git::status::SavedRefs::load(&store)?;
+            let mut loaded: Vec<(String, vepo_core::Delta)> = Vec::with_capacity(refs.entries.len());
+            for (name, id) in &refs.entries {
+                let d = store.get_delta(id)?;
+                loaded.push((name.clone(), d));
             }
+            let after_load = std::time::Instant::now();
             let mut snapshot = vepo_git::status::HeadStatus::new(&repo_root, &store, &head);
             let statuses: Vec<_> = loaded.iter().map(|(_, d)| snapshot.classify(d)).collect();
-            let active_for_radar: Vec<(String, vepo_core::Delta)> = loaded
-                .iter()
-                .zip(&statuses)
-                .filter(|(_, status)| !status.landed)
-                .map(|(entry, _)| entry.clone())
-                .collect();
-            let radar = compute_conflict_radar(&store, &active_for_radar);
+            let after_classify = std::time::Instant::now();
+            let radar = compute_conflict_radar(&store, &loaded, &statuses)?;
+            drop(refs); // Release GC exclusion before Slot RPCs.
+            let after_radar = std::time::Instant::now();
             let slot_reports = lease::slot_reports(&repo_root);
             let (active_slots, unreachable_slots): (Vec<_>, Vec<_>) =
                 slot_reports.iter().partition(|r| r.reachable);
@@ -1872,6 +1871,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 (slots, total)
             };
             let mounts = list_pinned_mounts(&repo_root);
+            let after_slots = std::time::Instant::now();
             if json {
                 let deltas_json: Vec<serde_json::Value> = loaded
                     .iter()
@@ -2086,6 +2086,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         println!("  {:<20} {} -> {}{}", name, path, target, pid_str);
                     }
                 }
+            }
+            if std::env::var_os("VEPO_STATUS_TIMINGS").is_some() {
+                eprintln!("[vepo status] {}", serde_json::json!({
+                    "head_us": (after_head - started).as_micros(),
+                    "load_us": (after_load - after_head).as_micros(),
+                    "classify_us": (after_classify - after_load).as_micros(),
+                    "radar_us": (after_radar - after_classify).as_micros(),
+                    "slots_us": (after_slots - after_radar).as_micros(),
+                    "report_us": after_slots.elapsed().as_micros(),
+                }));
             }
             Ok(())
         })?,

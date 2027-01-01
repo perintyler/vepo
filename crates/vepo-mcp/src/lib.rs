@@ -1883,11 +1883,11 @@ fn dispatch_tool<'a>(
                     }),
                 ));
             };
-            let refs = store.list_refs().map_err(|e| e.to_string())?;
-            let mut deltas = Vec::with_capacity(refs.len());
+            let refs = vepo_git::status::SavedRefs::load(store).map_err(|e| e.to_string())?;
+            let mut deltas = Vec::with_capacity(refs.entries.len());
             let mut snapshot = vepo_git::status::HeadStatus::new(repo_root, store, &head);
-            for (n, id) in refs {
-                let d = store.get_delta(&id).map_err(|e| e.to_string())?;
+            for (n, id) in &refs.entries {
+                let d = store.get_delta(id).map_err(|e| e.to_string())?;
                 let status = snapshot.classify(&d);
                 let rel = &status.relation;
                 let against = if target.oid.as_deref() == Some(head.as_str()) {
@@ -1913,6 +1913,7 @@ fn dispatch_tool<'a>(
                     "target_advanced": against.is_behind(),
                 }));
             }
+            drop(refs);
             Ok(json!({
                 "repo": repo_root.display().to_string(),
                 "head": head,
