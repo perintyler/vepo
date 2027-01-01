@@ -864,6 +864,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
     } else {
         None
     };
+    // Pin the projection kind before exposing the lease. Snapshot seeds
+    // intentionally use minimal stat checks across btrfs devices.
+    let strict_stats = private.is_some()
+        && !checkout
+            .mount_path
+            .join(vepo_project::btrfs_snapshot::SLOT_BTRFS_MARKER)
+            .try_exists()?;
     progress.phase("services");
     let service_lease = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
     progress.phase("watch");
@@ -1524,7 +1531,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         let run_result: Result<(usize, usize, String)> = (|| {
             if rescan {
                 let scanned = if use_git {
-                    git_save_candidates(&checkout.mount_path, cur, cur_ops_by_path)?
+                    git_save_candidates(&checkout.mount_path, cur, cur_ops_by_path, strict_stats)?
                 } else {
                     None
                 };
@@ -2629,6 +2636,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         checkout.pre_snapshot.is_empty(),
                         &checkout.mount_path,
                         &cur_ops_by_path,
+                        strict_stats,
                     );
                 }
                 let (needs_rescan, dirty_snapshot) = journal
@@ -2690,7 +2698,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                             })
                             .unwrap_or((BTreeSet::new(), true));
                         let git_dirty = if slot_has_git_index(&checkout.mount_path) {
-                            git_save_candidates(&checkout.mount_path, &cur, &cur_ops_by_path)?
+                            git_save_candidates(
+                                &checkout.mount_path,
+                                &cur,
+                                &cur_ops_by_path,
+                                strict_stats,
+                            )?
                         } else {
                             None
                         };
@@ -2868,6 +2881,7 @@ fn reconcile_pending_rescan(
     pre_snapshot_is_empty: bool,
     mount_path: &Path,
     cur_ops_by_path: &BTreeMap<String, Vec<DeltaOp>>,
+    strict_stats: bool,
 ) {
     let seen_rescan_gen = match journal.lock() {
         Ok(j)
@@ -2883,7 +2897,7 @@ fn reconcile_pending_rescan(
     if !pre_snapshot_is_empty || !slot_has_git_index(mount_path) {
         return;
     }
-    let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path) else {
+    let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path, strict_stats) else {
         return;
     };
     let Ok(mut j) = journal.lock() else {
@@ -3006,7 +3020,7 @@ fn resolve_unmount_changed_paths(
         return Some(j.all_touched_paths.iter().cloned().collect());
     }
     if pre_snapshot_is_empty && slot_has_git_index(mount_path) {
-        if let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path) {
+        if let Some(git_dirty) = scan_slot_dirty_paths_git(mount_path, false) {
             let mut combined = j.all_touched_paths.clone();
             for p in git_dirty {
                 combined.insert(p);
@@ -3028,8 +3042,9 @@ fn git_save_candidates(
     dir: &Path,
     cur: &Delta,
     ops: &BTreeMap<String, Vec<DeltaOp>>,
+    strict_stats: bool,
 ) -> Result<Option<Vec<String>>> {
-    let Some(mut paths) = scan_slot_dirty_paths_git(dir) else {
+    let Some(mut paths) = scan_slot_dirty_paths_git(dir, strict_stats) else {
         return Ok(None);
     };
     if vepo_project::slot_head::slot_head_oid(dir).as_deref() != Some(&cur.base.git_oid) {
@@ -3057,8 +3072,24 @@ fn git_save_candidates(
 /// Fast fallback dirty-path discovery for leased slots when FSEvents overflows and
 /// `skip_pre_snapshot` was enabled.
 #[cfg(unix)]
-fn scan_slot_dirty_paths_git(slot_dir: &Path) -> Option<Vec<String>> {
-    let out = vepo_project::slot_head::git_command()
+fn scan_slot_dirty_paths_git(slot_dir: &Path, strict_stats: bool) -> Option<Vec<String>> {
+    let mut git = vepo_project::slot_head::git_command();
+    if strict_stats {
+        // A tool may restore mtime after a same-length write. Require ctime,
+        // full stat precision and executable-bit checks even if the user's
+        // Git is configured for a filesystem with weaker metadata.
+        git.args([
+            "-c",
+            "core.trustctime=true",
+            "-c",
+            "core.checkStat=default",
+            "-c",
+            "core.fileMode=true",
+            "-c",
+            "core.fsmonitor=false",
+        ]);
+    }
+    let out = git
         .arg("-C")
         .arg(slot_dir)
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -4050,6 +4081,60 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn private_scan_detects_restored_mtime_and_mode_without_watcher() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, SystemTime};
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let slot = tmp.path();
+        let git = |args: &[&str]| {
+            let out = vepo_project::slot_head::git_command()
+                .current_dir(slot)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "core.trustctime", "false"]);
+        git(&["config", "core.checkStat", "minimal"]);
+        git(&["config", "core.fileMode", "false"]);
+        let edited = slot.join("edited.txt");
+        let mode = slot.join("mode.txt");
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        fs::write(&edited, b"before").unwrap();
+        fs::File::open(&edited).unwrap().set_modified(old).unwrap();
+        fs::write(&mode, b"mode").unwrap();
+        fs::set_permissions(&mode, fs::Permissions::from_mode(0o644)).unwrap();
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-qm",
+            "base",
+        ]);
+        let index = fs::read(slot.join(".git/index")).unwrap();
+        // Some Git builds only compare whole-second ctimes.
+        std::thread::sleep(Duration::from_millis(1100));
+        fs::write(&edited, b"change").unwrap();
+        fs::File::open(&edited).unwrap().set_modified(old).unwrap();
+        fs::set_permissions(&mode, fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(scan_slot_dirty_paths_git(slot, false).unwrap().is_empty());
+        assert_eq!(
+            scan_slot_dirty_paths_git(slot, true).unwrap(),
+            ["edited.txt", "mode.txt"]
+        );
+        // Discovery must not persist the stronger settings or refresh the index.
+        assert_eq!(fs::read(slot.join(".git/index")).unwrap(), index);
+        assert!(scan_slot_dirty_paths_git(slot, false).unwrap().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn registration_rescan_is_settled_by_git_scan_but_other_rescans_stay_pending() {
         let tmp = tempfile::TempDir::new().unwrap();
         let slot = tmp.path();
@@ -4100,7 +4185,7 @@ mod tests {
                 .collect();
 
         let settled = journal_after_registration(Some(2));
-        reconcile_pending_rescan(&settled, true, slot, &delta_ops);
+        reconcile_pending_rescan(&settled, true, slot, &delta_ops, true);
         let j = settled.lock().unwrap();
         assert!(!j.needs_rescan, "registration rescan must be settled");
         let dirty: Vec<&str> = j.dirty_paths.iter().map(String::as_str).collect();
@@ -4110,14 +4195,14 @@ mod tests {
 
         // A later overflow / directory move bumped the generation: keep falling back.
         let overflowed = journal_after_registration(Some(1));
-        reconcile_pending_rescan(&overflowed, true, slot, &delta_ops);
+        reconcile_pending_rescan(&overflowed, true, slot, &delta_ops, true);
         let j = overflowed.lock().unwrap();
         assert!(j.needs_rescan && j.dirty_paths.is_empty());
         drop(j);
 
         // Without a usable git scan the rescan stays pending.
         let snapshot_slot = journal_after_registration(Some(2));
-        reconcile_pending_rescan(&snapshot_slot, false, slot, &delta_ops);
+        reconcile_pending_rescan(&snapshot_slot, false, slot, &delta_ops, true);
         assert!(snapshot_slot.lock().unwrap().needs_rescan);
     }
 

@@ -620,7 +620,17 @@ impl Job<'_> {
         progress.phase("project-source");
 
         let cache_tree = cache_dir.join("tree");
-        if clone_git_dir_cow(&cache_tree.join(".git"), &root.join(".git")).is_err() {
+        if self.purpose == Use::Lease {
+            // Reuse projected files, never the cached index. Its contents are
+            // not authenticated by the manifest. Start with an absent index
+            // so neither intent-to-add nor hydration parses cached metadata.
+            crate::git_lower::init_detached_git(
+                &root.join(".git"),
+                &repo.common_dir().join("objects"),
+                oid,
+            )?;
+            git(root, &["read-tree", "HEAD"])?;
+        } else if clone_git_dir_cow(&cache_tree.join(".git"), &root.join(".git")).is_err() {
             cleanup_root_except_markers(root);
             return Ok(None);
         }
@@ -934,6 +944,28 @@ impl Job<'_> {
         if self.purpose == Use::Diagnostic {
             let _ = self.auxiliary.set(auxiliary.clone());
         }
+        if self.purpose == Use::Lease
+            && matches!(
+                root.join(crate::btrfs_snapshot::SLOT_BTRFS_MARKER).symlink_metadata(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound
+            )
+        {
+            // Fresh read-tree indexes have no stats. Live capture deliberately
+            // disables Git's optional locks, so it cannot amortize a refresh.
+            // Before running dependency scripts or exposing the lease, hash
+            // projected bytes against the private index, never host stats.
+            // Leave pre-refreshed btrfs seeds and live indexes alone.
+            let mut excluded = touched;
+            excluded.extend(auxiliary.keys().cloned());
+            excluded.insert(".env".into());
+            excluded.extend(
+                expected
+                    .keys()
+                    .filter(|p| crate::local_files::unwatched_output(p))
+                    .cloned(),
+            );
+            crate::index_stat_sync::sync_slot_index_stats(root, None, &excluded);
+        }
         expected.extend(auxiliary);
         let mut deps = opts.clone();
         // Even a diagnostic child can write packages. Never use a host-linked
@@ -1191,6 +1223,171 @@ mod tests {
             TEST_BASE_CACHE_HOME.with(|home| *home.borrow_mut() = None);
             let _ = remove_dir_all_one_fs(self.0.path());
         }
+    }
+
+    #[test]
+    fn fresh_lease_hydrates_only_verified_untouched_entries() {
+        // Isolate Git settings without mutating process-wide state while
+        // other tests run. Check both hydration and conservative fallback.
+        const CHILD: &str = "VEPO_TEST_LEASE_HYDRATION";
+        let Ok(mode) = std::env::var(CHILD) else {
+            for (mode, config) in [
+                ("raw", ""),
+                ("autocrlf", "[core]\n    autocrlf = input\n"),
+                ("attributes", "[core]\n    attributesFile = /dev/null\n"),
+            ] {
+                let home = tempfile::tempdir().unwrap();
+                let global = home.path().join("gitconfig");
+                fs::write(&global, config).unwrap();
+                let status = std::process::Command::new(std::env::current_exe().unwrap())
+                    .arg("fresh_lease_hydrates_only_verified_untouched_entries")
+                    .env(CHILD, mode)
+                    .env_remove("VEPO_TEST_COPY_GATE")
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .env("GIT_ATTR_NOSYSTEM", "1")
+                    .env("GIT_CONFIG_GLOBAL", global)
+                    .env("XDG_CONFIG_HOME", home.path())
+                    .env_remove("GIT_CONFIG")
+                    .env_remove("GIT_CONFIG_COUNT")
+                    .env_remove("GIT_CONFIG_PARAMETERS")
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "lease hydration with {mode}");
+            }
+            return;
+        };
+        let _base_cache = TestBaseCache::new();
+        let tmp = tempfile::TempDir::new().unwrap();
+        let repo = tmp.path().join("repo");
+        let tree = tmp.path().join("tree");
+        fs::create_dir_all(repo.join("target")).unwrap();
+        fs::create_dir(&tree).unwrap();
+        for path in ["keep.txt", "edit.txt", "overlay.txt", "target/tracked.txt"] {
+            fs::write(repo.join(path), b"base").unwrap();
+        }
+        git(&repo, &["init", "-b", "main"]).unwrap();
+        git(&repo, &["add", "-f", "."]).unwrap();
+        git(
+            &repo,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-m",
+                "base",
+            ],
+        )
+        .unwrap();
+        let head = String::from_utf8(git(&repo, &["rev-parse", "HEAD"]).unwrap()).unwrap();
+        let head = head.trim();
+        let store = VepoStore::init(&repo).unwrap();
+        let blob = store.cas().put(b"edit").unwrap();
+        let delta = Delta::new(
+            vec![],
+            vepo_core::BaseRef {
+                git_oid: head.into(),
+                repo_root: repo.display().to_string(),
+            },
+            ["edit.txt", "added.txt"]
+                .into_iter()
+                .map(|path| vepo_core::DeltaOp {
+                    path: path.into(),
+                    tier: vepo_core::OpTier::Blob,
+                    key: "file:*".into(),
+                    op: vepo_core::OpKind::PutBlob {
+                        blob: blob.clone(),
+                        executable: false,
+                        base_hash: None,
+                    },
+                })
+                .collect(),
+            vec![],
+            vepo_core::Provenance::new("test", "lease stats"),
+        );
+        let native = MacWarmSkeletonProjector::new(&repo, head);
+        let job = Job {
+            native: &native,
+            delta: &delta,
+            store: &store,
+            root: tmp.path(),
+            purpose: Use::Lease,
+            auxiliary: Default::default(),
+        };
+        // Even a byte-identical local overlay must remain excluded.
+        let opts = MountOpts {
+            sync_files: vec!["overlay.txt".into()],
+            ..Default::default()
+        };
+        #[cfg(target_os = "macos")]
+        {
+            // Populate the cache, then corrupt only its index. The manifest
+            // and cached worktree remain valid, so this is still a cache hit.
+            let cold = tmp.path().join("cold");
+            fs::create_dir(&cold).unwrap();
+            job.project(&cold, &opts).unwrap();
+            let cached_index = base_cache_root(&native.repo_hash)
+                .join(head)
+                .join("tree/.git/index");
+            fs::OpenOptions::new()
+                .write(true)
+                .open(cached_index)
+                .unwrap()
+                .set_len(1)
+                .unwrap();
+        }
+        let mut expected = job.project(&tree, &opts).unwrap();
+        let view = VirtualView::new(&repo, &delta.ops, store.cas());
+        job.prepare(&tree, &view, &opts, 0, &mut expected).unwrap();
+
+        let index_path = tree.join(".git/index");
+        let index = gix::index::File::at(
+            &index_path,
+            gix::hash::Kind::Sha1,
+            false,
+            Default::default(),
+        )
+        .unwrap();
+        let entry = |path: &str| {
+            index
+                .entries()
+                .iter()
+                .find(|e| e.path(&index) == path.as_bytes())
+                .unwrap()
+        };
+        assert_eq!(
+            entry("keep.txt").stat.size,
+            if mode == "raw" { 4 } else { 0 }
+        );
+        for path in ["edit.txt", "overlay.txt", "target/tracked.txt"] {
+            assert_eq!(entry(path).stat.size, 0, "{path}");
+        }
+        assert!(entry("added.txt")
+            .flags
+            .contains(gix::index::entry::Flags::INTENT_TO_ADD));
+        let before = fs::read(&index_path).unwrap();
+        let status = || {
+            git(
+                &tree,
+                &[
+                    "--no-optional-locks",
+                    "status",
+                    "--porcelain",
+                    "--",
+                    "keep.txt",
+                    "edit.txt",
+                    "added.txt",
+                ],
+            )
+            .unwrap()
+        };
+        for _ in 0..2 {
+            assert_eq!(status(), b" A added.txt\n M edit.txt\n");
+        }
+        fs::write(tree.join("keep.txt"), b"next").unwrap();
+        assert_eq!(status(), b" A added.txt\n M edit.txt\n M keep.txt\n");
+        assert_eq!(fs::read(index_path).unwrap(), before);
     }
 
     #[test]

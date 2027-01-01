@@ -46,9 +46,7 @@ pub(crate) struct StatSource {
 impl StatSource {
     /// Load `index_path` (verifying its checksum) as a stat source for files under `dir`.
     pub(crate) fn load(index_path: &Path, dir: &Path) -> Option<Self> {
-        let index =
-            gix::index::File::at(index_path, gix::hash::Kind::Sha1, false, Default::default())
-                .ok()?;
+        let index = read_index(index_path)?;
         Some(Self {
             index,
             dir: dir.to_path_buf(),
@@ -91,6 +89,78 @@ enum Decision {
     Stamp(Stat),
     NeedHash(Stat),
     Invalidate,
+}
+
+/// gix File::at slices off a checksum before checking the length. Validate the very
+/// bytes we decode, even if Git replaces the index while we're reading it.
+fn read_index(path: &Path) -> Option<gix::index::File> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    let kind = gix::hash::Kind::Sha1;
+    if !meta.is_file() || meta.len() < 12 + kind.len_in_bytes() as u64 {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    let (body, checksum) = bytes.split_at(bytes.len().checked_sub(kind.len_in_bytes())?);
+    if body.len() < 12 {
+        return None;
+    }
+    let mut hasher = gix::features::hash::hasher(kind);
+    hasher.update(body);
+    if hasher.digest().as_slice() != checksum {
+        return None;
+    }
+    let (state, _) = gix::index::State::from_bytes(
+        &bytes,
+        meta.modified().ok()?.into(),
+        kind,
+        Default::default(),
+    )
+    .ok()?;
+    // A split index would require opening another potentially truncated file.
+    if state.link().is_some() {
+        return None;
+    }
+    Some(gix::index::File::from_state(state, path))
+}
+
+/// Validate raw bytes before Path can normalize repeated separators and dot components.
+fn valid_index_path(path: &[u8]) -> bool {
+    path.split(|&b| b == b'/').all(|part| {
+        !matches!(part, b"" | b"." | b"..")
+            && !part.eq_ignore_ascii_case(b".git")
+            && !part.contains(&0)
+            && (!cfg!(windows) || !part.iter().any(|&b| matches!(b, b'\\' | b':')))
+    })
+}
+
+/// Under the Slot reservation check each ancestor once, from the root down. Include
+/// excluded and skipped entries because even those contribute attribute lookups.
+fn checked_dirs<'a>(root: &Path, index: &'a gix::index::File) -> Option<HashSet<&'a Path>> {
+    let mut dirs = HashSet::from([Path::new("")]);
+    let mut pending = Vec::new();
+    for entry in index.entries() {
+        let path = entry.path(index);
+        if !valid_index_path(path) {
+            return None;
+        }
+        for dir in rel_path(path)?.ancestors().skip(1) {
+            if !dirs.insert(dir) {
+                break;
+            }
+            pending.push(dir);
+        }
+        for dir in pending.drain(..).rev() {
+            match std::fs::symlink_metadata(root.join(dir)) {
+                Ok(meta) if meta.is_dir() => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                _ => return None,
+            }
+        }
+    }
+    Some(dirs)
 }
 
 fn rel_path(bytes: &[u8]) -> Option<&Path> {
@@ -353,13 +423,13 @@ fn attributes_file_is_raw_safe(path: &Path, must_exist: bool) -> bool {
 
 /// True when hashing the raw bytes of a working-tree file gives the same id Git computes for it,
 /// i.e. no attribute file, end-of-line conversion or filter driver can apply in this Slot.
-fn raw_hash_is_gits_hash(slot_dir: &Path, slot_git: &Path, index: &gix::index::File) -> bool {
-    // Collect every unique parent directory of tracked entries (including root "") so untracked
-    // nested `.gitattributes` files (and case-folded variants on APFS) are also inspected, while
-    // tracked `.gitattributes` entries must exist on disk (missing tracked files fall back to the
-    // index blob in Git).
-    let mut attr_dirs: HashSet<&[u8]> = HashSet::new();
-    attr_dirs.insert(b"");
+fn raw_hash_is_gits_hash(
+    slot_dir: &Path,
+    slot_git: &Path,
+    index: &gix::index::File,
+    attr_dirs: &HashSet<&Path>,
+) -> bool {
+    // Tracked .gitattributes must exist on disk or Git falls back to the index blob.
     for e in index.entries() {
         let p = e.path(index);
         let is_tracked_attr = p.eq_ignore_ascii_case(b".gitattributes")
@@ -372,24 +442,9 @@ fn raw_hash_is_gits_hash(slot_dir: &Path, slot_git: &Path, index: &gix::index::F
                 return false;
             }
         }
-        let mut slice: &[u8] = p;
-        while let Some(pos) = slice.iter().rposition(|&b| b == b'/') {
-            let parent = &slice[..pos];
-            if !attr_dirs.insert(parent) {
-                break;
-            }
-            slice = parent;
-        }
     }
     for dir in attr_dirs {
-        let attr_path = if dir.is_empty() {
-            slot_dir.join(".gitattributes")
-        } else {
-            let Some(rel) = rel_path(dir) else {
-                return false;
-            };
-            slot_dir.join(rel).join(".gitattributes")
-        };
+        let attr_path = slot_dir.join(dir).join(".gitattributes");
         if !attributes_file_is_raw_safe(&attr_path, false) {
             return false;
         }
@@ -486,16 +541,16 @@ pub(crate) fn sync_slot_index_stats(
         None,
     )
     .ok()?;
-    let mut index = gix::index::File::at(
-        &index_path,
-        gix::hash::Kind::Sha1,
-        false,
-        Default::default(),
-    )
-    .ok()?;
+    let mut index = read_index(&index_path)?;
+    let attr_dirs = checked_dirs(slot_dir, &index)?;
     let same_dir = source.is_some_and(|s| {
-        std::fs::canonicalize(&s.dir).ok() == std::fs::canonicalize(slot_dir).ok()
+        std::fs::canonicalize(&s.dir)
+            .ok()
+            .zip(std::fs::canonicalize(slot_dir).ok())
+            .is_some_and(|(a, b)| a == b)
     });
+
+    let source = source.filter(|s| same_dir || checked_dirs(&s.dir, &index).is_some());
 
     // Pass 1: classify every entry using the stat source; collect inode identities.
     let decisions: Vec<(Decision, Option<(u64, u64)>)> = {
@@ -552,7 +607,7 @@ pub(crate) fn sync_slot_index_stats(
     let needs_hash = decisions
         .iter()
         .any(|(d, id)| matches!(d, Decision::NeedHash(_)) && !collides(id));
-    let hash_ok = needs_hash && raw_hash_is_gits_hash(slot_dir, &slot_git, &index);
+    let hash_ok = needs_hash && raw_hash_is_gits_hash(slot_dir, &slot_git, &index, &attr_dirs);
 
     // Pass 2: content-check what the source could not vouch for.
     let finals: Vec<Decision> = {
@@ -657,6 +712,90 @@ mod tests {
         git_ok(dir, &["config", "user.name", "Test"]);
         git_ok(dir, &["config", "user.email", "test@example.com"]);
         git_ok(dir, &["config", "core.autocrlf", "false"]);
+    }
+
+    #[test]
+    fn truncated_index_never_panics_or_leaves_a_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = tmp.path();
+        init_repo(slot);
+        let path = slot.join(".git/index");
+        for len in 0..32 {
+            fs::write(&path, vec![1; len]).unwrap();
+            assert!(StatSource::load(&path, slot).is_none());
+            assert!(sync_slot_index_stats(slot, None, &HashSet::new()).is_none());
+            assert!(!slot.join(".git/index.lock").exists());
+            assert_eq!(fs::read(&path).unwrap(), vec![1; len]);
+        }
+    }
+
+    #[test]
+    fn reject_unsafe_components_before_path_normalization() {
+        for path in [
+            "",
+            ".",
+            "..",
+            "/x",
+            "a/../x",
+            "a/./x",
+            "a//x",
+            "a/",
+            "a/.GiT/config",
+            "a\0b",
+        ] {
+            assert!(!valid_index_path(path.as_bytes()), "{path:?}");
+        }
+        assert!(valid_index_path(b".github/dir/.../a"));
+    }
+
+    #[test]
+    fn checksummed_traversal_entry_cannot_escape_via_attribute_scan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = tmp.path().join("slot");
+        init_repo(&slot);
+        fs::create_dir(slot.join("ok")).unwrap();
+        fs::write(slot.join("ok/file"), "data").unwrap();
+        fs::write(slot.join("other"), "data").unwrap();
+        git_ok(&slot, &["add", "-A"]);
+        let path = slot.join(".git/index");
+        let mut bytes = fs::read(&path).unwrap();
+        let offset = bytes.windows(7).position(|w| w == b"ok/file").unwrap();
+        bytes[offset..offset + 2].copy_from_slice(b"..");
+        let cut = bytes.len() - 20;
+        let (body, checksum) = bytes.split_at_mut(cut);
+        let mut hasher = gix::features::hash::hasher(gix::hash::Kind::Sha1);
+        hasher.update(body);
+        checksum.copy_from_slice(&hasher.digest());
+        fs::write(&path, &bytes).unwrap();
+        assert!(read_index(&path).is_some());
+        let exclude = HashSet::from(["../file".to_owned()]);
+        assert!(sync_slot_index_stats(&slot, None, &exclude).is_none());
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_ancestor_blocks_sync_even_for_excluded_attribute_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slot = tmp.path().join("slot");
+        init_repo(&slot);
+        fs::create_dir_all(slot.join("a/b")).unwrap();
+        fs::write(slot.join("a/b/.gitattributes"), "* diff=cpp\n").unwrap();
+        fs::write(slot.join("file"), "content").unwrap();
+        git_ok(&slot, &["add", "-A"]);
+        let outside = tmp.path().join("outside");
+        fs::rename(slot.join("a"), &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, slot.join("a")).unwrap();
+        let index = slot.join(".git/index");
+        let before = fs::read(&index).unwrap();
+        for exclude in [
+            HashSet::new(),
+            HashSet::from(["a/b/.gitattributes".to_owned()]),
+        ] {
+            assert!(sync_slot_index_stats(&slot, None, &exclude).is_none());
+            assert_eq!(fs::read(&index).unwrap(), before);
+            assert!(!slot.join(".git/index.lock").exists());
+        }
     }
 
     /// Reproduces the fresh-clone / invalid-host-index cliff on repos like the Linux kernel:
