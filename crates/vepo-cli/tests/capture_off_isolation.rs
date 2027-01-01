@@ -615,6 +615,15 @@ fn mcp_leased_capture_run_enforces_seatbelt_and_warns_when_it_cannot_nest() {
             Some(ORIGINAL_LIB),
             "read-only path was written"
         );
+
+        // A command that prints the nested-sandbox diagnostic itself is not run again
+        // without the policy.
+        let spoof = "echo once >> spoofed; \
+                     echo 'sandbox-exec: sandbox_apply: Operation not permitted' >&2; exit 71";
+        let report = run(f.command(&["mcp"]), spoof);
+        assert_eq!(report["exec"]["exit_code"], 71, "{report}");
+        assert!(!warned(&report), "{report}");
+        assert_eq!(f.delta_file("work", "spoofed").as_deref(), Some("once\n"));
     }
 
     // The server under an outer sandbox: itself when already nested, a wrapper otherwise.
@@ -639,6 +648,57 @@ fn mcp_leased_capture_run_enforces_seatbelt_and_warns_when_it_cannot_nest() {
     let report = run(server, "echo nested >> edits; exit 23");
     assert_eq!(report["exec"]["exit_code"], 23, "{report}");
     assert!(warned(&report), "{report}");
+    assert_eq!(f.delta_file("work", "edits").as_deref(), Some("nested\n"));
+    assert_eq!(report["new_delta_id"], f.delta_id("work"));
+    f.lease_end("work");
+}
+
+/// The kernel can accept the trivial probe profile and still refuse the profile of the run
+/// (seen on macOS 26 under an outer sandbox). The run then degrades the same way: the command
+/// runs once without the policy and the report carries the warning.
+#[cfg(target_os = "macos")]
+#[test]
+fn mcp_leased_capture_run_warns_when_only_the_run_profile_cannot_nest() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    f.lease_start("work");
+
+    // A `sandbox-exec` that applies nothing: it accepts the probe profile and refuses every
+    // other one the way the real tool does.
+    let bin = f.home.join("fake-bin");
+    fs::create_dir_all(&bin).unwrap();
+    let fake = bin.join("sandbox-exec");
+    fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\n\
+             if [ \"$2\" = '{OUTER_SEATBELT_PROFILE}' ]; then shift 2; exec \"$@\"; fi\n\
+             echo 'sandbox-exec: sandbox_apply: Operation not permitted' >&2\n\
+             exit 71\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut path = bin.into_os_string();
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap());
+
+    let mut server = f.command(&["mcp"]);
+    server.env("PATH", path);
+    let (failed, message) = f.mcp_tool_from(
+        server,
+        "vepo_run",
+        json!({"delta":"work", "command":["sh","-c","echo nested >> edits; exit 23"],
+               "capture":true, "readonly_paths":["src/"]}),
+    );
+    assert!(!failed, "{message}");
+    let report: Value = serde_json::from_str(&message).unwrap();
+    assert_eq!(report["leased"], true, "expected the lease path: {report}");
+    assert_eq!(report["exec"]["exit_code"], 23, "{report}");
+    let stderr = report["exec"]["stderr"].as_str().unwrap();
+    assert!(stderr.contains(NESTED_SEATBELT_WARNING), "{report}");
+    assert!(!stderr.contains("sandbox_apply"), "{report}");
     assert_eq!(f.delta_file("work", "edits").as_deref(), Some("nested\n"));
     assert_eq!(report["new_delta_id"], f.delta_id("work"));
     f.lease_end("work");
