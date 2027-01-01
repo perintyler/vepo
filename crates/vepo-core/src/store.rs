@@ -1729,6 +1729,9 @@ impl VepoStore {
             Provenance::new("vepo", format!("unrecord {path}::{key}")),
         );
         match update_ref {
+            Some(r) if r == ref_or_id => {
+                self.put_delta_and_cas_ref(&next, r, &current.id)?;
+            }
             Some(r) if self.get_ref_id(r)?.as_ref() == Some(&current.id) => {
                 self.put_delta_and_cas_ref(&next, r, &current.id)?;
             }
@@ -2030,8 +2033,15 @@ impl VepoStore {
                 for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
                     push_root(row?);
                 }
+                let table_exists = |name: &str| -> Result<bool, StoreError> {
+                    Ok(self.conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                        [name],
+                        |row| row.get::<_, bool>(0),
+                    )?)
+                };
                 // Draft bases and their ancestors survive ref deletion and process exit.
-                if self.conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='draft_heads')", [], |row| row.get::<_,bool>(0))? {
+                if table_exists("draft_heads")? {
                     let mut stmt = self.conn.prepare("SELECT base FROM draft_heads")?;
                     for row in stmt.query_map([], |row| row.get::<_, String>(0))? {
                         push_root(row?);
@@ -2040,13 +2050,12 @@ impl VepoStore {
                 // 2. Every workspace binding (§9 #6). An `idle_clean` workspace still shows its
                 //    Delta (a detached User Primary Workspace may have no ref), and its unsaved
                 //    work is captured against that Delta later, so it is kept in every state.
-                if let Ok(mut stmt) = self.conn.prepare(
-                    "SELECT bound_delta_id FROM workspaces WHERE bound_delta_id IS NOT NULL",
-                ) {
-                    if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
-                        for id in rows.flatten() {
-                            push_root(id);
-                        }
+                if table_exists("workspaces")? {
+                    let mut stmt = self.conn.prepare(
+                        "SELECT bound_delta_id FROM workspaces WHERE bound_delta_id IS NOT NULL",
+                    )?;
+                    for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+                        push_root(row?);
                     }
                 }
                 // A transition survives the daemon and a subsequent ref move.
@@ -2143,42 +2152,39 @@ impl VepoStore {
                         push_root(id);
                     }
                 }
-                // 4. Retained verdicts and their constituent candidates
-                if let Ok(mut stmt) = self
-                    .conn
-                    .prepare("SELECT candidate_delta_id, record_json FROM verdicts")
-                {
-                    if let Ok(rows) =
-                        stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                // 4. Retained verdicts and their constituent candidates (fail closed on corruption)
+                if table_exists("verdicts")? {
+                    let mut stmt = self
+                        .conn
+                        .prepare("SELECT candidate_delta_id, record_json FROM verdicts")?;
+                    for row in stmt
+                        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
                     {
-                        for (cand, json) in rows.flatten() {
-                            push_root(cand);
-                            if let Ok(v) =
-                                serde_json::from_str::<crate::interface::VerdictRecord>(&json)
-                            {
-                                for pid in v.pinned_delta_ids {
-                                    push_root(pid);
-                                }
-                            }
+                        let (cand, json) = row?;
+                        let v: crate::interface::VerdictRecord = serde_json::from_str(&json)
+                            .map_err(|e| gc_unreadable(&cand, "verdict record", e))?;
+                        push_root(cand);
+                        for pid in v.pinned_delta_ids {
+                            push_root(pid);
                         }
                     }
                 }
                 // 5. Retained inspectable assumptions
-                if let Ok(mut stmt) = self.conn.prepare("SELECT bound_delta_id FROM assumptions") {
-                    if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
-                        for id in rows.flatten() {
-                            push_root(id);
-                        }
+                if table_exists("assumptions")? {
+                    let mut stmt = self
+                        .conn
+                        .prepare("SELECT bound_delta_id FROM assumptions")?;
+                    for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+                        push_root(row?);
                     }
                 }
                 // 6. Redo stack for active refs
-                if let Ok(mut stmt) = self.conn.prepare(
-                    "SELECT r.delta_id FROM ref_redo_stack r INNER JOIN refs f ON f.name = r.ref_name",
-                ) {
-                    if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
-                        for id in rows.flatten() {
-                            push_root(id);
-                        }
+                if table_exists("ref_redo_stack")? {
+                    let mut stmt = self.conn.prepare(
+                        "SELECT r.delta_id FROM ref_redo_stack r INNER JOIN refs f ON f.name = r.ref_name",
+                    )?;
+                    for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+                        push_root(row?);
                     }
                 }
             }
@@ -4115,5 +4121,52 @@ mod tests {
         store.set_ref("line", &chain[0].id).unwrap();
         assert_eq!(store.redo_op("line").unwrap(), None);
         store.rewind("other", 1).unwrap_err();
+    }
+
+    #[test]
+    fn gc_fails_closed_on_corrupt_verdict_record_json() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let base = BaseRef {
+            repo_root: dir.path().display().to_string(),
+            git_oid: "0123456789abcdef0123456789abcdef01234567".into(),
+        };
+        let pinned = store
+            .create_delta(
+                None,
+                vec![],
+                base.clone(),
+                vec![],
+                Provenance::new("t", "pinned"),
+            )
+            .unwrap();
+        let cand = store
+            .create_delta(
+                None,
+                vec![],
+                base,
+                vec![],
+                Provenance::new("t", "candidate"),
+            )
+            .unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO verdicts (verdict_id, candidate_delta_id, pinned_tree_oid, pinned_base_oid, policy_digest, deps_fingerprint, env_fingerprint, mode, verdict, record_json, created_at) \
+                 VALUES (?1, ?2, 't', 'b', 'p', 'd', 'e', 'standard', 'passed', '{not-valid-json', '2027-01-01T00:00:00Z')",
+                params!["v_corrupt", cand.id.0.as_str()],
+            )
+            .unwrap();
+
+        let err = store.gc_prune_unreferenced(false).unwrap_err();
+        assert!(
+            err.to_string().contains("verdict record"),
+            "expected fail-closed verdict error, got: {err}"
+        );
+        assert!(
+            store.get_delta(&pinned.id).is_ok(),
+            "GC must abort before deleting deltas when verdict roots cannot be read"
+        );
+        assert!(store.get_delta(&cand.id).is_ok());
     }
 }

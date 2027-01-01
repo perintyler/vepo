@@ -395,50 +395,10 @@ fn serve_connection(
 }
 
 #[cfg(target_os = "macos")]
-const NESTED_SEATBELT_WARNING: &str = "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec; running inside slot without inner Seatbelt";
-
-/// Whether `out` is `sandbox-exec` failing to apply its profile, which it reports before it
-/// starts the command.
-#[cfg(target_os = "macos")]
-fn seatbelt_apply_refused(out: &std::process::Output) -> bool {
-    out.status.code() == Some(71)
-        && String::from_utf8_lossy(&out.stderr).contains("sandbox_apply: Operation not permitted")
-}
-
-/// Whether this process already runs inside a kernel sandbox that refuses a second Seatbelt
-/// profile (macOS does not nest `sandbox-exec`; `vepo check` is one such outer sandbox).
-///
-/// Probed once with a benign `/usr/bin/true`, never from the user command's own output, so a
-/// command cannot print the nested-sandbox diagnostic to get itself re-run unsandboxed. The
-/// answer cannot change for a live process: a kernel sandbox is never lifted.
-///
-/// `false` does not promise that every profile can be applied: the kernel may accept this
-/// trivial profile and still refuse the run's own. `macos_seatbelt_profile_blocked` covers that.
-#[cfg(target_os = "macos")]
-fn macos_nested_seatbelt_blocked() -> bool {
-    static BLOCKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *BLOCKED.get_or_init(|| {
-        std::process::Command::new("sandbox-exec")
-            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
-            .stdin(std::process::Stdio::null())
-            .output()
-            .map(|o| seatbelt_apply_refused(&o))
-            .unwrap_or(false)
-    })
-}
-
-/// Whether the kernel refuses to apply exactly `profile` in `dir`. Like the probe above it
-/// runs a benign `/usr/bin/true`, so the user command's output cannot influence the answer.
-#[cfg(target_os = "macos")]
-fn macos_seatbelt_profile_blocked(profile: &str, dir: &Path) -> bool {
-    std::process::Command::new("sandbox-exec")
-        .args(["-p", profile, "/usr/bin/true"])
-        .current_dir(dir)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map(|o| seatbelt_apply_refused(&o))
-        .unwrap_or(false)
-}
+use vepo_project::{
+    macos_nested_seatbelt_blocked, macos_seatbelt_profile_blocked, seatbelt_apply_refused,
+    NESTED_SEATBELT_WARNING,
+};
 
 /// Run `cmd` inside the active leased Slot for `target` and checkpoint its writes into the Delta.
 /// Only for runs with capture on: whatever a command writes in the leased Slot gets saved.
@@ -488,9 +448,14 @@ fn try_mcp_run_in_lease(
             )
             .map_err(|e| e.to_string())?;
             if macos_nested_seatbelt_blocked() {
-                // Same degradation as CLI `vepo run` and `vepo serve`: an outer kernel sandbox
-                // (for example `vepo check`) forbids applying a second profile, so run in the
-                // leased Slot without one and say so.
+                if !readonly_paths.is_empty() {
+                    return Err(
+                        "cannot enforce readonly_paths: outer kernel sandbox blocked nested Seatbelt"
+                            .to_string(),
+                    );
+                }
+                // Same degradation as CLI `vepo run` and `vepo serve` when no explicit
+                // restrictions were requested: run in the leased Slot and warn.
                 eprintln!("{NESTED_SEATBELT_WARNING}");
                 sandbox_warning = Some(NESTED_SEATBELT_WARNING);
                 plain_command()
@@ -546,6 +511,12 @@ fn try_mcp_run_in_lease(
     #[cfg(target_os = "macos")]
     if let Some(profile) = applied_profile.as_deref() {
         if seatbelt_apply_refused(&out) && macos_seatbelt_profile_blocked(profile, slot_dir) {
+            if !readonly_paths.is_empty() {
+                return Err(
+                    "cannot enforce readonly_paths: outer kernel sandbox blocked nested Seatbelt"
+                        .to_string(),
+                );
+            }
             eprintln!("{NESTED_SEATBELT_WARNING}");
             sandbox_warning = Some(NESTED_SEATBELT_WARNING);
             let mut plain = plain_command();

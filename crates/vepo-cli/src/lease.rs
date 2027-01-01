@@ -1083,13 +1083,14 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
             });
     }
 
-    // Build the split-plane classifier lazily on first untracked checkpoint file or `rg`/`files`
-    // query so lease startup does not block on a depth-6 walk of the host repository.
+    // Build the split-plane classifier lazily from the Slot's own checkout (not the host repo's
+    // potentially dirty `.gitignore`) so uncommitted host `.gitignore` rules never cause Slot
+    // source files to be silently ignored as artifacts.
     let classifier_cell: std::cell::OnceCell<SplitPlaneClassifier> = std::cell::OnceCell::new();
     let get_classifier = || -> &SplitPlaneClassifier {
         classifier_cell.get_or_init(|| {
             let classifier_start = Instant::now();
-            let c = SplitPlaneClassifier::for_repo(repo_root);
+            let c = SplitPlaneClassifier::for_checkout(&checkout.mount_path, repo_root);
             vepo_project::trace_slot_phase("classifier", classifier_start);
             c
         })
@@ -3536,6 +3537,9 @@ pub fn try_run_in_lease(
         #[cfg(target_os = "macos")]
         {
             if disable_sandbox {
+                if !_readonly.is_empty() {
+                    anyhow::bail!("cannot enforce --readonly when --no-sandbox is set");
+                }
                 let mut c = Command::new(&command[0]);
                 c.args(&command[1..]);
                 c
@@ -3550,7 +3554,11 @@ pub fn try_run_in_lease(
                 };
                 let mut c = Command::new(&command[0]);
                 c.args(&command[1..]);
-                vepo_project::apply_macos_seatbelt_pre_exec(&mut c, profile)?;
+                vepo_project::apply_macos_seatbelt_pre_exec(
+                    &mut c,
+                    profile,
+                    !_readonly.is_empty(),
+                )?;
                 c
             }
         }

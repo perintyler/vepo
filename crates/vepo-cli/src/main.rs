@@ -4796,6 +4796,14 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         "Synced slot `{}` (slot={}, lifted={}, artifacts_ignored={})",
                         delta_name, resp.slot_index, resp.lifted, resp.artifacts_ignored
                     );
+                    if resp.lifted == 0 && resp.artifacts_ignored > 0 {
+                        eprintln!(
+                            "hint: {} untracked path(s) in `{}` were excluded by ignore/artifact rules and not saved; inspect with `git -C {} status --ignored`",
+                            resp.artifacts_ignored,
+                            slot_dir,
+                            slot_dir
+                        );
+                    }
                 }
             }
             SlotCmd::Remove {
@@ -5103,20 +5111,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let _serve_services =
                 ServiceLease::start(&repo_root, checkout.slot_index, &cfg.services)?;
             #[cfg(target_os = "macos")]
-            let outer_sandboxed = std::process::Command::new("sandbox-exec")
-                .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
-                .output()
-                .map(|o| {
-                    o.status.code() == Some(71)
-                        && String::from_utf8_lossy(&o.stderr)
-                            .contains("sandbox_apply: Operation not permitted")
-                })
-                .unwrap_or(false);
+            let outer_sandboxed = vepo_project::macos_nested_seatbelt_blocked();
             let spawn_server = || -> Result<serve_proc::ServeChild> {
                 let mut child_cmd = {
                     #[cfg(target_os = "macos")]
                     {
                         if outer_sandboxed {
+                            if !cfg.readonly_paths.is_empty() {
+                                anyhow::bail!(
+                                    "cannot enforce readonly_paths in serve: outer kernel sandbox blocked nested Seatbelt"
+                                );
+                            }
                             eprintln!(
                                 "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec in serve; running inside slot without inner Seatbelt"
                             );

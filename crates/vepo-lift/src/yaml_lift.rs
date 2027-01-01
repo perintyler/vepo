@@ -389,17 +389,23 @@ fn apply_block_set(
     after_key: &Option<String>,
 ) -> Option<()> {
     if let Some(existing) = blocks.iter_mut().find(|b| b.key == key) {
-        if let Some(expected_base_json) = base_value_json {
-            let expected_base: String = serde_json::from_str::<JsonValue>(expected_base_json)
-                .ok()?
-                .as_str()?
-                .to_string();
-            if existing.raw != expected_base {
-                return None;
-            }
+        // An add-op (`base_value_json == None`) must not silently overwrite a key that already
+        // exists on the target base (add/add conflict).
+        let expected_base_json = base_value_json.as_ref()?;
+        let expected_base: String = serde_json::from_str::<JsonValue>(expected_base_json)
+            .ok()?
+            .as_str()?
+            .to_string();
+        if existing.raw != expected_base {
+            return None;
         }
         existing.raw = raw_block;
     } else {
+        // A modify-op (`base_value_json == Some(..)`) must not silently resurrect a key deleted
+        // upstream (modify/delete conflict).
+        if base_value_json.is_some() {
+            return None;
+        }
         let new_block = YamlBlock {
             key: key.to_string(),
             raw: raw_block,
@@ -566,5 +572,42 @@ mod tests {
             merged_str.contains("'undici@6.19.0':"),
             "got:\n{merged_str}"
         );
+    }
+
+    #[test]
+    fn yaml_rebase_rejects_add_add_and_modify_of_deleted() {
+        let dir = TempDir::new().unwrap();
+        let cas = CasStore::open(dir.path()).unwrap();
+
+        let base = b"services:\n  web:\n    image: nginx:1\n";
+        let added = b"services:\n  web:\n    image: nginx:1\n  db:\n    image: postgres:16\n";
+        let edited = b"services:\n  web:\n    image: nginx:2\n";
+
+        // 1. Add/add drift: delta adds `db`, upstream also added `db` with different value.
+        let add_ops = lift_file("compose.yml", Some(base), Some(added), false, &cas).unwrap();
+        assert_eq!(add_ops.len(), 1);
+        let upstream_added =
+            b"services:\n  web:\n    image: nginx:1\n  db:\n    image: postgres:17\n";
+        assert!(
+            project_yaml(upstream_added, &add_ops).is_none(),
+            "add/add must fail closed instead of silently overwriting upstream key"
+        );
+
+        // 2. Modify-of-deleted drift: delta edits `web`, upstream deleted `web`.
+        let edit_ops = lift_file("compose.yml", Some(base), Some(edited), false, &cas).unwrap();
+        assert_eq!(edit_ops.len(), 1);
+        let upstream_deleted = b"services:\n  cache:\n    image: redis:7\n";
+        assert!(
+            project_yaml(upstream_deleted, &edit_ops).is_none(),
+            "modify-of-deleted must fail closed instead of silently resurrecting key"
+        );
+
+        // 3. Disjoint upstream addition still rebases cleanly.
+        let upstream_disjoint =
+            b"services:\n  web:\n    image: nginx:1\n  cache:\n    image: redis:7\n";
+        let rebased = project_yaml(upstream_disjoint, &edit_ops).unwrap();
+        let rebased_str = String::from_utf8(rebased).unwrap();
+        assert!(rebased_str.contains("image: nginx:2"), "{rebased_str}");
+        assert!(rebased_str.contains("image: redis:7"), "{rebased_str}");
     }
 }
