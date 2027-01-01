@@ -2979,7 +2979,8 @@ impl<'a> VirtualView<'a> {
         self.base_oid.as_deref()
     }
 
-    fn operations(&self, path: &str) -> &[DeltaOp] {
+    /// Ordered operations used by leaf projection for a canonical relative path.
+    pub fn operations(&self, path: &str) -> &[DeltaOp] {
         self.ops_by_path
             .get(path)
             .map(Vec::as_slice)

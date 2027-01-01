@@ -2333,6 +2333,7 @@ dependencies = [
  "blake3",
  "gix",
  "libc",
+ "serde_json",
  "tempfile",
  "thiserror",
  "vepo-core",

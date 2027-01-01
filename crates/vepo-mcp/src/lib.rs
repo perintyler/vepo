@@ -1925,7 +1925,7 @@ fn dispatch_tool<'a>(
             };
             let refs = vepo_git::status::SavedRefs::load(store).map_err(|e| e.to_string())?;
             let mut deltas = Vec::with_capacity(refs.entries.len());
-            let mut snapshot = vepo_git::status::HeadStatus::new(repo_root, store, &head);
+            let mut snapshot = vepo_git::status::HeadStatus::for_report(repo_root, store, &head);
             for (n, id) in &refs.entries {
                 let d = store.get_delta(id).map_err(|e| e.to_string())?;
                 let status = snapshot.classify(&d);
