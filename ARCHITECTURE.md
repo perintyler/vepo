@@ -1,6 +1,6 @@
 # `vepo` Architecture
 
-> Grounded in empirical benchmarks: [`research/01`–`09`](research/) (there is no `07`), with later studies in the named folders beside them.
+> See the [research design](research/README.md) for testable hypotheses and [benchmarks](docs/BENCHMARKS.md) for measurements and limitations.
 
 ## Core Thesis
 
@@ -213,7 +213,7 @@ vepo/
 │   │   └── src/compute/            # Shared computation (see docs/SHARED_COMPUTATION.md)
 │   ├── vepo-cli/               # `vepo` CLI binary
 │   └── vepo-mcp/               # MCP server exposing Direct + Projected modes to coding agents
-└── research/                   # Empirical benchmarks & validation notes (01–09, no 07) and later studies in named folders
+└── research/                   # Research questions, experimental controls and evaluation criteria
 ```
 
 ---
