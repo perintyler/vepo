@@ -620,7 +620,17 @@ impl Job<'_> {
         progress.phase("project-source");
 
         let cache_tree = cache_dir.join("tree");
-        if clone_git_dir_cow(&cache_tree.join(".git"), &root.join(".git")).is_err() {
+        if self.purpose == Use::Lease {
+            // Reuse projected files, never the cached index. Its contents are
+            // not authenticated by the manifest. Start with an absent index
+            // so neither intent-to-add nor hydration parses cached metadata.
+            crate::git_lower::init_detached_git(
+                &root.join(".git"),
+                &repo.common_dir().join("objects"),
+                oid,
+            )?;
+            git(root, &["read-tree", "HEAD"])?;
+        } else if clone_git_dir_cow(&cache_tree.join(".git"), &root.join(".git")).is_err() {
             cleanup_root_except_markers(root);
             return Ok(None);
         }
@@ -1217,6 +1227,35 @@ mod tests {
 
     #[test]
     fn fresh_lease_hydrates_only_verified_untouched_entries() {
+        // Isolate Git settings without mutating process-wide state while
+        // other tests run. Check both hydration and conservative fallback.
+        const CHILD: &str = "VEPO_TEST_LEASE_HYDRATION";
+        let Ok(mode) = std::env::var(CHILD) else {
+            for (mode, config) in [
+                ("raw", ""),
+                ("autocrlf", "[core]\n    autocrlf = input\n"),
+                ("attributes", "[core]\n    attributesFile = /dev/null\n"),
+            ] {
+                let home = tempfile::tempdir().unwrap();
+                let global = home.path().join("gitconfig");
+                fs::write(&global, config).unwrap();
+                let status = std::process::Command::new(std::env::current_exe().unwrap())
+                    .arg("fresh_lease_hydrates_only_verified_untouched_entries")
+                    .env(CHILD, mode)
+                    .env_remove("VEPO_TEST_COPY_GATE")
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .env("GIT_ATTR_NOSYSTEM", "1")
+                    .env("GIT_CONFIG_GLOBAL", global)
+                    .env("XDG_CONFIG_HOME", home.path())
+                    .env_remove("GIT_CONFIG")
+                    .env_remove("GIT_CONFIG_COUNT")
+                    .env_remove("GIT_CONFIG_PARAMETERS")
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "lease hydration with {mode}");
+            }
+            return;
+        };
         let _base_cache = TestBaseCache::new();
         let tmp = tempfile::TempDir::new().unwrap();
         let repo = tmp.path().join("repo");
@@ -1281,6 +1320,23 @@ mod tests {
             sync_files: vec!["overlay.txt".into()],
             ..Default::default()
         };
+        #[cfg(target_os = "macos")]
+        {
+            // Populate the cache, then corrupt only its index. The manifest
+            // and cached worktree remain valid, so this is still a cache hit.
+            let cold = tmp.path().join("cold");
+            fs::create_dir(&cold).unwrap();
+            job.project(&cold, &opts).unwrap();
+            let cached_index = base_cache_root(&native.repo_hash)
+                .join(head)
+                .join("tree/.git/index");
+            fs::OpenOptions::new()
+                .write(true)
+                .open(cached_index)
+                .unwrap()
+                .set_len(1)
+                .unwrap();
+        }
         let mut expected = job.project(&tree, &opts).unwrap();
         let view = VirtualView::new(&repo, &delta.ops, store.cas());
         job.prepare(&tree, &view, &opts, 0, &mut expected).unwrap();
@@ -1300,7 +1356,10 @@ mod tests {
                 .find(|e| e.path(&index) == path.as_bytes())
                 .unwrap()
         };
-        assert_eq!(entry("keep.txt").stat.size, 4);
+        assert_eq!(
+            entry("keep.txt").stat.size,
+            if mode == "raw" { 4 } else { 0 }
+        );
         for path in ["edit.txt", "overlay.txt", "target/tracked.txt"] {
             assert_eq!(entry(path).stat.size, 0, "{path}");
         }
