@@ -371,6 +371,85 @@ fn cleanup_root_except_markers(root: &Path) {
     }
 }
 
+/// Authenticate every tree edge once per directory, instead of looking up
+/// each leaf from the root and rescanning all of its siblings. The manifest
+/// already validates full relative paths, but must never define the inventory.
+fn matches_base(repo: &gix::Repository, manifest: &BaseCacheManifest) -> Result<bool> {
+    use vepo_direct::source;
+
+    let mut tree = source::open_tree(repo, &manifest.oid)?;
+    let mut prefix = String::new();
+    let mut pending = Vec::new();
+    let mut links: BTreeSet<_> = manifest.submodules.iter().map(String::as_str).collect();
+    if links.len() != manifest.submodules.len() {
+        return Ok(false);
+    }
+    let mut files = 0;
+    loop {
+        let mut names = std::collections::HashSet::new();
+        for entry in gix::objs::TreeRefIter::from_bytes(&tree.data) {
+            let entry = entry.map_err(|e| ProjectError::Backend(e.to_string()))?;
+            let name = std::str::from_utf8(entry.filename)
+                .map_err(|_| ProjectError::Backend("non-UTF-8 Git name".into()))?;
+            if name.is_empty()
+                || matches!(name, "." | "..")
+                || name.contains(['/', '\\', '\0'])
+                || name.eq_ignore_ascii_case(".git")
+                || name.eq_ignore_ascii_case(".vepo")
+                || (prefix.is_empty() && vepo_core::is_slot_marker_path(&name.to_ascii_lowercase()))
+                || !names.insert(name)
+            {
+                return Err(ProjectError::Backend(format!("invalid Git name {name:?}")));
+            }
+            let path = format!("{prefix}{name}");
+            let mode = entry.mode;
+            if mode.is_tree() {
+                pending.push((format!("{path}/"), entry.oid.to_owned()));
+                continue;
+            }
+            if mode.is_commit() {
+                if !links.remove(path.as_str()) {
+                    return Ok(false);
+                }
+                continue;
+            }
+            let Some(expected) = manifest.entries.get(&path) else {
+                return Ok(false);
+            };
+            let blob = source::object(repo, entry.oid.to_owned())?
+                .try_into_blob()
+                .map_err(|_| ProjectError::Backend(format!("expected Git blob at {path}")))?;
+            let observed = if mode.is_link() {
+                if blob.data.is_empty() || blob.data.contains(&0) {
+                    return Err(ProjectError::Backend(format!("invalid symlink at {path}")));
+                }
+                Entry::Symlink {
+                    target: blake3::hash(&blob.data),
+                }
+            } else if mode.is_blob() {
+                Entry::File {
+                    content: blake3::hash(&blob.data),
+                    executable: mode.is_executable(),
+                }
+            } else {
+                return Err(ProjectError::Backend(format!(
+                    "unsupported Git mode at {path}"
+                )));
+            };
+            if observed != *expected {
+                return Ok(false);
+            }
+            files += 1;
+        }
+        let Some((dir, id)) = pending.pop() else {
+            break;
+        };
+        prefix = dir;
+        tree = source::tree(repo, id)?;
+    }
+    Ok(links.is_empty() && files == manifest.entries.len())
+}
+
 /// Enumerate the pinned Git tree independently of the cached index or manifest.
 fn list_base(root: &Path, oid: &str) -> Result<(Vec<String>, Vec<String>)> {
     let listed = git(root, &["ls-tree", "-r", "-z", oid])?;
@@ -557,16 +636,9 @@ impl Job<'_> {
         // The manifest and the files beside it can agree with each other
         // while omitting or changing tracked inputs. Check the entire set
         // against Git before using even the directory names for projection.
-        let (paths, submodules) = list_base(root, oid)?;
-        if submodules != manifest.submodules || paths.len() != manifest.entries.len() {
+        if !matches_base(repo, &manifest)? {
             cleanup_root_except_markers(root);
             return Ok(None);
-        }
-        for path in paths {
-            if manifest.entries.get(&path) != Some(&base.project(&path, &[])?.entry()) {
-                cleanup_root_except_markers(root);
-                return Ok(None);
-            }
         }
 
         for name in &manifest.submodules {
@@ -623,6 +695,15 @@ impl Job<'_> {
         let clone_res: std::io::Result<()> = surviving.par_iter().try_for_each(|rel| {
             let dst = root.join(rel);
             clonefile_nofollow(&cache_tree.join(rel), &dst)?;
+            // The manifest identifies the expected Git entry, but its source
+            // file can change independently. Validate our private copy before
+            // setup or dependency provisioning can read it.
+            if !working(root, rel).is_ok_and(|entry| manifest.entries[*rel] == entry) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "private clone differs from the pinned Git entry",
+                ));
+            }
             // clonefile preserves the base cache's old mtime. After a Delta
             // build, Cargo could otherwise reuse that Delta's binary for
             // unchanged base files restored into the same warm target.
@@ -1558,6 +1639,14 @@ mod tests {
     fn private_cow_base_cache_restores_omitted_source() {
         assert_private_base_matches_commit(|_, manifest| {
             assert!(manifest.entries.remove("source.txt").is_some());
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn private_cow_base_cache_restores_source_before_setup() {
+        assert_private_base_matches_commit(|tree, _| {
+            fs::write(tree.join("source.txt"), b"outdated").unwrap();
         });
     }
 
