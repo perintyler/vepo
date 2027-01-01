@@ -240,7 +240,7 @@ Speed only counts if the merged result is right. [`scripts/merge_replay_bench.py
 
 ## Measuring parallel candidates
 
-Use `scripts/agent_workload_bench.py` to compare a simulated editing, testing and integration workload. This diagnostic includes provisioning. Each candidate gets a solo test. Vepo checks combinations with the queue and publishes accepted pins in the disposable repository. Git merges passing commits in order and tests each result. Both arms run a final test and an independent check of the committed tree and checkout inside the timer. That check covers tracked paths, contents, executable modes, and the exact effects of the accepted edits. The publication step itself lacks a verification attestation.
+Use `scripts/agent_workload_bench.py` to compare a simulated editing, testing and integration workload. This diagnostic includes provisioning. Each candidate gets a solo test. Both workflows exclude failed workers before integration. Use `--recheck-failures` to measure the extra cost of submitting known failures to Vepo’s queue. Vepo checks combinations with the queue and publishes accepted pins in the disposable repository. Git merges passing commits in order and tests each result. Both arms run a final test and an independent check of the committed tree and checkout inside the timer. That check covers tracked paths, contents, executable modes, and the exact effects of the accepted edits. The publication step itself lacks a verification attestation.
 
 ```sh
 python3 scripts/agent_workload_bench.py --vepo "$VEPO" --workload mixed --git-pool shared-clones --json

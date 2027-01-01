@@ -243,7 +243,8 @@ def score(backend, root, repo, env, base, tasks, slots, accepted, rejected, conf
     }
 
 
-def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slots: int) -> dict:
+def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slots: int,
+                        recheck_failures: bool = False) -> dict:
     with tempfile.TemporaryDirectory(prefix="vepo-agent-wl-") as td:
         root = Path(td)
         home = root / "home"
@@ -259,22 +260,27 @@ def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slot
             run([str(vepo_bin), "new", t["id"]], repo, env)
 
         # Execute all N candidate tasks concurrently across the K-slot warm pool
-        def worker(task: dict) -> None:
+        def worker(task: dict) -> bool:
             res = run([str(vepo_bin), "run", task["id"], "--", *task_cmd_argv(task)], repo, env, check=False)
-            solo_passed(task, res)
+            return solo_passed(task, res)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=slots) as ex:
-            list(ex.map(worker, tasks))
+            passed = list(ex.map(worker, tasks))
 
-        # Queue-check all candidates in one speculative batch, then compose and land the accepted
-        # ones. (`vepo queue --land` is unavailable, see queue_land.py.)
-        cand_ids = [t["id"] for t in tasks]
+        # Match the Git worker policy. Keep the full queue as a separate
+        # diagnostic of the cost of rediscovering known failures.
+        rejected = [t["id"] for t, ok in zip(tasks, passed) if not ok]
+        cand_ids = [t["id"] for t, ok in zip(tasks, passed) if ok or recheck_failures]
+        if not cand_ids:
+            return score("vepo", root, repo, env, base_sha, tasks, slots, [], rejected, [], start)
         ql = queue_then_land(vepo_bin, cand_ids, ["sh", "test.sh"], repo, env, include_new=True)
         if ql.rc != 0 or (ql.accepted and not ql.landed_oid):
             raise RuntimeError(f"vepo queue + land failed at {ql.stage} (rc={ql.rc}): {ql.stderr[-800:]}")
 
-        rejected = ql.report["solo_failed"]
-        if any(ql.report["solo_failures"][name]["exit_code"] != 23 for name in rejected):
+        rediscovered = ql.report["solo_failed"]
+        if sorted(rediscovered) != (sorted(rejected) if recheck_failures else []):
+            raise RuntimeError(f"inconsistent worker and queue outcomes: {rediscovered}")
+        if any(ql.report["solo_failures"][name]["exit_code"] != 23 for name in rediscovered):
             raise RuntimeError("queue rejected a candidate for an unexpected reason")
         conflicts = [item["delta"] for item in ql.report["incompatible"]]
         report = score("vepo", root, repo, env, base_sha, tasks, slots, ql.accepted, rejected, conflicts, start)
@@ -370,6 +376,8 @@ def main() -> int:
     ap.add_argument("--git-pool", choices=("worktrees", "shared-clones"), default="worktrees")
     ap.add_argument("--workload", choices=("mixed", "disjoint"), default="mixed")
     ap.add_argument("--git-first", action="store_true", help="Reverse arm order for paired trials")
+    ap.add_argument("--recheck-failures", action="store_true",
+                    help="Send known failed workers to Vepo queue as an extra diagnostic")
     args = ap.parse_args()
     if min(args.candidates, args.slots, args.dep_files) < 1:
         ap.error("candidates, slots and dep-files must be positive")
@@ -387,13 +395,13 @@ def main() -> int:
 
         if args.git_first:
             g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool)
-        v = bench_vepo_workload(vepo_bin, base_repo, tasks, args.slots)
+        v = bench_vepo_workload(vepo_bin, base_repo, tasks, args.slots, args.recheck_failures)
         if not args.git_first:
             g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool)
 
     if args.json:
         print(json.dumps({
-            "workload": args.workload, "git_first": args.git_first,
+            "recheck_failures": args.recheck_failures, "workload": args.workload, "git_first": args.git_first,
             "vepo_version": subprocess.check_output([vepo_bin, "--version"], text=True).strip(),
             "vepo_sha256": hashlib.sha256(vepo_bin.read_bytes()).hexdigest(),
             "git_version": subprocess.check_output(["git", "--version"], text=True).strip(),
