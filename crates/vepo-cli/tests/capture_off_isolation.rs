@@ -1087,6 +1087,59 @@ fn mcp_readonly_paths_hold_on_the_lease_path_and_for_capture_off_runs() {
     f.lease_end("work");
 }
 
+/// A valid but unrelated index must not determine which tracked files a
+/// diagnostic checks, even when the cached source bytes are still correct.
+#[cfg(target_os = "macos")]
+#[test]
+fn private_check_and_build_reconstruct_the_pinned_index() {
+    let f = Fixture::new(AUTOSAVE_SECS);
+    fs::write(
+        f.repo.join("vepo.toml"),
+        "check_cmd = 'git ls-files --error-unmatch src/lib.ts'\n",
+    )
+    .unwrap();
+    f.vepo_ok(&["new", "work"]);
+    f.vepo_ok(&["check", "work"]);
+
+    // This fixture has a dedicated HOME and just one repository and commit.
+    let bases = f.home.join(".cache/vepo/private-bases");
+    let repo = fs::read_dir(bases).unwrap().next().unwrap().unwrap().path();
+    let head = Command::new("git")
+        .current_dir(&f.repo)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    assert!(head.status.success());
+    let index = repo
+        .join(String::from_utf8(head.stdout).unwrap().trim())
+        .join("tree/.git/index");
+    assert!(index.is_file(), "no private base cache at {index:?}");
+
+    for args in [
+        &["check", "work"][..],
+        &[
+            "run",
+            "work",
+            "--no-capture",
+            "--",
+            "git",
+            "ls-files",
+            "--error-unmatch",
+            "src/lib.ts",
+        ],
+    ] {
+        let poison = Command::new("git")
+            .current_dir(&f.repo)
+            .env("GIT_INDEX_FILE", &index)
+            .args(["read-tree", "--empty"])
+            .output()
+            .unwrap();
+        assert!(poison.status.success(), "{poison:?}");
+        let output = f.vepo_ok(args);
+        assert!(output.lines().any(|line| line == "src/lib.ts"), "{output}");
+    }
+}
+
 /// `vepo check` / MCP `vepo_check` are always capture-off: their writes must not stay in the
 /// leased Slot or reach the Delta, however the lease gets saved afterwards.
 #[test]
