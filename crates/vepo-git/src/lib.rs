@@ -7,6 +7,7 @@ pub mod advance;
 pub mod ancestry;
 pub mod publish;
 pub mod read_target;
+pub mod status;
 mod tree;
 
 use std::path::Path;

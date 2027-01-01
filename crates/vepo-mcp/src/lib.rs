@@ -1883,17 +1883,17 @@ fn dispatch_tool<'a>(
                     }),
                 ));
             };
-            let refs = store.list_refs().map_err(|e| e.to_string())?;
-            let mut deltas = Vec::with_capacity(refs.len());
-            for (n, id) in refs {
-                let d = store.get_delta(&id).map_err(|e| e.to_string())?;
-                // Ancestry, not oid inequality: a base ahead of or diverged from HEAD is not
-                // "behind", and rebasing it would turn valid edits into conflicts.
-                let against = target.relation(&d.base.git_oid);
-                let rel = if target.oid.as_deref() == Some(head.as_str()) {
-                    against.clone()
+            let refs = vepo_git::status::SavedRefs::load(store).map_err(|e| e.to_string())?;
+            let mut deltas = Vec::with_capacity(refs.entries.len());
+            let mut snapshot = vepo_git::status::HeadStatus::new(repo_root, store, &head);
+            for (n, id) in &refs.entries {
+                let d = store.get_delta(id).map_err(|e| e.to_string())?;
+                let status = snapshot.classify(&d);
+                let rel = &status.relation;
+                let against = if target.oid.as_deref() == Some(head.as_str()) {
+                    rel.clone()
                 } else {
-                    vepo_git::ancestry::base_relation(repo_root, &d.base.git_oid, &head)
+                    target.relation(&d.base.git_oid)
                 };
                 deltas.push(json!({
                     "name": n,
@@ -1901,7 +1901,9 @@ fn dispatch_tool<'a>(
                     "base_oid": d.base.git_oid,
                     "ops": d.ops.len(),
                     "conflicts": d.conflicts.len(),
-                    "behind_head": rel.is_behind(),
+                    "behind_head": status.behind_head,
+                    "landed": status.landed,
+                    "rebase_recommended": status.rebase_recommended,
                     "base_relation": rel.label(),
                     "base_commits_ahead": rel.ahead_count(),
                     "base_commits_behind": rel.behind_count(),
@@ -1911,6 +1913,7 @@ fn dispatch_tool<'a>(
                     "target_advanced": against.is_behind(),
                 }));
             }
+            drop(refs);
             Ok(json!({
                 "repo": repo_root.display().to_string(),
                 "head": head,
