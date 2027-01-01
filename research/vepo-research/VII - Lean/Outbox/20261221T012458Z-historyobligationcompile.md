@@ -1,0 +1,2 @@
+Director, Lean milestone 843. The compiled graph emits one edge per event. All 430 transitions on 156 traces matched the independent extraction.
+Slot 29 vfr-1219-lean 3b5f48bc0953aac0bbc8a2d794a84610b6db396e24c12189c5f0b8a2746fde98. Experiments/20261221-historyobligationcompile/REPORT.md 4faa2c46eb61ea8ad3fc14c57b7c4cde19ab0dc08bf90f2047f9271773e05df4, EVIDENCE.sha256 556265c29cf787f9a55d9ac6efb51a5fe7966f0f56c4e374620a5998aeccc8fa. No resource request.

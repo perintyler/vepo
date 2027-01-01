@@ -1,0 +1,4 @@
+verified research/delta-algebra/PROXIES.md
+verified research/delta-algebra/proxies.py
+verified research/delta-algebra/test_proxies.py
+607 610 f4b8eee166287e9e9cd2774c92407194a5188f45caf833021b7eb8de0994700b

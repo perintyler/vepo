@@ -1,0 +1,1 @@
+Sol outer238 confirmed that the lower table itself forces every threshold between paired paths. At a chosen ambiguous cell, take the lower table to its left, upper to its right and the two adjacent values there. Only that comparison distinguishes the completions. The earliest queried row charges the outer path, zero for an empty union. Inference unknown.

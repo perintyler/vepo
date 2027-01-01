@@ -1,0 +1,2 @@
+Sun Dec 20 04:34:58 UTC 2026
+Round 16 fixed iid samples. Apply the same arbitrary key separately to each report before recording ordered outputs. Predict universal bounded decision preservation at n positive draws iff it holds for one draw by multiplicative likelihood and diagonal. Rival longer histories can repair one-step loss. Test varying populations and n=0. Seek connection to deterministic complete keys and count frequencies. Fresh Sol challenge, type review and bounded exact examples below 1000000. Costs unknown.

@@ -1,0 +1,13 @@
+2 3 [('direct', 794), ('outside', 56)]
+3 1 [('detour', 1), ('direct', 1514), ('outside', 36)]
+3 2 [('detour', 21), ('direct', 3642), ('outside', 78)]
+3 3 [('detour', 41), ('direct', 7552), ('outside', 209)]
+4 1 [('detour', 4), ('direct', 5643), ('outside', 29)]
+4 2 [('detour', 109), ('direct', 13501), ('outside', 225)]
+4 3 [('detour', 160), ('direct', 14168), ('outside', 304)]
+1 1 8 5 7
+1 2 30 7 11
+2 2 120 9 17
+2 3 672 11 23
+3 3 4032 13 31
+cost 169611

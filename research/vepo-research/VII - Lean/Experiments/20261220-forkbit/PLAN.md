@@ -1,0 +1,3 @@
+Sun Dec 20 11:05:54 UTC 2026
+Extend the sharpness challenge beyond threshold tests. In baseline empty graph plus i→c for i=0,1 and one hidden c≥2 per variant, arbitrary stable old-target Boolean request with common late cut. Predict it can separate off at most a singleton. Try visible-target challengers, repeated entries, and whether order of hidden IDs matters.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

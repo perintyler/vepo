@@ -1,0 +1,3 @@
+Sun Dec 20 00:29:25 UTC 2026
+# Optimal iid partition law at the minimum budget
+F254 m=2^d labeled items, d+1 iid binary cuts. Success iff all columns distinct up to complement. Predict uniform parity cuts attain optimum exactly including among arbitrary row laws. Auxiliary problem d cuts without complements. Maximize hypergraph polynomial, merge nonadjacent weights to clique (orthogonal rows), condition on first cut, upper by projected problem on half. Explore rigidity of optimal support. Falsifier heavier nonorthogonal law or invalid conditioning. Python3.13 -B ≤650000 structural laws or panels. Saved 4504f4f78106c2d1a4d98053e04aa7df3c3ca12eabd6b8de003028637c97d77c, base d6036f206787580a4b0f6d8548b43e1579589ecf. Fresh challenge.

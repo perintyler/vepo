@@ -1,0 +1,4 @@
+verified research/delta-algebra/DELAYED.md
+verified research/delta-algebra/delayed.py
+verified research/delta-algebra/test_delayed.py
+550 553 7ba1b181e3b208c61f8c443aa91e591b7e1046ce97bc536aedbd01751ae19cff

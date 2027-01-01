@@ -1,0 +1,3 @@
+Sun Dec 20 11:42:15 UTC 2026
+Connect the compact test to ranked fork identification with arbitrary marked erasures. Try sorted and unsorted world lists, absent ranks, repeated IDs, threshold overlap and policy dependence. Require machine-checked executable test with precise domain, compare exhaustive can.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

@@ -1,0 +1,26 @@
+source 432 419 13 {'blob_reads': 1591, 'records': 6, 'lifecycle': 7} unique bytes 48886358
+edges pairs height width inversions 774 28071 164 14 1847
+0 left {'jobs': 1321, 'tokens': 246840, 'payload': 8530250, 'spans': 82970, 'incidence': 82970, 'hunks': 33985}
+edges pairs height width inversions 1519 25347 151 26 2970
+lost adjacent touches 65 policy delta -
+verified 1321
+0 right {'jobs': 1321, 'tokens': 246840, 'payload': 8530250, 'spans': 82970, 'incidence': 82970, 'hunks': 33985}
+edges pairs height width inversions 1519 25347 151 26 2970
+lost adjacent touches 65 policy delta 0
+verified 1321
+1 left {'jobs': 1321, 'tokens': 246840, 'payload': 8530250, 'spans': 33985, 'incidence': 804101, 'hunks': 33985}
+edges pairs height width inversions 3213 26675 157 20 2278
+lost adjacent touches 46 policy delta -
+verified 1321
+1 right {'jobs': 1321, 'tokens': 246840, 'payload': 8530250, 'spans': 33985, 'incidence': 796718, 'hunks': 33985}
+edges pairs height width inversions 3219 26675 157 20 2278
+lost adjacent touches 46 policy delta 0
+verified 1321
+3 left {'jobs': 1321, 'tokens': 246840, 'payload': 8530250, 'spans': 33985, 'incidence': 1408845, 'hunks': 33985}
+edges pairs height width inversions 3585 26918 157 20 2239
+lost adjacent touches 42 policy delta -
+verified 1321
+3 right {'jobs': 1321, 'tokens': 246840, 'payload': 8530250, 'spans': 33985, 'incidence': 1375281, 'hunks': 33985}
+edges pairs height width inversions 3500 26918 157 20 2239
+lost adjacent touches 42 policy delta 0
+verified 1321

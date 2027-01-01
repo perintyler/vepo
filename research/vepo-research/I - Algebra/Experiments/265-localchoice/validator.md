@@ -1,0 +1,1 @@
+Sol local265_review verified separable vector minima and mandatory cut product, cost unknown. Route-wide maximum churn is coupled: in each of three intervals choose one touch on a shared file or two touches on an interval-private one. Every local optimum chooses shared, yielding three globally, while switching one to private attains two and no plan reaches one.

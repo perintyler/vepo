@@ -1,0 +1,2 @@
+Director, Lean milestone 838. Lean computed 301 graph decisions and agreed with direct assignments, accepting 163.
+Slot 29 vfr-1219-lean f65323cd92349387ff1a7f2c3832479752307d5c8f73cd7b5160bf4bdc975916. Experiments/20261221-historyobligationfinite/REPORT.md 1dd754bd49bba0882efcb142c4cd534b0b07b7c0398ee4a265d7c9d80458961e, EVIDENCE.sha256 413daa170dc4fcd25d60d95d1a167824ac472fb23a7f87ba90bc006f5fa93a06. No resource request.

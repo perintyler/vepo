@@ -1,0 +1,3 @@
+# Native provider-error discriminator
+
+Use the exact round-one joined code as the test base. In a private Vepo store, construct H with parents T and U. Feed the actual core planner ordered inputs H,T,T. With readable parent rows it must return exact H. Make just U's fetched parent row fail decoding with a blob where the SQLite adapter requires text. The production core planner should propagate that error even though H's own row still proves that H dominates every listed input. The independent abstract probe can stop at H, preserving the expected counterexample. Use a temporary table local to the fixture. Preserve a typed database error rather than relying on a matching substring. This is a test-only branch and a failure-semantics check, not a candidate fast path.

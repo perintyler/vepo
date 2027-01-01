@@ -1,0 +1,6 @@
+2026-12-19T21:59:25Z
+# Close scanner evidence without any fresh scanner calls
+
+Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Pinned aligned serviceable cohorts of split206. Direct fresh scanner calls disallowed outside acquired pivot tapes in this experiment. A complete positive must match authenticated representative tape from first to last, every target return covered by shifted exact stopping-prefix dictionary as in cylinder211. If stuck, acquire pivots on unserved targets only. Try serial first remaining, random, and a deterministic disagreement or diversity rule using only known evidence and bytes. Compare offline exact set cover of raw invocation leaves plus normalized class obligations, and lower bound one per class, also a low-benefit and homogeneous cohort. Conjecture zero extra scanner steps achievable with few extra parses on mixed and ordinary fixtures, but order and hidden suffixes can force losses. Seek exact relationship, counterexamples and a sharp information bound. No service from partial matches, no use of future labels.
+
+At most three nice Python 3.13 lightweight passes, ≤1M cover/search states, ≤500000 simulation pivot acquisitions and ≤5M logical scanner lookups per pass, no native builds timings remote or Slot edits. Fresh Sol inline challenge.

@@ -1,0 +1,1 @@
+Sol identity583 proved the constant-regret case independently by neighboring pair flips, conditional KL with controlled denominators under interleaving and binary testing. The lead uses a single common baseline and orientation entropy for the full dependence on accuracy. Inference unknown.

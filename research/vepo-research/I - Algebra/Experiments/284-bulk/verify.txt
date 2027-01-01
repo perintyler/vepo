@@ -1,0 +1,4 @@
+verified research/delta-algebra/BULK.md
+verified research/delta-algebra/bulk.py
+verified research/delta-algebra/test_bulk.py
+775 778 c208180b8ac6ce846b251d5bd1b809499304c677a7650fec5900b87a1a4478e2

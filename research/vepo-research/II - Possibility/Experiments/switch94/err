@@ -1,0 +1,22 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/switch94/switch.py", line 61, in <module>
+    if __name__=='__main__':main(Path(sys.argv[1]))
+                            ~~~~^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/switch94/switch.py", line 48, in main
+    col=backward(d,g,[row[1] for row in rows],t,seed)
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/switch94/switch.py", line 29, in backward
+    z=d.op(col[v],d.op(y,x,False),True)
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/moment88/moment.py", line 33, in op
+    v=self.mk(min(i,j),self.op(x,s,is_or),self.op(y,t,is_or))
+                       ~~~~~~~^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/moment88/moment.py", line 33, in op
+    v=self.mk(min(i,j),self.op(x,s,is_or),self.op(y,t,is_or))
+                       ~~~~~~~^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/moment88/moment.py", line 33, in op
+    v=self.mk(min(i,j),self.op(x,s,is_or),self.op(y,t,is_or))
+                       ~~~~~~~^^^^^^^^^^^
+  [Previous line repeated 21 more times]
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/moment88/moment.py", line 34, in op
+    if len(self.apply)>=400000:raise OverflowError('apply')
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OverflowError: apply

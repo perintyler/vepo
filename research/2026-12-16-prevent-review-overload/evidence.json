@@ -1,0 +1,193 @@
+{
+  "heads_seen": 57,
+  "snapshots": [
+    {
+      "head": "ca2f60355ba8657970877efd8afc110c3eb2b2b5",
+      "base": "b0f504f40a34fde7e6ef147a6aa6da65fecbeaa4",
+      "size": "116 files changed, 6215 insertions(+), 108 deletions(-)"
+    },
+    {
+      "at": "2026-12-02T22:04:57Z",
+      "event": "6159721188",
+      "head": "e896fad822f7cfbf1275b4acb4b2e9b0d906bea8",
+      "base": "9235bc6289f127328924aa3b9acf0e561c682525",
+      "size": "129 files changed, 6724 insertions(+), 155 deletions(-)"
+    },
+    {
+      "at": "2026-12-04T18:52:43Z",
+      "event": "6194682726",
+      "head": "929635cff555948712955b8f06ead7d049853a97",
+      "base": "4d599747ac6eb629e916e6eadf1497f4a5b0a673",
+      "size": "131 files changed, 7276 insertions(+), 157 deletions(-)"
+    },
+    {
+      "at": "2026-12-04T20:31:15Z",
+      "event": "6196240454",
+      "head": "c622a188edd7f778c44f4bdd839986bff30e6429",
+      "base": "4d599747ac6eb629e916e6eadf1497f4a5b0a673",
+      "size": "147 files changed, 8158 insertions(+), 360 deletions(-)"
+    },
+    {
+      "at": "2026-12-07T19:02:46Z",
+      "event": "6227796595",
+      "head": "b408b13376a3ea561309dee3f2a824b49463aefd",
+      "base": "8e8ba8a011c9d4c50e474db0444ce0cf3702b31e",
+      "size": "163 files changed, 9020 insertions(+), 477 deletions(-)"
+    },
+    {
+      "at": "2026-12-07T19:03:17Z",
+      "event": "6227804311",
+      "head": "b408b13376a3ea561309dee3f2a824b49463aefd",
+      "base": "8e8ba8a011c9d4c50e474db0444ce0cf3702b31e",
+      "size": "163 files changed, 9020 insertions(+), 477 deletions(-)"
+    },
+    {
+      "at": "2026-12-10T18:14:19Z",
+      "event": "6285606685",
+      "head": "51f2cbd321f349025aa0d9d1acc740d598133359",
+      "base": "b9c24e53379deaefe5847a34efb9ca42ca75c30f",
+      "size": "174 files changed, 10610 insertions(+), 1048 deletions(-)"
+    },
+    {
+      "at": "2026-12-10T18:58:04Z",
+      "event": "6285856633",
+      "head": "51f2cbd321f349025aa0d9d1acc740d598133359",
+      "base": "b9c24e53379deaefe5847a34efb9ca42ca75c30f",
+      "size": "174 files changed, 10610 insertions(+), 1048 deletions(-)"
+    }
+  ],
+  "repeats": [
+    {
+      "request": "2026-12-04T20:00:51Z",
+      "request_id": "38258597340",
+      "run_at": "2026-12-04T19:46:06Z",
+      "run_id": "47411714860",
+      "from_last_submission": {
+        "before": "929635cff555948712955b8f06ead7d049853a97",
+        "after": "1c1486f033a70483f35cda1885413e38ff966712",
+        "raw": 56,
+        "shared_context": 0,
+        "in_either_scope": 56,
+        "prior_paths_changed": 48,
+        "new_paths_in_scope": 8,
+        "gone": 0,
+        "tests": 15
+      },
+      "distinct_later_run_heads": 1,
+      "through_next_submission": {
+        "before": "1c1486f033a70483f35cda1885413e38ff966712",
+        "after": "c622a188edd7f778c44f4bdd839986bff30e6429",
+        "raw": 26,
+        "shared_context": 0,
+        "in_either_scope": 26,
+        "prior_paths_changed": 18,
+        "new_paths_in_scope": 8,
+        "gone": 0,
+        "tests": 11
+      },
+      "next_at": "2026-12-04T20:31:15Z"
+    },
+    {
+      "request": "2026-12-04T20:50:17Z",
+      "request_id": "38262889264",
+      "run_at": "2026-12-04T20:41:46Z",
+      "run_id": "47421194051",
+      "from_last_submission": {
+        "before": "c622a188edd7f778c44f4bdd839986bff30e6429",
+        "after": "42c69039ece4d279210828af447dadce181a8c9c",
+        "raw": 28,
+        "shared_context": 0,
+        "in_either_scope": 28,
+        "prior_paths_changed": 23,
+        "new_paths_in_scope": 5,
+        "gone": 0,
+        "tests": 10
+      },
+      "distinct_later_run_heads": 8,
+      "through_next_submission": {
+        "before": "42c69039ece4d279210828af447dadce181a8c9c",
+        "after": "b408b13376a3ea561309dee3f2a824b49463aefd",
+        "raw": 713,
+        "shared_context": 2,
+        "in_either_scope": 76,
+        "prior_paths_changed": 65,
+        "new_paths_in_scope": 11,
+        "gone": 0,
+        "tests": 21
+      },
+      "next_at": "2026-12-07T19:02:46Z"
+    },
+    {
+      "request": "2026-12-07T20:56:05Z",
+      "request_id": "38538343866",
+      "run_at": "2026-12-07T20:54:09Z",
+      "run_id": "47916701600",
+      "from_last_submission": {
+        "before": "b408b13376a3ea561309dee3f2a824b49463aefd",
+        "after": "13212ea2ff19afdba45deb83a26186f071c32cda",
+        "raw": 203,
+        "shared_context": 3,
+        "in_either_scope": 87,
+        "prior_paths_changed": 72,
+        "new_paths_in_scope": 15,
+        "gone": 0,
+        "tests": 39
+      },
+      "distinct_later_run_heads": 19,
+      "through_next_submission": {
+        "before": "13212ea2ff19afdba45deb83a26186f071c32cda",
+        "after": "51f2cbd321f349025aa0d9d1acc740d598133359",
+        "raw": 1303,
+        "shared_context": 6,
+        "in_either_scope": 35,
+        "prior_paths_changed": 34,
+        "new_paths_in_scope": 1,
+        "gone": 5,
+        "tests": 10
+      },
+      "next_at": "2026-12-10T18:58:04Z"
+    }
+  ],
+  "detail": {
+    "first_to_request": "56 files changed, 932 insertions(+), 429 deletions(-)",
+    "request_to_second": "26 files changed, 488 insertions(+), 312 deletions(-)",
+    "first_to_second": "70 files changed, 1402 insertions(+), 723 deletions(-)",
+    "full_change": {
+      "before": "929635cff555948712955b8f06ead7d049853a97",
+      "after": "c622a188edd7f778c44f4bdd839986bff30e6429",
+      "raw": 70,
+      "shared_context": 0,
+      "in_either_scope": 70,
+      "prior_paths_changed": 54,
+      "new_paths_in_scope": 16,
+      "gone": 0,
+      "tests": 21
+    },
+    "side_merge": "365d5c7dc7c8f9a6c0ea668438bf995100368a59",
+    "side_effect": "5 files changed, 290 insertions(+), 9 deletions(-)",
+    "side_files": [
+      "app/services/data_warehouse_export/databricks/ensure_share_plane.rb",
+      "lib/integrations/databricks/openshare_provider_client.rb",
+      "test/fixtures/files/databricks_foreign_iceberg_share.json",
+      "test/lib/integrations/databricks/openshare_provider_client_test.rb",
+      "test/services/data_warehouse_export/databricks/ensure_share_plane_test.rb"
+    ],
+    "touched_again_by_request": [
+      "app/services/data_warehouse_export/databricks/ensure_share_plane.rb",
+      "test/services/data_warehouse_export/databricks/ensure_share_plane_test.rb"
+    ],
+    "touched_while_pending": [
+      "app/services/data_warehouse_export/databricks/ensure_share_plane.rb",
+      "lib/integrations/databricks/openshare_provider_client.rb",
+      "test/lib/integrations/databricks/openshare_provider_client_test.rb",
+      "test/services/data_warehouse_export/databricks/ensure_share_plane_test.rb"
+    ],
+    "outside_bundle_while_pending": 22,
+    "touched_again_by_second": [
+      "app/services/data_warehouse_export/databricks/ensure_share_plane.rb",
+      "lib/integrations/databricks/openshare_provider_client.rb",
+      "test/lib/integrations/databricks/openshare_provider_client_test.rb",
+      "test/services/data_warehouse_export/databricks/ensure_share_plane_test.rb"
+    ]
+  }
+}

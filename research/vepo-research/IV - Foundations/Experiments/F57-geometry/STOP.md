@@ -1,0 +1,3 @@
+Sat Dec 19 12:25:53 UTC 2026
+# Resource stop
+The cap guard stopped immediately before the final g=4,d=3 combined net check. Cost function requests charges before a stage. Requested aggregate 209118, admitted 180078, ceiling 185000. No retry. Reserve already included. Reconstruct with m=binom(n+d,d). For each shell job count (2+4s)m+s(d+1)n(n+1)/2+nd+1 using printed bucket counts. Total 78200 with reserve 6000. For each grid job add m+g^(d+1)+r(m+(d+1)(n+1)), r=g^(d+1)−(g−1)^(d+1), then m(r+1) only if admitted. After 7 completions 144482. Final partial adds 35596. A replay should expect status 1. Keep partial checks separate. For subsequent caps put pre-reservation before job generation and split planned cases by worst-case job cost.

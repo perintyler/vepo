@@ -1,0 +1,4 @@
+3 2 92
+4 2 696
+4 3 1200
+projection queries and controls with replay 73200

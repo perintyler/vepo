@@ -1,0 +1,4 @@
+verified research/delta-algebra/PROOF_WAVES.md
+verified research/delta-algebra/proof_waves.py
+verified research/delta-algebra/test_proof_waves.py
+104 107 9b7cc2ae55ba43e33dfe996e70bc48cae549374fc471230badd097869fafebb0

@@ -1,0 +1,3 @@
+fixed (5376, 17125) 204 11186 Counter({'replay': 24576, 'term': 13552, 'masks': 13390, 'out': 11268, 'candidate': 7397, 'act': 4382, 'sets': 3876, 'try': 3468, 'combine': 2811, 'local': 1002, 'opts': 778, 'pair': 747, 'canon': 642, 'branches': 450})
+adaptive (5298, 21128) 290 15350 Counter({'replay': 49152, 'term': 46501, 'try': 43226, 'combine': 41388, 'candidate': 26515, 'masks': 13390, 'out': 11268, 'act': 4382, 'pair': 4203, 'sets': 3876, 'opts': 2824, 'local': 2217, 'canon': 642, 'branches': 450})
+savings Counter({0: 3919, 1: 126, -1: 50, 2: 1}) overhead Counter({('adaptive', 0): 3921, ('fixed', 0): 3844, ('fixed', 1): 248, ('adaptive', 1): 172, ('fixed', 2): 4, ('adaptive', 2): 3})

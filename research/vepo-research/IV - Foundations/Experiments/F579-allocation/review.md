@@ -1,0 +1,1 @@
+Sol allocation579 checked Hoeffding and simultaneous probability, round-up to an included final m, and advised clamping endpoints separately off the confidence event. Included. Global lower uses the least possible k rounding to each grid point. Inference unknown.

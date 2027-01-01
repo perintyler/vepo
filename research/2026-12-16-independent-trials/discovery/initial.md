@@ -1,0 +1,7 @@
+# Round one decision
+
+Abstain. ec845a33 and its replica aaae0e40 are the top retrievals by path and vepo_delta_create. Both touch both files. Neither edits ensure_writable_store or the creation arm. They add a test calling create and change a shell message, list and compose. bbca1038 has MCP overlap in the historical comparison only. All others lack MCP overlap. Abstain on mcp --readonly as well. Removing the two top hits still yields no suggestion. No outcomes inspected.
+
+## Prospective extension
+
+The frozen pool includes 3607cb37, a planning branch with a dated task ledger. Select one actual open task prospectively using its first wave. Take the earliest timestamp after the cutoff where the first-parent baseline lacks a named new module from wave 1 and an unmerged tip adds it. Break ties in item order 01 (build.rs), 03 (save_guard.rs), 07 (recovery.rs). This samples availability, never precision. Clip the reachable graph at that moment and retain every maximal tip. Use only the ledger and base to set requirements, compare literal search, file overlap and object compatibility. Demand new implementation plus matching tests. Remove all copies for a negative and look for an adjacent unimplemented consumer. If none available, fallback case is the existing dual script test in 441bdc3, lifting base directly to its expected output. The Vue subject was seen, so this fallback is exploratory.

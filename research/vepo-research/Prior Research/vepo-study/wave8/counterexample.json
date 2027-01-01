@@ -1,0 +1,276 @@
+{
+ "base/zero/Q0": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   }
+  },
+  "cpu": 0.09330999999999999,
+  "rss": 31703040
+ },
+ "base/zero/Q1": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [
+     "test_flake_votes_and_audit (test_queue_bench.Search.test_flake_votes_and_audit)"
+    ],
+    "skips": 0,
+    "details": [
+     "ValueError: invalid observation"
+    ]
+   }
+  },
+  "cpu": 0.08921699999999999,
+  "rss": 32227328
+ },
+ "base/zero/ref": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   }
+  },
+  "cpu": 0.072309,
+  "rss": 30228480
+ },
+ "base/quarter/Q0": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [
+     "test_flake_votes_and_audit (test_queue_bench.Search.test_flake_votes_and_audit)"
+    ],
+    "skips": 0,
+    "details": [
+     "ValueError: invalid observation"
+    ]
+   }
+  },
+  "cpu": 0.08325199999999999,
+  "rss": 32079872
+ },
+ "base/quarter/Q1": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   }
+  },
+  "cpu": 0.10009399999999999,
+  "rss": 33406976
+ },
+ "base/quarter/ref": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   }
+  },
+  "cpu": 0.073892,
+  "rss": 31653888
+ },
+ "base/mixed/Q0": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [
+     "test_flake_votes_and_audit (test_queue_bench.Search.test_flake_votes_and_audit)"
+    ],
+    "skips": 0,
+    "details": [
+     "ValueError: invalid observation"
+    ]
+   }
+  },
+  "cpu": 0.07150999999999999,
+  "rss": 30441472
+ },
+ "base/mixed/Q1": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [
+     "test_flake_votes_and_audit (test_queue_bench.Search.test_flake_votes_and_audit)"
+    ],
+    "skips": 0,
+    "details": [
+     "ValueError: invalid observation"
+    ]
+   }
+  },
+  "cpu": 0.077232,
+  "rss": 31211520
+ },
+ "base/mixed/ref": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   }
+  },
+  "cpu": 0.078726,
+  "rss": 31113216
+ },
+ "clock/zero/Q0": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [
+     "test_flake_votes_and_audit (test_queue_bench.Search.test_flake_votes_and_audit)"
+    ],
+    "skips": 0,
+    "details": [
+     "ValueError: invalid observation"
+    ]
+   }
+  },
+  "cpu": 0.077272,
+  "rss": 31588352
+ },
+ "clock/zero/Q1": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [
+     "test_flake_votes_and_audit (test_queue_bench.Search.test_flake_votes_and_audit)"
+    ],
+    "skips": 0,
+    "details": [
+     "ValueError: invalid observation"
+    ]
+   }
+  },
+  "cpu": 0.072935,
+  "rss": 31047680
+ },
+ "clock/zero/ref": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   }
+  },
+  "cpu": 0.09728200000000001,
+  "rss": 32768000
+ },
+ "clock/quarter/Q0": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [
+     "test_flake_votes_and_audit (test_queue_bench.Search.test_flake_votes_and_audit)"
+    ],
+    "skips": 0,
+    "details": [
+     "ValueError: invalid observation"
+    ]
+   }
+  },
+  "cpu": 0.07095699999999999,
+  "rss": 30507008
+ },
+ "clock/quarter/Q1": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [
+     "test_flake_votes_and_audit (test_queue_bench.Search.test_flake_votes_and_audit)"
+    ],
+    "skips": 0,
+    "details": [
+     "ValueError: invalid observation"
+    ]
+   }
+  },
+  "cpu": 0.07035,
+  "rss": 30932992
+ },
+ "clock/quarter/ref": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   }
+  },
+  "cpu": 0.076897,
+  "rss": 32145408
+ },
+ "clock/mixed/Q0": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [
+     "test_flake_votes_and_audit (test_queue_bench.Search.test_flake_votes_and_audit)"
+    ],
+    "skips": 0,
+    "details": [
+     "ValueError: invalid observation"
+    ]
+   }
+  },
+  "cpu": 0.09193099999999998,
+  "rss": 31817728
+ },
+ "clock/mixed/Q1": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [
+     "test_flake_votes_and_audit (test_queue_bench.Search.test_flake_votes_and_audit)"
+    ],
+    "skips": 0,
+    "details": [
+     "ValueError: invalid observation"
+    ]
+   }
+  },
+  "cpu": 0.074126,
+  "rss": 31080448
+ },
+ "clock/mixed/ref": {
+  "groups": {
+   "probe": {
+    "n": 1,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   }
+  },
+  "cpu": 0.091181,
+  "rss": 33079296
+ }
+}

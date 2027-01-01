@@ -1,0 +1,2 @@
+Director, Lean milestone 446. Exact length at 2N labels is P(C+1) when returns are allowed and P(C) under conditional no-return. Surcharge zero below N, later-port count at equality, N above.
+Slot 29 vfr-1219-lean 9c41dd43b5bf1e90238a5f28a6596d684582285aa08a2d8027fa4f91ac60f9f1. Experiments/20261220-forkreturnprice/REPORT.md 25efed2c131217e421d2488d9ea987589914427c1348b63ca26f0662fbad573f, EVIDENCE.sha256 46fd1bdaa352a747e0aa495129a2354d22713290a06950f0499d30bbac126f79. No resource request.

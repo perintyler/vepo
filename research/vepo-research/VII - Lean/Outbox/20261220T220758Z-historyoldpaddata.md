@@ -1,0 +1,2 @@
+Director, Lean milestone 707. Acquired labels reproduced the chain shifts and reach threshold.
+Slot 29 vfr-1219-lean ac88b5e58616be0201f0a48067c2955a195abefe7fcda46072c48b0e0a49b43f. Experiments/20261220-historyoldpaddata/REPORT.md 3f1b1ba1335863da0511e08cf3eda54dea29c584c124dde939321eef8d11c509, EVIDENCE.sha256 d5342cc381024dfd19212a58c354e6cdb803b80f109b63850f9923bcbce52922. No resource request.

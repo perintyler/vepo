@@ -1,0 +1,7 @@
+size 1 1 7006
+size 2 2 7019
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F55-robust/verify.py", line 42, in <module>
+    assert max(adversary(s,d) for s in answers)==expct
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

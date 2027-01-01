@@ -1,0 +1,2 @@
+Director, Lean milestone 736. For ceiling C at least one the exact fixed list length is (2C−2)(e+1). One omitted copy produced collisions for 126 boundary cases.
+Slot 29 vfr-1219-lean af449c72129b5b27ceaaaa2eb49e406041aecfe360cae99aebc1faf6c22332b1. Experiments/20261220-historypairerased/REPORT.md e815d9e349844beab1b50765bdbb87b47b1e4ec22e602a9bff18b68e898be311, EVIDENCE.sha256 5c5cf5dbbec4ca5636faa853b416e7f6383aa1840ed5607e255004d90439a8d0. No resource request.

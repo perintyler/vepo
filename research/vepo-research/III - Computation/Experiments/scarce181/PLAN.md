@@ -1,0 +1,4 @@
+2026-12-19T20:20:32Z
+# Minimax regret for a global optional file budget
+
+Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. M disjoint bounded groups as root179 with known bounded prices and unknown fixed gate masks. Hard all-input cap L+c+s as in bar180. Worst fixed input expected live charge minus pointwise optimum at the shared cap, where the controller chooses order with randomization and can interleave. Predict sharp square-root additive regret for proportional budgets via adaptive posted file prices and a rare medium-value construction. Rivals interleaving permits smaller regret or a global cap forces linear waste. Verify small hard cases and simulate the proposed bounded algorithm versus offline merged marginal values. Maintain cap and correctness for every tape. ≤7 serial Python passes each ≤5M counted transitions ≤400k states. No native work or timing.

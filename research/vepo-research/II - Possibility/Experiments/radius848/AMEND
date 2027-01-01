@@ -1,0 +1,2 @@
+2026-12-21T05:20:34Z
+Single 143 provider hit periodic peak guard after two memo stops. All later probes saw same peak. Full panel fresh pass with 60k memo instead of 260k. Preserve original outputs, replay smaller bound only.

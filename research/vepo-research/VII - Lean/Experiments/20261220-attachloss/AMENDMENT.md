@@ -1,0 +1,2 @@
+Sun Dec 20 09:34:39 UTC 2026
+Prospective extension before testing. For a fixed admissible error family on attached bit requests, predict exact correction of history equality iff no separating pair has disagreement contained in a union of two allowed failures. Test overlapping faults, unilateral erasure and all binary requests lost. Use eventual readiness above a fresh-label cutoff for finite faults. No decoding time claim. Same resource limits.

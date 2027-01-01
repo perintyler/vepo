@@ -1,0 +1,1 @@
+Sol cut641 cost unknown. Do all conditioning on original switches, cancel signed terms within each residual assignment. A four-literal OR split on first bit needs 7 and 8 distinct unit weights on remaining input combinations. The only falsifying assignment has net zero and the true branch preserves all three freed bits.

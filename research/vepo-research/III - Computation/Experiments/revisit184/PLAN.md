@@ -1,0 +1,4 @@
+2026-12-19T20:30:34Z
+# Removing the one-visit restriction
+
+Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same hidden two-path edge groups with subadditive packed pricing as root179, intact, arbitrary feedback. Permit repeat visits and charging for each result and row. Each gate and active class still requires a fresh-phase observation. Hard cap L+c+s on live file records. Determine if on active forests every offline solution can be reduced to a one-visit order on that mask, whether a single online price optimum still exists, and whether the sparse183 depth lower bound survives repeats. Rivals extra visits bypass both irreversible choices or are unnecessary on forests. Include cycles, weighted and zero-price cases, test sparse lower gadget, explicitly challenge transfer of the scarce181 rare-medium lower bound. ≤6 serial passes ≤5M counted transitions and ≤400k keys each. No builds or timing.

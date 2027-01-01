@@ -1,0 +1,18 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+pair 1/3 variance 0.6049382716049383 raw 1.0 absolute 0.49382716049382713 scale 0.4444444444444444
+sparse 1/5 variance 0.19329152 raw 0.5 absolute 0.17993728 scale 0.16
+mixed 1/2 variance 3.6041666666666665 raw 4.0 absolute 1.546875 scale 2.0
+all singleton 1/4 variance 0.6276041666666666 raw 2.6666666666666665 absolute 0.402099609375 scale 1.0
+all pairs 1/4 variance 0.0 raw 0.0 absolute 0.0 scale 0.0
+star 1/7 variance 0.3451325553128373 raw 1.0 absolute 0.3083679731529328 scale 0.24489795918367346
+cube 2 matchings 7 monomer 0.42857142857142855 opp joint 0.2857142857142857 coin records 16
+cube 3 matchings 108 monomer 0.3888888888888889 opp joint 0.2037037037037037 coin records 1176
+regime 4 32 20 pair miss proxy 35.90256457699457 adjacent exposure 0.33100745015624344 expected gap scale 0.020364261258479587
+regime 4 64 33 pair miss proxy 36.758347359905166 adjacent exposure 0.006105791832866598 expected gap scale 0.01933396605430111
+regime 4 128 59 pair miss proxy 41.24121695854418 adjacent exposure 1.4114902062372433e-06 expected gap scale 0.015955180333297618
+regime 4 256 110 pair miss proxy 32.00000000000016 adjacent exposure 4.884981308350701e-14 expected gap scale 0.020276866594171612
+regime 8 32 14 pair miss proxy 39.793276172213325 adjacent exposure 1.95149708839923 expected gap scale 0.012030688787191606
+regime 8 64 21 pair miss proxy 34.561911644553824 adjacent exposure 0.24112831513896552 expected gap scale 0.015927606254266157
+regime 8 128 36 pair miss proxy 54.15029236528994 adjacent exposure 0.0028583010918542644 expected gap scale 0.009619250159441432
+regime 8 256 64 pair miss proxy 37.328929266435686 adjacent exposure 2.575063082915081e-07 expected gap scale 0.013305328298620817
+charged 159863

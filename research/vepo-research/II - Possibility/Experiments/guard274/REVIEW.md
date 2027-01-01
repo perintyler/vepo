@@ -1,0 +1,1 @@
+Sol guard274. One proof response, cost unknown. Astra summary. A permanent 00 and optional 11 suffice to refute the shortcut. Search from all permanent vertices restricted to guard subsets of each optional key to prove coverage where possible.

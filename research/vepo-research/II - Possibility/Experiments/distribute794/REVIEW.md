@@ -1,0 +1,1 @@
+Sol distribute794 cost unknown. Factor identical formal polynomials using distributivity preserving shifts and proof multiplicity. Shared factors have disjoint variables from residual masks. Expansion and scheduling can outweigh savings.

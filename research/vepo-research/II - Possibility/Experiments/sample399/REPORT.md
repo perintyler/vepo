@@ -1,0 +1,11 @@
+# 192 random original address pairs all have direct routes
+
+Private ca99294fb2ac9407d3e90a1a63e49cd72027902ddbd7a84055e4b173020833f4. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh". Passed on checksum-verified context366 input 1fb85c6cccddeb679f738b8699b9848205395918f6405b09c14f6d8e2739a0af.
+
+Sample399 draws 384 uniform ranks with replacement using Random(399) and pairs consecutive draws. Group by ordinal leaf for decoding, then restore draw order. The population is the original indexed subset. Routes are within the staged lexical observation. Five strata needed compilation with 993488 apply calls and 2408353 decoding hops. Domains386 certified 167 pairs directly. The other 25 all contain only the first forbidden support. All found a midpoint at zero temporary changes and passed clause checks on lifted moves. No estimate for rare-case rates or developer workloads follows. The 13 deliberately challenging training pairs remain necessary positive controls.
+
+For each remaining pair use midpoint398 but prefer the second endpoint after unit propagation, completing every unset coordinate from it. Select a shortest violated clause and branch on its most frequent live variable. Try satisfying the clause first, retaining the opposite branch too. Every completion violating such a clause either conflicts under propagation or leaves at least one free variable. Thus both branches cover the solution set, unlike a greedy fix as Sol's test shows. Exhaustive control checked 25200 assignments.
+
+All 25 residuals sat by this method, prior short-clause DPLL and pinned Z3. The new search used 62 nodes, 31832 propagation literal visits and 15408 probes versus 1801 nodes, 673248 and 284327 in the earlier search. Z3 used 59518 resource units, not directly comparable. Extraction, proof, pool inference, setup and pack work are separate, including 2198566 splice literal visits. This is finite evidence that witness-directed branching can help inside the [bounded model checking](https://www.cs.cmu.edu/~modelcheck/onr/pubs/threshold03.pdf) construction. Next quantify the actual dominant gate risk over the population.
+
+Evidence 67baf3efdc50ebed1066be8471ecc0908d78246dbd48e0f30cf6890511d2cbc9.

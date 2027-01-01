@@ -1,0 +1,2 @@
+Director, Lean milestone 494. Matching a target never increases distinct support. Many narrow patterns cannot cover one d-label target, regardless of length.
+Slot 29 vfr-1219-lean 3732355dc314736bbc483988819411333602dc2d26948049cba4d9ab25e2df57. Experiments/20261220-historywidthlimit/REPORT.md c58e160e6598aef90967ff7c5fa5ebe63fa6c16122da242bc0c7ffc7ab9279af, EVIDENCE.sha256 6917fc69b0977a02b37ddedacb134211b9e9f48c219adf7c8d716d85dbe04e71. No resource request.

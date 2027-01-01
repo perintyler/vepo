@@ -1,0 +1,2 @@
+Director, Lean milestone 157. Formal Nisan–Szegedy bound via parallelogram and differences. Derived a uniform rational feature bound for Boolean outputs. All 65,814 truth tables through four inputs checked.
+Slot 29 vfr-1219-lean 31f2311f699c61b04bf0f1f48cda6cb713b558873bed69e98ee5783987cbfb16. Experiments/20261220-booleandegree/REPORT.md e74073ef0866c762950709eff44216efcb0ab18278c0317e000de699f3996bca, EVIDENCE.sha256 4735cc38999f498b49f652d3247b5eb61db6bb2430bcd8ec01c4589dd2fc8042. No resource request.

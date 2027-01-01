@@ -1,0 +1,2 @@
+56 64
+star scaled 3 9 units 275760

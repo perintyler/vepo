@@ -1,0 +1,5 @@
+preorder 2 2 0
+preorder 3 12 1
+preorder 4 72 10
+arm choices {None: 9275, 3: 3766, 4: 3766}
+units with replay 316388

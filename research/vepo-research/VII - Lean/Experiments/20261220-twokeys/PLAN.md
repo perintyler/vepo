@@ -1,0 +1,2 @@
+Sun Dec 20 04:59:30 UTC 2026
+Coarsest two-slot key conjecture. Predict on supported reports it exists iff no three distinct reports have both identical response code and identical count columns. If so use code plus full column. Rival extra condition across different eligible pairs. Seek executable test, compare to component and table search on bounded examples below 1000000. Sol challenge and audit, costs unknown.

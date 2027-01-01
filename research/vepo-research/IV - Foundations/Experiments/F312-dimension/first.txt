@@ -1,0 +1,10 @@
+2 1 vc 2 (0,) 1/2 better omissions 0
+2 1 vc 2 (0,) 1/4096 better omissions 0
+2 2 vc 3 (0, 1) 1/2 better omissions 0
+2 2 vc 3 (0, 1) 1/4096 better omissions 0
+2 2 vc 3 (0, 0) 1/4096 better omissions 12
+3 1 vc 2 (0,) 1/2 better omissions 0
+3 1 vc 2 (0,) 1/4096 better omissions 0
+3 2 vc skipped (0, 1) 1/2 better omissions 0
+3 2 vc skipped (0, 1) 1/4096 better omissions 0
+units 354922

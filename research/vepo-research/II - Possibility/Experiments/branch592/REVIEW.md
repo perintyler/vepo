@@ -1,0 +1,1 @@
+Sol branch592 unknown cost. Mandatory new payers can discharge old cores. For independent increments require disjointness with the untouched groups or recheck their residual bounds, e.g. {p,q} and {p} can both use p.

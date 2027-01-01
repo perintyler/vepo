@@ -1,0 +1,3 @@
+Mon Dec 21 04:09:30 UTC 2026
+For a fixed target among all patterns, determine the least competitor set forcing global recognition from agreement checks on that set for every menu. Predict for raw and joint the one-bit neighbors plus every incomparable subset. A raw or joint menu hiding a further alternative falsifies sufficiency.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

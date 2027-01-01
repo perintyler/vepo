@@ -1,0 +1,2 @@
+Director, Lean milestone 829. This union is itself sufficient whenever it fits, even under aliasing and truncated previews.
+Slot 29 vfr-1219-lean 0149a71ac5b5457835e785f8ed35f2eb32f42dcbffe4e946a06ecc734c6b119a. Experiments/20261221-historybeliefstate/REPORT.md 92bd49a5726463938812f3c641fba58f2eb50a5a31eb831fc02f76a410e19d6b, EVIDENCE.sha256 a1191dcd665f68adc37b7bb2f1ad77929a22786d0c65c876489afbaaa8600fd2. No resource request.

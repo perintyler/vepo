@@ -1,0 +1,1 @@
+Fresh Sol trim826. One proof and summary. Cost unknown. Same-degree replacement must preserve feasibility in the fixed context. Observed minima only weaken pruning, and preserving every Pareto derivation precludes spurious nondominated root pairs. Aggregate ties.

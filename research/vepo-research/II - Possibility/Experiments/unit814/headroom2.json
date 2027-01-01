@@ -1,0 +1,24 @@
+{
+  "utc": "2026-12-21T03:45:37.880037+00:00",
+  "path": "/Users/tyler/.vepo/slots.noindex/vepo/slot-23",
+  "platform": "darwin",
+  "unavailable": {},
+  "advisories": [
+    "Memory pressure is elevated. Reduce local concurrency.",
+    "Keep local work bounded. Route heavy work through the Director under the existing RentAMac and Google Cloud gates."
+  ],
+  "disk": {
+    "total_bytes": 994662584320,
+    "free_bytes": 32897449984
+  },
+  "cpu": {
+    "logical_cpus": 10,
+    "load_averages_1_5_15_min": [
+      7.31689453125,
+      7.3125,
+      6.15478515625
+    ]
+  },
+  "memory_pressure_level": 2,
+  "swap_usage": "total = 1024.00M  used = 353.94M  free = 670.06M  (encrypted)"
+}

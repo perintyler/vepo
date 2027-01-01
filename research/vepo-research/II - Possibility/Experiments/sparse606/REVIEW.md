@@ -1,0 +1,1 @@
+Sol sparse606 independent unknown cost. If S negative in a slice under B, any valid extension must meet S since all newly fixed bits can be positive. Group surviving projected terms. min(2, cardinality) on three labels has each pair +1 and triple −1.

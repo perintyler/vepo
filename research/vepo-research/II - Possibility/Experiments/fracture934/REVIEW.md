@@ -1,0 +1,1 @@
+Sol fracture934, fresh independent proof, cost unknown. Include both orientations, take minimum across witnesses and maximum across classes. Several classes may share one temporary change so a sum can overcount.

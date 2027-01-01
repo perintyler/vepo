@@ -1,0 +1,2 @@
+Director, Lean milestone 861. For same-corpus observation comparisons, the sharp universal threshold is 2b>m. Binary weights suffice even at minimum byte limit one.
+Slot 29 vfr-1219-lean 3072af752aa7df1e2aab6bef08a41590b8c634f3db5b9d9f45eed41cce69254e. Experiments/20261221-historycapacitysharedsharp/REPORT.md 4e32fe677b7b85f4a0cea8a2794d687aad566cb187f69ff2e7d147360aac8258, EVIDENCE.sha256 1887780eb3d3c096c66e8c3d2cbac4c20083f80b2570f1889668cb2ea5d0c0c9. No resource request.

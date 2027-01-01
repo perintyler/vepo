@@ -1,0 +1,4 @@
+2026-12-19T15:53:24Z
+# Bypass optimality with uncertain initial views
+
+Reference Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. After failed switches allow any initial forbidden-color set per exclusive reader. First successful call needs a color outside that set, subsequent calls overwrite normally. Offline success-only suffix, bypass side-effect free. Seek Hall characterization for a fixed served subset. Challenge simultaneous optimality via greedy prefix-feasible append, allowing recoloring. Predict either minimal conflict or simultaneous vector via prefix matching rank with additional copies of a color. Compare exact per-coordinate minima, joint feasible states and Hall feasibility across exhaustive short schedules. Distinguish irrevocable online policy, failures midstream and uncharged dummy actions. Two bounded passes plus one repair each ≤400000 schedules and ≤3M search states, Python only. Preserve first disagreement.

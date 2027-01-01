@@ -1,0 +1,3 @@
+2026-12-19T21:51:50Z
+Sol independent inline review summarized by lead, one review, cost unknown.
+Beware false factorization, since an invocation accepting 00 and 11 need not be rectangular. Equal slices must include every observed byte and EOF behavior. Replay changed slices through their own stop for actual keys. Check tuple components including missing, normalization mode, skip, failure and entries. A proof of scanner agreement alone cannot establish parser equivalence without a complete list and preserved control state. Keep memo per immutable document array and complete configuration, storing actual returns. Include joint substitutions and cross-document cache tests.

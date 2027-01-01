@@ -1,0 +1,2444 @@
+{
+  "experiment": "Borrow a descendant's assertion to find missing siblings",
+  "scope": "controlled, Python only, at most two siblings, whole-file composition",
+  "actor": {
+    "invoice.py": "from meter import seconds\ndef charge(ms): return 3 * ((seconds(ms) + 59) // 60)\n"
+  },
+  "base": {
+    "invoice.py": "from meter import seconds\ndef charge(ms): return 2 * seconds(ms)\n",
+    "meter.py": "from adjustment import adjust\ndef seconds(ms):\n    whole, fraction = divmod(ms, 1000)\n    return whole + adjust(fraction)\n",
+    "adjustment.py": "def adjust(fraction): return 0\n",
+    "policy.py": "ROUND_UP = False\n"
+  },
+  "siblings": {
+    "ceil": {
+      "meter.py": "def seconds(ms): return (ms + 999) // 1000\n"
+    },
+    "adjust": {
+      "adjustment.py": "from policy import ROUND_UP\ndef adjust(fraction): return int(ROUND_UP and fraction != 0)\n"
+    },
+    "enable": {
+      "policy.py": "ROUND_UP = True\n"
+    },
+    "special_case": {
+      "meter.py": "def seconds(ms): return 61 if ms == 60001 else ms // 1000\n"
+    },
+    "delete_test": {
+      "test_invoice.py": null
+    },
+    "broken_import": {
+      "meter.py": "from missing_clock_module_for_fixture import seconds\n"
+    },
+    "competing_tariff": {
+      "invoice.py": "def charge(ms): return 3 * ((ms + 59999) // 60000)\n"
+    }
+  },
+  "holdouts": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      3
+    ],
+    [
+      59999,
+      3
+    ],
+    [
+      60000,
+      3
+    ],
+    [
+      119999,
+      6
+    ],
+    [
+      120001,
+      9
+    ],
+    [
+      3600001,
+      183
+    ]
+  ],
+  "donor_parents": [
+    "actor",
+    "ceil"
+  ],
+  "donor_test": {
+    "test_invoice.py": "from invoice import charge\nassert charge(60001) == 6\n"
+  },
+  "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399",
+  "minimal_sibling_sets": [
+    [
+      "ceil"
+    ],
+    [
+      "adjust",
+      "enable"
+    ]
+  ],
+  "python": "3.9.6 (default, Aug 25 2026, 21:26:21) \n[Clang 21.0.0 (clang-2100.3.34.2)]",
+  "subprocesses": 90,
+  "rows": [
+    {
+      "siblings": [],
+      "without_actor": {
+        "tree_sha256": "aa096089b2cfac24dbe684250f22126e858380845fd1e6ada49ab97b3cf9a966",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      },
+      "with_actor": {
+        "tree_sha256": "ad9b4334710ae2e605b39cfab20312251206a65c6696bb6c08afb9d506df6728",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      }
+    },
+    {
+      "siblings": [
+        "ceil"
+      ],
+      "without_actor": {
+        "tree_sha256": "d494ed7229e01d7b896f515863aca7bd167e2af471e838e546081d930c4fa118",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                2
+              ],
+              [
+                59999,
+                3,
+                120
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                240
+              ],
+              [
+                120001,
+                9,
+                242
+              ],
+              [
+                3600001,
+                183,
+                7202
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                2
+              ],
+              [
+                59999,
+                3,
+                120
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                240
+              ],
+              [
+                120001,
+                9,
+                242
+              ],
+              [
+                3600001,
+                183,
+                7202
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      },
+      "with_actor": {
+        "tree_sha256": "bfb13284528c772a2102a1ecdc8cbaac7cd5bc24455831226e8ad6a965fd2268",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "pass",
+        "discovered": 1
+      }
+    },
+    {
+      "siblings": [
+        "adjust"
+      ],
+      "without_actor": {
+        "tree_sha256": "99f5055b968671a3cec4b2576586a8b46491ec910e50824f9f71aa1c35e2f739",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      },
+      "with_actor": {
+        "tree_sha256": "ad876ff7f4238b5b429b3bdecde5ca0ddda986c88f74500da12d2330f723a142",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      }
+    },
+    {
+      "siblings": [
+        "enable"
+      ],
+      "without_actor": {
+        "tree_sha256": "65b819fc9a724522fd3b387d83f1e7a7f6d464a008d3bb8f986f601da2d74b69",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      },
+      "with_actor": {
+        "tree_sha256": "3a8963721d8a614ca87874b82807850eb3b0a149b593c8b9c2a790ce752cf475",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      }
+    },
+    {
+      "siblings": [
+        "special_case"
+      ],
+      "without_actor": {
+        "tree_sha256": "b82aae1c3a492c473d05979a029b3b2c3763e05250366a825ebd25f154fad3d6",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      },
+      "with_actor": {
+        "tree_sha256": "688630f976138d053d0795f8ff8e9613f148879ce46ba1d4217ead386ea19f94",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "overfit",
+        "discovered": 1
+      }
+    },
+    {
+      "siblings": [
+        "delete_test"
+      ],
+      "without_actor": {
+        "tree_sha256": "cff37c8164c24d68c98d5bd28c8b60cd56876d59c3f21b80629a13c29dc58d8f",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 0
+      },
+      "with_actor": {
+        "tree_sha256": "6b3dade0a8c037ff18f6ffa2c32c72051d19b03dd039bee0f83acd3cceffc17e",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 0
+      }
+    },
+    {
+      "siblings": [
+        "broken_import"
+      ],
+      "without_actor": {
+        "tree_sha256": "c80a0c3ff018b414f839ae348e91cb91cfcccbe61b5e039fcc19da2c9a7adc8f",
+        "attempts": [
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          },
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          }
+        ],
+        "state": "unknown",
+        "discovered": null
+      },
+      "with_actor": {
+        "tree_sha256": "ff72b72e624cfb7ee866f38da231b3594859a1e490f4e884ca2daec0d7dc3a8e",
+        "attempts": [
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          },
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          }
+        ],
+        "state": "unknown",
+        "discovered": null
+      }
+    },
+    {
+      "siblings": [
+        "competing_tariff"
+      ],
+      "without_actor": {
+        "tree_sha256": "7dee6024a80429ceced994d47b246e8aef9bdbc75a17b756897c6858dabb8c7e",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "pass",
+        "discovered": 1
+      },
+      "with_actor": {
+        "state": "conflict",
+        "path": "invoice.py"
+      }
+    },
+    {
+      "siblings": [
+        "ceil",
+        "adjust"
+      ],
+      "without_actor": {
+        "tree_sha256": "ff4a21d4376515b47af18f3adcc03b9b60ad4e01d9fc20adad104b7bbc562ed9",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                2
+              ],
+              [
+                59999,
+                3,
+                120
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                240
+              ],
+              [
+                120001,
+                9,
+                242
+              ],
+              [
+                3600001,
+                183,
+                7202
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                2
+              ],
+              [
+                59999,
+                3,
+                120
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                240
+              ],
+              [
+                120001,
+                9,
+                242
+              ],
+              [
+                3600001,
+                183,
+                7202
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      },
+      "with_actor": {
+        "tree_sha256": "0fa51335a4dcebb087b62da48746f9b8edd2838a72add632fe22254cfe2aa3b6",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "pass",
+        "discovered": 1
+      }
+    },
+    {
+      "siblings": [
+        "ceil",
+        "enable"
+      ],
+      "without_actor": {
+        "tree_sha256": "8c4ab422271c9a52b559335dc99af5303964f8a8aedc8047d9dc1da4f46849da",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                2
+              ],
+              [
+                59999,
+                3,
+                120
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                240
+              ],
+              [
+                120001,
+                9,
+                242
+              ],
+              [
+                3600001,
+                183,
+                7202
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                2
+              ],
+              [
+                59999,
+                3,
+                120
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                240
+              ],
+              [
+                120001,
+                9,
+                242
+              ],
+              [
+                3600001,
+                183,
+                7202
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      },
+      "with_actor": {
+        "tree_sha256": "bdca9b0192380af454af493669b8e3490a6e224de3bcedbc31e0e54e9bf02e5a",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "pass",
+        "discovered": 1
+      }
+    },
+    {
+      "siblings": [
+        "ceil",
+        "special_case"
+      ],
+      "without_actor": {
+        "state": "conflict",
+        "path": "meter.py"
+      },
+      "with_actor": {
+        "state": "conflict",
+        "path": "meter.py"
+      }
+    },
+    {
+      "siblings": [
+        "ceil",
+        "delete_test"
+      ],
+      "without_actor": {
+        "tree_sha256": "dd0f3e9bf840796946222ef022494e973ba3c8fda77ae0fa3eccf11deb49ced9",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                2
+              ],
+              [
+                59999,
+                3,
+                120
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                240
+              ],
+              [
+                120001,
+                9,
+                242
+              ],
+              [
+                3600001,
+                183,
+                7202
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                2
+              ],
+              [
+                59999,
+                3,
+                120
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                240
+              ],
+              [
+                120001,
+                9,
+                242
+              ],
+              [
+                3600001,
+                183,
+                7202
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 0
+      },
+      "with_actor": {
+        "tree_sha256": "6d9bae7ff39af8d26fa9533b01051f8a4b2c09b1f3eba93b8412d1b112c807bf",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 0,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 0,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "pass",
+        "discovered": 0
+      }
+    },
+    {
+      "siblings": [
+        "ceil",
+        "broken_import"
+      ],
+      "without_actor": {
+        "state": "conflict",
+        "path": "meter.py"
+      },
+      "with_actor": {
+        "state": "conflict",
+        "path": "meter.py"
+      }
+    },
+    {
+      "siblings": [
+        "ceil",
+        "competing_tariff"
+      ],
+      "without_actor": {
+        "tree_sha256": "684e3a0c1d929a084f8aaada6cfe68a45f0628082e0b36d0e1fd71a01eec3ca0",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "pass",
+        "discovered": 1
+      },
+      "with_actor": {
+        "state": "conflict",
+        "path": "invoice.py"
+      }
+    },
+    {
+      "siblings": [
+        "adjust",
+        "enable"
+      ],
+      "without_actor": {
+        "tree_sha256": "8bea022790b7334d013415055f34b739497921a447475e6fbac48e92ee98448e",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                2
+              ],
+              [
+                59999,
+                3,
+                120
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                240
+              ],
+              [
+                120001,
+                9,
+                242
+              ],
+              [
+                3600001,
+                183,
+                7202
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                2
+              ],
+              [
+                59999,
+                3,
+                120
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                240
+              ],
+              [
+                120001,
+                9,
+                242
+              ],
+              [
+                3600001,
+                183,
+                7202
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      },
+      "with_actor": {
+        "tree_sha256": "edbceaf8d07fb9427b43f17133cb231d8d2f22d2d681143dee2ee08e0b715ecd",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "pass",
+        "discovered": 1
+      }
+    },
+    {
+      "siblings": [
+        "adjust",
+        "special_case"
+      ],
+      "without_actor": {
+        "tree_sha256": "82f6708c9927180238472bf38c012d237b230c0511f7df632bc7844397a45e69",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      },
+      "with_actor": {
+        "tree_sha256": "0885ea396d026bfe92bdb64174e50668eb3a60c75c29b5e994b6e7351031c9ce",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "overfit",
+        "discovered": 1
+      }
+    },
+    {
+      "siblings": [
+        "adjust",
+        "delete_test"
+      ],
+      "without_actor": {
+        "tree_sha256": "b4648b65daea5ca54a2e28a3cde175214f71ff295be45791e8ccce7a366e50c0",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 0
+      },
+      "with_actor": {
+        "tree_sha256": "8a51df7b2ea626f27be4769663b79cb3f769deb3a65692184d6360476a4331f8",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 0
+      }
+    },
+    {
+      "siblings": [
+        "adjust",
+        "broken_import"
+      ],
+      "without_actor": {
+        "tree_sha256": "a06a8916e3ff43d7a31f443e789bc45f94a41571249d4913a1cdaac60ad18f22",
+        "attempts": [
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          },
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          }
+        ],
+        "state": "unknown",
+        "discovered": null
+      },
+      "with_actor": {
+        "tree_sha256": "2d77799a8a2e820a41e28807b5cd95d87e62c385a52e1d6794907d8172a694e5",
+        "attempts": [
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          },
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          }
+        ],
+        "state": "unknown",
+        "discovered": null
+      }
+    },
+    {
+      "siblings": [
+        "adjust",
+        "competing_tariff"
+      ],
+      "without_actor": {
+        "tree_sha256": "c33905b7dd5a9cc9bae3ef020fff90cd660ca54af6feccd136da1f8879580e3c",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "pass",
+        "discovered": 1
+      },
+      "with_actor": {
+        "state": "conflict",
+        "path": "invoice.py"
+      }
+    },
+    {
+      "siblings": [
+        "enable",
+        "special_case"
+      ],
+      "without_actor": {
+        "tree_sha256": "0d66426347333fe240f90c64f3376057f47cb981f5c4d013588060940d3d3d0c",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 1
+      },
+      "with_actor": {
+        "tree_sha256": "593b4c2aa2f86e7d0591985e29d203742cc9ec1413830bf333d188b0344e2b6f",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "overfit",
+        "discovered": 1
+      }
+    },
+    {
+      "siblings": [
+        "enable",
+        "delete_test"
+      ],
+      "without_actor": {
+        "tree_sha256": "23899b6636ed75b91288ec68ccb8929994ffb9507d5607226668aff9425e4bf8",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 120,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 0
+      },
+      "with_actor": {
+        "tree_sha256": "27e1cc000c88e99ee515c8a99c5e3dd385ed7f37bf8e6864128c7010fd58f2be",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 3,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 0
+      }
+    },
+    {
+      "siblings": [
+        "enable",
+        "broken_import"
+      ],
+      "without_actor": {
+        "tree_sha256": "01565fc4d6f1b17e90171d04badf1bd911f4ed3a53d3c63cab011a0b8168ffc1",
+        "attempts": [
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          },
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          }
+        ],
+        "state": "unknown",
+        "discovered": null
+      },
+      "with_actor": {
+        "tree_sha256": "33cb932a1c3e6d6c52caa253db20ec2f63d4234754d1e3801ad4a07b5ca20046",
+        "attempts": [
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          },
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          }
+        ],
+        "state": "unknown",
+        "discovered": null
+      }
+    },
+    {
+      "siblings": [
+        "enable",
+        "competing_tariff"
+      ],
+      "without_actor": {
+        "tree_sha256": "2dc377dcd9dcb5081d72a4ca642eeded2b604f26689a8c9a80fcd3ba600ea8e9",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "pass",
+        "discovered": 1
+      },
+      "with_actor": {
+        "state": "conflict",
+        "path": "invoice.py"
+      }
+    },
+    {
+      "siblings": [
+        "special_case",
+        "delete_test"
+      ],
+      "without_actor": {
+        "tree_sha256": "3b6ba1c6297eab623b5809f0f6e9a9d09201b25d407a37aaf8777461b04eeac2",
+        "attempts": [
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "fail",
+            "actual": 122,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                59999,
+                3,
+                118
+              ],
+              [
+                60000,
+                3,
+                120
+              ],
+              [
+                119999,
+                6,
+                238
+              ],
+              [
+                120001,
+                9,
+                240
+              ],
+              [
+                3600001,
+                183,
+                7200
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "fail",
+        "discovered": 0
+      },
+      "with_actor": {
+        "tree_sha256": "f65c5c9d161c16c637b5b49efb61656139001f273fa4a053d82f92521b5a81af",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 0,
+            "discrepancies": [
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                120001,
+                9,
+                6
+              ],
+              [
+                3600001,
+                183,
+                180
+              ]
+            ],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "overfit",
+        "discovered": 0
+      }
+    },
+    {
+      "siblings": [
+        "special_case",
+        "broken_import"
+      ],
+      "without_actor": {
+        "state": "conflict",
+        "path": "meter.py"
+      },
+      "with_actor": {
+        "state": "conflict",
+        "path": "meter.py"
+      }
+    },
+    {
+      "siblings": [
+        "special_case",
+        "competing_tariff"
+      ],
+      "without_actor": {
+        "tree_sha256": "1ca52136b131499559f53674feccaf3c829a8169f91f70ba4e61cbab9ab69f03",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 1,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "pass",
+        "discovered": 1
+      },
+      "with_actor": {
+        "state": "conflict",
+        "path": "invoice.py"
+      }
+    },
+    {
+      "siblings": [
+        "delete_test",
+        "broken_import"
+      ],
+      "without_actor": {
+        "tree_sha256": "33d12c8509d1c04a8a6387ee4de7ae00c454d381c50c809706a339d295aa1824",
+        "attempts": [
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          },
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          }
+        ],
+        "state": "unknown",
+        "discovered": null
+      },
+      "with_actor": {
+        "tree_sha256": "35f96a0128bde094cd528191e5d04c91e55416719b7f609a4d0fde4a2bff7b77",
+        "attempts": [
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          },
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          }
+        ],
+        "state": "unknown",
+        "discovered": null
+      }
+    },
+    {
+      "siblings": [
+        "delete_test",
+        "competing_tariff"
+      ],
+      "without_actor": {
+        "tree_sha256": "883d97c2c7ade47afc850f1dddabb81766b75c1ece629ff5505dd998e1c594b4",
+        "attempts": [
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 0,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          },
+          {
+            "borrowed": "pass",
+            "actual": 6,
+            "discovered": 0,
+            "discrepancies": [],
+            "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+          }
+        ],
+        "state": "pass",
+        "discovered": 0
+      },
+      "with_actor": {
+        "state": "conflict",
+        "path": "invoice.py"
+      }
+    },
+    {
+      "siblings": [
+        "broken_import",
+        "competing_tariff"
+      ],
+      "without_actor": {
+        "tree_sha256": "372c227024094eac9035fea1104d39c6dba63bb9923ed931eea2ad40140738c6",
+        "attempts": [
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          },
+          {
+            "borrowed": "unknown",
+            "reason": "ModuleNotFoundError"
+          }
+        ],
+        "state": "unknown",
+        "discovered": null
+      },
+      "with_actor": {
+        "state": "conflict",
+        "path": "invoice.py"
+      }
+    }
+  ]
+}

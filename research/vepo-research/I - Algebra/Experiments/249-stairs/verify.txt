@@ -1,0 +1,4 @@
+verified research/delta-algebra/STAIRS.md
+verified research/delta-algebra/stairs.py
+verified research/delta-algebra/test_stairs.py
+670 673 d534b39bba047e0d58e477ece51b6b2f1b72ab22b2725ef4d13ea985681d2e44

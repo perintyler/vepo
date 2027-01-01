@@ -1,0 +1,1 @@
+Sol variants569 unknown cost. Relative complements and disjoint, exhaustive masks with full ordered byte equality certify classes. Include existence and path. Whole-file deterministic tests must observe no changing context. Identical main.py may depend on changing helper.py. Different chunk traces can render the same bytes such as ab vs a plus b.

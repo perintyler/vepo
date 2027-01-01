@@ -1,0 +1,1 @@
+Sol relays_review verified the exact count and replication and warned that monotonicity only along the chosen trace would be vacuous. We require order preservation across all local ideals under inclusion, as in DELAYED. Its interval lower bound then applies without any separate restriction on relaying.

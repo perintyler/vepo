@@ -1,0 +1,2 @@
+Counter({'terms': 221643, 'replayed_pairs': 207920, 'slots': 82960, 'aligned': 66398, 'full': 44872, 'rows': 24669, 'components': 19751, 'queries': 10858, 'before_prune': 8856, 'searches': 6014, 'cases': 5749, 'feasible': 2799, 'needed': 1463, 'identical': 1060, 'singles': 44})
+Counter({(3, 3): 55, (3, 4): 7, (4, 4): 1})

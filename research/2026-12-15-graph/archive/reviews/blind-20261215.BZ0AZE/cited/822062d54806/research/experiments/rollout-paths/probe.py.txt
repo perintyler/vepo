@@ -1,0 +1,39 @@
+from collections import deque
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import delta_experiments as examples
+
+
+
+def route(start, end, versions, accepted):
+    queue = deque([[start]])
+    seen = {start}
+    while queue:
+        path = queue.popleft()
+        last = path[-1]
+        if last == end:
+            return path
+        for v in versions:
+            if v not in seen and (last, v) in accepted and (v, last) in accepted:
+                queue.append(path + [v])
+                seen.add(v)
+    return None
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as root:
+        examples.mixed_versions(Path(root).resolve(), shutil.which("vepo"))
+    # Reconstruct the expected graph independently from the two wire formats.
+    versions = examples.VERSIONS
+    writes = dict(zip(versions, [1, 1, 2, 2]))
+    reads = dict(zip(versions, [{1}, {1, 2}, {1, 2}, {2}]))
+    accepted = {(w, r) for w in versions for r in versions if writes[w] in reads[r]}
+    forward = route("old", "new", versions, accepted)
+    assert forward == list(versions)
+    assert route("new", "old", versions, accepted) == forward[::-1]
+    assert route("old", "new", ("old", "activate", "new"), accepted) is None
+    print("Two-way path:", " -> ".join(forward))

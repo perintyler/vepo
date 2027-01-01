@@ -1,0 +1,1624 @@
+[
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 5,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "4c1ab9fe58ef52b88005a1b606a6a15ffa8926508eb6606b51d05ea69199b17a",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "d507955f2e317fade1d352efb1d3e198eafe103651b9f9c056d96241f93ae629",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/F.py",
+       "language": "Python",
+       "digest": "e4fd32504b41d87cc67cbbd18691a53a4d108e83eb91b8d03bbe3fcd88d6032a",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/G.py",
+       "language": "Python",
+       "digest": "a98f715b684f3d046dfd128d608665c9b38bd3805f6ebffbfd1577acfc648e27",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/H.py",
+       "language": "Python",
+       "digest": "41f80366713ce8739e5112d7e48eb5d56f7bf327f2a1b7f98d42428456d269c3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/I.py",
+       "language": "Python",
+       "digest": "61cfaaf25a0f22559de1df10f63f4afe25541716c9650769198ce539ef43ca71",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/J.py",
+       "language": "Python",
+       "digest": "3e09e105713dfaf21fe59d10dd9c250e2737c9abacb321b24314d9517dd1320c",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/K.py",
+       "language": "Python",
+       "digest": "ff3237e7636733eb7f1e0cbf9acab153e6e77ff8e81769af7ea3d5a8ad23717b",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/L.py",
+       "language": "Python",
+       "digest": "d26d0532fd1039ecce7229af3207229bce63d2b1e67be61d6e6edd9700b71565",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/helper_w3a0.py",
+       "language": "Python",
+       "digest": "5b57d546ab09b0817ef38ebdd1cf8e165428967b814d71a29326dafff8a3febf",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 9,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "clean",
+     "delta_id": "4c1ab9fe58ef52b88005a1b606a6a15ffa8926508eb6606b51d05ea69199b17a",
+     "draft": null,
+     "files": [
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "d507955f2e317fade1d352efb1d3e198eafe103651b9f9c056d96241f93ae629",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "e3394400dde73c549881b7b4bd232ae4dd6b0302282e703e4b9dfcc8602e1efc",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "15975f08983232f0fa3be586389010453b25ff87d72909ccdead96ca97af5f45",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/F.py",
+       "language": "Python",
+       "digest": "1fcfad4edde6908b5b235676239268762feb1863ecb74eeacb8a82be4dff1dc1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/G.py",
+       "language": "Python",
+       "digest": "57efdac6f8b7b2f74e68fa9afe5ff98232f3739c21d9f7cbdd57baad99e53494",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/H.py",
+       "language": "Python",
+       "digest": "0fef9aa6dbacc4bc979348ec3ec26a3ca7e2fdb0294312ee240e0c088795e33a",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/I.py",
+       "language": "Python",
+       "digest": "ab24589861be7d8842c408e2094abecf0979e28a539136dfe2e864b7606c9e0b",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/J.py",
+       "language": "Python",
+       "digest": "7654f59fad8c6b428d069c41f1fd7a5cbd21c3d43453cef4da59cb42e23d364d",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/K.py",
+       "language": "Python",
+       "digest": "a4e2ea3121da9d634e46c6d8c2789510a0724ecf8f7f644b03c0df29a3f0039e",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/L.py",
+       "language": "Python",
+       "digest": "fa49800e6ae02df01fbd7647720e8ffb38f7e6319ede300b743832744ad5b8a4",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/frontier.py",
+       "language": "Python",
+       "digest": "a0c68e4141a8fe48ab11e5a879a8e1e181f575ee8b0f035ad865f4ec533ac9b5",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 9,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "clean",
+     "delta_id": "e3394400dde73c549881b7b4bd232ae4dd6b0302282e703e4b9dfcc8602e1efc",
+     "draft": null,
+     "files": [
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "15975f08983232f0fa3be586389010453b25ff87d72909ccdead96ca97af5f45",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "1c1f37e804a6283be94f48b5087ca7f660b2a949c26103d73a068273a4ee6a9f",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "39ddfe96a142cc3b75b3c7ec42a4f8a9d67e7b49664451324269a1513ab97319",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/I.py",
+       "language": "Python",
+       "digest": "bc469c64a76ad437658bf4f74101c94e4af1c902bbf49e6edfac81e9f7b462ee",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/frontier.py",
+       "language": "Python",
+       "digest": "a0c68e4141a8fe48ab11e5a879a8e1e181f575ee8b0f035ad865f4ec533ac9b5",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 2,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "clean",
+     "delta_id": "1c1f37e804a6283be94f48b5087ca7f660b2a949c26103d73a068273a4ee6a9f",
+     "draft": null,
+     "files": [
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "39ddfe96a142cc3b75b3c7ec42a4f8a9d67e7b49664451324269a1513ab97319",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "45f7558bf93a210b7bddb75001894ed76407e9b1af39b92b1e7b45ae8a5072b5",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/H.py",
+       "language": "Python",
+       "digest": "0fb4fc40915d9ce60dd3981bbce02555b6b93e569f4d74f208c903890d10e48d",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/J.py",
+       "language": "Python",
+       "digest": "d04953ec853b7472194c4defa95739a4037d6d4847e198a4616f521d00d8bbd3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/frontier.py",
+       "language": "Python",
+       "digest": "a0c68e4141a8fe48ab11e5a879a8e1e181f575ee8b0f035ad865f4ec533ac9b5",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 2,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "clean",
+     "delta_id": "45f7558bf93a210b7bddb75001894ed76407e9b1af39b92b1e7b45ae8a5072b5",
+     "draft": null,
+     "files": [
+      {
+       "path": "research/spacecalc/H.py",
+       "language": "Python",
+       "digest": "0fb4fc40915d9ce60dd3981bbce02555b6b93e569f4d74f208c903890d10e48d",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "0cdf9f5b4e9934ece3613fbe006400c6654983f93a492c8439bfc38ae8359372",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/G.py",
+       "language": "Python",
+       "digest": "b1a6ec46b1f074d00a8a19c5d0a573e0456089c2d6b2f552c613ccb7573050a0",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/K.py",
+       "language": "Python",
+       "digest": "a20759165772efa8d00706024ff78e058b3c8ea4daf9dbdfb9491a25f65f8ef0",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/helper_w3a4.py",
+       "language": "Python",
+       "digest": "86f3dde1e4571bdc1ec9b8c20eb816dd3c456153e7e6d5e24e91b8983f078917",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 3,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "clean",
+     "delta_id": "0cdf9f5b4e9934ece3613fbe006400c6654983f93a492c8439bfc38ae8359372",
+     "draft": null,
+     "files": [
+      {
+       "path": "research/spacecalc/G.py",
+       "language": "Python",
+       "digest": "b1a6ec46b1f074d00a8a19c5d0a573e0456089c2d6b2f552c613ccb7573050a0",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "a584cbbe74454741be2081bab43720aeeca006226e4f5956a5ad41df623dabae",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/F.py",
+       "language": "Python",
+       "digest": "b6f067da79b26749afc2e25aaedc47d8cbbdbd49827b147e73c557628251692b",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/L.py",
+       "language": "Python",
+       "digest": "5c9720a8bd448db0939f29b9e757040eb6a8a880ab2f2b1d89c7d28876ec62b4",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/frontier.py",
+       "language": "Python",
+       "digest": "a0c68e4141a8fe48ab11e5a879a8e1e181f575ee8b0f035ad865f4ec533ac9b5",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 2,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "clean",
+     "delta_id": "a584cbbe74454741be2081bab43720aeeca006226e4f5956a5ad41df623dabae",
+     "draft": null,
+     "files": [
+      {
+       "path": "research/spacecalc/F.py",
+       "language": "Python",
+       "digest": "b6f067da79b26749afc2e25aaedc47d8cbbdbd49827b147e73c557628251692b",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "b94421bb0e62997678c2fa7315db83029feef2c0750b7b0dd2cdd4bf006e50a7",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/G.py",
+       "language": "Python",
+       "digest": "19d2afd8eaa43651aa04b232fb16448112aa74e0aca392e6d8323e80e5b456b2",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/K.py",
+       "language": "Python",
+       "digest": "5e07f1349e5180d726414faf17e1d393efc2c5da56c624973535482947a02f2f",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/frontier.py",
+       "language": "Python",
+       "digest": "a0c68e4141a8fe48ab11e5a879a8e1e181f575ee8b0f035ad865f4ec533ac9b5",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 2,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "clean",
+     "delta_id": "b94421bb0e62997678c2fa7315db83029feef2c0750b7b0dd2cdd4bf006e50a7",
+     "draft": null,
+     "files": [
+      {
+       "path": "research/spacecalc/G.py",
+       "language": "Python",
+       "digest": "19d2afd8eaa43651aa04b232fb16448112aa74e0aca392e6d8323e80e5b456b2",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "6fcf52bbbdaa87d4cda3ac5d367c832f0f4758ec4cfe40fb8a174daeab7e713c",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/F.py",
+       "language": "Python",
+       "digest": "5df1ddc61f11a0326acbb7488405ba840259107c29eb2712e2dde0449b94ed52",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/L.py",
+       "language": "Python",
+       "digest": "bfd390b59ce0aab6d73468bb46f48c91f4fb9a95971cc33ce1968fe4d69cc7f7",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/helper_w3a7.py",
+       "language": "Python",
+       "digest": "4896a88536699b42a9e7c90b1291e9de8e858b3b9082f290286d479fb90bdd45",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 3,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "clean",
+     "delta_id": "6fcf52bbbdaa87d4cda3ac5d367c832f0f4758ec4cfe40fb8a174daeab7e713c",
+     "draft": null,
+     "files": [
+      {
+       "path": "research/spacecalc/F.py",
+       "language": "Python",
+       "digest": "5df1ddc61f11a0326acbb7488405ba840259107c29eb2712e2dde0449b94ed52",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "54e167d0d1997c80e876f5b24a3c00713cc2f9adcf541ef01bbb3922b5fc9ffd",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/H.py",
+       "language": "Python",
+       "digest": "1fa54f946063b1905bc6c42ec9a3d1fecfe316f407458ca5f348508fc1c055a5",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/J.py",
+       "language": "Python",
+       "digest": "106c4c5e5cb3db6ea517d19d47fc06d18864679f556b7078ff5ff6394c1e9466",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/helper_w3a8.py",
+       "language": "Python",
+       "digest": "451d8d02df893a930b6b06bc8e50c7121d083646648ec53bfa11fdd7e159dc0d",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 3,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "clean",
+     "delta_id": "54e167d0d1997c80e876f5b24a3c00713cc2f9adcf541ef01bbb3922b5fc9ffd",
+     "draft": null,
+     "files": [
+      {
+       "path": "research/spacecalc/H.py",
+       "language": "Python",
+       "digest": "1fa54f946063b1905bc6c42ec9a3d1fecfe316f407458ca5f348508fc1c055a5",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "ee1d3a2471971e7e4d59f465406e66f375df24c63bcc6242431c79a1b28eeafe",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "09b406af4a23e6ab8b2cc52f37426ec09647a7be8d8376df94d540e2ca01cacb",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/I.py",
+       "language": "Python",
+       "digest": "9d040ea36557c8768fb3323fa34f69c228ee4ee7fb6f8a66a3f05b888b858d42",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/helper_w3a9.py",
+       "language": "Python",
+       "digest": "d939d8bb5a0cb5240f8d36a030fb1c61e6a2a2ce30f4e29781f4547c83d16de3",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 3,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "clean",
+     "delta_id": "ee1d3a2471971e7e4d59f465406e66f375df24c63bcc6242431c79a1b28eeafe",
+     "draft": null,
+     "files": [
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "09b406af4a23e6ab8b2cc52f37426ec09647a7be8d8376df94d540e2ca01cacb",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "e3394400dde73c549881b7b4bd232ae4dd6b0302282e703e4b9dfcc8602e1efc",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "15975f08983232f0fa3be586389010453b25ff87d72909ccdead96ca97af5f45",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/F.py",
+       "language": "Python",
+       "digest": "1fcfad4edde6908b5b235676239268762feb1863ecb74eeacb8a82be4dff1dc1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/G.py",
+       "language": "Python",
+       "digest": "57efdac6f8b7b2f74e68fa9afe5ff98232f3739c21d9f7cbdd57baad99e53494",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/H.py",
+       "language": "Python",
+       "digest": "0fef9aa6dbacc4bc979348ec3ec26a3ca7e2fdb0294312ee240e0c088795e33a",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/I.py",
+       "language": "Python",
+       "digest": "ab24589861be7d8842c408e2094abecf0979e28a539136dfe2e864b7606c9e0b",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/J.py",
+       "language": "Python",
+       "digest": "7654f59fad8c6b428d069c41f1fd7a5cbd21c3d43453cef4da59cb42e23d364d",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/K.py",
+       "language": "Python",
+       "digest": "a4e2ea3121da9d634e46c6d8c2789510a0724ecf8f7f644b03c0df29a3f0039e",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/L.py",
+       "language": "Python",
+       "digest": "fa49800e6ae02df01fbd7647720e8ffb38f7e6319ede300b743832744ad5b8a4",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/frontier.py",
+       "language": "Python",
+       "digest": "a0c68e4141a8fe48ab11e5a879a8e1e181f575ee8b0f035ad865f4ec533ac9b5",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "03e59f9398545a5db0505a88abd0499c9aaebc43e07151f178badd64c6694aab",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "39ddfe96a142cc3b75b3c7ec42a4f8a9d67e7b49664451324269a1513ab97319",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/F.py",
+       "language": "Python",
+       "digest": "b6f067da79b26749afc2e25aaedc47d8cbbdbd49827b147e73c557628251692b",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/G.py",
+       "language": "Python",
+       "digest": "19d2afd8eaa43651aa04b232fb16448112aa74e0aca392e6d8323e80e5b456b2",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/H.py",
+       "language": "Python",
+       "digest": "0fb4fc40915d9ce60dd3981bbce02555b6b93e569f4d74f208c903890d10e48d",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/I.py",
+       "language": "Python",
+       "digest": "bc469c64a76ad437658bf4f74101c94e4af1c902bbf49e6edfac81e9f7b462ee",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/J.py",
+       "language": "Python",
+       "digest": "d04953ec853b7472194c4defa95739a4037d6d4847e198a4616f521d00d8bbd3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/K.py",
+       "language": "Python",
+       "digest": "5e07f1349e5180d726414faf17e1d393efc2c5da56c624973535482947a02f2f",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/L.py",
+       "language": "Python",
+       "digest": "5c9720a8bd448db0939f29b9e757040eb6a8a880ab2f2b1d89c7d28876ec62b4",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/frontier.py",
+       "language": "Python",
+       "digest": "a0c68e4141a8fe48ab11e5a879a8e1e181f575ee8b0f035ad865f4ec533ac9b5",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "4c1ab9fe58ef52b88005a1b606a6a15ffa8926508eb6606b51d05ea69199b17a",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "d507955f2e317fade1d352efb1d3e198eafe103651b9f9c056d96241f93ae629",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/F.py",
+       "language": "Python",
+       "digest": "e4fd32504b41d87cc67cbbd18691a53a4d108e83eb91b8d03bbe3fcd88d6032a",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/G.py",
+       "language": "Python",
+       "digest": "a98f715b684f3d046dfd128d608665c9b38bd3805f6ebffbfd1577acfc648e27",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/H.py",
+       "language": "Python",
+       "digest": "41f80366713ce8739e5112d7e48eb5d56f7bf327f2a1b7f98d42428456d269c3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/I.py",
+       "language": "Python",
+       "digest": "61cfaaf25a0f22559de1df10f63f4afe25541716c9650769198ce539ef43ca71",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/J.py",
+       "language": "Python",
+       "digest": "3e09e105713dfaf21fe59d10dd9c250e2737c9abacb321b24314d9517dd1320c",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/K.py",
+       "language": "Python",
+       "digest": "ff3237e7636733eb7f1e0cbf9acab153e6e77ff8e81769af7ea3d5a8ad23717b",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/L.py",
+       "language": "Python",
+       "digest": "d26d0532fd1039ecce7229af3207229bce63d2b1e67be61d6e6edd9700b71565",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/helper_w3a0.py",
+       "language": "Python",
+       "digest": "5b57d546ab09b0817ef38ebdd1cf8e165428967b814d71a29326dafff8a3febf",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ },
+ {
+  "report": {
+   "tool": "tree-sitter",
+   "results": [
+    {
+     "status": "parse_error",
+     "delta_id": "76e6f3afaec9347404c4454e9abb6e1c8ee85f14c365a52b924b461f9ce4c7c0",
+     "draft": null,
+     "files": [
+      {
+       "path": "crates/vepo-direct/src/lib.rs",
+       "language": "Rust",
+       "digest": "d640bd14f555d4814c5280bf2b3681af638c4fc11edc2495e0bb16ec992c01cc",
+       "executable": false,
+       "issue": {
+        "line": 179,
+        "byte_column": 26,
+        "message": "unexpected syntax"
+       }
+      },
+      {
+       "path": "crates/vepo-direct/src/namespace.rs",
+       "language": "Rust",
+       "digest": "04933043542d1485e315d0530168364a6412f6a4c3b006331caa9c4367234c88",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-direct/src/source.rs",
+       "language": "Rust",
+       "digest": "1f31e3953cd72adf356fe6f6cbffd71b2f033748c3031e11182e4f75e3f3dad1",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax.rs",
+       "language": "Rust",
+       "digest": "f0da925fe3e5a5c5481a7cb06c361c846e6280bf73e387323e0174566f23b0d3",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "crates/vepo-project/src/syntax/tests.rs",
+       "language": "Rust",
+       "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/E.py",
+       "language": "Python",
+       "digest": "09b406af4a23e6ab8b2cc52f37426ec09647a7be8d8376df94d540e2ca01cacb",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/F.py",
+       "language": "Python",
+       "digest": "5df1ddc61f11a0326acbb7488405ba840259107c29eb2712e2dde0449b94ed52",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/G.py",
+       "language": "Python",
+       "digest": "b1a6ec46b1f074d00a8a19c5d0a573e0456089c2d6b2f552c613ccb7573050a0",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/H.py",
+       "language": "Python",
+       "digest": "1fa54f946063b1905bc6c42ec9a3d1fecfe316f407458ca5f348508fc1c055a5",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/I.py",
+       "language": "Python",
+       "digest": "9d040ea36557c8768fb3323fa34f69c228ee4ee7fb6f8a66a3f05b888b858d42",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/J.py",
+       "language": "Python",
+       "digest": "106c4c5e5cb3db6ea517d19d47fc06d18864679f556b7078ff5ff6394c1e9466",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/K.py",
+       "language": "Python",
+       "digest": "a20759165772efa8d00706024ff78e058b3c8ea4daf9dbdfb9491a25f65f8ef0",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/L.py",
+       "language": "Python",
+       "digest": "bfd390b59ce0aab6d73468bb46f48c91f4fb9a95971cc33ce1968fe4d69cc7f7",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/helper_w3a4.py",
+       "language": "Python",
+       "digest": "86f3dde1e4571bdc1ec9b8c20eb816dd3c456153e7e6d5e24e91b8983f078917",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/helper_w3a7.py",
+       "language": "Python",
+       "digest": "4896a88536699b42a9e7c90b1291e9de8e858b3b9082f290286d479fb90bdd45",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/helper_w3a8.py",
+       "language": "Python",
+       "digest": "451d8d02df893a930b6b06bc8e50c7121d083646648ec53bfa11fdd7e159dc0d",
+       "executable": false,
+       "issue": null
+      },
+      {
+       "path": "research/spacecalc/helper_w3a9.py",
+       "language": "Python",
+       "digest": "d939d8bb5a0cb5240f8d36a030fb1c61e6a2a2ce30f4e29781f4547c83d16de3",
+       "executable": false,
+       "issue": null
+      }
+     ]
+    }
+   ]
+  },
+  "parses": 0,
+  "pools_created": 0
+ }
+]

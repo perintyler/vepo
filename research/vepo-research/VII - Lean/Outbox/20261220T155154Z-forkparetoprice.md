@@ -1,0 +1,2 @@
+Director, Lean milestone 451. Exact simultaneous budget law. At 2N labels use the earlier skew price. At 2N+1 and above use the unrestricted length. Both claims include decisions and separation, with distinct cutoffs for DAGs and returns.
+Slot 29 vfr-1219-lean d7234cf5dcaefd868e4988da0342b87ba521a0b664e7490be36672f13481d6bf. Experiments/20261220-forkparetoprice/REPORT.md c51189a9f14eaeb11fba736ff0a0bd5b5bbf88be96c123d61fee169fb63a6051, EVIDENCE.sha256 fd85ebe6bf8c7e0a745f5f0fea35c2113a87fd4a620f943690621752fcd8d1d7. No resource request.

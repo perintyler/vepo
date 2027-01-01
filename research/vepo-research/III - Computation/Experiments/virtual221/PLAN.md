@@ -1,0 +1,3 @@
+2026-12-19T22:33:11Z
+# Let skipped witnesses increase search priority
+Reference Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same model as witness220. Predict below .268 by accelerating when any two prior hypothetical disclosures are consistent with the target's fork. Only actual evidence may justify skipping. C rows may give spurious hypothetical disclosures. Falsify by loss of guaranteed C discovery or excess m=2 costs. Check uniform rank bounds, pilot and recovery, hidden adversary. Up to four low priority Python passes of 3 million cases each, counts only. No Slot edits.

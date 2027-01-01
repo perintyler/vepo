@@ -1,0 +1,2 @@
+Director, Lean milestone 822. Ranked variants needed two slots for a prefix policy by event three despite one-slot trace feasibility.
+Slot 29 vfr-1219-lean 741b2b76f80bf94a8b58b3c49f23cb0df6a99169178aa00141cf6fbcd539d933. Experiments/20261221-historycausaldata/REPORT.md 3120de6a5aad2ab1a8d9d3e03ac2b0f97390a329eb41e479b9318f4eca3b29d8, EVIDENCE.sha256 692ac46ded9c7c8fa79c5588fdb65123cfd7d2037ee93d8c2293c3ce848ccde1. No resource request.

@@ -1,0 +1,9 @@
+# Optimize linked choices with repeated reads
+
+Call `optimize_linked(plan, header=1, extra=0, token_cost=None)` with extra and token_cost as keywords. Use the stage format of linked.py. The result is a plan with identical final words on every input. Multiple occurrences of a name read the same bit. All stored arms contribute their token charges, default one per token. Each stage costs a positive integer header, plus nonnegative extra for each named stage. The search minimizes their exact sum. Among ties the chosen plan can depend on input order.
+
+Use this on small groups of linked names. The implementation materializes every assignment. Limits cover assignment count, an upper estimate of total emitted tokens, two-row alignment cells, and distinct prefix states. OverflowError means inconclusive. The input must be safe to materialize. Limits do not cap all heap or byte costs. Supply a fresh collections.Counter as work to record reached and expanded states, alignment cells, initial_bound_twice and cost.
+
+The search tracks simultaneous prefixes and the last stage type. A fixed token advances every row and a named token advances a Boolean half of the rows. Repeated emissions in one mode merge into one menu. The default strategy 'both' combines lower bounds from complementary assignments and edges of the Boolean cube. Select 'complement', 'edges' or 'zero' to control preprocessing costs. For one name 'complement' alone is exact. On large numbers of independent choices consider once.compile_once for a polynomial decision and optimum in the smaller read-once class.
+
+The guarantee concerns final words. It excludes intermediate effects, storage of name bindings, runtime guard costs beyond the explicit surcharge and externally imposed stage limits. A counter records operation counts and modeled cost, not wall time.

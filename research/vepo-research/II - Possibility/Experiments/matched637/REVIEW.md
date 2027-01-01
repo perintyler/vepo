@@ -1,0 +1,1 @@
+Sol matched637 cost unknown. Differential pruning can change output frontier size. Compare exact maximal cardinalities. For paired comparisons include a stratum within a factor of two of real target size. Report separately how many exceed the real cost despite smaller outputs. Predetermined primary includes refusals, which do not measure completed synthesis cost.

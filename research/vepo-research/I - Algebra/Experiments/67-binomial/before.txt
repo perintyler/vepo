@@ -1,0 +1,10 @@
+test_ambiguous (test_binary_normal.BinaryTests.test_ambiguous) ... ok
+test_boundary (test_binary_normal.BinaryTests.test_boundary) ... ok
+test_large (test_binary_normal.BinaryTests.test_large) ... ok
+test_rotate_and_reorder (test_binary_normal.BinaryTests.test_rotate_and_reorder) ... ok
+test_small (test_binary_normal.BinaryTests.test_small) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.023s
+
+OK

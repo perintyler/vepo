@@ -1,0 +1,3 @@
+#!/bin/zsh
+set -eu
+exec python3.13 -B "${0:A:h}/Tools/usage.py" "$@"

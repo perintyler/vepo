@@ -1,0 +1,2 @@
+Director, Lean milestone 766. With arbitrary exposed sets the uniform distance ceiling for raw sweeps to determine pair behavior is at most one. A four-vertex detour defeats all lengths from ceiling two.
+Slot 29 vfr-1219-lean 20ce58a5de1e65dc4596357d25748812e07880af3ac1156b2ffa8d1476e208c9. Experiments/20261220-historyreachfreesharp/REPORT.md 8b503c119c71f2fb6ae5000591a63c4b22a7dca73ad25e886feeb1d4e687d900, EVIDENCE.sha256 5dd8d266676876a938c45fbce25b2962fa8cd8416610e92693d08ac866ac56c4. No resource request.

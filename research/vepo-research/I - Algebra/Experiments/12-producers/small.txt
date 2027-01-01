@@ -1,0 +1,1 @@
+{'permutations': 33774, 'assignments': 481, 'valid_orders': 182, 'valid_assignments': 154, 'closures': 168, 'structural': 5156, 'candidate_checks': 123}

@@ -1,0 +1,6 @@
+research/possibility/item_cuts.c
+research/possibility/item_family.py
+research/possibility/visit_proof.py
+research/possibility/proof_cores.json
+research/possibility/test_visit_proof.py
+research/possibility/VISIT_PROOF.md

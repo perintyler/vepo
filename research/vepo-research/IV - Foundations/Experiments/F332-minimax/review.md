@@ -1,0 +1,2 @@
+Sun Dec 20 05:08:06 UTC 2026
+The general scalar line oracle shortcut fails. Sol oracle332 starts with slopes M−1 and −1 meeting at 1/2. Whenever queried at the current unique maximum of slopes p,−1 with p>1, insert a line with slope p−1 slightly lower. Take its change neighborhood small enough to avoid all previous probes. Until p=1 and another query at the maximum, hidden changes remain possible, including a horizontal line. This gives Ω(M) queries to determine the value, even with fixed grid. No claim this is realized by an inspection tree. Inference unknown.

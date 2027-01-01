@@ -1,0 +1,350 @@
+{
+  "base": "1bcf5ef762260bfa199222bbbc8d80b7b906a2ea",
+  "base_digest": "726c89ecd415b8e00a6e3644eebdfa1e64046ddc824330aeceb356fc31804e6b",
+  "changes": {
+    "A": {
+      "adjustment.py": [
+        [
+          "100644",
+          "69950a10b4eaf9058c13691e4933f09677d2b85e803e432a78ba4f5ae3481cc8"
+        ],
+        [
+          "100644",
+          "fa7d37a779da5e064c94bf55b528026a8d8f68d1cf27cf0e55421e3d44130e17"
+        ]
+      ]
+    },
+    "C": {
+      "meter.py": [
+        [
+          "100644",
+          "ea435c850525e52f699d14a122fd048470bc64a8f0cfc44e203e491f5fe74a92"
+        ],
+        [
+          "100644",
+          "7a46a3ee1071d701ff5a889d52112cbb8f8796669423b3e829b8a267eafc66e1"
+        ]
+      ]
+    },
+    "D": {
+      "test_invoice.py": [
+        [
+          "100644",
+          "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        ],
+        null
+      ]
+    },
+    "E": {
+      "policy.py": [
+        [
+          "100644",
+          "bc3581b636272887606bf946338f1ab2cf3b3d0c4747b028673d6d767a6afa81"
+        ],
+        [
+          "100644",
+          "6f2bf457816b1dca34d0d1e6450fa87a346c2e218a7eede1f02edc0755faa286"
+        ]
+      ]
+    },
+    "H": {
+      "invoice.py": [
+        [
+          "100644",
+          "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+        ],
+        [
+          "100644",
+          "ffc26c814d230a1a1176bb8657d8e2e7ba49311e13e1d5fb84c53fd3ee23bc5d"
+        ]
+      ]
+    },
+    "I": {
+      "meter.py": [
+        [
+          "100644",
+          "ea435c850525e52f699d14a122fd048470bc64a8f0cfc44e203e491f5fe74a92"
+        ],
+        [
+          "100644",
+          "807a79717246316e00e9514ba4bb153459b3607b65a5d2bf4c05e4f08a8b6079"
+        ]
+      ]
+    },
+    "L": {
+      "invoice.py": [
+        [
+          "100644",
+          "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+        ],
+        [
+          "100644",
+          "6b0d34896afd26dd888ea460cefe1ab2bdba9b4812257dae6e1186af73faed79"
+        ]
+      ]
+    },
+    "O": {
+      "invoice.py": [
+        [
+          "100644",
+          "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+        ],
+        [
+          "100644",
+          "86257c97388c519c48763ecc2da6222b13bcb96504ce813a30db58c7c61ee37f"
+        ]
+      ]
+    },
+    "T": {
+      "invoice.py": [
+        [
+          "100644",
+          "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+        ],
+        [
+          "100644",
+          "82582e67ae1e16779af00f8a3f4e59319d9c5e8fe49aa28d221af778d5073b95"
+        ]
+      ]
+    },
+    "X": {
+      "meter.py": [
+        [
+          "100644",
+          "ea435c850525e52f699d14a122fd048470bc64a8f0cfc44e203e491f5fe74a92"
+        ],
+        [
+          "100644",
+          "ebcbe66b7989eab29435e1cc38460b5244916890fef5e3bfce74390ee7b0ebd2"
+        ]
+      ]
+    }
+  },
+  "check": "0820c87fdc383fe36527e2dcb428604172459b5a32382ec394af5a0060f2eed6",
+  "groups": [
+    "",
+    "T",
+    "C",
+    "A",
+    "E",
+    "TC",
+    "TA",
+    "TE",
+    "CA",
+    "CE",
+    "AE",
+    "TCA",
+    "TCE",
+    "TAE",
+    "CAE",
+    "TCAE",
+    "TX",
+    "TD",
+    "TI",
+    "L",
+    "H",
+    "CL",
+    "O"
+  ],
+  "held": [
+    1501,
+    59998,
+    60002,
+    120000,
+    3599999,
+    3600000,
+    86400001
+  ],
+  "history": {},
+  "inputs": [
+    0,
+    1,
+    999,
+    1000,
+    1001,
+    59999,
+    60000,
+    60001,
+    119999,
+    120001,
+    3600001
+  ],
+  "pins": {
+    "git": {
+      "": "1bcf5ef762260bfa199222bbbc8d80b7b906a2ea",
+      "A": "5502b365119319caffe8da1b5706aa5147c50d44",
+      "C": "7f44f820a7b7ef1385819bc4899dc907ca05d129",
+      "D": "5162ca15fb1dc532340e281152be6125c8808492",
+      "E": "cd3c682bc4a3f285d5419ffbeb4d6e1038efdf7c",
+      "H": "98a3bbdd288a2cfc1590c68cd94c3c8c7feb3cea",
+      "I": "45fae4ef79ad552032646041efc8294180ae8f88",
+      "L": "58cfeccc2ed4b3e778b65b438036b57c9a5c2384",
+      "O": "874c9210f994f299898656173923ce91949164aa",
+      "T": "51cf6b51650b5c9750a117ec81839f1d796ac4fa",
+      "X": "206508a3879e365607238fc3c21e0e740d9e9679"
+    },
+    "vepo": {
+      "": "49c064aa43272ecefea7f68c972da854db9a4474efd9c1438282df7f901fef52",
+      "A": "fd4ea1e3ec88d31a28f61012ae3ce214e5a46518f54458eda7ea90d6f9b77c5d",
+      "C": "d55897488c24c36b137e400238793ec7b0e2a821ee947f2cd0b2048c68572d04",
+      "D": "6bc4c576788450ea84059ed4ea09da75b679c07e070af0b2749afe895c31ce77",
+      "E": "d23eac5886b9f68549e6b4b57dab8e743955790afdcabd11af2a3bb2c469f59e",
+      "H": "682d0dde8184771cc9ff52fe43b64d0ab9e362682d1b80cb28a737f856cb7bb2",
+      "I": "fcd300074e8008b8317a793b42172699124de7b7eaf7514d3b3557d4b0f83d5b",
+      "L": "272bd001464f3d537ae06fb2cf686992045165f7f009e2015e95e171115c548a",
+      "O": "c35353ee36414b6bb1cb235745d5ad30fb6e76ff7a6e82b5120f04044e846061",
+      "T": "a87a22f9154e3aa59b8a84710aa51311e5fbda7ed27568759d395bafd4dd8d43",
+      "X": "5761fcc2633d4ba48d0f846310a6ded5ae05c7c2fcacebd327d217cf6b1fa580"
+    }
+  },
+  "questions": {
+    "git": {
+      "groups": [
+        [
+          "TC",
+          "TAE",
+          "CL"
+        ],
+        [
+          "L"
+        ]
+      ],
+      "input": "1001",
+      "largest": 1,
+      "outputs": [
+        [
+          3,
+          2
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "tested": [
+        "0",
+        "1",
+        "999",
+        "1000",
+        "1001",
+        "59999",
+        "60000",
+        "60001",
+        "119999",
+        "120001",
+        "3600001"
+      ]
+    },
+    "vepo": {
+      "groups": [
+        [
+          "TC",
+          "TAE",
+          "CL"
+        ],
+        [
+          "L"
+        ]
+      ],
+      "input": "1001",
+      "largest": 1,
+      "outputs": [
+        [
+          3,
+          2
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "tested": [
+        "0",
+        "1",
+        "999",
+        "1000",
+        "1001",
+        "59999",
+        "60000",
+        "60001",
+        "119999",
+        "120001",
+        "3600001"
+      ]
+    }
+  },
+  "setup": {
+    "git": {
+      "load": [
+        1.38427734375,
+        2.00927734375,
+        2.08935546875
+      ],
+      "ms": 284.19
+    },
+    "vepo": {
+      "load": [
+        1.38427734375,
+        2.00927734375,
+        2.08935546875
+      ],
+      "ms": 108.51
+    }
+  },
+  "skipped": [],
+  "stable_refs": true,
+  "task": "invoice",
+  "tests": "from invoice import charge\nassert charge(60001) == 6\n",
+  "views": {
+    "git": {
+      "": "1bcf5ef762260bfa199222bbbc8d80b7b906a2ea",
+      "A": "5502b365119319caffe8da1b5706aa5147c50d44",
+      "AE": "c0a151bca4794739d5126d4431bd59c375d15b51",
+      "C": "7f44f820a7b7ef1385819bc4899dc907ca05d129",
+      "CA": "dfd3fffe70ae9e7ca5d87fd661caa6befccf63ba",
+      "CAE": "01984963d8ac3fb1f403c035f4fc1414083ae470",
+      "CE": "fbefc7e4f7714527ae3144280a2809bd7d8da9fe",
+      "CL": "8a48e2d8595653c9fd25ea5f0cb2f829c90eec6d",
+      "E": "cd3c682bc4a3f285d5419ffbeb4d6e1038efdf7c",
+      "H": "98a3bbdd288a2cfc1590c68cd94c3c8c7feb3cea",
+      "L": "58cfeccc2ed4b3e778b65b438036b57c9a5c2384",
+      "O": "874c9210f994f299898656173923ce91949164aa",
+      "T": "51cf6b51650b5c9750a117ec81839f1d796ac4fa",
+      "TA": "27ecadc34739df2298b79c70bc4c7a5345e1fe84",
+      "TAE": "2c718c01fe129193555924968824c120ec1713e1",
+      "TC": "3f4a04f85509a79dc682aa4f03d0156b08e9d259",
+      "TCA": "2d9c9f628b2bfc378c29f6dd9d5a2eafb689dc0e",
+      "TCAE": "f0fdcfce1bb882a64c4b9d8191938e59ca6136c4",
+      "TCE": "100e5e9f2f00ea3323847bd78ef6a8959207dc13",
+      "TD": "e16db67a10b23c4e023637cdc6d571fdd1f57927",
+      "TE": "fbf489865d9b53683b907e2648b8dcb671c269fb",
+      "TI": "b8c36ec1f708604343b07e3fe060e084c5e7f3f4",
+      "TX": "046c6cde76dd23f556855d979a3bc20934b6b46c"
+    },
+    "vepo": {
+      "": "49c064aa43272ecefea7f68c972da854db9a4474efd9c1438282df7f901fef52",
+      "A": "fd4ea1e3ec88d31a28f61012ae3ce214e5a46518f54458eda7ea90d6f9b77c5d",
+      "AE": "11a3bce6d19dd1a0a3172aeb3622e76877b8ccf210935ca66a18e5218f2b5b75",
+      "C": "d55897488c24c36b137e400238793ec7b0e2a821ee947f2cd0b2048c68572d04",
+      "CA": "f23c93db53711d16f428c059e117da70f9d8751be6d80933f02f575c28e5b76f",
+      "CAE": "d14278215d26db6c5c8c7e115d7260917e13966a4db9ac41e82e84dc8ad91db3",
+      "CE": "37ee252c89507fb1376feac54fb7066c1f4cd50da63407ab555c8629e2189ff5",
+      "CL": "ade62d8beea0318b8959c9cd20136aa4c43c957ccacfec836a292fef6d6e8355",
+      "E": "d23eac5886b9f68549e6b4b57dab8e743955790afdcabd11af2a3bb2c469f59e",
+      "H": "682d0dde8184771cc9ff52fe43b64d0ab9e362682d1b80cb28a737f856cb7bb2",
+      "L": "272bd001464f3d537ae06fb2cf686992045165f7f009e2015e95e171115c548a",
+      "O": "c35353ee36414b6bb1cb235745d5ad30fb6e76ff7a6e82b5120f04044e846061",
+      "T": "a87a22f9154e3aa59b8a84710aa51311e5fbda7ed27568759d395bafd4dd8d43",
+      "TA": "eee87d777bfe541aa65c5fea4e50b0b3f9a3f08fe4c3e0e57e2e2ced64a3928a",
+      "TAE": "2ae918083909591a6268b32cdd883c8184c706ecb38fc1bbe168f8ce8c087589",
+      "TC": "659cc93323bd47db4f8ddc9261e5f9a14f76682b823c51c5863672a820bf304c",
+      "TCA": "640c881f93a31479747acad7aff0d5d1c43514c94a4d9718c3c29abc235a1822",
+      "TCAE": "95be21bcc4ce5b300a5ff75213830dc4891325283cdb3f151a666fd64acec28a",
+      "TCE": "1a400a84a0fba342f32caaadf9c642adad74b78320c3e246c0118b1aca5cf3ae",
+      "TD": "f66d3945fd662d74c9e548977f9c83e3f8b6d96f8f0616f5785cafbe7e6c4ac9",
+      "TE": "8703337fda53d84af48b583a9ac57840910d1031b4a87c4116bcb2ec571833c8",
+      "TI": "191f838cccbbe347f4671aa7e336ccc3b2b57974a79ecf3cafee2a1076442aec",
+      "TX": "ef2c5297e49018a1c00aa5f9d7c5502fcf0a1b1969935ff311c86ed5cd1df528"
+    }
+  }
+}

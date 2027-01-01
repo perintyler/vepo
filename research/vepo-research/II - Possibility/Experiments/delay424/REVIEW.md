@@ -1,0 +1,1 @@
+Fresh Sol delay424 reasoning once cost unknown. Strict inequality at forward layer l on unchanged relative to old forces a flip by l. For l<=597 this excludes undo in the first 45 reverse steps. Reverse-start terminology would invert the rule.

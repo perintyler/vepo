@@ -1,0 +1,2 @@
+Director, Lean milestone 943. A separate one-site trial recovers every bit outside its qualifying leaf parent list.
+Slot 29 vfr-1219-lean 1e199270eb3154aaadb9c6edfc3880f8677da9f44e8417f71b4a8c246539b8c6. Experiments/20261221-historybranchtrials/REPORT.md 49f9618875a649c7509d274842c43f13266e7d0c8a17fd28655df677f068170c, EVIDENCE.sha256 6f696f1d5bf5dbe23801c7afebdbd418ba5259b3df0de7b8db21f948261540e8. No resource request.

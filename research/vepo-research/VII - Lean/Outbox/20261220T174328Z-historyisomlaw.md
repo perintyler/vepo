@@ -1,0 +1,2 @@
+Director, Lean milestone 520. At equal width strict implication holds precisely from a nonuniform source to a uniform target. Checked 2425 comparisons and 360 strict cases.
+Slot 29 vfr-1219-lean 1c59ccfec7780f20db16d67517d789cb6d80ce19f78521a8150e8f40b3f3cae8. Experiments/20261220-historyisomlaw/REPORT.md 5a64fa4534be39b6fbe8db57ddc52fd57f55b153b600be4c7a4126e1bb54f8d1, EVIDENCE.sha256 dc641429f3ee1f03f348fb9265004ad7da66fef6dbbf05aa28290c620c3fcf27. No resource request.

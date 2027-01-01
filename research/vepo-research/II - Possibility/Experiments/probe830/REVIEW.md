@@ -1,0 +1,1 @@
+Fresh Sol probe830. One proof, cost unknown. Correct signed spread, possibility of negative trial caps and need for equal-pair counts. A partial chord probe cannot certify that the gap is empty. Parent clarification, a stepped first nonempty cap may contain multiple scores. Explicitly choose the correct extreme in the returned skyline.

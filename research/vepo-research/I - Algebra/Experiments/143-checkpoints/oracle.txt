@@ -1,0 +1,1 @@
+Counter({'sets': 946313, 'trees': 32965, 'faults': 4546, 'weighted': 561})

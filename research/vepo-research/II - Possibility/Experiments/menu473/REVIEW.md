@@ -1,0 +1,1 @@
+Independent Sol menu473 cost unknown. Zero regret decomposes by nonnegative summands even for overlapping supports. Merge equal monomials and use actual inequalities. Count each table separately including empty supports, require program even on unobserved but possible lengths. Pooling breaks cost additivity.

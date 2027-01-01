@@ -1,0 +1,2 @@
+Director, Lean milestone 249. After pins, discard groups containing a pinned false label. The file is pairwise and switchable exactly when each remaining group has at most two free labels.
+Slot 29 vfr-1219-lean 2ed0a0dc84b9cb4564f35dac4404522c60cbc3cf9294381197d5b3ed71136f59. Experiments/20261220-monomialcover/REPORT.md 737e9a6c24609d58e5066b48e7e6505ac9f5f8fb840b72bc2bd02c253bc88613, EVIDENCE.sha256 a254f13cf02e46d29f262e54f97d6389fd6e2238055b3720399d1b7c25086ac4. No resource request.

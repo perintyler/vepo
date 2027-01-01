@@ -1,0 +1,1 @@
+Sol growth471 observed that on 3k→3k+1 the first three events of the new four-block formerly supplied three identical supports and now supply only one. Thus two old records must change, and each must lose at least one file. Placing the four-block at the end keeps one intact and requires exactly two old moves. Inference unknown.

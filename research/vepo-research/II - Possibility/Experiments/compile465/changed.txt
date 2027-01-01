@@ -1,0 +1,5 @@
+research/possibility/spelling_cover.py
+research/possibility/spelling_program.py
+research/possibility/spelling_compile.py
+research/possibility/test_spelling_cover.py
+research/possibility/SPELLING_COMPILE.md

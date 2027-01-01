@@ -1,0 +1,2 @@
+Sun Dec 20 06:29:18 UTC 2026
+Op 3614 compiled all 1304 modules. The audit parser split a single #print axioms report across three lines at Sharp.localBill, rejecting propext followed by a comma. Six controls passed. Preserve the unmodified parser and first logs here. Reproduce on two declarations. Require rejection of unknown axioms, trailing noise and malformed delimiters. Test the complete output with a strict multiline parser, then repeat the build on a guarded revision. Older reports pin the original parser by their saved Delta.

@@ -1,0 +1,1 @@
+Fresh Sol directed_cover independently recovered the syndrome construction and improved length 45 to 44. Label one occurs twice while each other nonzero four-bit label occurs three times. Exceptional fraction (1/4+14/8)/16=1/8 joins 1/8 for two copies of the zero class. No tools. Cost unknown.

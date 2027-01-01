@@ -1,0 +1,1 @@
+Sol reason397 independent reasoning cost unknown. In xyab order, (x or not y or a) and (not x or y or b) have endpoint 0000 and 1100. A 01 intermediate needs a, 10 needs b. Union is mandatory, intersection empty. Path via 0010,0110,1110.

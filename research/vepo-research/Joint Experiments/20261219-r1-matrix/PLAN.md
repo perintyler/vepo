@@ -1,0 +1,13 @@
+# Four-arm compiled replay
+
+This is the compiled continuation of the preregistered [round-one joint plan](../20261219-round1-plan-then-observe.md). Start with the selected Git tree and apply only the exact Vepo build-input overlays. Verify each pre-build manifest after transfer. The archive contains Rust workspace sources, scripts and build inputs. It excludes unrelated research, Git metadata and credentials. As a result the binaries can report an unknown Git version. Their build provenance comes from the exact source manifest and artifact hashes.
+
+Run the four builds serially with Rust 1.100.1 on the same RentAMac host. Each uses a private target directory, two Cargo workers, a locked dependency graph and the same debug profile with debug symbols disabled. The job has a 20-minute limit, a 16 GiB scratch bound and a 280 MiB combined binary-artifact cap. Record download fallback if the offline prefetch misses a dependency. The experiment measures correctness and work counts. Return the four binaries for replay on the same local macOS host with Python 3.13 and the same two frozen fixtures. This lets the fixture bytes remain unchanged on a runner whose remote Python is older.
+
+Compare the ancestry fixture's full observed outputs across arms after label substitution. Keep per-case planner counters separate. Preserve all conflict payloads and alias attribution. The fixture asserts exact-ID ordering in each raw result, so the cross-arm comparison can align conflict sides by alias while preserving the originals. Compare every observer phase to its frozen expected JSON, retaining the raw result when one differs. On unexpected output, stop before widening the experiment and preserve the first case. The direct object-replay test can independently count work on overlapping and disjoint requests.
+
+Registered archive SHA-256 `f3ee62e6d12d40d38784dea91177f9a904abb6b73fbea2ff608aa49b431851b2`, 6,185,471 bytes. Source manifest SHA-256 `b57cda207ba37e1e68e04384a14b7f949965662d7332826eb1a26907348f3091`. The four arm revisions are in `materialize.py`. Preserve original inputs and record separate attempted revisions instead of moving a control.
+
+## 08:19 UTC packaging amendment
+
+All four Cargo builds succeeded. Their uncompressed artifacts exceeded the runner's 280 MiB packing limit, and the runner exited 1 after recording the joined binary hash on stdout. Recover the existing binaries without rebuilding, preserving the original three-arm manifest and the joined build log. Keep the transfer within 280 MiB by compressing those exact bytes. The scratch limit and experimental source, compiler and profile remain the registered ones.

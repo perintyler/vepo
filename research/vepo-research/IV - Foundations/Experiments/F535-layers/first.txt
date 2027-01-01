@@ -1,0 +1,6 @@
+[1, 2, 7, 15, 31, 3135, 3199, 3263, 263, 519, 1024, 2048]
+crossed 17
+swap 10 11
+ordinary 5
+ideals 80 best layers (6, 0, 3087)
+units 602881

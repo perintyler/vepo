@@ -1,0 +1,16 @@
+kernel 1024 5126
+overlap ts_subtree_summarize_children 383 stage 1 left 53 63 right 74 63
+overlap ts_subtree_summarize_children 383 stage 1 left 74 63 right 94 63
+overlap ts_subtree_summarize_children 383 stage 1 left 94 63 right 114 63
+overlap ts_subtree_summarize_children 383 stage 1 left 114 63 right 134 63
+overlap ts_subtree_summarize_children 383 stage 1 left 134 63 right 154 63
+overlap ts_subtree_summarize_children 383 stage 1 left 154 63 right 174 63
+overlap ts_subtree_summarize_children 383 stage 1 left 174 63 right 194 63
+overlap ts_subtree_summarize_children 383 stage 1 left 194 63 right 214 63
+overlap ts_subtree_summarize_children 383 stage 1 left 94 63 right 134 63
+overlap ts_subtree_summarize_children 383 stage 1 left 134 63 right 174 63
+overlap ts_subtree_summarize_children 383 stage 1 left 174 63 right 214 63
+overlap ts_subtree_summarize_children 383 stage 1 left 134 63 right 214 63
+699 112 1 2
+sizes 16 24 136 40
+4 508 1054 174 13 728 21 63	30:1:unexpected syntax

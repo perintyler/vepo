@@ -1,0 +1,17 @@
+reserve 330232
+case 1 pairs 8 separators 16 max 1 shield 63360
+case 2 pairs 120 separators 240 max 1 shield 1145
+case 3 pairs 720 separators 1440 max 1 shield 7053
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F273-layers/paired.py", line 63, in <module>
+    assert all(common_valid((x,y),p,r) for x,y in zip(assignment(w),assignment(w)[1:])
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+               if (x,y)!=(assignment(w)[k],assignment(w)[k+1]))
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F273-layers/paired.py", line 64, in <genexpr>
+    if (x,y)!=(assignment(w)[k],assignment(w)[k+1]))
+               ~~~~~~~~~~^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F273-layers/paired.py", line 27, in assignment
+    out.append((i,freq[i]));freq[i]+=1
+                            ~~~~^^^
+KeyboardInterrupt

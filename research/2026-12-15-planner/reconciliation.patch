@@ -1,0 +1,2685 @@
+diff --git a/README.md b/README.md
+index e46c90b..e73ab45 100644
+--- a/README.md
++++ b/README.md
+@@ -24,6 +24,8 @@ Tools that need a directory, such as an editor or a coding agent, get a persiste
+ 
+ **Returning to work.** Use `vepo slot path fix-auth` to return to the active directory with its working files and Git staging area intact. Use `vepo slot sync fix-auth` to save working files while keeping the directory. Give a separate task its own name, for example `vepo slot create fix-login`.
+ 
++**Recovering an interrupted sync.** If a native Slot stops partway through applying changes from the same Git base, stop writers and run `vepo slot create fix-auth` again. Vepo reopens the original directory and resumes when the destination, local files and Git staging area still agree with the saved transition. If recovery stops, keep the Slot and its recovery files intact. Inspect `git diff` and `git diff --cached` in the Slot and compare the named Delta with the destination in the error before retrying.
++
+ **Releasing a directory.** Stop writers first. `vepo slot remove fix-auth` saves working files to the Delta and frees the directory for another task. The Delta does not store a separate staged version. If a native Slot has staged changes, release stops even with `--no-capture` or `--drop`. Inspect `git diff --cached` and `git diff` in that Slot. Preserve any version that exists only in the index before unstaging and retrying. Vepo also skips older pooled directories with staged or unreadable indexes so you can recover them in place.
+ 
+ Rust repositories get a warm build in every Slot. Each Slot builds into its own `~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`, and a new one is seeded from the freshest existing build of that repository (the primary checkout's `target/` or another Slot's directory). `vepo run`, `vepo slot env`, `vepo slot create --json` and MCP `vepo_run` set `CARGO_TARGET_DIR` to it, and a Slot's `target/` is a symlink to it (a `target` symlink tracked in the Slot's own git index is left alone), so a shell started directly in the Slot builds incrementally too. A `CARGO_TARGET_DIR` already set in the calling environment of `vepo run` is respected. Source files in a new Slot are newer than the seeded build's dep-info, so the first build recompiles the workspace's own crates but not its dependencies.
+diff --git a/crates/vepo-cli/src/lease.rs b/crates/vepo-cli/src/lease.rs
+index fd42bb1..de054a7 100644
+--- a/crates/vepo-cli/src/lease.rs
++++ b/crates/vepo-cli/src/lease.rs
+@@ -14,6 +14,12 @@ use vepo_core::{
+ };
+ use vepo_direct::VirtualView;
+ use vepo_project::cache_prune::PruneOptions;
++#[cfg(unix)]
++use vepo_project::reconcile::{
++    self,
++    native::{self, Intent, Leaf},
++    Entry, Index, Ownership, PathState,
++};
+ use vepo_project::{
+     MacWarmSkeletonProjector, MountOpts, Projector, ServiceLease, SplitPlaneClassifier,
+ };
+@@ -388,10 +394,24 @@ fn git_respects_file_mode(slot_dir: &Path) -> bool {
+     }
+ }
+ 
+-/// True when the Slot entry at `dst` still holds what `view` (the Slot's current Delta) says
+-/// `rel` contains (bytes and, when `check_exec_bit` is true, exec bit for a file; target for
+-/// a symlink), so replacing it loses nothing. Read errors count as matching so they never block
+-/// a sync.
++/// Ignore a mode-only local change where Git ignores it. Retain the
++/// real on-disk fingerprint for exchange and recovery preconditions.
++#[cfg(unix)]
++fn installed(previous: Entry, working: Entry, check_mode: bool) -> Entry {
++    if !check_mode {
++        if let (Entry::File { content: a, .. }, Entry::File { content: b, .. }) =
++            (previous, working)
++        {
++            if a == b {
++                return working;
++            }
++        }
++    }
++    previous
++}
++
++// Used by local-file recovery and rescan only. Incoming writes must
++// observe entries through the stricter reconciliation path.
+ fn slot_path_matches_view(
+     dst: &Path,
+     view: &VirtualView<'_>,
+@@ -858,10 +878,30 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+     opts.artifact_overlay_dir = vepo_project::find_artifact_cache_dir(&store, &cur);
+     progress.phase("mount");
+     let project_start = Instant::now();
+-    let lazy = vepo_project::lazy_slot::LazySlot::try_mount(&projector, &view, &opts)?;
+-    let checkout = match &lazy {
+-        Some(slot) => slot.checkout.clone(),
+-        None => projector.mount(&view, &opts)?,
++    let transition = lease_meta_path(repo_root, target).with_extension("transition");
++    // A ref can be moved independently of the lease. Keep the intent if
++    // the destination changes while we stage, exchange, or resume its files.
++    let require_destination = |id: &DeltaId| -> Result<()> {
++        if store.get_ref_id(target)?.as_ref() != Some(id) {
++            bail!("Slot destination `{target}` changed during sync (expected {}). Inspect the Slot before retrying.", id.0);
++        }
++        Ok(())
++    };
++    let recovery = Intent::read(&transition)?;
++    let lazy = if recovery.is_some() {
++        None
++    } else {
++        vepo_project::lazy_slot::LazySlot::try_mount(&projector, &view, &opts)?
++    };
++    let checkout = match (&recovery, &lazy) {
++        (Some(intent), _) => {
++            let slot = projector.reopen_transition(intent, &opts, view.touched_paths())?;
++            require_destination(&cur.id)?;
++            intent.apply(&slot, target, &cur)?;
++            slot
++        }
++        (_, Some(slot)) => slot.checkout.clone(),
++        _ => projector.mount(&view, &opts)?,
+     };
+     vepo_project::trace_slot_phase("projection", project_start);
+     progress.phase("services");
+@@ -891,9 +931,12 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+     let defer_watcher = cfg!(target_os = "linux") && lazy.is_none();
+     let journal = Arc::new(Mutex::new(DirtyJournal {
+         dirty_paths: BTreeSet::new(),
+-        all_touched_paths: BTreeSet::new(),
+-        needs_rescan: defer_watcher,
+-        rescan_gen: u64::from(defer_watcher),
++        all_touched_paths: recovery
++            .as_ref()
++            .map(|intent| intent.paths().cloned().collect())
++            .unwrap_or_default(),
++        needs_rescan: defer_watcher || recovery.is_some(),
++        rescan_gen: u64::from(defer_watcher || recovery.is_some()),
+         had_incomplete_scan: false,
+         watcher_registering: defer_watcher,
+         watcher_dead: false,
+@@ -1061,6 +1104,34 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+     };
+     let mut cur_ops_by_path = group_ops(&cur.ops);
+     let mut last_committed_id = cur.id.clone();
++    if let Some(intent) = recovery {
++        require_destination(&cur.id)?;
++        intent.finish(&transition)?;
++    }
++
++    // Never capture a partially applied incoming transition as a local edit.
++    // Retry the journal first, including before autosave and lease teardown.
++    let resume = |cur: &mut Delta,
++                  ops: &mut BTreeMap<String, Vec<DeltaOp>>,
++                  committed: &mut DeltaId|
++     -> Result<()> {
++        if let Some(intent) = Intent::read(&transition)? {
++            let destination = store.resolve(target)?;
++            intent.apply(&checkout, target, &destination)?;
++            require_destination(&destination.id)?;
++            let mut j = journal
++                .lock()
++                .map_err(|_| anyhow::anyhow!("Slot journal unavailable"))?;
++            j.all_touched_paths.extend(intent.paths().cloned());
++            j.needs_rescan = true;
++            j.rescan_gen = j.rescan_gen.wrapping_add(1);
++            *ops = group_ops(&destination.ops);
++            *committed = destination.id.clone();
++            *cur = destination;
++            intent.finish(&transition)?;
++        }
++        Ok(())
++    };
+ 
+     let refused = |moved: vepo_project::HeadMoved| -> anyhow::Error {
+         vepo_project::ProjectError::SlotHeadMoved(format!(
+@@ -1084,8 +1155,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+                        last_committed_id: &mut DeltaId,
+                        guard_unsaved: bool|
+      -> Result<()> {
++        resume(cur, cur_ops_by_path, last_committed_id)?;
+         vepo_project::check_checkout_head(&checkout, &cur.base.git_oid).map_err(refused)?;
+-        if let Ok(Some(latest_id)) = store.get_ref_id(target) {
++        if let Some(latest_id) = store.get_ref_id(target)? {
+             let latest = if latest_id != cur.id {
+                 Some(store.get_delta(&latest_id)?)
+             } else {
+@@ -1122,119 +1194,137 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+                     );
+                 }
+                 let new_ops_by_path = group_ops(&latest.ops);
+-                let new_view = VirtualView::for_delta(repo_root, &latest, store.cas());
+-                if guard_unsaved {
+-                    // `cur` models what is on disk (after a rebased checkpoint its ops are the
+-                    // lifted state). Any path about to be rewritten whose disk bytes differ from
+-                    // `cur` holds a write that raced in after the checkpoint or that the
+-                    // checkpoint's watcher barrier missed.
+-                    let cur_view = VirtualView::for_delta(repo_root, cur, store.cas());
+-                    let rewritten = new_ops_by_path
+-                        .iter()
+-                        .filter(|(p, ops)| cur_ops_by_path.get(*p) != Some(*ops))
+-                        .map(|(p, _)| p)
+-                        .chain(
+-                            cur_ops_by_path
+-                                .keys()
+-                                .filter(|p| !new_ops_by_path.contains_key(*p)),
+-                        );
+-                    let check_exec_bit = git_respects_file_mode(&checkout.mount_path);
+-                    let mut unsaved = Vec::new();
+-                    let mut ignored = Vec::new();
+-                    let mut excluded = Vec::new();
+-                    for path in rewritten {
+-                        let Ok(clean) = validate_rel_path(path) else {
+-                            continue;
+-                        };
+-                        let dst = checkout.mount_path.join(&clean);
+-                        if slot_path_matches_view(&dst, &cur_view, &clean, check_exec_bit) {
+-                            continue;
+-                        }
+-                        // Same skips as `do_checkpoint`: for these, checkpointing is no remedy.
+-                        let tracked = cur_ops_by_path.contains_key(&clean)
+-                            || vepo_direct::read_base_file(
+-                                repo_root,
+-                                Some(&cur.base.git_oid),
+-                                &clean,
+-                            )
+-                            .map_or(true, |e| e.is_some());
+-                        if should_skip_watch_path(&clean)
+-                            || opts.sync_files.iter().any(|s| s == &clean)
+-                        {
+-                            excluded.push(clean.to_string());
+-                        } else if !tracked && get_rule().skips_untracked_artifact(&clean) {
+-                            ignored.push(clean.to_string());
+-                        } else {
+-                            unsaved.push(clean.to_string());
+-                        }
+-                    }
+-                    if !unsaved.is_empty() || !ignored.is_empty() || !excluded.is_empty() {
+-                        return Err(UnsavedSlotWrites {
+-                            target: target.to_string(),
+-                            paths: unsaved,
+-                            ignored,
+-                            excluded,
+-                            slot_dir: checkout.mount_path.clone(),
+-                        }
+-                        .into());
++                let rewritten: BTreeSet<_> = new_ops_by_path
++                    .keys()
++                    .chain(cur_ops_by_path.keys())
++                    .filter(|p| new_ops_by_path.get(*p) != cur_ops_by_path.get(*p))
++                    .cloned()
++                    .collect();
++                if !rewritten.is_empty() {
++                    if lazy.is_some() {
++                        bail!("Retargeting a virtual Slot requires reopening it");
+                     }
+-                }
+-                let mut synced = Vec::new();
+-                for (path, new_ops) in &new_ops_by_path {
+-                    if cur_ops_by_path.get(path) != Some(new_ops) {
+-                        let Ok(clean) = validate_rel_path(path) else {
+-                            continue;
+-                        };
+-                        let dst = checkout.mount_path.join(&clean);
+-                        if let Some((bytes, exec)) = new_view.read_file(&clean)? {
+-                            if let Some(parent) = dst.parent() {
+-                                let _ = fs::create_dir_all(parent);
+-                            }
+-                            let _ = fs::remove_file(&dst);
+-                            fs::write(&dst, &bytes)?;
+-                            #[cfg(unix)]
+-                            if exec {
+-                                use std::os::unix::fs::PermissionsExt;
+-                                let _ =
+-                                    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
++                    let root = &checkout.mount_path;
++                    let check_mode = git_respects_file_mode(root);
++                    let staged = native::staged(root)?;
++                    let repo = native::open_repo(repo_root)?;
++                    let base = native::Base::open(&repo, &latest.base.git_oid, store.cas())?;
++                    let mut states = BTreeMap::new();
++                    let mut targets = BTreeMap::new();
++                    let mut unsaved = UnsavedSlotWrites {
++                        target: target.to_string(),
++                        paths: Vec::new(),
++                        ignored: Vec::new(),
++                        excluded: Vec::new(),
++                        slot_dir: root.clone(),
++                    };
++                    let is_overlay = projector.protected_sync_paths(&opts.sync_files);
++                    for p in rewritten {
++                        let before = base.project(
++                            &p,
++                            cur_ops_by_path
++                                .get(&p)
++                                .map(Vec::as_slice)
++                                .unwrap_or_default(),
++                        )?;
++                        let after = base.project(
++                            &p,
++                            new_ops_by_path
++                                .get(&p)
++                                .map(Vec::as_slice)
++                                .unwrap_or_default(),
++                        )?;
++                        let disk = native::working(root, &p)
++                            .with_context(|| format!("cannot inspect Slot path {p}"))?;
++                        let mut previous = installed(before.entry(), disk, check_mode);
++                        let desired = after.entry();
++                        let overlay = should_skip_watch_path(&p) || is_overlay(&p);
++                        let ignored = matches!(before, Leaf::Absent)
++                            && !cur_ops_by_path.contains_key(&p)
++                            && disk != Entry::Absent
++                            && get_rule().skips_untracked_artifact(&p);
++                        if overlay || ignored {
++                            if overlay {
++                                unsaved.excluded.push(p.clone());
++                            } else {
++                                unsaved.ignored.push(p.clone());
+                             }
+-                        } else {
+-                            let _ = fs::remove_file(&dst);
++                        } else if !guard_unsaved {
++                            // Only the explicit conflict-resolution request may adopt
++                            // the ref over an observed ordinary local edit.
++                            previous = disk;
++                        } else if reconcile::diverged(previous, disk, desired) {
++                            unsaved.paths.push(p.clone());
+                         }
+-                        synced.push(clean);
++                        states.insert(
++                            p.clone(),
++                            PathState {
++                                previous: Some(previous),
++                                working: Some(disk),
++                                target: Some(desired),
++                                ownership: if ignored || overlay {
++                                    Ownership::Protected
++                                } else {
++                                    Ownership::Managed
++                                },
++                                index: if native::overlaps_index(&staged, &p) {
++                                    Index::Staged
++                                } else {
++                                    Index::Clean
++                                },
++                            },
++                        );
++                        targets.insert(p, after);
+                     }
+-                }
+-                for path in cur_ops_by_path.keys() {
+-                    if !new_ops_by_path.contains_key(path) {
+-                        let Ok(clean) = validate_rel_path(path) else {
+-                            continue;
+-                        };
+-                        let dst = checkout.mount_path.join(&clean);
+-                        let _ = fs::remove_file(&dst);
+-                        if let Ok(Some((bytes, exec))) = vepo_direct::read_file_from_git_oid(
+-                            repo_root,
+-                            &latest.base.git_oid,
+-                            &clean,
+-                        ) {
+-                            if let Some(parent) = dst.parent() {
+-                                let _ = fs::create_dir_all(parent);
+-                            }
+-                            let _ = fs::write(&dst, &bytes);
+-                            #[cfg(unix)]
+-                            if exec {
+-                                use std::os::unix::fs::PermissionsExt;
+-                                let _ =
+-                                    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
++                    if !unsaved.paths.is_empty()
++                        || !unsaved.ignored.is_empty()
++                        || !unsaved.excluded.is_empty()
++                    {
++                        return Err(unsaved.into());
++                    }
++                    // Native alias probing runs on the destination filesystem
++                    // before the journal is published.
++                    let plan =
++                        reconcile::plan(&states, |path| Some(path.to_string())).map_err(|e| {
++                            anyhow::anyhow!("Slot sync refused at {}: {:?}", e.path, e.reason)
++                        })?;
++                    native::check_names(root, targets.keys(), &staged)?;
++                    require_destination(&latest.id)?;
++                    let intent = if !plan.updates.is_empty() {
++                        let intent = Intent::prepare(
++                            &transition,
++                            &checkout,
++                            target,
++                            &cur.id,
++                            &latest,
++                            &plan,
++                            &targets,
++                        )?;
++                        require_destination(&latest.id)?;
++                        intent.apply(&checkout, target, &latest)?;
++                        Some(intent)
++                    } else {
++                        None
++                    };
++                    {
++                        let mut j = journal
++                            .lock()
++                            .map_err(|_| anyhow::anyhow!("Slot journal unavailable"))?;
++                        for p in states.keys() {
++                            if plan.preserved.contains(p.as_str()) {
++                                j.dirty_paths.insert(p.clone());
+                             }
++                            // Keep watcher events arriving during sync. A fresh
++                            // checkpoint can distinguish our own writes from edits.
++                            j.all_touched_paths.insert(p.clone());
+                         }
+-                        synced.push(clean);
+                     }
+-                }
+-                if let Ok(mut j) = journal.lock() {
+-                    for p in synced {
+-                        j.dirty_paths.remove(&p);
+-                        j.all_touched_paths.insert(p);
++                    if let Some(intent) = intent {
++                        require_destination(&latest.id)?;
++                        intent.finish(&transition)?;
+                     }
++                } else {
++                    require_destination(&latest.id)?;
+                 }
+                 *last_committed_id = latest.id.clone();
+                 *cur = latest;
+@@ -1246,7 +1336,35 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+         Ok(())
+     };
+ 
++    #[cfg(target_os = "linux")]
++    let barrier = crate::linux_watcher::CookieBarrier::default();
+     let cookie_seq = std::sync::atomic::AtomicU64::new(0);
++    // Status requests and checkpoints share one watcher queue. They must
++    // also share its outstanding barrier, or a late status event could
++    // acknowledge a later checkpoint before the writes have arrived.
++    let flush_watcher = || {
++        let already_needs_rescan = journal
++            .lock()
++            .map(|j| j.needs_rescan || j.watcher_registering || j.watcher_dead)
++            .unwrap_or(true);
++        if already_needs_rescan {
++            false
++        } else {
++            let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++            let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
++            let timeout = Duration::from_millis(50);
++            #[cfg(target_os = "linux")]
++            {
++                barrier.wait(&cookie_path, seq, &cookie_rx, timeout)
++            }
++            #[cfg(not(target_os = "linux"))]
++            {
++                while cookie_rx.try_recv().is_ok() {}
++                fs::write(&cookie_path, seq.to_le_bytes()).is_ok()
++                    && cookie_rx.recv_timeout(timeout).is_ok()
++            }
++        }
++    };
+     // Git use inside the Slot (commit messages, explicitly added files), recorded in the
+     // provenance of each save. Recomputed only when the Slot's Git index or HEAD changed.
+     let slot_session = format!("{}-{}", std::process::id(), now_unix_secs());
+@@ -1292,6 +1410,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+                          parent_op_id: Option<&str>,
+                          suppress_events: bool|
+      -> Result<(usize, usize, String)> {
++        resume(cur, cur_ops_by_path, last_committed_id)?;
+         let t_save = Instant::now();
+         let stamp = match vepo_project::CaptureStamp::begin(&checkout, &cur.base.git_oid)
+             .map_err(refused)
+@@ -1325,19 +1444,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+                 .collect();
+             (paths, false, 0)
+         } else {
+-            let already_needs_rescan = journal
+-                .lock()
+-                .map(|j| j.needs_rescan || j.watcher_registering || j.watcher_dead)
+-                .unwrap_or(true);
+-            let cookie_arrived = if already_needs_rescan {
+-                false
+-            } else {
+-                while cookie_rx.try_recv().is_ok() {}
+-                let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+-                let cookie_path = checkout.mount_path.join(".vepo-slot-cookie");
+-                let _ = fs::write(&cookie_path, seq.to_le_bytes());
+-                cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok()
+-            };
++            let cookie_arrived = flush_watcher();
+             let mut j = journal.lock().unwrap();
+             let d = std::mem::take(&mut j.dirty_paths);
+             let r = j.needs_rescan || j.watcher_registering || j.watcher_dead || !cookie_arrived;
+@@ -2279,6 +2386,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+                 let cp_res = (|| -> Result<_> {
+                     check_index()?;
+                     if !req.capture {
++                        resume(&mut cur, &mut cur_ops_by_path, &mut last_committed_id)?;
+                         return Ok((0, 0, last_committed_id.0.clone()));
+                     }
+                     let captured = do_checkpoint(
+@@ -2426,21 +2534,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+                             .collect(),
+                     )
+                 } else {
+-                    let already_needs_rescan = journal
+-                        .lock()
+-                        .map(|j| j.needs_rescan || j.watcher_registering || j.watcher_dead)
+-                        .unwrap_or(true);
+-                    let cookie_arrived = if already_needs_rescan {
+-                        false
+-                    } else {
+-                        while cookie_rx.try_recv().is_ok() {}
+-                        let seq = cookie_seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+-                        let _ = fs::write(
+-                            checkout.mount_path.join(".vepo-slot-cookie"),
+-                            seq.to_le_bytes(),
+-                        );
+-                        cookie_rx.recv_timeout(Duration::from_millis(50)).is_ok()
+-                    };
++                    let cookie_arrived = flush_watcher();
+                     let (snapshot, rescan) = journal
+                         .lock()
+                         .map(|j| {
+@@ -2618,6 +2712,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+     if slot_target.is_dir() {
+         vepo_project::cache_prune::touch_last_used(&slot_target);
+     }
++    if transition.try_exists()? {
++        bail!("unfinished transition retained at {}", transition.display());
++    }
+     let unmount = if let Some(slot) = lazy {
+         drop(checkout);
+         drop(slot);
+@@ -3877,26 +3974,12 @@ mod tests {
+         git(&["config", "core.fileMode", "false"]);
+         assert!(!git_respects_file_mode(repo));
+ 
+-        let store = VepoStore::init(repo).unwrap();
+-        let head = vepo_git::current_head(repo).unwrap();
+-        let base = vepo_core::BaseRef {
+-            repo_root: repo.display().to_string(),
+-            git_oid: head,
+-        };
+-        let delta = Delta::new(vec![], base, vec![], vec![], Provenance::new("t", "t"));
+-        let view = VirtualView::for_delta(repo, &delta, store.cas());
+-
+-        // Chmod +x (mode-only change, bytes unchanged):
+         let dst = repo.join("script.sh");
++        let before = native::working(repo, "script.sh").unwrap();
+         fs::set_permissions(&dst, fs::Permissions::from_mode(0o755)).unwrap();
+-        assert!(
+-            !slot_path_matches_view(&dst, &view, "script.sh", true),
+-            "with core.fileMode=true, mode-only change must be detected as unsaved"
+-        );
+-        assert!(
+-            slot_path_matches_view(&dst, &view, "script.sh", false),
+-            "with core.fileMode=false, mode-only change must agree with git status rescan"
+-        );
++        let after = native::working(repo, "script.sh").unwrap();
++        assert_ne!(installed(before, after, true), after);
++        assert_eq!(installed(before, after, false), after);
+     }
+ 
+     static SYNC_TIMEOUT_ENV_LOCK: Mutex<()> = Mutex::new(());
+diff --git a/crates/vepo-cli/src/linux_watcher.rs b/crates/vepo-cli/src/linux_watcher.rs
+index 4362432..9d254e7 100644
+--- a/crates/vepo-cli/src/linux_watcher.rs
++++ b/crates/vepo-cli/src/linux_watcher.rs
+@@ -348,7 +348,11 @@ fn run_watcher_loop(
+                 };
+ 
+                 if rel == ".vepo-slot-cookie" {
+-                    let _ = cookie_tx.send(());
++                    // CREATE and MODIFY can arrive in separate reads. Only the close
++                    // acknowledges this barrier, once, after the entire write.
++                    if ev.mask & libc::IN_CLOSE_WRITE != 0 {
++                        let _ = cookie_tx.send(());
++                    }
+                     continue;
+                 }
+                 if should_skip_watch_path(&rel) {
+@@ -408,6 +412,48 @@ fn run_watcher_loop(
+     }
+ }
+ 
++/// Keep at most one outstanding write. After a timeout a delayed CLOSE_WRITE
++/// must be consumed before another cookie can be issued. Until then the
++/// caller scans the Slot. An overflow can therefore cost scans, never edits.
++#[derive(Default)]
++pub(crate) struct CookieBarrier {
++    pending: std::cell::Cell<bool>,
++}
++impl CookieBarrier {
++    pub(crate) fn wait(
++        &self,
++        path: &Path,
++        seq: u64,
++        rx: &std::sync::mpsc::Receiver<()>,
++        timeout: std::time::Duration,
++    ) -> bool {
++        use std::io::Write;
++        use std::os::unix::fs::OpenOptionsExt;
++        if self.pending.get() && rx.try_recv().is_err() {
++            return false;
++        }
++        self.pending.set(false);
++        while rx.try_recv().is_ok() {}
++        let Ok(mut file) = std::fs::OpenOptions::new()
++            .create(true)
++            .truncate(true)
++            .write(true)
++            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
++            .open(path)
++        else {
++            return false;
++        };
++        self.pending.set(true);
++        let written = file.write_all(&seq.to_le_bytes()).is_ok();
++        drop(file);
++        if rx.recv_timeout(timeout).is_err() {
++            return false;
++        }
++        self.pending.set(false);
++        written
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -440,6 +486,37 @@ mod tests {
+         panic!("timed out waiting for linux watcher registration");
+     }
+ 
++    #[test]
++    fn only_close_completes_a_cookie_write() {
++        use std::io::Write;
++        let tmp = TempDir::new().unwrap();
++        let root = tmp.path().canonicalize().unwrap();
++        let journal = make_journal(true);
++        let (tx, rx) = std::sync::mpsc::channel();
++        let _watcher = LinuxInotifyWatcher::spawn(root.clone(), Arc::clone(&journal), tx).unwrap();
++        wait_registered(&journal);
++        let mut file = std::fs::File::create(root.join(".vepo-slot-cookie")).unwrap();
++        file.write_all(b"barrier").unwrap();
++        assert!(rx.recv_timeout(Duration::from_millis(80)).is_err());
++        drop(file);
++        rx.recv_timeout(Duration::from_secs(2)).unwrap();
++        assert!(rx.recv_timeout(Duration::from_millis(80)).is_err());
++    }
++
++    #[test]
++    fn late_close_cannot_acknowledge_a_later_checkpoint() {
++        let tmp = TempDir::new().unwrap();
++        let path = tmp.path().join(".vepo-slot-cookie");
++        let barrier = CookieBarrier::default();
++        let (tx, rx) = std::sync::mpsc::channel();
++        assert!(!barrier.wait(&path, 1, &rx, Duration::ZERO));
++        assert!(!barrier.wait(&path, 2, &rx, Duration::ZERO));
++        assert_eq!(std::fs::read(&path).unwrap(), 1u64.to_le_bytes());
++        tx.send(()).unwrap();
++        assert!(!barrier.wait(&path, 3, &rx, Duration::ZERO));
++        assert_eq!(std::fs::read(&path).unwrap(), 3u64.to_le_bytes());
++    }
++
+     fn flush_events(root: &Path, cookie_rx: &std::sync::mpsc::Receiver<()>, seq: u64) {
+         while cookie_rx.try_recv().is_ok() {}
+         std::fs::write(root.join(".vepo-slot-cookie"), seq.to_le_bytes()).unwrap();
+diff --git a/crates/vepo-cli/tests/lifecycle_chaos.rs b/crates/vepo-cli/tests/lifecycle_chaos.rs
+index 7fc3f5d..bca279e 100644
+--- a/crates/vepo-cli/tests/lifecycle_chaos.rs
++++ b/crates/vepo-cli/tests/lifecycle_chaos.rs
+@@ -1516,6 +1516,13 @@ fn lease_debug_op(sock: &Path, op: &str) {
+ /// Sets up base files a/b/c, Delta `a` (edits a.txt), `b` forked from `a` (edits b.txt), and a
+ /// live Slot for `w` (forked from `a`) whose lease exposes test hooks and never autosaves.
+ fn retarget_fixture(tmp: &TempDir) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
++    retarget_with_env(tmp, &[])
++}
++
++fn retarget_with_env(
++    tmp: &TempDir,
++    extra: &[(&str, &str)],
++) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+     let repo = tmp.path().join("repo");
+     fs::create_dir_all(&repo).unwrap();
+     fs::write(repo.join("a.txt"), "alpha base\n").unwrap();
+@@ -1558,7 +1565,11 @@ fn retarget_fixture(tmp: &TempDir) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+         &repo,
+         &vepo,
+         &["slot", "create", "w"],
+-        &[("VEPO_TEST_HOOKS", "1"), ("VEPO_LEASE_AUTOSAVE_SECS", "0")],
++        &[
++            &[("VEPO_TEST_HOOKS", "1"), ("VEPO_LEASE_AUTOSAVE_SECS", "0")][..],
++            extra,
++        ]
++        .concat(),
+     );
+     let env_out = run_ok(&repo, &vepo, &["slot", "env", "w"]);
+     let slot_dir = PathBuf::from(parse_export(&env_out, "VEPO_SLOT_DIR"));
+@@ -2589,3 +2600,264 @@ fn lease_pauses_autosave_on_dropped_ref_and_exits_when_socket_removed() {
+         "lease daemon (pid {pid}) did not self-exit after its socket was removed"
+     );
+ }
++
++#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
++fn exercise_sync_recovery(local_edit: bool) {
++    let tmp = TempDir::new().unwrap();
++    let pool = tmp.path().join("pool");
++    let location = ("VEPO_SKELETON_DIR", pool.to_str().unwrap());
++    let (repo, vepo, slot, _) =
++        retarget_with_env(&tmp, &[("VEPO_TEST_CRASH_SYNC_AFTER", "1"), location]);
++    let _guard = SlotGuard::new(repo.clone(), "w");
++    run_ok(
++        &repo,
++        &vepo,
++        &[
++            "edit",
++            "b",
++            "c.txt",
++            "--replace",
++            "gamma base",
++            "--with",
++            "gamma-C",
++        ],
++    );
++    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
++    let interrupted = run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[]);
++    assert!(
++        !interrupted.status.success(),
++        "expected lease crash: {interrupted:?}"
++    );
++    let expected = [("b.txt", "beta-B\n"), ("c.txt", "gamma-C\n")];
++    let completed: Vec<_> = expected
++        .iter()
++        .filter(|(path, value)| fs::read_to_string(slot.join(path)).unwrap() == *value)
++        .collect();
++    assert_eq!(completed.len(), 1, "expected a partially applied update");
++    let touched = slot.join(completed[0].0);
++    if local_edit {
++        fs::write(&touched, "private work\n").unwrap();
++    }
++    let restart = run_cmd(
++        &repo,
++        &vepo,
++        &["slot", "create", "w"],
++        &[("VEPO_LEASE_AUTOSAVE_SECS", "0"), location],
++    );
++    if local_edit {
++        if restart.status.success() {
++            assert!(!run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[])
++                .status
++                .success());
++        }
++        assert_eq!(fs::read_to_string(touched).unwrap(), "private work\n");
++    } else {
++        assert!(restart.status.success(), "{restart:?}");
++        run_ok(&repo, &vepo, &["slot", "sync", "w"]);
++        run_ok(&repo, &vepo, &["slot", "sync", "w"]);
++        for (path, value) in expected {
++            assert_eq!(fs::read_to_string(slot.join(path)).unwrap(), value);
++            assert_eq!(run_ok(&repo, &vepo, &["read", "w", path]), value);
++        }
++    }
++}
++#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
++#[test]
++fn slot_transition_replays_partial_sync() {
++    exercise_sync_recovery(false);
++}
++#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
++#[test]
++fn slot_transition_refuses_post_crash_edit() {
++    exercise_sync_recovery(true);
++}
++
++#[test]
++fn slot_transition_refuses_index_only_edit() {
++    let tmp = TempDir::new().unwrap();
++    let (repo, vepo, slot, _) = retarget_fixture(&tmp);
++    let _guard = SlotGuard::new(repo.clone(), "w");
++    let git = Path::new("git");
++    let staged = tmp.path().join("index-only");
++    fs::write(&staged, "staged work\n").unwrap();
++    let blob = run_ok(&slot, git, &["hash-object", "-w", staged.to_str().unwrap()]);
++    run_ok(
++        &slot,
++        git,
++        &[
++            "update-index",
++            "--add",
++            "--cacheinfo",
++            &format!("100644,{},b.txt", blob.trim()),
++        ],
++    );
++    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
++    let sync = run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[]);
++    assert!(!sync.status.success(), "{sync:?}");
++    assert_eq!(
++        fs::read_to_string(slot.join("b.txt")).unwrap(),
++        "beta base\n"
++    );
++    assert_eq!(run_ok(&slot, git, &["show", ":b.txt"]), "staged work\n");
++}
++
++fn assert_staged_overlap_refused(staged: &str, incoming: &str) {
++    let tmp = TempDir::new().unwrap();
++    let pool = tmp.path().join("pool");
++    let (repo, vepo, slot, _) =
++        retarget_with_env(&tmp, &[("VEPO_SKELETON_DIR", pool.to_str().unwrap())]);
++    let _guard = SlotGuard::new(repo.clone(), "w");
++    let git = Path::new("git");
++
++    // Only the index knows about the staged path. A working tree scan alone
++    // cannot detect that incoming would turn a file into a directory or vice versa.
++    let oid = run_ok(&slot, git, &["rev-parse", "HEAD:c.txt"]);
++    run_ok(
++        &slot,
++        git,
++        &[
++            "update-index",
++            "--add",
++            "--cacheinfo",
++            &format!("100644,{},{staged}", oid.trim()),
++        ],
++    );
++    run_ok(&repo, &vepo, &["edit", "b", incoming, "--file", "a.txt"]);
++    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
++    let sync = run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[]);
++    assert!(!sync.status.success(), "{staged} vs {incoming}: {sync:?}");
++    assert_eq!(
++        run_ok(&slot, git, &["show", &format!(":{staged}")]),
++        "gamma base\n"
++    );
++    assert!(!slot.join("tree").try_exists().unwrap());
++    // b.txt sorts first. Refusal must precede even this unrelated update.
++    assert_eq!(
++        fs::read_to_string(slot.join("b.txt")).unwrap(),
++        "beta base\n"
++    );
++}
++
++#[test]
++fn slot_transition_refuses_staged_ancestor() {
++    assert_staged_overlap_refused("tree", "tree/leaf.txt");
++}
++
++#[test]
++fn slot_transition_refuses_staged_descendant() {
++    assert_staged_overlap_refused("tree/leaf.txt", "tree");
++}
++
++#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
++#[test]
++fn slot_transition_recovery_refuses_new_staged_ancestor() {
++    let tmp = TempDir::new().unwrap();
++    let pool = tmp.path().join("pool");
++    let location = ("VEPO_SKELETON_DIR", pool.to_str().unwrap());
++    let (repo, vepo, slot, _) =
++        retarget_with_env(&tmp, &[("VEPO_TEST_CRASH_SYNC_AFTER", "1"), location]);
++    let _guard = SlotGuard::new(repo.clone(), "w");
++    run_ok(
++        &repo,
++        &vepo,
++        &["edit", "b", "tree/leaf.txt", "--file", "a.txt"],
++    );
++    run_ok(&repo, &vepo, &["fork", "b", "w", "--force"]);
++    assert!(!run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[])
++        .status
++        .success());
++    assert_eq!(fs::read_to_string(slot.join("b.txt")).unwrap(), "beta-B\n");
++    assert!(!slot.join("tree").exists());
++
++    let git = Path::new("git");
++    let oid = run_ok(&slot, git, &["rev-parse", "HEAD:c.txt"]);
++    run_ok(
++        &slot,
++        git,
++        &[
++            "update-index",
++            "--add",
++            "--cacheinfo",
++            &format!("100644,{},tree", oid.trim()),
++        ],
++    );
++    let restart = run_cmd(&repo, &vepo, &["slot", "create", "w"], &[location]);
++    assert!(!restart.status.success(), "{restart:?}");
++    assert!(!slot.join("tree").exists());
++    assert_eq!(run_ok(&slot, git, &["show", ":tree"]), "gamma base\n");
++
++    // Once the conflict is gone, the same journal must still be resumable.
++    run_ok(&slot, git, &["update-index", "--force-remove", "tree"]);
++    run_ok_env(&repo, &vepo, &["slot", "create", "w"], &[location]);
++    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
++    assert_eq!(
++        fs::read_to_string(slot.join("tree/leaf.txt")).unwrap(),
++        "alpha base\n"
++    );
++}
++
++#[cfg(all(debug_assertions, any(target_os = "macos", target_os = "linux")))]
++#[test]
++fn slot_transition_recovery_requires_pinned_ref_and_idle_git() {
++    let tmp = TempDir::new().unwrap();
++    let pool = tmp.path().join("pool");
++    let location = ("VEPO_SKELETON_DIR", pool.to_str().unwrap());
++    let (repo, vepo, slot, _) =
++        retarget_with_env(&tmp, &[("VEPO_TEST_CRASH_SYNC_AFTER", "1"), location]);
++    let _guard = SlotGuard::new(repo.clone(), "w");
++    run_ok(
++        &repo,
++        &vepo,
++        &[
++            "edit",
++            "b",
++            "c.txt",
++            "--replace",
++            "gamma base",
++            "--with",
++            "gamma-C",
++        ],
++    );
++    let point_to = |name: &str| run_ok(&repo, &vepo, &["fork", name, "w", "--force"]);
++    point_to("b");
++    assert!(!run_cmd(&repo, &vepo, &["slot", "sync", "w"], &[])
++        .status
++        .success());
++    let assert_pending = || {
++        assert_eq!(fs::read_to_string(slot.join("b.txt")).unwrap(), "beta-B\n");
++        assert_eq!(
++            fs::read_to_string(slot.join("c.txt")).unwrap(),
++            "gamma base\n"
++        );
++        assert!(fs::read_dir(repo.join(".vepo/leases"))
++            .unwrap()
++            .flatten()
++            .any(|entry| entry
++                .path()
++                .extension()
++                .is_some_and(|ext| ext == "transition")));
++    };
++    assert_pending();
++    point_to("a");
++    let restart = || run_cmd(&repo, &vepo, &["slot", "create", "w"], &[location]);
++    assert!(!restart().status.success());
++    assert_pending();
++    assert_eq!(run_ok(&repo, &vepo, &["read", "w", "b.txt"]), "beta base\n");
++
++    point_to("b");
++    let git_dir = run_ok(
++        &slot,
++        Path::new("git"),
++        &["rev-parse", "--absolute-git-dir"],
++    );
++    let lock = Path::new(git_dir.trim()).join("index.lock");
++    fs::write(&lock, b"busy").unwrap();
++    assert!(!restart().status.success());
++    assert_pending();
++    assert_eq!(fs::read(&lock).unwrap(), b"busy");
++    fs::remove_file(lock).unwrap();
++    let reopened = restart();
++    assert!(reopened.status.success(), "{reopened:?}");
++    run_ok(&repo, &vepo, &["slot", "sync", "w"]);
++    assert_eq!(fs::read_to_string(slot.join("c.txt")).unwrap(), "gamma-C\n");
++}
+diff --git a/crates/vepo-project/src/lib.rs b/crates/vepo-project/src/lib.rs
+index a3d6213..238c045 100644
+--- a/crates/vepo-project/src/lib.rs
++++ b/crates/vepo-project/src/lib.rs
+@@ -13,6 +13,7 @@ pub mod local_files;
+ pub mod mac_fskit;
+ pub mod mac_skeleton;
+ pub mod mac_vm;
++pub mod reconcile;
+ pub mod remote_overlay;
+ pub mod slot_guidance;
+ pub mod slot_head;
+@@ -1152,13 +1153,18 @@ fn is_lock_file_busy(lock_path: &Path) -> bool {
+     false
+ }
+ 
+-/// Returns true if `pool_dir` is currently leased by a live `vepo` process:
++/// Returns true when a live lease or a pending recovery protects this Slot.
+ /// checks both (a) a sibling `<dir_name>.lock` (for repo-wide `slot-N` dirs) and
+ /// (b) any `slot-*.lock` directly inside `pool_dir` (for `<repo_hash>/` or legacy pool dirs).
+ pub fn is_skeleton_pool_busy(pool_dir: &Path) -> bool {
+     #[cfg(unix)]
+     {
+         if let (Some(parent), Some(name)) = (pool_dir.parent(), pool_dir.file_name()) {
++            if cache_prune::is_slot_dir_name(&name.to_string_lossy())
++                && reconcile::native::recovery_pending(pool_dir)
++            {
++                return true;
++            }
+             let sibling_lock = parent.join(format!("{}.lock", name.to_string_lossy()));
+             if sibling_lock.is_file() && is_lock_file_busy(&sibling_lock) {
+                 return true;
+diff --git a/crates/vepo-project/src/mac_skeleton.rs b/crates/vepo-project/src/mac_skeleton.rs
+index 5ab8afe..65e5d58 100644
+--- a/crates/vepo-project/src/mac_skeleton.rs
++++ b/crates/vepo-project/src/mac_skeleton.rs
+@@ -241,6 +241,108 @@ impl MacWarmSkeletonProjector {
+         &self.pool_root
+     }
+ 
++    /// Take back the original, still-dirty lease after an interrupted native
++    /// transition. Never warm, clean, reseed or allocate a substitute Slot.
++    #[cfg(unix)]
++    pub fn reopen_transition(
++        &self,
++        intent: &crate::reconcile::native::Intent,
++        opts: &MountOpts,
++        applied_paths: Vec<String>,
++    ) -> Result<MountedCheckout, ProjectError> {
++        let index = intent.slot_index;
++        // The primary pool name can become free while this process is
++        // down. The previous lease may live in a collision-suffixed pool
++        // or a Mac legacy pool. Reopen its exact path and validate the
++        // owning repository as well as the device/inode recorded in intent.
++        let pool = intent
++            .slot
++            .parent()
++            .ok_or_else(|| ProjectError::Backend("invalid recovery pool".into()))?;
++        let mut allowed = pool.parent() == self.pool_root.parent();
++        if cfg!(target_os = "macos") && std::env::var_os("VEPO_SKELETON_DIR").is_none() {
++            if let Some(home) = std::env::var_os("HOME") {
++                let legacy = PathBuf::from(home).join(".vepo");
++                allowed |= pool.parent() == Some(&legacy)
++                    || pool.parent() == Some(&legacy.join("slots.noindex"));
++            }
++        }
++        let path = pool.join(format!("slot-{index}"));
++        if !allowed
++            || index >= 64
++            || intent.slot != path
++            || intent.base != self.base_oid
++            || !pool.symlink_metadata()?.is_dir()
++            || fs::canonicalize(fs::read_to_string(pool.join(".vepo-repo-root"))?.trim())?
++                != self.repo_root
++        {
++            return Err(ProjectError::Backend(format!(
++                "pending transition belongs to a different Slot at {}",
++                intent.slot.display()
++            )));
++        }
++        let lock = OpenOptions::new()
++            .read(true)
++            .write(true)
++            .open(pool.join(format!("slot-{index}.lock")))?;
++        // The lease socket can close before process teardown releases flock.
++        // Never substitute another Slot, or continue without its exclusive lock.
++        let until = std::time::Instant::now() + std::time::Duration::from_millis(500);
++        while !try_flock_exclusive(&lock) {
++            let err = std::io::Error::last_os_error();
++            if err.kind() != std::io::ErrorKind::WouldBlock || std::time::Instant::now() >= until {
++                return Err(ProjectError::Backend(format!(
++                    "cannot lock recovering Slot {}: {err}",
++                    path.display()
++                )));
++            }
++            std::thread::sleep(std::time::Duration::from_millis(5));
++        }
++        if !path.join(".vepo-slot-dirty").symlink_metadata()?.is_file()
++            || path.join(".vepo-slot-quarantined").try_exists()?
++        {
++            return Err(ProjectError::Backend(format!(
++                "cannot recover Slot {}",
++                path.display()
++            )));
++        }
++        Ok(MountedCheckout {
++            mount_path: path,
++            canonical_path: self.repo_root.clone(),
++            applied_paths,
++            deleted_paths: Vec::new(),
++            pre_snapshot: BTreeMap::new(),
++            upper_dir: None,
++            work_dir: None,
++            cold_ms: 0,
++            mount_ms: 0,
++            warmth: vepo_core::events::RunWarmth::Unknown,
++            slot_index: index,
++            readonly_slot: false,
++            slot_lock: Some(Arc::new(lock)),
++            captured_changed_paths: Default::default(),
++            stream_output: opts.stream_output,
++            pty: opts.pty,
++            net_isolate: opts.net_isolate,
++            no_sandbox: opts.no_sandbox,
++            direct_seatbelt: opts.direct_seatbelt,
++        })
++    }
++
++    /// Resolve host overlays once per incoming batch, including configured
++    /// patterns whose files no longer exist in the host checkout.
++    pub fn protected_sync_paths<'a>(&self, patterns: &'a [String]) -> impl Fn(&str) -> bool + 'a {
++        let defaults = patterns
++            .is_empty()
++            .then(|| discover_default_sync_files(&self.repo_root));
++        move |path| match &defaults {
++            Some(paths) => paths.iter().any(|p| p == path),
++            None => patterns
++                .iter()
++                .any(|p| glob_match(p.trim().trim_start_matches("./"), path)),
++        }
++    }
++
+     // Hash the same inputs, in the same order, on every projection path.
+     // Lockfiles are opaque bytes (notably Bun's binary bun.lockb).
+     fn dep_key(mut read: impl FnMut(&str) -> Option<Vec<u8>>) -> Option<String> {
+@@ -1064,7 +1166,10 @@ impl MacWarmSkeletonProjector {
+                 .write(true)
+                 .truncate(false)
+                 .open(&lock_path)?;
+-            if !try_flock_exclusive(&file) {
++            if !try_flock_exclusive(&file)
++                || dirty.try_exists()?
++                || slot_dir.join(".vepo-slot-quarantined").try_exists()?
++            {
+                 continue;
+             }
+             if !slot_available(&slot_dir) {
+diff --git a/crates/vepo-project/src/reconcile.rs b/crates/vepo-project/src/reconcile.rs
+new file mode 100644
+index 0000000..4944ec9
+--- /dev/null
++++ b/crates/vepo-project/src/reconcile.rs
+@@ -0,0 +1,213 @@
++//! Pure preflight for a guarded Slot transition. No reads, writes or ref moves.
++//!
++//! Feed this the union of the incoming diff and locally changed paths. Previous
++//! means the view actually installed (including a rebased checkpoint's lifted
++//! state), not necessarily today's ref. Supply independent working tree and
++//! index observations. A watcher gap requires a rescan. Do not infer absence
++//! from a failed read, or a clean index from a clean working tree.
++//!
++//! The backend must check ancestors without following links, include affected
++//! descendants and guard against races. File/directory swaps and unsupported
++//! types require a separate plan. Before applying anything, journal the pinned
++//! views and expected entries. Revalidate each precondition, replace leaves
++//! without following symlinks, and verify the result before publishing the new
++//! baseline. A refusal invalidates the entire transition, including fallbacks.
++//! This plan grants no permission to reset the index or prune directories.
++
++#[cfg(unix)]
++pub mod native;
++
++use std::collections::{BTreeMap, BTreeSet};
++use vepo_core::{is_slot_marker_path, validate_rel_path};
++
++/// Hash raw bytes, including the exact target bytes of a symlink.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
++pub enum Entry {
++    Absent,
++    File {
++        #[serde(with = "hash")]
++        content: blake3::Hash,
++        executable: bool,
++    },
++    Symlink {
++        #[serde(with = "hash")]
++        target: blake3::Hash,
++    },
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Ownership {
++    /// Source paths, including newly managed paths with a previously absent entry.
++    Managed,
++    /// Ignored outputs, synced host files, or other explicitly preserved paths.
++    Protected,
++    Unknown,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Index {
++    /// No local staging relative to the expected index, or no index in this backend.
++    Clean,
++    Staged,
++    Unknown,
++}
++
++/// None means unreadable, unsupported or otherwise uncertain. Only
++/// Some(Entry::Absent) is evidence of absence.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct PathState {
++    pub previous: Option<Entry>,
++    pub target: Option<Entry>,
++    pub working: Option<Entry>,
++    pub ownership: Ownership,
++    pub index: Index,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct Replacement {
++    pub expected: Entry,
++    pub target: Entry,
++}
++
++#[derive(Debug, Default, PartialEq, Eq)]
++pub struct Plan<'a> {
++    /// Creates, edits and deletions. A deletion has an absent target.
++    pub updates: BTreeMap<&'a str, Replacement>,
++    /// Local exceptions to retain, including staged changes on untouched paths.
++    pub preserved: BTreeSet<&'a str>,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Reason<'a> {
++    InvalidPath,
++    Overlap(&'a str),
++    Unknown,
++    Protected,
++    Staged,
++    Diverged,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct Refusal<'a> {
++    pub path: &'a str,
++    pub reason: Reason<'a>,
++}
++
++fn valid_path(path: &str) -> bool {
++    // Protect metadata regardless of the direction of case folding used
++    // by the backend (and even if an alias was supplied in the raw path).
++    validate_rel_path(path).as_deref() == Ok(path)
++        && !path
++            .split('/')
++            .any(|part| part.eq_ignore_ascii_case(".git") || part.eq_ignore_ascii_case(".vepo"))
++        && !is_slot_marker_path(
++            &path
++                .split('/')
++                .next()
++                .unwrap_or_default()
++                .to_ascii_lowercase(),
++        )
++}
++
++/// Also used by the lease to report all pending conflicts in a single error.
++pub fn diverged(previous: Entry, working: Entry, target: Entry) -> bool {
++    previous != target && working != previous && working != target
++}
++
++/// Decide a batch atomically. The backend supplies a filesystem comparison key
++/// for a relative path, preserving separators and folding aliases to the same
++/// spelling (including reserved names). Return None if equivalence is unknown.
++/// On native volumes, an identity key requires a separate filesystem
++/// alias probe before accepting the plan.
++pub fn plan<'a>(
++    paths: &'a BTreeMap<String, PathState>,
++    path_key: impl Fn(&str) -> Option<String>,
++) -> Result<Plan<'a>, Refusal<'a>> {
++    let mut names = BTreeMap::new();
++    let mut plan = Plan::default();
++    for (name, state) in paths {
++        let path = name.as_str();
++        let refuse = |reason| Refusal { path, reason };
++        if !valid_path(path) {
++            return Err(refuse(Reason::InvalidPath));
++        }
++        let key = path_key(path).ok_or_else(|| refuse(Reason::Unknown))?;
++        if !valid_path(&key) || key.matches('/').count() != path.matches('/').count() {
++            return Err(refuse(Reason::InvalidPath));
++        }
++        if let Some(other) = names.insert(key, path) {
++            return Err(refuse(Reason::Overlap(other)));
++        }
++
++        let (Some(previous), Some(target), Some(working)) =
++            (state.previous, state.target, state.working)
++        else {
++            return Err(refuse(Reason::Unknown));
++        };
++        if state.ownership == Ownership::Unknown || state.index == Index::Unknown {
++            return Err(refuse(Reason::Unknown));
++        }
++        if previous == target {
++            if working != target || state.index == Index::Staged {
++                plan.preserved.insert(path);
++            }
++        } else if state.ownership == Ownership::Protected {
++            return Err(refuse(Reason::Protected));
++        } else if state.index == Index::Staged {
++            return Err(refuse(Reason::Staged));
++        } else if diverged(previous, working, target) {
++            return Err(refuse(Reason::Diverged));
++        } else if working == previous {
++            plan.updates.insert(
++                path,
++                Replacement {
++                    expected: working,
++                    target,
++                },
++            );
++        }
++        // A managed working entry already equal to the new target needs no write.
++    }
++
++    // The input and filesystem keys need not sort in the same order.
++    // Even distinct leaves cannot faithfully materialize differently spelled
++    // parent directories if the volume aliases them, e.g. Src/a and src/b.
++    let mut directories = BTreeMap::new();
++    for (key, &path) in &names {
++        for ((i, _), (j, _)) in key.match_indices('/').zip(path.match_indices('/')) {
++            let (dir_key, spelling) = (&key[..i], &path[..j]);
++            if let Some(&ancestor) = names.get(dir_key) {
++                return Err(Refusal {
++                    path,
++                    reason: Reason::Overlap(ancestor),
++                });
++            }
++            if let Some(other) = directories.insert(dir_key, spelling) {
++                if spelling != other {
++                    return Err(Refusal {
++                        path,
++                        reason: Reason::Overlap(other),
++                    });
++                }
++            }
++        }
++    }
++    Ok(plan)
++}
++
++mod hash {
++    use serde::{Deserialize, Deserializer, Serialize, Serializer};
++
++    pub fn serialize<S: Serializer>(hash: &blake3::Hash, serializer: S) -> Result<S::Ok, S::Error> {
++        hash.as_bytes().serialize(serializer)
++    }
++
++    pub fn deserialize<'de, D: Deserializer<'de>>(
++        deserializer: D,
++    ) -> Result<blake3::Hash, D::Error> {
++        <[u8; 32]>::deserialize(deserializer).map(blake3::Hash::from_bytes)
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/vepo-project/src/reconcile/native.rs b/crates/vepo-project/src/reconcile/native.rs
+new file mode 100644
+index 0000000..2cfa82f
+--- /dev/null
++++ b/crates/vepo-project/src/reconcile/native.rs
+@@ -0,0 +1,998 @@
++//! Native directory leases use a write-ahead intent and an exchange directory
++//! on the same filesystem as the Slot. Each leaf is either in the before
++//! configuration (old in Slot, new in staging), or the after configuration
++//! (new in Slot, old in staging). Atomic exchange makes these distinguishable
++//! after a crash, even if the user restores the old bytes in the meantime.
++//! A third state is never overwritten. The Git index is only observed.
++
++use super::{valid_path, Entry, Plan};
++use crate::{CaptureStamp, MountedCheckout, ProjectError};
++use serde::{Deserialize, Serialize};
++use std::collections::{BTreeMap, BTreeSet};
++use std::ffi::{CStr, CString, OsStr};
++use std::fs::{self, File, OpenOptions};
++use std::io::{self, Read, Write};
++use std::os::fd::{AsRawFd, FromRawFd};
++use std::os::unix::ffi::OsStrExt;
++use std::os::unix::fs::{symlink, MetadataExt, OpenOptionsExt, PermissionsExt};
++use std::path::{Path, PathBuf};
++#[cfg(test)]
++use std::process::Command;
++
++type Result<T> = std::result::Result<T, ProjectError>;
++fn refuse(s: impl Into<String>) -> ProjectError {
++    ProjectError::Backend(s.into())
++}
++
++#[derive(Debug)]
++pub enum Leaf {
++    Absent,
++    File(Vec<u8>, bool),
++    Link(Vec<u8>),
++}
++
++impl Leaf {
++    pub fn entry(&self) -> Entry {
++        match self {
++            Leaf::Absent => Entry::Absent,
++            Leaf::File(bytes, executable) => Entry::File {
++                content: blake3::hash(bytes),
++                executable: *executable,
++            },
++            Leaf::Link(target) => Entry::Symlink {
++                target: blake3::hash(target),
++            },
++        }
++    }
++
++    fn stage(&self, path: &Path) -> Result<()> {
++        match self {
++            Leaf::Absent => (),
++            Leaf::File(bytes, executable) => {
++                let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
++                f.write_all(bytes)?;
++                if *executable {
++                    f.set_permissions(fs::Permissions::from_mode(0o755))?;
++                }
++                f.sync_all()?;
++            }
++            Leaf::Link(target) => symlink(OsStr::from_bytes(target), path)?,
++        }
++        Ok(())
++    }
++}
++
++fn name(s: &str) -> Result<CString> {
++    CString::new(s).map_err(|_| refuse("invalid path in Slot transition"))
++}
++
++fn directory(path: &Path) -> io::Result<File> {
++    OpenOptions::new()
++        .read(true)
++        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
++        .open(path)
++}
++
++fn at(dir: &File, part: &CStr, flags: i32) -> io::Result<File> {
++    // SAFETY: both handles are live and the name has a terminating NUL.
++    let fd = unsafe {
++        libc::openat(
++            dir.as_raw_fd(),
++            part.as_ptr(),
++            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | flags,
++        )
++    };
++    if fd < 0 {
++        return Err(io::Error::last_os_error());
++    }
++    // SAFETY: openat returned a new, owned descriptor.
++    Ok(unsafe { File::from_raw_fd(fd) })
++}
++
++/// Resolve each directory independently. A symlink in any parent is fatal,
++/// including one installed between the planning and writing passes.
++fn parent(slot: &Path, path: &str, create: bool) -> Result<Option<(File, CString)>> {
++    if !valid_path(path) {
++        return Err(refuse(format!("invalid Slot path {path:?}")));
++    }
++    let mut dir = directory(slot)?;
++    let mut parts = path.split('/').peekable();
++    while let Some(part) = parts.next() {
++        let c = name(part)?;
++        if parts.peek().is_none() {
++            return Ok(Some((dir, c)));
++        }
++        dir = match at(&dir, &c, libc::O_DIRECTORY) {
++            Ok(dir) => dir,
++            Err(e) if e.kind() == io::ErrorKind::NotFound => {
++                if !create {
++                    return Ok(None);
++                }
++                // SAFETY: the descriptor points to the pinned parent directory.
++                if unsafe { libc::mkdirat(dir.as_raw_fd(), c.as_ptr(), 0o755) } != 0 {
++                    return Err(io::Error::last_os_error().into());
++                }
++                dir.sync_all()?;
++                at(&dir, &c, libc::O_DIRECTORY)?
++            }
++            Err(e) => return Err(e.into()),
++        };
++    }
++    Err(refuse("empty Slot path"))
++}
++
++fn observe(dir: &File, leaf: &CStr) -> Result<Entry> {
++    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
++    // SAFETY: the stat buffer is initialized by fstatat on success.
++    if unsafe {
++        libc::fstatat(
++            dir.as_raw_fd(),
++            leaf.as_ptr(),
++            stat.as_mut_ptr(),
++            libc::AT_SYMLINK_NOFOLLOW,
++        )
++    } != 0
++    {
++        let err = io::Error::last_os_error();
++        return if err.kind() == io::ErrorKind::NotFound {
++            Ok(Entry::Absent)
++        } else {
++            Err(err.into())
++        };
++    }
++    // SAFETY: the preceding fstatat succeeded.
++    let stat = unsafe { stat.assume_init() };
++    match stat.st_mode & libc::S_IFMT {
++        libc::S_IFREG => {
++            let mut f = at(dir, leaf, libc::O_NONBLOCK)?;
++            let meta = f.metadata()?;
++            if !meta.is_file() {
++                return Err(refuse("changed file type during Slot sync"));
++            }
++            let mut hash = blake3::Hasher::new();
++            io::copy(&mut f, &mut hash)?;
++            Ok(Entry::File {
++                content: hash.finalize(),
++                executable: meta.mode() & 0o111 != 0,
++            })
++        }
++        libc::S_IFLNK => {
++            let mut bytes = [0u8; 8192];
++            // SAFETY: bytes is writable for the full supplied length.
++            let n = unsafe {
++                libc::readlinkat(
++                    dir.as_raw_fd(),
++                    leaf.as_ptr(),
++                    bytes.as_mut_ptr().cast(),
++                    bytes.len(),
++                )
++            };
++            if n < 0 {
++                return Err(io::Error::last_os_error().into());
++            }
++            if n as usize == bytes.len() {
++                return Err(refuse("truncated symlink target"));
++            }
++            Ok(Entry::Symlink {
++                target: blake3::hash(&bytes[..n as usize]),
++            })
++        }
++        _ => Err(refuse(
++            "unsupported Slot leaf type, refusing directory or special file replacement",
++        )),
++    }
++}
++
++pub fn working(slot: &Path, path: &str) -> Result<Entry> {
++    match parent(slot, path, false)? {
++        Some((dir, leaf)) => observe(&dir, &leaf),
++        None => Ok(Entry::Absent),
++    }
++}
++
++// Linux and macOS both provide a no-clobber rename and an atomic exchange.
++// Do not fall back to remove + write on an unsupported filesystem.
++fn exchange(src: &File, from: &CStr, dst: &File, to: &CStr, swap: bool) -> io::Result<()> {
++    #[cfg(target_os = "linux")]
++    // SAFETY: both filenames and directory descriptors live through the syscall.
++    let rc = unsafe {
++        libc::syscall(
++            libc::SYS_renameat2,
++            src.as_raw_fd(),
++            from.as_ptr(),
++            dst.as_raw_fd(),
++            to.as_ptr(),
++            if swap {
++                libc::RENAME_EXCHANGE
++            } else {
++                libc::RENAME_NOREPLACE
++            },
++        )
++    };
++    #[cfg(target_os = "macos")]
++    // SAFETY: as above, both NUL-terminated names are relative to live FDs.
++    let rc = unsafe {
++        libc::renameatx_np(
++            src.as_raw_fd(),
++            from.as_ptr(),
++            dst.as_raw_fd(),
++            to.as_ptr(),
++            if swap {
++                libc::RENAME_SWAP
++            } else {
++                libc::RENAME_EXCL
++            },
++        )
++    };
++    if rc != 0 {
++        return Err(io::Error::last_os_error());
++    }
++    Ok(())
++}
++
++/// An authoritative Git base, including file type. A missing object or
++/// unreadable tree must never masquerade as a deletion.
++pub struct Base<'a> {
++    tree: gix::Tree<'a>,
++    cas: &'a vepo_core::CasStore,
++}
++
++impl<'a> Base<'a> {
++    pub fn open(
++        repo: &'a gix::Repository,
++        oid: &str,
++        cas: &'a vepo_core::CasStore,
++    ) -> Result<Self> {
++        let tree = gix::ObjectId::from_hex(oid.as_bytes())
++            .ok()
++            .and_then(|oid| repo.find_object(oid).ok())
++            .and_then(|object| object.try_into_commit().ok())
++            .and_then(|commit| commit.tree().ok())
++            .ok_or_else(|| refuse("unable to open base tree for Slot sync"))?;
++        Ok(Self { tree, cas })
++    }
++
++    pub fn project(&self, path: &str, ops: &[vepo_core::DeltaOp]) -> Result<Leaf> {
++        use vepo_core::OpKind;
++        let mut source = path;
++        let mut edits = Vec::new();
++        for op in ops {
++            if let OpKind::RenameFile { from } = &op.op {
++                source = from;
++            } else {
++                edits.push(op.clone());
++            }
++        }
++        if !valid_path(source) || !valid_path(path) {
++            return Err(refuse(format!("invalid Slot source path {path:?}")));
++        }
++        let base = self
++            .tree
++            .lookup_entry_by_path(source)
++            .map_err(|e| refuse(e.to_string()))?;
++        let (bytes, exec, link) = if let Some(entry) = base {
++            let mode = entry.mode();
++            if !mode.is_blob() && !mode.is_link() {
++                return Err(refuse(format!("unsupported Git entry {path}")));
++            }
++            let blob = entry.object().map_err(|e| refuse(e.to_string()))?;
++            (
++                Some(blob.data.to_vec()),
++                mode.is_executable(),
++                mode.is_link(),
++            )
++        } else {
++            (None, false, false)
++        };
++        if link && edits.is_empty() {
++            return Ok(Leaf::Link(bytes.unwrap()));
++        }
++        let link_op = edits
++            .iter()
++            .any(|op| matches!(op.op, OpKind::PutSymlink { .. }));
++        if (link_op && edits.len() != 1)
++            || (link
++                && !matches!(
++                    edits[0].op,
++                    OpKind::DeleteFile | OpKind::PutBlob { .. } | OpKind::PutSymlink { .. }
++                ))
++        {
++            return Err(refuse(format!("ambiguous symlink edit at {path}")));
++        }
++        Ok(
++            match vepo_lift::project_file(path, bytes.as_deref(), exec, &edits, self.cas)? {
++                None => Leaf::Absent,
++                Some((bytes, _)) if link_op => Leaf::Link(bytes),
++                Some((bytes, exec)) => Leaf::File(bytes, exec),
++            },
++        )
++    }
++}
++
++pub use gix::open as open_repo;
++
++/// Exclude Vepo's intent-to-add records. A staged deletion, rename, unmerged
++/// entry, or staged change hidden by an unstaged reversal still counts.
++pub fn staged(slot: &Path) -> Result<BTreeSet<String>> {
++    let dir = crate::slot_git_dir(slot).ok_or_else(|| refuse("missing Slot Git directory"))?;
++    if !dir.symlink_metadata()?.is_dir() || !dir.join("index").symlink_metadata()?.is_file() {
++        return Err(refuse("missing or invalid Slot Git index"));
++    }
++    if dir.join("index.lock").try_exists()? || dir.join("HEAD.lock").try_exists()? {
++        return Err(refuse("Git update in progress during Slot transition"));
++    }
++    let out = crate::slot_head::git_command()
++        .current_dir(slot)
++        .arg("--git-dir=.git")
++        .arg("--work-tree=.")
++        .env("GIT_OPTIONAL_LOCKS", "0")
++        .args([
++            "diff",
++            "--cached",
++            "--no-renames",
++            "--ita-invisible-in-index",
++            "--name-only",
++            "-z",
++            "--no-ext-diff",
++            "--ignore-submodules=none",
++            "--no-textconv",
++            "HEAD",
++            "--",
++        ])
++        .output()?;
++    if !out.status.success() {
++        return Err(refuse("cannot inspect staged paths in Slot index"));
++    }
++    let mut result = BTreeSet::new();
++    for raw in out.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()) {
++        let path = std::str::from_utf8(raw).map_err(|_| refuse("unrepresentable staged path"))?;
++        result.insert(path.to_owned());
++    }
++    Ok(result)
++}
++
++/// A staged file can block an entire directory and a staged child can
++/// prevent replacing the directory with a leaf. Match complete components.
++pub fn overlaps_index(staged: &BTreeSet<String>, path: &str) -> bool {
++    if staged.is_empty() {
++        return false;
++    }
++    if staged.contains(path)
++        || path
++            .match_indices('/')
++            .any(|(i, _)| staged.contains(&path[..i]))
++    {
++        return true;
++    }
++    let children = format!("{path}/");
++    staged
++        .range(children.clone()..)
++        .next()
++        .is_some_and(|p| p.starts_with(&children))
++}
++
++/// Probe the actual filesystem rather than guessing whether the volume
++/// folds case or normalizes Unicode. Probe directories are disposable and
++/// outside the Slot. Refuse differently spelled aliases of existing paths.
++pub fn check_names<'a>(
++    slot: &Path,
++    paths: impl Iterator<Item = &'a String>,
++    staged: &'a BTreeSet<String>,
++) -> Result<()> {
++    let temp = tempfile::Builder::new()
++        .prefix(".vepo-names-")
++        .tempdir_in(stage_parent(slot)?)?;
++    if temp.path().metadata()?.dev() != slot.metadata()?.dev() {
++        return Err(refuse(
++            "Slot and transition staging are on different filesystems",
++        ));
++    }
++    let mut dirs = BTreeSet::new();
++    // List each real directory at most once, even for large flat diffs.
++    let mut spellings = BTreeMap::new();
++    for marker in vepo_core::types::SLOT_MARKER_FILES {
++        File::create_new(temp.path().join(marker))?;
++    }
++    // Include index-only names in the same probe. A staged deletion can
++    // conflict with a create even when no corresponding file exists on disk.
++    // Exact staged overlaps are decided separately by the planner.
++    let mut incoming = BTreeSet::new();
++    for (path, index_only) in paths
++        .map(|p| (p, false))
++        .chain(staged.iter().map(|p| (p, true)))
++    {
++        if index_only && incoming.contains(path) {
++            continue;
++        }
++        if !index_only {
++            incoming.insert(path);
++        }
++        if !valid_path(path) {
++            return Err(refuse("invalid Slot path"));
++        }
++        let mut relative = PathBuf::new();
++        let mut parts = path.split('/').peekable();
++        while let Some(part) = parts.next() {
++            let base = temp.path().join(&relative);
++            if dirs.insert(relative.clone()) {
++                File::create_new(base.join(".git"))?;
++                File::create_new(base.join(".vepo"))?;
++            }
++            relative.push(part);
++            let probe = temp.path().join(&relative);
++            if parts.peek().is_none() {
++                File::create_new(probe)
++                    .map_err(|e| refuse(format!("unrepresentable Slot name {path}: {e}")))?;
++            } else if !dirs.contains(&relative) {
++                fs::create_dir(probe)
++                    .map_err(|e| refuse(format!("overlapping Slot directory {path}: {e}")))?;
++            }
++            if index_only {
++                continue;
++            }
++            // Only aliases where the original spelling is absent are rejected.
++            let actual = slot.join(&relative);
++            match actual.symlink_metadata() {
++                Ok(meta) => {
++                    if parts.peek().is_some() && !meta.is_dir() {
++                        return Err(refuse(format!("unsafe Slot ancestor {path}")));
++                    }
++                    let parent = actual.parent().unwrap();
++                    if !spellings.contains_key(parent) {
++                        let names = fs::read_dir(parent)?
++                            .map(|e| e.map(|e| e.file_name()))
++                            .collect::<io::Result<BTreeSet<_>>>()?;
++                        spellings.insert(parent.to_owned(), names);
++                    }
++                    if !spellings[parent].contains(OsStr::new(part)) {
++                        return Err(refuse(format!("aliased Slot path {path}")));
++                    }
++                }
++                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
++                Err(e) => return Err(e.into()),
++            }
++        }
++    }
++    Ok(())
++}
++
++fn stage_parent(slot: &Path) -> Result<&Path> {
++    slot.parent()
++        .and_then(Path::parent)
++        .ok_or_else(|| refuse("Slot has no staging parent"))
++}
++
++#[derive(Serialize, Deserialize, Debug)]
++#[serde(deny_unknown_fields)]
++pub struct Intent {
++    version: u8,
++    pub lease: String,
++    pub previous: String,
++    pub delta: String,
++    pub base: String,
++    pub slot_index: usize,
++    pub slot: PathBuf,
++    identity: (u64, u64),
++    stage: String,
++    stage_identity: (u64, u64),
++    // Only changed leaves. Source bytes are outside the serialized journal.
++    changes: BTreeMap<String, (Entry, Entry)>,
++}
++
++fn identity(dir: &Path) -> Result<(u64, u64)> {
++    let m = directory(dir)?.metadata()?;
++    Ok((m.dev(), m.ino()))
++}
++
++fn sync_parent(path: &Path) -> Result<()> {
++    directory(
++        path.parent()
++            .ok_or_else(|| refuse("no transition parent"))?,
++    )?
++    .sync_all()?;
++    Ok(())
++}
++
++impl Intent {
++    pub fn read(path: &Path) -> Result<Option<Self>> {
++        let mut f = match OpenOptions::new()
++            .read(true)
++            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
++            .open(path)
++        {
++            Ok(f) => f,
++            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
++            Err(e) => return Err(e.into()),
++        };
++        if !f.metadata()?.is_file() {
++            return Err(refuse("invalid transition journal type"));
++        }
++        let mut raw = Vec::new();
++        f.read_to_end(&mut raw)?;
++        if raw.len() < 32 || raw[..32] != blake3::hash(&raw[32..]).as_bytes()[..] {
++            return Err(refuse(format!(
++                "damaged Slot transition at {}",
++                path.display()
++            )));
++        }
++        let intent: Self = serde_json::from_slice(&raw[32..]).map_err(|e| refuse(e.to_string()))?;
++        if intent.version != 1
++            || intent.changes.is_empty()
++            || !intent.stage.starts_with(".vepo-exchange-")
++            || intent.stage.contains('/')
++            || intent.changes.keys().any(|s| !valid_path(s))
++        {
++            return Err(refuse("invalid Slot transition"));
++        }
++        Ok(Some(intent))
++    }
++
++    pub fn prepare(
++        journal: &Path,
++        checkout: &MountedCheckout,
++        lease: &str,
++        previous: &vepo_core::DeltaId,
++        delta: &vepo_core::Delta,
++        plan: &Plan<'_>,
++        targets: &BTreeMap<String, Leaf>,
++    ) -> Result<Self> {
++        let slot = &checkout.mount_path;
++        if plan.updates.is_empty() {
++            return Err(refuse("empty Slot transition"));
++        }
++        let tmp = tempfile::Builder::new()
++            .prefix(".vepo-exchange-")
++            .tempdir_in(stage_parent(slot)?)?;
++        fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700))?;
++        // A delete-only plan starts empty and a create-only plan ends empty.
++        // Keep the exchange directory out of gc --all's empty-directory sweep
++        // until its journal has been retired.
++        File::create_new(tmp.path().join(".pending"))?.sync_all()?;
++        let mut changes = BTreeMap::new();
++        for (&path, replacement) in &plan.updates {
++            let target = targets
++                .get(path)
++                .ok_or_else(|| refuse("missing transition target"))?;
++            if target.entry() != replacement.target {
++                return Err(refuse("inconsistent transition target"));
++            }
++            target.stage(
++                &tmp.path()
++                    .join(blake3::hash(path.as_bytes()).to_hex().as_str()),
++            )?;
++            changes.insert(path.to_owned(), (replacement.expected, replacement.target));
++        }
++        directory(tmp.path())?.sync_all()?;
++        sync_parent(tmp.path())?;
++        let intent = Self {
++            version: 1,
++            lease: lease.to_owned(),
++            previous: previous.0.clone(),
++            delta: delta.id.0.clone(),
++            base: delta.base.git_oid.clone(),
++            slot_index: checkout.slot_index,
++            slot: slot.clone(),
++            identity: identity(slot)?,
++            stage: tmp
++                .path()
++                .file_name()
++                .unwrap()
++                .to_string_lossy()
++                .into_owned(),
++            stage_identity: identity(tmp.path())?,
++            changes,
++        };
++        let bytes = serde_json::to_vec(&intent).map_err(|e| refuse(e.to_string()))?;
++        let mut f = tempfile::NamedTempFile::new_in(
++            journal
++                .parent()
++                .ok_or_else(|| refuse("no journal parent"))?,
++        )?;
++        f.write_all(blake3::hash(&bytes).as_bytes())?;
++        f.write_all(&bytes)?;
++        f.as_file().sync_all()?;
++        f.persist_noclobber(journal).map_err(|e| e.error)?;
++        let _ = tmp.keep();
++        sync_parent(journal)?;
++        Ok(intent)
++    }
++
++    fn stage_path(&self) -> PathBuf {
++        self.slot
++            .parent()
++            .unwrap()
++            .parent()
++            .unwrap()
++            .join(&self.stage)
++    }
++
++    fn verify_pair(&self, stage: &File, path: &str) -> Result<bool> {
++        let (old, new) = self.changes[path];
++        let disk = working(&self.slot, path)?;
++        let staged = observe(
++            stage,
++            &name(blake3::hash(path.as_bytes()).to_hex().as_str())?,
++        )?;
++        if (disk, staged) == (new, old) {
++            return Ok(true);
++        }
++        if (disk, staged) == (old, new) {
++            return Ok(false);
++        }
++        Err(refuse(format!(
++            "Slot changed during sync at {path}; files preserved at {} and {}",
++            self.slot.display(),
++            self.stage_path().display()
++        )))
++    }
++
++    pub fn verify_slot(
++        &self,
++        checkout: &MountedCheckout,
++        lease: &str,
++        delta: &vepo_core::Delta,
++    ) -> Result<()> {
++        if self.delta != delta.id.0 {
++            return Err(refuse(format!(
++                "Pending transition for {lease} was pinned to {} but the current Delta is {}. Recovery stopped to preserve local work at {}. Keep the journal and Slot intact and inspect both versions before retrying.",
++                self.delta, delta.id.0, self.slot.display()
++            )));
++        }
++        if self.lease != lease
++            || self.base != delta.base.git_oid
++            || self.slot_index != checkout.slot_index
++            || self.slot != checkout.mount_path
++            || self.identity != identity(&self.slot)?
++            || self.stage_identity != identity(&self.stage_path())?
++            || !self
++                .slot
++                .join(".vepo-slot-dirty")
++                .symlink_metadata()?
++                .is_file()
++        {
++            return Err(refuse("Slot, lease or destination changed during recovery"));
++        }
++        Ok(())
++    }
++
++    pub fn paths(&self) -> impl Iterator<Item = &String> {
++        self.changes.keys()
++    }
++
++    /// Recheck the entire batch before resuming any individual operation.
++    /// This also detects edits to a previously completed path.
++    pub fn apply(
++        &self,
++        checkout: &MountedCheckout,
++        lease: &str,
++        delta: &vepo_core::Delta,
++    ) -> Result<()> {
++        self.verify_slot(checkout, lease, delta)?;
++        let stamp =
++            CaptureStamp::begin(checkout, &self.base).map_err(|_| refuse("Slot HEAD moved"))?;
++        let git_dir =
++            crate::slot_git_dir(&self.slot).ok_or_else(|| refuse("missing Slot Git directory"))?;
++        let staged = staged(&self.slot)?;
++        // Repeat after a crash. A new index entry or a renamed parent can
++        // introduce a filesystem alias even if every content hash matches.
++        check_names(&self.slot, self.paths(), &staged)?;
++        let stage = directory(&self.stage_path())?;
++        for path in self.paths() {
++            if overlaps_index(&staged, path) {
++                return Err(refuse(format!("staged change at {path} blocks Slot sync")));
++            }
++            self.verify_pair(&stage, path)?;
++        }
++        let verify_git = || {
++            stamp
++                .verify(checkout, &self.base)
++                .map_err(|_| refuse("Slot index or HEAD changed during sync"))
++        };
++        verify_git()?;
++        for (path, &(old, new)) in &self.changes {
++            if self.verify_pair(&stage, path)? {
++                continue;
++            }
++            let (dir, leaf) =
++                parent(&self.slot, path, true)?.ok_or_else(|| refuse("missing Slot parent"))?;
++            let key = name(blake3::hash(path.as_bytes()).to_hex().as_str())?;
++            if observe(&dir, &leaf)? != old {
++                return Err(refuse(format!("Slot entry changed: {path}")));
++            }
++            if git_dir.join("index.lock").try_exists()? || git_dir.join("HEAD.lock").try_exists()? {
++                return Err(refuse("Git update in progress during Slot transition"));
++            }
++            if new == Entry::Absent {
++                exchange(&dir, &leaf, &stage, &key, false)?;
++            } else {
++                exchange(&stage, &key, &dir, &leaf, old != Entry::Absent)?;
++            }
++            dir.sync_all()?;
++            stage.sync_all()?;
++            // Even a write racing the rename is retained in the exchange
++            // directory. Do not discard the conflict or continue the batch.
++            if !self.verify_pair(&stage, path)? {
++                return Err(refuse("unapplied Slot update"));
++            }
++            #[cfg(debug_assertions)]
++            if std::env::var("VEPO_TEST_HOOKS").as_deref() == Ok("1")
++                && std::env::var("VEPO_TEST_CRASH_SYNC_AFTER").as_deref() == Ok("1")
++            {
++                std::process::exit(86);
++            }
++        }
++        for path in self.paths() {
++            if !self.verify_pair(&stage, path)? {
++                return Err(refuse("incomplete Slot transition"));
++            }
++        }
++        verify_git()
++    }
++
++    pub fn finish(&self, journal: &Path) -> Result<()> {
++        fs::remove_file(journal)?;
++        sync_parent(journal)?;
++        // Remove only validated old entries. Never recursively delete a
++        // directory or an unexpected file left by another writer.
++        let dir = self.stage_path();
++        if let Ok(stage) = directory(&dir) {
++            for (path, &(old, _)) in &self.changes {
++                let hash = blake3::hash(path.as_bytes()).to_hex();
++                if old != Entry::Absent && observe(&stage, &name(hash.as_str())?).ok() == Some(old)
++                {
++                    let _ = fs::remove_file(dir.join(hash.as_str()));
++                }
++            }
++            let _ = fs::remove_file(dir.join(".pending"));
++            let _ = fs::remove_dir(dir);
++        }
++        Ok(())
++    }
++}
++
++/// A daemon can die after journaling and release flock. Until recovery,
++/// protect dirty Slots in that repository from cache reclamation. Missing
++/// source repositories have no replayable journal and remain collectible.
++pub(crate) fn recovery_pending(slot: &Path) -> bool {
++    if !slot.join(".vepo-slot-dirty").try_exists().unwrap_or(true) {
++        return false;
++    }
++    let Some(pool) = slot.parent() else {
++        return false;
++    };
++    let owner = match fs::read_to_string(pool.join(".vepo-repo-root")) {
++        Ok(path) if !path.trim().is_empty() => path,
++        Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
++        _ => return true,
++    };
++    match fs::read_dir(Path::new(owner.trim()).join(".vepo/leases")) {
++        Ok(mut entries) => entries.any(|e| {
++            e.map_or(true, |e| {
++                e.path().extension() == Some(OsStr::new("transition"))
++            })
++        }),
++        Err(e) => e.kind() != io::ErrorKind::NotFound,
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn dirty_slot_with_pending_journal_is_not_reclaimed_after_flock_release() {
++        let tmp = tempfile::tempdir().unwrap();
++        let pool = tmp.path().join("pool");
++        let slot = pool.join("slot-0");
++        let leases = tmp.path().join(".vepo/leases");
++        fs::create_dir_all(&slot).unwrap();
++        fs::create_dir_all(&leases).unwrap();
++        fs::write(pool.join(".vepo-repo-root"), tmp.path().to_str().unwrap()).unwrap();
++        fs::write(slot.join(".vepo-slot-dirty"), b"dirty").unwrap();
++        assert!(!crate::is_skeleton_pool_busy(&slot));
++        fs::write(leases.join("x.transition"), b"journal").unwrap();
++        assert!(crate::is_skeleton_pool_busy(&slot));
++        fs::remove_file(leases.join("x.transition")).unwrap();
++        assert!(!crate::is_skeleton_pool_busy(&slot));
++    }
++
++    #[test]
++    fn staged_paths_use_component_boundaries() {
++        let index = BTreeSet::from(["tree/child".to_owned(), "tree-other".to_owned()]);
++        for name in ["tree", "tree/child", "tree/child/leaf"] {
++            assert!(overlaps_index(&index, name));
++        }
++        for name in ["tre", "tree/ch", "tree/child2", "tree/sibling"] {
++            assert!(!overlaps_index(&index, name));
++        }
++    }
++
++    #[test]
++    fn name_collisions_follow_the_volume_instead_of_an_os_guess() {
++        let tmp = tempfile::tempdir().unwrap();
++        let root = tmp.path().join("pool/slot-0");
++        fs::create_dir_all(&root).unwrap();
++        for (a, b) in [("Case", "case"), ("é", "e\u{301}")] {
++            fs::write(root.join(a), "a").unwrap();
++            let aliased = root.join(b).exists();
++            fs::remove_file(root.join(a)).unwrap();
++            let names = [a.to_owned(), b.to_owned()];
++            assert_eq!(
++                check_names(&root, names.iter(), &BTreeSet::new()).is_err(),
++                aliased
++            );
++            let staged = BTreeSet::from([b.to_owned()]);
++            assert_eq!(
++                check_names(&root, names[..1].iter(), &staged).is_err(),
++                aliased
++            );
++            let dirs = [format!("{a}/x"), format!("{b}/y")];
++            assert_eq!(
++                check_names(&root, dirs.iter(), &BTreeSet::new()).is_err(),
++                aliased
++            );
++        }
++    }
++
++    #[test]
++    fn parents_are_never_followed_and_link_targets_are_bytes() {
++        let tmp = tempfile::tempdir().unwrap();
++        let root = tmp.path();
++        symlink(root, root.join("elsewhere")).unwrap();
++        symlink(OsStr::from_bytes(&[0xfe, 0xff]), root.join("raw")).unwrap();
++        fs::write(root.join("untouched"), b"ours").unwrap();
++        assert!(working(root, "elsewhere/untouched").is_err());
++        assert!(parent(root, "elsewhere/new/file", true).is_err());
++        assert!(!root.join("new").exists());
++        assert_eq!(
++            working(root, "raw").unwrap(),
++            Leaf::Link(vec![0xfe, 0xff]).entry()
++        );
++        assert!(working(root, ".vepo-slot-dirty").is_err());
++    }
++
++    #[test]
++    fn exchange_never_overwrites_a_racing_create() {
++        let tmp = tempfile::tempdir().unwrap();
++        let dir = directory(tmp.path()).unwrap();
++        fs::write(tmp.path().join("new"), b"incoming").unwrap();
++        fs::write(tmp.path().join("path"), b"mine").unwrap();
++        assert!(exchange(
++            &dir,
++            &name("new").unwrap(),
++            &dir,
++            &name("path").unwrap(),
++            false
++        )
++        .is_err());
++        assert_eq!(fs::read(tmp.path().join("path")).unwrap(), b"mine");
++        assert_eq!(fs::read(tmp.path().join("new")).unwrap(), b"incoming");
++    }
++
++    #[test]
++    fn recover_only_exact_pairs_and_refuse_a_damaged_journal() {
++        use crate::reconcile::Replacement;
++        let tmp = tempfile::tempdir().unwrap();
++        let root = tmp.path().join("repo/slot-0");
++        fs::create_dir_all(&root).unwrap();
++        let checkout = MountedCheckout {
++            mount_path: root.clone(),
++            canonical_path: root.clone(),
++            applied_paths: Vec::new(),
++            deleted_paths: Vec::new(),
++            pre_snapshot: BTreeMap::new(),
++            upper_dir: None,
++            work_dir: None,
++            cold_ms: 0,
++            mount_ms: 0,
++            warmth: vepo_core::events::RunWarmth::Unknown,
++            slot_index: 0,
++            readonly_slot: false,
++            slot_lock: None,
++            captured_changed_paths: Default::default(),
++            stream_output: false,
++            pty: false,
++            net_isolate: false,
++            no_sandbox: false,
++            direct_seatbelt: false,
++        };
++        let git = |args: &[&str]| {
++            let out = Command::new("git")
++                .arg("-C")
++                .arg(&root)
++                .args([
++                    "-c",
++                    "user.name=Fixture",
++                    "-c",
++                    "user.email=fixture@example.invalid",
++                    "-c",
++                    "commit.gpgSign=false",
++                ])
++                .args(args)
++                .env_remove("GIT_DIR")
++                .env_remove("GIT_WORK_TREE")
++                .env_remove("GIT_INDEX_FILE")
++                .output()
++                .unwrap();
++            assert!(
++                out.status.success(),
++                "{}",
++                String::from_utf8_lossy(&out.stderr)
++            );
++            String::from_utf8(out.stdout).unwrap().trim().to_owned()
++        };
++        git(&["init", "-q"]);
++        fs::write(root.join("a"), b"old").unwrap();
++        fs::write(root.join("remove"), b"gone").unwrap();
++        git(&["add", "a", "remove"]);
++        git(&["commit", "-q", "-m", "fixture"]);
++        fs::write(root.join(".vepo-slot-dirty"), b"dirty").unwrap();
++        let delta = vepo_core::Delta::new(
++            vec![],
++            vepo_core::BaseRef {
++                git_oid: git(&["rev-parse", "HEAD"]),
++                repo_root: root.display().to_string(),
++            },
++            vec![],
++            vec![],
++            vepo_core::Provenance::new("test", "test"),
++        );
++        let targets = BTreeMap::from([
++            ("a".to_string(), Leaf::Link(b"dir/script".to_vec())),
++            (
++                "dir/script".to_string(),
++                Leaf::File(b"script".to_vec(), true),
++            ),
++            ("remove".to_string(), Leaf::Absent),
++        ]);
++        let mut plan = Plan::default();
++        for (p, leaf) in &targets {
++            plan.updates.insert(
++                p,
++                Replacement {
++                    expected: working(&root, p).unwrap(),
++                    target: leaf.entry(),
++                },
++            );
++        }
++        let journal = tmp.path().join("test.transition");
++        let tx =
++            Intent::prepare(&journal, &checkout, "w", &delta.id, &delta, &plan, &targets).unwrap();
++        let saved = fs::read(&journal).unwrap();
++        assert_eq!(fs::read(root.join("a")).unwrap(), b"old");
++        fs::write(&journal, &saved[..saved.len() - 1]).unwrap();
++        assert!(Intent::read(&journal).is_err());
++        fs::write(&journal, &saved).unwrap();
++        // Interrupt immediately after a single exchange.
++        let stage = directory(&tx.stage_path()).unwrap();
++        let key = name(blake3::hash(b"a").to_hex().as_str()).unwrap();
++        exchange(
++            &stage,
++            &key,
++            &directory(&root).unwrap(),
++            &name("a").unwrap(),
++            true,
++        )
++        .unwrap();
++        let tx = Intent::read(&journal).unwrap().unwrap();
++        fs::write(root.join("remove"), b"mine").unwrap();
++        assert!(tx.apply(&checkout, "w", &delta).is_err());
++        assert!(!root.join("dir").exists());
++        assert_eq!(fs::read(root.join("remove")).unwrap(), b"mine");
++        fs::write(root.join("remove"), b"gone").unwrap();
++        tx.apply(&checkout, "w", &delta).unwrap();
++        tx.apply(&checkout, "w", &delta).unwrap();
++        for (p, leaf) in &targets {
++            assert_eq!(working(&root, p).unwrap(), leaf.entry());
++        }
++        fs::remove_file(root.join("a")).unwrap();
++        fs::write(root.join("a"), b"old").unwrap();
++        assert!(tx.apply(&checkout, "w", &delta).is_err());
++        fs::remove_file(root.join("a")).unwrap();
++        symlink("dir/script", root.join("a")).unwrap();
++        tx.apply(&checkout, "w", &delta).unwrap();
++        tx.finish(&journal).unwrap();
++        assert!(!journal.exists());
++        assert!(!tx.stage_path().exists());
++    }
++}
+diff --git a/crates/vepo-project/src/reconcile/tests.rs b/crates/vepo-project/src/reconcile/tests.rs
+new file mode 100644
+index 0000000..14c57cb
+--- /dev/null
++++ b/crates/vepo-project/src/reconcile/tests.rs
+@@ -0,0 +1,363 @@
++use super::*;
++
++fn file(bytes: &[u8], executable: bool) -> Entry {
++    Entry::File {
++        content: blake3::hash(bytes),
++        executable,
++    }
++}
++
++fn link(bytes: &[u8]) -> Entry {
++    Entry::Symlink {
++        target: blake3::hash(bytes),
++    }
++}
++
++fn state(previous: Entry, target: Entry, working: Entry) -> PathState {
++    PathState {
++        previous: Some(previous),
++        target: Some(target),
++        working: Some(working),
++        ownership: Ownership::Managed,
++        index: Index::Clean,
++    }
++}
++
++fn exact(name: &str) -> Option<String> {
++    Some(name.to_owned())
++}
++
++#[test]
++fn all_managed_transitions_preserve_local_edits_or_reach_target() {
++    // Same bytes, different type and mode. Also distinguish different raw
++    // symlink targets which would collapse under lossy UTF-8 conversion.
++    let entries = [
++        Entry::Absent,
++        file(b"a", false),
++        file(b"b", false),
++        file(b"a", true),
++        link(b"a"),
++        link(&[0xff]),
++        link(&[0xfe]),
++    ];
++    for previous in entries {
++        for target in entries {
++            for working in entries {
++                let paths = BTreeMap::from([("p".into(), state(previous, target, working))]);
++                let result = plan(&paths, exact);
++                if previous != target && working != target && working != previous {
++                    assert_eq!(
++                        result,
++                        Err(Refusal {
++                            path: "p",
++                            reason: Reason::Diverged
++                        })
++                    );
++                    continue;
++                }
++                let result = result.unwrap();
++                assert_eq!(
++                    result.preserved.contains("p"),
++                    previous == target && working != target
++                );
++                if working == target || previous == target {
++                    assert!(result.updates.is_empty());
++                } else {
++                    assert_eq!(
++                        result.updates["p"],
++                        Replacement {
++                            expected: working,
++                            target
++                        }
++                    );
++                }
++            }
++        }
++    }
++}
++
++#[test]
++fn one_unsafe_path_blocks_the_entire_plan() {
++    let old = file(b"old", false);
++    let new = file(b"new", false);
++    let clean = state(old, new, old);
++    for (unsafe_state, reason) in [
++        (
++            PathState {
++                previous: None,
++                ..clean
++            },
++            Reason::Unknown,
++        ),
++        (
++            PathState {
++                target: None,
++                ..clean
++            },
++            Reason::Unknown,
++        ),
++        (
++            PathState {
++                working: None,
++                ..clean
++            },
++            Reason::Unknown,
++        ),
++        (
++            PathState {
++                ownership: Ownership::Unknown,
++                ..clean
++            },
++            Reason::Unknown,
++        ),
++        (
++            PathState {
++                index: Index::Unknown,
++                ..clean
++            },
++            Reason::Unknown,
++        ),
++        (
++            PathState {
++                index: Index::Staged,
++                ..clean
++            },
++            Reason::Staged,
++        ),
++        (
++            PathState {
++                index: Index::Staged,
++                working: Some(new),
++                ..clean
++            },
++            Reason::Staged,
++        ),
++        (
++            PathState {
++                ownership: Ownership::Protected,
++                ..clean
++            },
++            Reason::Protected,
++        ),
++        (state(Entry::Absent, new, old), Reason::Diverged),
++        (state(old, new, Entry::Absent), Reason::Diverged),
++    ] {
++        let paths = BTreeMap::from([("a".into(), clean), ("z".into(), unsafe_state)]);
++        assert_eq!(plan(&paths, exact), Err(Refusal { path: "z", reason }));
++    }
++    let paths = BTreeMap::from([
++        (
++            "artifact".into(),
++            PathState {
++                ownership: Ownership::Protected,
++                ..state(Entry::Absent, Entry::Absent, new)
++            },
++        ),
++        (
++            "staged".into(),
++            PathState {
++                index: Index::Staged,
++                ..state(old, old, old)
++            },
++        ),
++        ("source".into(), clean),
++    ]);
++    let result = plan(&paths, exact).unwrap();
++    assert_eq!(result.updates.len(), 1);
++    assert_eq!(result.preserved, BTreeSet::from(["artifact", "staged"]));
++}
++
++#[test]
++fn reject_reserved_or_overlapping_paths_under_backend_name_rules() {
++    let add = state(Entry::Absent, file(b"x", false), Entry::Absent);
++    // Simulate two known aliases without assuming the host's volume settings.
++    let fold = |name: &str| Some(name.to_lowercase().replace("e\u{301}", "é"));
++    for path in [
++        "../p",
++        "d//p",
++        "d/./p",
++        ".GIT/HEAD",
++        ".Git/config",
++        "dir/.VePo/state",
++        ".VePo-SlOt-intent-added",
++        ".VEPO-SKELETON-READY",
++        ".vepo/cache",
++        ".vepo-slot-intent-added",
++        ".vepo-skeleton-ready/p",
++    ] {
++        let paths = BTreeMap::from([(path.into(), add)]);
++        assert_eq!(plan(&paths, fold).unwrap_err().reason, Reason::InvalidPath);
++        assert_eq!(
++            plan(&paths, |name| Some(name.to_ascii_uppercase()))
++                .unwrap_err()
++                .reason,
++            Reason::InvalidPath
++        );
++    }
++    let invalid = BTreeMap::from([("../p".into(), add)]);
++    assert_eq!(
++        plan(&invalid, |_| panic!("invalid path sent to backend"))
++            .unwrap_err()
++            .reason,
++        Reason::InvalidPath
++    );
++    let siblings = BTreeMap::from([("Src/a".into(), add), ("Src/b".into(), add)]);
++    assert_eq!(plan(&siblings, fold).unwrap().updates.len(), 2);
++    assert_eq!(
++        plan(&siblings, |_| Some("flat".into())).unwrap_err().reason,
++        Reason::InvalidPath
++    );
++    for (first, second) in [
++        ("p", "P"),
++        ("é", "e\u{301}"),
++        ("p/a", "P"),
++        ("p", "p/a"),
++        ("Src/a", "src/b"),
++        ("abc/é/a", "abc/e\u{301}/b"),
++    ] {
++        let paths = BTreeMap::from([(first.into(), add), (second.into(), add)]);
++        assert!(matches!(
++            plan(&paths, fold).unwrap_err().reason,
++            Reason::Overlap(_)
++        ));
++        assert_eq!(plan(&paths, |_| None).unwrap_err().reason, Reason::Unknown);
++    }
++}
++
++type Tree = BTreeMap<String, Entry>;
++
++fn transition(from: &Tree, to: &Tree, disk: &mut Tree, paths: &[String], limit: usize) -> usize {
++    let inputs = paths
++        .iter()
++        .map(|p| (p.clone(), state(from[p], to[p], disk[p])))
++        .collect();
++    let result = plan(&inputs, exact).unwrap();
++    assert!(result.preserved.is_empty());
++    for (path, update) in result.updates.iter().take(limit) {
++        assert_eq!(disk[*path], update.expected);
++        disk.insert(path.to_string(), update.target);
++    }
++    result.updates.len()
++}
++
++#[test]
++fn generated_clean_trees_converge_even_after_an_interrupted_transition() {
++    let paths: Vec<_> = (0..12).map(|n| format!("src/file{n}")).collect();
++    let mut seed = 0x58a43ac5_u32;
++    let mut tree = || -> Tree {
++        let options = [
++            Entry::Absent,
++            file(b"x", false),
++            file(b"x", true),
++            file(b"y", true),
++            link(b"x"),
++        ];
++        paths
++            .iter()
++            .map(|p| {
++                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
++                (p.clone(), options[(seed as usize >> 12) % options.len()])
++            })
++            .collect()
++    };
++    for i in 0..256 {
++        let (a, b, c) = (tree(), tree(), tree());
++        let mut disk = a.clone();
++        let limit = i % (paths.len() + 1);
++        let writes = transition(&a, &b, &mut disk, &paths, limit);
++        let retry = transition(&a, &b, &mut disk, &paths, usize::MAX);
++        assert_eq!(retry, writes.saturating_sub(limit));
++        assert_eq!(disk, b);
++        assert_eq!(transition(&b, &b, &mut disk, &paths, usize::MAX), 0);
++        transition(&b, &c, &mut disk, &paths, usize::MAX);
++        assert_eq!(disk, c);
++        let mut direct = a.clone();
++        transition(&a, &c, &mut direct, &paths, usize::MAX);
++        assert_eq!(direct, disk);
++        transition(&c, &a, &mut disk, &paths, usize::MAX);
++        assert_eq!(disk, a);
++    }
++}
++
++#[cfg(unix)]
++#[test]
++fn planned_edits_match_a_fresh_materialization_with_local_exceptions() {
++    use std::fs;
++    use std::os::unix::{
++        ffi::OsStrExt,
++        fs::{symlink, PermissionsExt},
++    };
++    use std::path::Path;
++
++    fn snapshot(root: &Path) -> Tree {
++        fs::read_dir(root)
++            .unwrap()
++            .map(|item| {
++                let item = item.unwrap();
++                let p = item.path();
++                let metadata = p.symlink_metadata().unwrap();
++                let entry = if metadata.is_symlink() {
++                    link(fs::read_link(&p).unwrap().as_os_str().as_bytes())
++                } else {
++                    file(
++                        &fs::read(&p).unwrap(),
++                        metadata.permissions().mode() & 0o111 != 0,
++                    )
++                };
++                (item.file_name().into_string().unwrap(), entry)
++            })
++            .collect()
++    }
++
++    let previous = tempfile::tempdir().unwrap();
++    let fresh = tempfile::tempdir().unwrap();
++    let slot = tempfile::tempdir().unwrap();
++    for root in [previous.path(), slot.path()] {
++        fs::write(root.join("remove"), b"x").unwrap();
++        fs::write(root.join("script"), b"run").unwrap();
++        fs::write(root.join("convert"), b"script").unwrap();
++        symlink("remove", root.join("replace")).unwrap();
++        fs::write(root.join("local"), b"original").unwrap();
++    }
++    fs::write(slot.path().join("local"), b"unsaved").unwrap();
++    fs::write(fresh.path().join("script"), b"run").unwrap();
++    fs::set_permissions(
++        fresh.path().join("script"),
++        fs::Permissions::from_mode(0o755),
++    )
++    .unwrap();
++    symlink("script", fresh.path().join("convert")).unwrap();
++    fs::write(fresh.path().join("replace"), b"ordinary").unwrap();
++    fs::write(fresh.path().join("new"), b"added").unwrap();
++    fs::write(fresh.path().join("local"), b"original").unwrap();
++
++    let a = snapshot(previous.path());
++    let b = snapshot(fresh.path());
++    let w = snapshot(slot.path());
++    let at = |tree: &Tree, p: &String| tree.get(p).copied().unwrap_or(Entry::Absent);
++    let inputs = a
++        .keys()
++        .chain(b.keys())
++        .chain(w.keys())
++        .map(|p| (p.clone(), state(at(&a, p), at(&b, p), at(&w, p))))
++        .collect();
++    let result = plan(&inputs, exact).unwrap();
++    assert_eq!(result.preserved, BTreeSet::from(["local"]));
++    for (p, update) in result.updates {
++        let dst = slot.path().join(p);
++        let src = fresh.path().join(p);
++        if update.expected != Entry::Absent {
++            fs::remove_file(&dst).unwrap();
++        }
++        match update.target {
++            Entry::Absent => (),
++            Entry::File { .. } => {
++                fs::copy(src, dst).unwrap();
++            }
++            Entry::Symlink { .. } => symlink(fs::read_link(src).unwrap(), dst).unwrap(),
++        }
++    }
++    let mut expected = b;
++    expected.insert("local".into(), file(b"unsaved", false));
++    assert_eq!(snapshot(slot.path()), expected);
++}

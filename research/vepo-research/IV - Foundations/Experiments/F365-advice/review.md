@@ -1,0 +1,1 @@
+Sol advice365 independently constructed the single changed pointer into the next arm. Add the a pointer itself as position zero for m possible positions. The two-cycles force q before p final entry, so all q by round two. Round two can include every desired prefix change while omitting unprepared p. Cost unknown.

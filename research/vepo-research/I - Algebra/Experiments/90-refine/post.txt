@@ -1,0 +1,12 @@
+test_bad (test_refine.RefineTests.test_bad) ... ok
+test_binary (test_refine.RefineTests.test_binary) ... ok
+test_guards (test_refine.RefineTests.test_guards) ... ok
+test_mutual (test_refine.RefineTests.test_mutual) ... ok
+test_no_lower (test_refine.RefineTests.test_no_lower) ... ok
+test_no_upper (test_refine.RefineTests.test_no_upper) ... ok
+test_order (test_refine.RefineTests.test_order) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.001s
+
+OK

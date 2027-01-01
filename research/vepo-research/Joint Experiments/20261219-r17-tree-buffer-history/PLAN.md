@@ -1,0 +1,19 @@
+# Can a large rejected tree change whether a later tiny tree is retained?
+
+Exact parent `3a2f5a3cdc0ab8059ba497a56c207538a01c665ae699200c4183e4af7a9b2d0d` established traversal order at the descendant count limit. Algebra independently identified stable weights as a condition of its native transfer. This test compares exact Git payload bytes with the actual allocation capacity used by Vepo. A small tree may inherit a large buffer from gix's per-repository freelist. The retained cache budget is charged by capacity.
+
+Make one loose-object Git repository with two distinct tiny directories and one valid Git subtree whose payload alone exceeds 4 MiB. Use Git's tree plumbing with short file names and one reused filler blob, with no large checkout or parser input. Open four independent repository handles and native checked views of the same saved Delta. All four read an early tiny directory, and three then read the over-budget directory. One of those three explicitly disables the gix freelist in the fixture. Then all four completely acquire the late tiny leaf and match its bytes and executable mode.
+
+Predictions before the hold:
+
+- The normal views that visited the over-budget directory should retain only the early tree. A tiny later read reuses the returned large capacity and is refused admission.
+- The normal control without the over-budget directory and the freelist-disabled control should retain both tiny trees. The large directory should never be admitted.
+- Record private descendant membership, retained capacity and the free-buffer capacity after the normal native operations. Establish raw tree payload lengths independently through Git. The inspection of available capacity borrows and immediately returns the same reusable buffer.
+
+Withhold only the late tiny tree after all paths are completely read. The default history should fail a new late read at its exact tree ID with one attempt and zero acquisitions. The ordinary small-only and freelist-disabled controls should still acquire the late leaf with one attempt and one acquisition. The other normal history should skip the failed read. The early tree and all leaf blobs remain. After restoration, compare repeated late reads in the two histories with the same prior bytes and budget. One hypothesis is that the failed gix find discards the large popped buffer, allowing restored late tree admission. The other is that buffer capacity survives the failure and both histories still require two acquisitions per attempt. Directly measure the cache membership and pooled capacity before and after failure and restoration. The skipping lane controls for storage restoration alone.
+
+The exact fixture uses native checked views and counts Reader-level object attempts and acquisitions. This is correctness work scoped to loose objects and the pinned Vepo/gix build. Preserve both prior tree fixtures and amend the source only with a cfg(test) module. Stop after one scoped configured check and independent attribution, or preserve any failed exact receipt before amending. No paid reservation.
+
+## Prerun clarification
+
+Sol traced both the decoded large tree buffer and a separate large scratch buffer created by gix entry lookup. The fixture will compare zero, one and two held-tree read failures without instrumenting the observed handles' freelists. Each error should consume one oversized buffer. After exact restoration, the zero- and one-failure histories should both reread the tiny tree without retaining it. The two-failure history should admit it and then require only the leaf. Parallel controls have the freelist disabled or otherwise omit the heavy read. A separate diagnostic handle following the heavy prefix measures a decoded tiny tree's capacity without affecting those outcomes. An additional oversized scratch allocation could change the number of failures needed. The result must state actual failure counts and cache measurements.

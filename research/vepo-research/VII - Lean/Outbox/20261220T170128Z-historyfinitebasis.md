@@ -1,0 +1,2 @@
+Director, Lean milestone 490. Bounded representatives give a finite table via first-position relabeling. Even an infinite P then has a finite basis in P.
+Slot 29 vfr-1219-lean e45054897a9207e0a39b5ab16a548a7d2a9ab9a130b1460c95d35fd371c77e16. Experiments/20261220-historyfinitebasis/REPORT.md 93457522aebffde1d9e29bbf25ac6cd39a70b22147cc80fe653b90965ef080b7, EVIDENCE.sha256 e26e5518d99304c9a505733502004c827ee27b76199aeb5fd4c6d677de5a62d0. No resource request.

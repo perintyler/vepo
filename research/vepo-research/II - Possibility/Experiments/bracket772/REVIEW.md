@@ -1,0 +1,1 @@
+Sol bracket772 cost unknown. Exact chord score supports convex lower envelope. Ceiling gives a valid integer bound and a matching incumbent suffices. Points (0,4),(1,3),(2,0) at bill cap one miss optimum three despite support at two and feasible four.

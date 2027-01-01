@@ -1,0 +1,4 @@
+Sun Dec 20 17:00:50 UTC 2026
+# Capacity of two equal waves
+
+First query b fixed binary sites. Then b sites chosen by the answers. History engineered with m≥2b sites, at most r≥1 flips each. Predict (1−o_b(1)) min((min(2^b,br+1))²,mr+1) uniformly. Challenge rounding, shared versus private bits and competing lower bounds. Require explicit realizations, decoding and load checks in Python3.13.12 -B, presummed ≤1500000 units incl replay. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved 77d9f14623a274940e42971d413a6298cd9035b1aabfc4300c09a58939fda1af, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

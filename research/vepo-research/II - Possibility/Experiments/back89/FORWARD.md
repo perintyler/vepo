@@ -1,0 +1,2 @@
+2026-12-19T14:17:13Z
+021 still overflowed before first GC. Try forward direction by mandatory strongly connected component, within 24M edge visits, 50M total transient cache entries, same per-manager caps, ≤500k matrix entries, ≤16M copying, no new discovery. Use permanent compact table and disposable reach managers. Group identical start behavior by explicit unconditional SCCs. Cross-check both endpoint assignments and original root count. Record if moments exceed memo limit separately, no silent cap raise.

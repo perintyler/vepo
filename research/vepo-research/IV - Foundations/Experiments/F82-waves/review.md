@@ -1,0 +1,1 @@
+Sol two_entropy independently found the constant log₂(e ln 2) via entropy of the normalized mixture p_i h_i/Σ p_i h_i within the first outcome distribution, with the same gated construction up to an o(1) term in the denominator. No exact finite result from that argument. No tools or edits. Cost unknown.

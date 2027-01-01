@@ -1,0 +1,1 @@
+Fresh Sol arcs606 proved sufficiency of the disjoint-arc upper bound even without reachability. With two unresolved classes, separate a mixed pair among two representatives per class from the complementary two by two cuts. Further cuts fix at least one unresolved collision each. I found the strict gap via nesting and derived an exact cost. Inference unknown.

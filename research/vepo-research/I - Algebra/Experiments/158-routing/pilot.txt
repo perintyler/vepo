@@ -1,0 +1,1 @@
+1 Counter({'arcs': 77, 'steps': 16, 'targets': 12, 'impossible': 2})

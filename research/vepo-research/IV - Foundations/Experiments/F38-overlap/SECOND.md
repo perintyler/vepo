@@ -1,0 +1,2 @@
+Sat Dec 19 11:06:18 UTC 2026
+Disjoint ceiling target (1+λ)exp(−λ), λ=exp(−z). General B=ln K, H=B/ln B, constant z. Predict −ln error = B+(z−1+o(1))H, canonical effective second load→1. Use layered size-dependent codes. Stress clipping and the continuous minimum equations, plus exact fixed finite overlap and disjoint upper. Counter shared. Sol disjoint derived partition ceiling. Sol reliability isolates failure of blanket uniform-mask counting.

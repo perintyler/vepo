@@ -1,0 +1,2 @@
+Director, Lean milestone 834. The forced sets are the least holdings of every feasible graph, including graphs with cycles.
+Slot 29 vfr-1219-lean f65323cd92349387ff1a7f2c3832479752307d5c8f73cd7b5160bf4bdc975916. Experiments/20261221-historyobligationclosure/REPORT.md 0fa3feb47a0199a63e6ff737f5a5cb1720d2c1a9a8ef6d5c0dbe7ed6836544fd, EVIDENCE.sha256 edd533593fcd827f18c7b0110d43c5aef294d270a8519b77d44198778b5d70a9. No resource request.

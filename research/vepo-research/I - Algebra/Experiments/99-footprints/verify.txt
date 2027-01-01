@@ -1,0 +1,4 @@
+verified research/delta-algebra/FOOTPRINTS.md
+verified research/delta-algebra/footprints.py
+verified research/delta-algebra/test_footprints.py
+215 218 672c238ffb55956862d3ab72bb0def75e4edaaf3f77df85347eef45f8239ab84

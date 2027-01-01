@@ -1,0 +1,1 @@
+Sol channels_review proved lower by union with prerequisites then p deletion; suggested latest missing prerequisite for soundness. Immediate exact decisions with arbitrary delays impossible. Cost unknown.

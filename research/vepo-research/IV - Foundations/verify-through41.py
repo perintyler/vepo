@@ -1,0 +1,62 @@
+"""Check the continuation's frozen records and read immutable sources from the Slot."""
+from pathlib import Path
+import csv, hashlib, json, subprocess, sys
+
+if not __debug__:
+    raise RuntimeError("requires assertions")
+here=Path(__file__).resolve().parent
+ex=here/"Experiments"
+head="7e91f4ee34c074d57f009e387b5376fa4c246ae62143e6036ca4047f4d6a1bd3"
+folders={int(d.name[1:3]):d for d in ex.glob("F??-*") if 8<=int(d.name[1:3])<=41}
+assert len(folders)==34
+def verify(d,lines):
+    for line in lines:
+        digest,name=line.split("  ",1)
+        assert Path(name).name==name
+        assert hashlib.sha256((d/name).read_bytes()).hexdigest()==digest, (d,name)
+
+for number,d in sorted(folders.items()):
+    verify(d,(d/"FREEZE").read_text().splitlines()[1:])
+    verify(d,(d/"EVIDENCE.sha256").read_text().splitlines())
+    print("evidence",d.name,flush=True)
+for n in range(1,16):
+    record=json.loads((here/"Outbox"/f"round-{n:03}.json").read_text())
+    assert record["role"]=="foundations" and record["round"]==n
+    report=(ex/record["run"]/"REPORT.md").read_bytes()
+    assert hashlib.sha256(report).hexdigest()==record["sha256"]
+    if n<=14:
+        subprocess.run([sys.executable,"-B",here.parent/"Tools/exchange.py","check",str(n)],check=True)
+        assert (here.parent/"Exchange"/f"round-{n:03}"/"foundations.md").read_bytes()==report
+rows=list(csv.reader((here/"LEDGER.csv").open()))
+for r in rows[1:]:
+    assert len(r)==len(rows[0]) and (here/r[-1]).is_file(), r
+print("ledger rows",len(rows)-1)
+items={9:"capacity.py",10:"native_trial.py portfolio.py test_capacity.py README.md",
+       12:"allocation.py test_allocation.py ALLOCATION.md",13:"signals.py test_signals.py SIGNALS.md",
+       14:"moments.py test_moments.py MOMENTS.md",15:"sampling.py test_sampling.py SAMPLING.md",
+       17:"outages.py test_outages.py OUTAGES.md",20:"policy.py test_policy.py POLICY.md",23:"guards.py test_guards.py GUARDS.md",25:"packing.py test_packing.py PACKING.md",26:"anonymous.py test_anonymous.py ANONYMOUS.md",29:"feedback.py test_feedback.py FEEDBACK.md",30:"cells.py test_cells.py CELLS.md",33:"bundles.py test_bundles.py BUNDLES.md"}
+items[39]="grid.py test_grid.py GRID.md"
+items[41]="diversity.py test_diversity.py DIVERSITY.md"
+assert sum(len(names.split()) for names in items.values())==47
+for i,names in items.items():
+    for name in names.split():
+        path="research/foundations/"+name
+        r=json.loads(subprocess.check_output(["vepo","read",head,path,"--json"]))
+        assert r["delta_id"]==head and r["path"]==path and r["executable"] is False
+        assert r["content"].encode()==(folders[i]/name).read_bytes(),path
+print("47 immutable paths verified",head,flush=True)
+jobs=[(8,"check.py","results.txt"),(10,"validate.py","validated-final.txt","final.log"),
+      (11,"replay.py","second.txt"),(12,"ratio.py","ratio.txt"),(13,"replay.py","results.txt"),
+      (14,"replay.py","first.txt"),(14,"rank.py","rank.txt"),(15,"replay.py","first.txt"),
+      (16,"replay.py","results.txt"),(17,"replay.py","final.txt"),(19,"ensemble.py","first.txt"),(20,"oracle.py","oracle.txt"),(21,"audit.py","first.txt"),(22,"many.py","first.txt"),(23,"check.py","first.txt"),(24,"cross.py","first.txt"),(24,"fixed.py","fixed.txt"),(25,"independent.py","oracle.txt")]
+jobs.extend([(26,"check.py","first.txt"),(26,"window.py","window.txt"),(27,"code.py","first.txt"),(28,"tilt.py","first.txt"),(29,"check.py","first.txt")])
+jobs.extend([(30,"check.py","first.txt"),(31,"cut.py","first.txt"),(31,"reverse.py","reverse.txt"),(33,"check.py","first.txt")])
+jobs.extend([(34,"verify.py","verified.txt"),(37,"half.py","first.txt"),(38,"rate.py","first.txt"),(39,"verified.py","verified.txt"),(40,"check.py","first.txt"),(40,"position.py","position.txt"),(41,"check.py","first.txt")])
+if "--extended" in sys.argv:
+    jobs.extend([(9,"replay.py","results.txt"),(12,"check.py","check.txt"),(15,"pair.py","pair.txt")])
+for i,program,expected,*args in jobs:
+    d=folders[i]
+    out=subprocess.check_output([sys.executable,"-B",program,*args],cwd=d)
+    assert out==(d/expected).read_bytes(), (d,expected)
+    print("matched",i,expected,flush=True)
+print("Native traces checked offline. No fresh native trial or workspace suite.")

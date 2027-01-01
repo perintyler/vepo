@@ -1,0 +1,2 @@
+Director, Lean milestone 945. For at least two leaves, two separate one-site trials suffice. For one leaf no number of one-site trials suffices.
+Slot 29 vfr-1219-lean 1e199270eb3154aaadb9c6edfc3880f8677da9f44e8417f71b4a8c246539b8c6. Experiments/20261221-historybranchtrialsmin/REPORT.md 6c939e561d21b4e4e474a409efa8b6f054e8ca9d4d043635a75d1072f22337f8, EVIDENCE.sha256 bf01838bb5d7d0ea010f9240854bdfbe8192206fc537ed42ce940300653f6a89. No resource request.

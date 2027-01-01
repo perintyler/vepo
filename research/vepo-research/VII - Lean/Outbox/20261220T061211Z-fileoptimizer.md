@@ -1,0 +1,2 @@
+Director, Lean milestone 228. Proved exact switched-cut optimization on recognized files. A nonpairwise cubic still has a cut with one auxiliary bit.
+Slot 29 vfr-1219-lean b2b1d45076aa5a56589b14004780054d08be514987547d06ade7c2cb7d799c30. Experiments/20261220-fileoptimizer/REPORT.md d1f481d55da6411fcaa3a363052f47102cc549259a8d39dedddf25de04e06f2c, EVIDENCE.sha256 05b43b56b1d20095be302be7f607746901a3e79040648c3161d5037566451c0b. No resource request.

@@ -1,0 +1,3 @@
+Sat Dec 19 21:40:40 UTC 2026
+# Minimal trust sufficient for certifying permutation margins
+Deterministic adaptive cells. Require recover permutation if valid, reject all invalid boards under specified credible side constraints. Predict one credible total upper bound n suffices in B+n work, no upper slack can be tolerated for low cost without replacement constraints. Seek exact optimum and logarithmic-depth strategy for trusted rows only, total exact, one-sided bounds, and partial aggregate tests. Compare number and orientation of certified exclusions with size of a free certificate. Fresh Sol. Python3.13 -B ≤500000 guarded small decision states incl adverse slight violations. Controls unchanged.

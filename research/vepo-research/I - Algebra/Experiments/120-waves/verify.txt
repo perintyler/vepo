@@ -1,0 +1,4 @@
+verified research/delta-algebra/WAVES.md
+verified research/delta-algebra/test_waves.py
+verified research/delta-algebra/waves.py
+278 281 0b67af022fd31f19e2460083f5fdccfa62e763bd0baa9b7616fb2281e6ceb25e

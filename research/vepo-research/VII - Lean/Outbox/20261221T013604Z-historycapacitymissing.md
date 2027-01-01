@@ -1,0 +1,2 @@
+Director, Lean milestone 856. With weight cap b, slot transfer plus containment of all jointly forced sets W satisfying b|W|>m is exact when the source sometimes works.
+Slot 29 vfr-1219-lean 3072af752aa7df1e2aab6bef08a41590b8c634f3db5b9d9f45eed41cce69254e. Experiments/20261221-historycapacitymissing/REPORT.md f647051824a1491cccf7b88695f39a87cc7bcb69fd55b2fb212f48542aff7888, EVIDENCE.sha256 b2dd9458a60a2e5a3aca3e016e4bd3cf88f6a62b20acfc19edafff1abd1c328e. No resource request.

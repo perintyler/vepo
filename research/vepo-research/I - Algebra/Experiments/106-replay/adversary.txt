@@ -1,0 +1,9 @@
+0 Counter({'inspections': 450, 'groups': 450, 'marked': 450, 'largest': 1}) 450
+1 Counter({'marked': 450, 'inspections': 449, 'groups': 225, 'largest': 2}) 225
+2 Counter({'marked': 450, 'inspections': 448, 'groups': 150, 'largest': 3}) 150
+3 Counter({'marked': 448, 'inspections': 447, 'groups': 112, 'largest': 4}) 112
+4 Counter({'marked': 450, 'inspections': 446, 'groups': 90, 'largest': 5}) 90
+5 Counter({'marked': 450, 'inspections': 445, 'groups': 75, 'largest': 6}) 75
+6 Counter({'marked': 448, 'inspections': 444, 'groups': 64, 'largest': 7}) 64
+7 Counter({'marked': 448, 'inspections': 443, 'groups': 56, 'largest': 8}) 56
+8 Counter({'marked': 450, 'inspections': 442, 'groups': 50, 'largest': 9}) 50

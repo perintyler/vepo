@@ -1,0 +1,1 @@
+Sol implicit488, unknown cost. Validate every entering context. Word abc with entry after probe zero needs [1,2], rejecting axc at the next step, while entry after probe one needs [0,2]. Both encode empty prefix. Rechecking position zero or skipping the remaining positions changes the trace or answer.

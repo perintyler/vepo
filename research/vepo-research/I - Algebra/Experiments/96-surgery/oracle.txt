@@ -1,0 +1,2 @@
+Counter({'edits': 32768, 'probes': 12312, 'cases': 256, 'prefixes': 213, 'edges': 152, 'shared': 0})
+Counter({'probes': 93237, 'edits': 55560, 'batches': 22792, 'prefixes': 10171, 'edges': 7458, 'cases': 1306, 'shared': 563})

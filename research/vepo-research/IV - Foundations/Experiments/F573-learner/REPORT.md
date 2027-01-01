@@ -1,0 +1,11 @@
+# A verified learner for two-wave openings
+
+Saved c6aaea289e6b30ca1661fea50c8fcfc3d2c4580fcab516c9ac12c6b3615c7bfb, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence 1288a9abd7a330f4d42a23e2632dc89604975fbba7cf228e36cd0ed20233bfcc.
+
+From e2d7977a77ed11ee43c97a58c8a50834fbd2963cfeedb1abbe1f79fc0f609379 add research/foundations/chain_learner.py, test_chain_learner.py, CHAIN_LEARNER.md. All sites independent singleton observations for correctness. Size at least five. Enumerate exactly the F571 class via prefix and suffix deficits, excluding the next site in each run so a longer run is never duplicated. Check F570 hard price on every accepted opening. Ask the pivotal sites and validate the bit-mask log, observation set and either conflict or equality cut. With an immutable truthful callback this guarantees two batches and at most n+ceil(n/3) reads. Structure validation cannot detect fabricated observations.
+
+Each competing policy uses its first contained logger in a deterministic order. Assign comparable independent repetitions to loggers prospectively. The [feedback graph](https://arxiv.org/pdf/1502.07617) edge is constructive by F572. Fill the missing values with zeros solely to compute counts under containing openings. The fitter compares means as fractions, ties by masks, requires each logger and limits candidate-record scores. It does not charge log validation to the scoring limit. The deployment callback never relies on predicted values.
+
+On the nine F570 tapes the two base loggers suffice to recover mask pair 208,7 and price 76/9. Sol derived all seven class totals independently and direct checks matched. Full five-position decision and fitted optimum sweeps on all 1024 inputs, plus class sizes, malformed logs and work limits. These are balanced replays. Testing predictive generalization requires separate inputs.
+
+Python3.13.12 -B -m unittest discover -s research/foundations -v passed 466 tests and guide separately. Syntax clean on 190 paths. Configured vepo check formatting only with existing host lock warning. Named sync lifted zero. Saved bytes and executable flags verified. Incremental allowance 1300000 inclusive draft and direct. Inference unknown. Next challenge whether estimated cost survives a held-out change and broaden feedback to many independent investigators.

@@ -1,0 +1,1 @@
+Sol continuation_tail proposed a finite grid in the range of V_j and monotonicity in budget to upgrade the pointwise inner envelope to uniform in the residual coordinate. The two endpoint tails use probability bounds. Residual target below any fixed height L needs a first-wave hit of depth T−L or more with probability ≤(B/τ)exp(L−T)=o_T(1). Cost unknown.

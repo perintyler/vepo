@@ -1,0 +1,3 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 8 Counter({'whole': 7721, 'raw': 5818, 'known': 4613, 'suffix': 4338, 'least': 4338, 'net': 4338, 'boundaries': 217, 'better': 0})
+d6036f206787580a4b0f6d8548b43e1579589ecf 32 Counter({'raw': 24890, 'whole': 21702, 'known': 13086, 'suffix': 12626, 'least': 12626, 'net': 12626, 'boundaries': 241, 'better': 0})
+d6036f206787580a4b0f6d8548b43e1579589ecf 249 Counter({'raw': 252890, 'whole': 107136, 'suffix': 90008, 'least': 90008, 'net': 89628, 'known': 32876, 'boundaries': 248, 'better': 0})

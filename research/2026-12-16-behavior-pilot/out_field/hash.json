@@ -1,0 +1,99 @@
+{
+  "base": "d5fedc90bba333ed0962ba5dfb7072d38f2c1d84",
+  "base_digest": "daa0500c6091839c2b386edde65293a21096fecdca3823427a70baf403102852",
+  "changes": {
+    "A": {
+      "src/packaging/version.py": [
+        [
+          "100644",
+          "ebd37dc4f4b12cfb38debe61b0855c2a77ad5e3e24d5ab8ac4f5b8290a86af29"
+        ],
+        [
+          "100644",
+          "28960c07fe5d4a06bf93a3c387efbba1f87bbefcf272a6255ec21d875c568953"
+        ]
+      ]
+    },
+    "B": {
+      "src/packaging/version.py": [
+        [
+          "100644",
+          "ebd37dc4f4b12cfb38debe61b0855c2a77ad5e3e24d5ab8ac4f5b8290a86af29"
+        ],
+        [
+          "100644",
+          "fa97c94063c03eacd4afb64b565fd270dab57127968e632266b5b65f53868e40"
+        ]
+      ]
+    }
+  },
+  "check": "0820c87fdc383fe36527e2dcb428604172459b5a32382ec394af5a0060f2eed6",
+  "groups": [
+    "",
+    "A",
+    "B",
+    "AB"
+  ],
+  "held": [],
+  "history": {
+    "A": "9d4927b661d44a5a74d31890c9a777838fe31760",
+    "B": "a33b2941bf334823ab48b059611158d37da5846e"
+  },
+  "inputs": [],
+  "pins": {
+    "git": {
+      "": "d5fedc90bba333ed0962ba5dfb7072d38f2c1d84",
+      "A": "275885495c068c11e6251cf102c98df6121c1f93",
+      "B": "eb21e2b51c209af329458c3143f5b2aabb7904f6"
+    },
+    "vepo": {
+      "": "7e1d464731f0bf007802ff09fe218d93ae99daa45507e0447044b7e561cc561a",
+      "A": "74caf24868996614d69fc135c9c074cd31400753e696de12d725aa8a041e69cc",
+      "B": "8906a379106a6e79e4612e5875736b4fee1484bbba9aac8e6edebee9eb949fce"
+    }
+  },
+  "questions": {
+    "git": {
+      "input": "dictionary and set lookups before and after hash caching"
+    },
+    "vepo": {
+      "input": "dictionary and set lookups before and after hash caching"
+    }
+  },
+  "setup": {
+    "git": {
+      "load": [
+        1.70751953125,
+        1.93505859375,
+        2.05078125
+      ],
+      "ms": 61.06
+    },
+    "vepo": {
+      "load": [
+        1.70751953125,
+        1.93505859375,
+        2.05078125
+      ],
+      "ms": 38.48
+    }
+  },
+  "skipped": [],
+  "stable_refs": true,
+  "task": "hash",
+  "tests": "def test_trimmed_release_hash_from_unhashed_version() -> None:\n    # Regression test for GH-1239: hashing a _TrimmedRelease built from a fresh\n    # Version must not raise AttributeError from the uncopied _hash_cache slot.\n    v = Version(\"1.0\")\n    tr = _TrimmedRelease(v)\n    assert hash(tr) == hash(v)\n\ndef test_trimmed_release_hash_from_prehashed_version() -> None:\n    # Hashing a _TrimmedRelease built from a Version whose hash has already\n    # been computed and cached must also work correctly.\n    v = Version(\"1.0\")\n    _ = hash(v)  # Populate the hash cache on the source Version.\n    tr = _TrimmedRelease(v)\n    assert hash(tr) == hash(v)",
+  "views": {
+    "git": {
+      "": "d5fedc90bba333ed0962ba5dfb7072d38f2c1d84",
+      "A": "275885495c068c11e6251cf102c98df6121c1f93",
+      "AB": "db908ce14883896f4cec847c32db07fb9b63db68",
+      "B": "eb21e2b51c209af329458c3143f5b2aabb7904f6"
+    },
+    "vepo": {
+      "": "7e1d464731f0bf007802ff09fe218d93ae99daa45507e0447044b7e561cc561a",
+      "A": "74caf24868996614d69fc135c9c074cd31400753e696de12d725aa8a041e69cc",
+      "AB": "f544c8a82cd0eeb15b13600dc3a8b383d0416df99f4fe45a3a9dc5296a407c63",
+      "B": "8906a379106a6e79e4612e5875736b4fee1484bbba9aac8e6edebee9eb949fce"
+    }
+  }
+}

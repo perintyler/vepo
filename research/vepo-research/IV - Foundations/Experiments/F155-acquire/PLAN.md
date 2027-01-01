@@ -1,0 +1,3 @@
+Sat Dec 19 18:37:32 UTC 2026
+# Joint price of advice and discovery
+F154 line n,t near-critical t=ceil(log₂ n+log₂ log₂ n), k=n/t. Encoder sees input only by individual bit queries, positions adaptively chosen. Scheduler gets ≤b bits and may adapt to its own free job answers. Require sound ≤t-round success w.h.p. and serial fallback. Predict q≥(2−o(1))k probes, b≥(1−o(1))k, and nontrivial tradeoff b/k≥α−(α−1)h₂((α/2−1)/(α−1)) for q≤αk via decoding cuts. Expect b≈2k at probe minimum for static schedules. Does adaptive execution permit smaller messages? Seek achievable joint bounds, terminal equality or obstructions. Deterministic local Python3.13 -B ≤500000 structural units including retries. Same controls. Fresh Sol on acquisition/adaptation.

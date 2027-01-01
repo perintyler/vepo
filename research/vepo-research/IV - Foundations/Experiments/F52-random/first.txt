@@ -1,0 +1,14 @@
+shape 1 1 1
+shape 2 1 2
+shape 3 1 7/3
+shape 4 2 3
+shape 5 3 16/5
+shape 6 6 101/30
+shape 7 11 76/21
+shape 8 23 4
+shape 9 46 37/9
+pair waves 5 8 256 7.873287 9.315289
+pair waves 8 32 8192 13.703863 15.403622
+pair waves 11 128 262144 19.800884 21.564813
+pair waves 14 384 6291456 25.450192 27.24712
+Counter({'convolution': 81640, 'marks': 15720, 'rank': 9880, 'reserve': 7000, 'tilt': 169}) 114409

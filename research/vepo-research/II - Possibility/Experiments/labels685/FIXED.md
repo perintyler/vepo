@@ -1,0 +1,2 @@
+2026-12-20T21:01:42Z
+The lazy paired oracle hits cumulative 2M cells after two priced probes. Use two exact restricted negative oracles as a prescreen. For fixed qualifying input optimize output with only selected costs and callers. For each fixed ideal output find a closer qualifying old assignment subject only to selected equalities and B. Each learned cut is mandatory on the original problem. Then try full verification. Same phase bounds.

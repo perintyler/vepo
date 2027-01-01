@@ -1,0 +1,14 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+p s policy width Q costs labels feasible 14 4 hard 2 3 41.8543701171875 0.927490234375 0 162205 838 917 True
+p s policy width Q costs labels feasible 14 4 hard 3 3 42.2552490234375 0.76220703125 0 159610 800 943 True
+p s policy width Q costs labels feasible 14 4 hard 4 3 44.63397216796875 0.627197265625 0 157450 743 917 True
+p s policy width Q costs labels feasible 14 4 hard 5 3 47.95355224609375 0.5540771484375 0 156272 683 869 True
+p s policy width Q costs labels feasible 14 4 cover 2 3 37.25604248046875 0.927490234375 0 160394 3185 3247 False
+p s policy width Q costs labels feasible 14 4 cover 3 3 39.371826171875 0.76220703125 0 158467 2572 2687 False
+p s policy width Q costs labels feasible 14 4 cover 4 3 43.10968017578125 0.627197265625 0 156849 1512 1644 False
+p s policy width Q costs labels feasible 14 4 cover 5 3 47.23577880859375 0.5540771484375 0 155992 972 1108 False
+p s policy width Q costs labels feasible 14 4 mean 2 3 37.109375 2.203125 11712 183297 443 571 False
+p s policy width Q costs labels feasible 14 4 mean 3 3 40.109375 1.171875 5479 166401 443 571 False
+p s policy width Q costs labels feasible 14 4 mean 4 3 43.822021484375 0.7818603515625 2372 160011 443 571 True
+p s policy width Q costs labels feasible 14 4 mean 5 3 47.643798828125 0.6181640625 1032 157329 443 571 True
+Counter({'turns': 1934277})

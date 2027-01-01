@@ -1,0 +1,2 @@
+Sat Dec 19 21:00:12 UTC 2026
+Source-guided design before private execution. Vepo lift at rank47 lib.rs lines 172–223 disallows Tier 2 for newly broken syntax. Use a malformed shared original to exercise repair and still-malformed anchors. Add separate created-file control on a distinct tree. The native unedited path verifies each commit and the same shared original for ordinary rows. Conservatively query every denied or unavailable row's edited side. Guard against stale symbolic refs by registering and ordering immutable IDs only.

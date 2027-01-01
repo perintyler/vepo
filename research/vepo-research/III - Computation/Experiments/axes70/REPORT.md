@@ -1,0 +1,28 @@
+# Two counts, eight directions and a real failure of total weight
+
+Reference Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb, standalone spans63 C source with the conditional full-path reasoning of piece65. Two separately editable LF or space runs in verified block comments. Retain fixed terminating LF and all earlier lexical, point, arithmetic, stale-size and closed-runtime guards. Preserve the whole original cost path here, with no local67 merging. A distinct projection includes any change of first issue offset or message after mapping line and byte column back to source bytes.
+
+## Failure of total LF reuse
+
+Use this template, with A and B replaced by six actual editable bytes each.
+
+    b'package\nc f(){t:/*A\n*/ ,/*B\n*/]:}'
+
+With A one LF then five spaces and B five LF then one space, the issue is unexpected syntax at line four column four, byte offset 28. With A six spaces and B six LF the issue is at line two column eight, byte offset 15. Same total weight and same coordinates after the final comment. Two substitutions are minimal to change the assignment at fixed total weight. Each axis separately can change the selected offset on this grid. Six anchors suffice for 49 weight pairs and all 90 requested arrangements here. Two other contexts also exhibited both marginal effects and distinct results at equal total, including c8 with both errors occurring before either comment.
+
+## Construction
+
+Number slots across both runs. At comparison or output, reject spans with endpoints cutting a run. Every nonempty support covers exactly the first run, the second, or both. The baseline prefix and addition rules are unchanged. At each comparator emit the signed all-space intercept, both slopes, comparison kind and answer for a varying expression. For the [scaled recovery gap](https://raw.githubusercontent.com/tree-sitter/tree-sitter/v0.25.10/lib/src/parser.c), take positivity from the strict cost test dominating this call. It is retained in the conjunction or is constant. Check factor nonzero and maximum over the unrestricted box against UINT_MAX divided by factor. This is conservative. The intercept shift magnitude is bounded by 60 times 2048 before scaling. With 32-bit factor and guarded reference product, widened calculations fit int64. Conjoining predicates preserves their original prefix implications by induction. Output row changes by either or both count differences according to its checked support.
+
+This is a specialized instance of [template polyhedra](https://home.cs.colorado.edu/~srirams/papers/gtp-esop10.pdf) with a finite vocabulary derived from the representation and explicit excluded lines. In units of 30 each score coefficient lies in 0 through 2. Cancel the signed gcd of a comparison's coefficients, retaining its scale in scalar rounding. Up to sign there are just eight possible primitive normals, the two axes, (1,±1), (1,±2) and (2,±1). Sol exhibits local representations for all eight. This does not imply all occur in a parse. Convert strict predicates by a unit shift before signed integer division. Intersect lower and upper bounds per normal. Equality pins its projection and disequality removes an integral root. Membership takes at most eight scalar projections and set lookups. For positive widths m,n, summed projection widths are 9(m+n). Each slab still has an anchor value, so at most that many distinct hole offsets in aggregate after clipping. Sol gives the sharper individual bound and a minimal failure of omitting holes. This orientation argument, exact compression and conditional product proof are Lean candidates.
+
+## Evidence
+
+Six exhaustive 3+3-bit cases and 23 grids of 6+6 bits, all count pairs and seeded permutations on the latter. Each proposed cell was checked at every grid point against its uncompressed conjunction. Every covered target matched fresh direct replay. Per pass 2500 direct calls, 774702 messages, 150 symbolic attempts and one separate lexical refusal. Two attempts declined on stale geometry reads. 2382 covered, 118 fresh fallbacks, giving 268 modeled calls versus 1223 distinct family and weight pairs or 2500 exact target calls. Using one fresh call per pair would need a free proof that order within both counts does not matter. No comparison against all incremental schedules.
+
+Including the negative control, 28366 generated symbolic steps, 74507 score operations, 15980 comparisons and 6303 varying comparison records. Admitted traces stored 414 slabs. Six directions observed across admitted traces. No retained equality holes here. The independent arithmetic kernel performed 73350 point checks including denied equality. Validation upper counts 19824 compressed direction tests versus 295870 uncompressed tests before short-circuiting. Actual implementation still emits raw traces, scans all grid points per new anchor for validation, and performs full acquisition. No speed or prevalence claim. Several contexts had constant output with extensive path fragmentation.
+
+## Replay
+
+Python 3.13.12, Apple clang 16. S is spans63's generated source matching seed.sha and D is serial54. With empty private Z run python3.13 -B build.py "$S" "$Z", then python3.13 -B test.py "$D" "$Z/probe" and compare to first.txt. One lightweight compile, two byte-identical passes. Row fields after case ID are widths, requests, pair count, attempts, covered requests, refusal, distinct byte projections, two marginal flags, first adjacent equal-total discrepancy, directions, holes, variable tests, slabs. Next determine if exact discovery can avoid rescanning a count grid per anchor.
+Evidence manifest SHA-256 39de2200b95925f2a5d974c282a9b06c6995da0904f22596539a027f99d7985d.

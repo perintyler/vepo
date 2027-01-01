@@ -1,0 +1,9 @@
+# At most 55 batches through any indexed map
+
+Private 477844cc0b52709fc751147f72e3415e33577d230b54ea94af7924b5cc16b9d9. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. Replay bash "$E/replay.sh" from Slot with E set here. Passed. Builds on split333 and [Boolean reconfiguration](https://arxiv.org/abs/1404.3801).
+
+Condition the forward order on target bit 1425. When present, replace every consequent set containing this bit with that bit alone for scheduling. When absent, drop it from consequent sets. If that empties the choices, all satisfactory targets omit an antecedent. Ignore clauses whose antecedents contain the absent bit too, after the initial check encountered one such violation. The suffix is the unconditional dual. For each surviving rule select a latest antecedent, requiring it to be no earlier than all remaining consequents. This suffices for each target prefix by the witness argument in corridor330. Sol cautions against breaking simultaneous changes arbitrarily.
+
+For each file, try tying every representative touching it. Accept only when all SCCs still cover at most eight paths. Pack ready components preferring labels already in the batch. Rechecked all static inequalities after packing. The two prefix schedules have 29 and 28 batches, the dual 26. Restricting to any target leaves at most 55 total with peak eight. Before restriction they cost 227, 221 and 203 file visits respectively. These are upper bounds. Sequential merging needed 43 batches per schedule. Each construction used at most 518354 graph charges and 350724 ready list charges. Tiny exhaustive checks covered 4646 valid targets. Next improve the universal guarantee by partially tying rejected file classes and bound the gap to unavoidable waypoint costs.
+
+Evidence d984fc1ea191b2146c47c34dc1af63efc32fdc6798dc370134049131f765ee49.

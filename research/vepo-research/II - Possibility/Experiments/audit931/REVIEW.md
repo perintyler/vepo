@@ -1,0 +1,1 @@
+Sol audit931, fresh independent challenge, cost unknown. A donor A contains an unconditional requester and two mutually exclusive guarded providers. Donor B supplies its own nonunix provider. A mix with just A's requester, A's Unix provider and B's nonunix provider passes both filtered checks and the unfiltered same-donor test but has no common donor for both filtered cases.

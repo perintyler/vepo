@@ -1,0 +1,11 @@
+--- /dev/null
++++ b/tests/test_pilot_plans.py
+@@ -0,0 +1,8 @@
++def test_reviewed_example():
++    import subprocess
++    from pathlib import Path
++    root = Path(__file__).resolve().parents[1] if '__file__' in globals() else Path.cwd()
++    for path, expected in [('plans/brief.md', True), ('README.md', False),
++                           ('src/lib.rs', False), ('pkg/plans/a.md', False)]:
++        result = subprocess.run(['git', 'check-ignore', '--no-index', '-q', '--', path], cwd=root)
++        assert result.returncode == (0 if expected else 1), path

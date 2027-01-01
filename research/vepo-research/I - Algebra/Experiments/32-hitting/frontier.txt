@@ -1,0 +1,2 @@
+(347, 124) earlier 58 19 forced 9 lb 58 valid True frame eb007f567975e755cdfdff1f misses 0 states 3172
+(377, 280) earlier 68 37 forced 24 lb 68 valid True frame 1301dfff5ff1eaceab9afbff3f misses 0 states 5939

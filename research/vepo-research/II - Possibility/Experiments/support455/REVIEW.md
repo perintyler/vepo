@@ -1,0 +1,1 @@
+Independent Sol support455, one answer, cost unknown. Triples (1,3,4),(2,2,2) satisfy inequalities but discarding the second based on surrogate alone changes all gaps from 2 to 1. Certify each cell by comparing earliest truncated and separately optimal roots.

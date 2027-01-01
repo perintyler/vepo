@@ -1,0 +1,2 @@
+Director, Lean milestone 714. A binary comparison and a unary extension use at most 2C+1+2r fresh sites for distance ceiling C and width r.
+Slot 29 vfr-1219-lean edd25f9a3d383c97305ee78b64a49bae97629f7b4788af9ca8b10e97aad6df87. Experiments/20261220-historyspanwire/REPORT.md a5b30f2b58d5c5b7a8ebfbc9bcae90614f20e8c5083e456cb9114ec5acc874c9, EVIDENCE.sha256 86de46da149e1050b943a43f48dcc02a676a6265d044e2a03b4558b2458720c8. No resource request.

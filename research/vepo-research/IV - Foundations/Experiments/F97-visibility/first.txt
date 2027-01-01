@@ -1,0 +1,10 @@
+test_adaptive_doubles (test_visibility.VisibilityTests.test_adaptive_doubles) ... ok
+test_bind_and_reveal (test_visibility.VisibilityTests.test_bind_and_reveal) ... ok
+test_default_and_low_cap (test_visibility.VisibilityTests.test_default_and_low_cap) ... ok
+test_planner (test_visibility.VisibilityTests.test_planner) ... ok
+test_refusal (test_visibility.VisibilityTests.test_refusal) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.006s
+
+OK

@@ -1,0 +1,592 @@
+{
+ "viable": [
+  "B1",
+  "B3",
+  "B4",
+  "P1",
+  "P2",
+  "P4",
+  "P5",
+  "Q2",
+  "Q3",
+  "Q4",
+  "Q5",
+  "R0",
+  "R1",
+  "R2",
+  "R3",
+  "R4",
+  "R5"
+ ],
+ "coverage": {
+  "t0_R": [],
+  "t1_P": [
+   "P1",
+   "P2",
+   "P4"
+  ],
+  "t2_Q": [
+   "Q2",
+   "Q3"
+  ],
+  "t3_P": [
+   "P4"
+  ],
+  "t4_B": [
+   "B1",
+   "B3"
+  ],
+  "t5_R": [],
+  "t6_Q": [],
+  "t7_B": []
+ },
+ "portfolios": {
+  "general": {
+   "people": [
+    "general"
+   ],
+   "valid": [
+    "t2_Q",
+    "t3_P",
+    "t7_B"
+   ],
+   "faults": [
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 3,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 3,
+    "32000": 3
+   },
+   "raw": 162521,
+   "net": 19555,
+   "size": 10239,
+   "without_file_cap": [
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "requests": {
+    "count0": 68,
+    "countchecked": 36,
+    "countunion": 16
+   }
+  },
+  "specialists": {
+   "people": [
+    "P",
+    "Q",
+    "B",
+    "R"
+   ],
+   "valid": [
+    "t1_P",
+    "t4_B"
+   ],
+   "faults": [
+    "B1",
+    "B3",
+    "P1",
+    "P2",
+    "P4"
+   ],
+   "score": 5,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 5,
+    "32000": 5
+   },
+   "raw": 208301,
+   "net": 23385,
+   "size": 12059,
+   "without_file_cap": [
+    "B1",
+    "B3",
+    "P1",
+    "P2",
+    "P4",
+    "Q2",
+    "Q3",
+    "Q5"
+   ],
+   "requests": {
+    "count0": 86,
+    "countchecked": 54,
+    "countunion": 28
+   }
+  },
+  "all": {
+   "people": [
+    "general",
+    "P",
+    "Q",
+    "B",
+    "R"
+   ],
+   "valid": [
+    "t1_P",
+    "t2_Q",
+    "t3_P",
+    "t4_B",
+    "t7_B"
+   ],
+   "faults": [
+    "B1",
+    "B3",
+    "P1",
+    "P2",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 0,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 0,
+    "32000": 0
+   },
+   "raw": 370822,
+   "net": 42940,
+   "size": 22298,
+   "without_file_cap": [
+    "B1",
+    "B3",
+    "P1",
+    "P2",
+    "P4",
+    "Q2",
+    "Q3",
+    "Q5"
+   ],
+   "requests": {
+    "count0": 132,
+    "countchecked": 76,
+    "countunion": 36
+   }
+  },
+  "addB": {
+   "people": [
+    "general",
+    "B"
+   ],
+   "valid": [
+    "t2_Q",
+    "t3_P",
+    "t4_B",
+    "t7_B"
+   ],
+   "faults": [
+    "B1",
+    "B3",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 0,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 0,
+    "32000": 5
+   },
+   "raw": 216003,
+   "net": 26108,
+   "size": 13339,
+   "without_file_cap": [
+    "B1",
+    "B3",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "requests": {
+    "count0": 84,
+    "countchecked": 46,
+    "countunion": 21
+   }
+  },
+  "addP": {
+   "people": [
+    "general",
+    "P"
+   ],
+   "valid": [
+    "t1_P",
+    "t2_Q",
+    "t3_P",
+    "t7_B"
+   ],
+   "faults": [
+    "P1",
+    "P2",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 0,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 0,
+    "32000": 5
+   },
+   "raw": 216114,
+   "net": 26265,
+   "size": 12985,
+   "without_file_cap": [
+    "P1",
+    "P2",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "requests": {
+    "count0": 84,
+    "countchecked": 46,
+    "countunion": 21
+   }
+  },
+  "addQ": {
+   "people": [
+    "general",
+    "Q"
+   ],
+   "valid": [
+    "t2_Q",
+    "t3_P",
+    "t7_B"
+   ],
+   "faults": [
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 0,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 0,
+    "32000": 3
+   },
+   "raw": 214861,
+   "net": 25679,
+   "size": 14034,
+   "without_file_cap": [
+    "P4",
+    "Q2",
+    "Q3",
+    "Q5"
+   ],
+   "requests": {
+    "count0": 84,
+    "countchecked": 46,
+    "countunion": 21
+   }
+  },
+  "addR": {
+   "people": [
+    "general",
+    "R"
+   ],
+   "valid": [
+    "t2_Q",
+    "t3_P",
+    "t7_B"
+   ],
+   "faults": [
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 3,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 3,
+    "32000": 3
+   },
+   "raw": 211407,
+   "net": 23553,
+   "size": 12657,
+   "without_file_cap": [
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "requests": {
+    "count0": 84,
+    "countchecked": 46,
+    "countunion": 21
+   }
+  },
+  "addBP": {
+   "people": [
+    "general",
+    "B",
+    "P"
+   ],
+   "valid": [
+    "t1_P",
+    "t2_Q",
+    "t3_P",
+    "t4_B",
+    "t7_B"
+   ],
+   "faults": [
+    "B1",
+    "B3",
+    "P1",
+    "P2",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 0,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 0,
+    "32000": 0
+   },
+   "raw": 269596,
+   "net": 32818,
+   "size": 16085,
+   "without_file_cap": [
+    "B1",
+    "B3",
+    "P1",
+    "P2",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "requests": {
+    "count0": 100,
+    "countchecked": 56,
+    "countunion": 26
+   }
+  },
+  "addBQ": {
+   "people": [
+    "general",
+    "B",
+    "Q"
+   ],
+   "valid": [
+    "t2_Q",
+    "t3_P",
+    "t4_B",
+    "t7_B"
+   ],
+   "faults": [
+    "B1",
+    "B3",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 0,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 0,
+    "32000": 0
+   },
+   "raw": 268343,
+   "net": 32232,
+   "size": 17134,
+   "without_file_cap": [
+    "B1",
+    "B3",
+    "P4",
+    "Q2",
+    "Q3",
+    "Q5"
+   ],
+   "requests": {
+    "count0": 100,
+    "countchecked": 56,
+    "countunion": 26
+   }
+  },
+  "addBR": {
+   "people": [
+    "general",
+    "B",
+    "R"
+   ],
+   "valid": [
+    "t2_Q",
+    "t3_P",
+    "t4_B",
+    "t7_B"
+   ],
+   "faults": [
+    "B1",
+    "B3",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 0,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 0,
+    "32000": 5
+   },
+   "raw": 264889,
+   "net": 30106,
+   "size": 15757,
+   "without_file_cap": [
+    "B1",
+    "B3",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "requests": {
+    "count0": 100,
+    "countchecked": 56,
+    "countunion": 26
+   }
+  },
+  "addPQ": {
+   "people": [
+    "general",
+    "P",
+    "Q"
+   ],
+   "valid": [
+    "t1_P",
+    "t2_Q",
+    "t3_P",
+    "t7_B"
+   ],
+   "faults": [
+    "P1",
+    "P2",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 0,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 0,
+    "32000": 0
+   },
+   "raw": 268454,
+   "net": 32389,
+   "size": 16780,
+   "without_file_cap": [
+    "P1",
+    "P2",
+    "P4",
+    "Q2",
+    "Q3",
+    "Q5"
+   ],
+   "requests": {
+    "count0": 100,
+    "countchecked": 56,
+    "countunion": 26
+   }
+  },
+  "addPR": {
+   "people": [
+    "general",
+    "P",
+    "R"
+   ],
+   "valid": [
+    "t1_P",
+    "t2_Q",
+    "t3_P",
+    "t7_B"
+   ],
+   "faults": [
+    "P1",
+    "P2",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 0,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 0,
+    "32000": 5
+   },
+   "raw": 265000,
+   "net": 30263,
+   "size": 15403,
+   "without_file_cap": [
+    "P1",
+    "P2",
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "requests": {
+    "count0": 100,
+    "countchecked": 56,
+    "countunion": 26
+   }
+  },
+  "addQR": {
+   "people": [
+    "general",
+    "Q",
+    "R"
+   ],
+   "valid": [
+    "t2_Q",
+    "t3_P",
+    "t7_B"
+   ],
+   "faults": [
+    "P4",
+    "Q2",
+    "Q3"
+   ],
+   "score": 0,
+   "thresholds": {
+    "12000": 0,
+    "16000": 0,
+    "24000": 0,
+    "32000": 3
+   },
+   "raw": 263747,
+   "net": 29677,
+   "size": 16452,
+   "without_file_cap": [
+    "P4",
+    "Q2",
+    "Q3",
+    "Q5"
+   ],
+   "requests": {
+    "count0": 100,
+    "countchecked": 56,
+    "countunion": 26
+   }
+  }
+ },
+ "minimum": [
+  9242,
+  [
+   "t1_P",
+   "t2_Q",
+   "t4_B"
+  ]
+ ]
+}

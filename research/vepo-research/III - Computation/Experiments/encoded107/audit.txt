@@ -1,0 +1,2 @@
+1 {'encoded': 1834033, 'native': 26, 'opens': 52, 'parses': 16, 'publish': 18, 'compare_cap': 1350789, 'hit_source': 5505661, 'hit_stored': 1350648, 'hits': 28, 'errors': 3}
+2 {'encoded': 1834033, 'native': 26, 'opens': 52, 'parses': 16, 'publish': 18, 'compare_cap': 1350789, 'hit_source': 5505661, 'hit_stored': 1350648, 'hits': 28, 'errors': 3}

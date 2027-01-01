@@ -1,0 +1,1 @@
+Sol causal_review confirmed necessity via deleting the remote cover's upper cone and sufficiency via cut trie components and lowest common prefix. Root uses positive evidence at the component root instead of distinct component names. Cost unknown.

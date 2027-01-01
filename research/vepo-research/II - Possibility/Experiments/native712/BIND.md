@@ -1,0 +1,1 @@
+2026-12-20T22:50:05Z. Freeze the occurrence schema in each compiled family. Require identical paths and terms for repricing and check that the numeric control has at least as many plan traces as visible winners per price. Keep initial staged files and logs, require identical JSON on saved replay. Verify original bytes in a second staged run.

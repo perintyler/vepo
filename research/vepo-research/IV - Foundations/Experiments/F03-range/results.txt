@@ -1,0 +1,9 @@
+(0, 1, 2) square 2 graphs [(0, 3), (1, 36), (2, 60), (3, 48), (4, 30), (5, 24), (6, 12)] hidden [(2, 30), (4, 30), (6, 12)]
+(0, 1, 3) square 0 graphs [(0, 3), (1, 36), (3, 16), (6, 3)] hidden [(3, 12), (6, 3)]
+(0, 1, 4) square 0 graphs [(0, 3), (1, 36)] hidden []
+(0, 2, 3) square 0 graphs [(0, 3), (1, 36), (3, 16), (6, 3)] hidden [(3, 12), (6, 3)]
+(0, 2, 5) square 0 graphs [(0, 3), (1, 36)] hidden []
+(0, 3, 4) square 0 graphs [(0, 3), (1, 36)] hidden []
+incidence checks 3800 invisible 1100 evaluations 11400
+triangle scalar 2 indicators [3, 3, 3]
+switch scalar 2 indicators [3, 3, 3]

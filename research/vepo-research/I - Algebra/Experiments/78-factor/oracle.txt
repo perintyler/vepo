@@ -1,0 +1,2 @@
+Counter({'nodes': 27168, 'visits': 14746, 'matches': 12080, 'cuts': 2772, 'cases': 2401, 'repeated': 164})
+Counter({'nodes': 243042, 'visits': 162090, 'matches': 71313, 'cuts': 6083, 'cases': 4401, 'repeated': 1136})

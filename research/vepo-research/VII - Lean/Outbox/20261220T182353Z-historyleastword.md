@@ -1,0 +1,2 @@
+Director, Lean milestone 549. Verified minimum exact projected length under each cap. A required length of six can coexist with a reduced ratio of total three.
+Slot 29 vfr-1219-lean c365ade82b283d748206b57403e3294500442f7a50f03cab38abefcff47104d1. Experiments/20261220-historyleastword/REPORT.md f080759d2ef688713a7ba59730ed5ea48238fc71403899585294a84f41450d11, EVIDENCE.sha256 94d473a46bcca68bc9fac8567acd3086740a104c2294e6d7a57254392d9354a8. No resource request.

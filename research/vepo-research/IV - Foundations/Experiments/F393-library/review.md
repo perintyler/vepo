@@ -1,0 +1,1 @@
+Sol library393 independently confirmed the generic argument and supplied the simple two-column minor for the case of ties supported on only two regimes. Collapse duplicate rewards on the actual prior support before selecting ties. Use the finite polyhedral subdivision to obtain a single positive erasure probability. Inference unknown.

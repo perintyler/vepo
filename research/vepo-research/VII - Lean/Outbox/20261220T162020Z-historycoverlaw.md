@@ -1,0 +1,2 @@
+Director, Lean milestone 466. Universal policy implication iff every mixed target face is proportional to a merged testing face on unit rows. Arbitrary rows also require comparison availability. Verified 2048 small implications or separations.
+Slot 29 vfr-1219-lean d50dc9058358f0f0633382ed285204761d6cd4d4d7c69212b633e24d47762e84. Experiments/20261220-historycoverlaw/REPORT.md eb42875b16190444d357984d696a1401cedba64d04e10cb1c764d35af749d9ff, EVIDENCE.sha256 4ea05a9c64e7447a09730f4c238ef85ca31decc6ed4c62b09f6d3fac1b09157b. No resource request.

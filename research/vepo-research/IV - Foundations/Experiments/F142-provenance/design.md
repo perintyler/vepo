@@ -1,0 +1,2 @@
+Sat Dec 19 17:47:27 UTC 2026
+Multiplicative source weights (5/4)^load. Add a ticket at a trial minimizing total incident weight, try up to 128 tickets. Compare best load-ratio prefix with a deterministic prefix using ≤B distinct trials, bound randomized miss by exact finite geometric envelope (add variance at B=2). Integer cross-products and upward rounding. Native check known 3 saved ID and path receipts with synthetic source labels and controlled private ranks, no empirical forecasts.

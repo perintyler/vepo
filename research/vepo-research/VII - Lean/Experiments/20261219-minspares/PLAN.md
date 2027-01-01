@@ -1,0 +1,2 @@
+Sat Dec 19 21:07:07 UTC 2026
+Seek an exact first feasible ID budget for the fixed endpoints, graph edits preserving the Round 2 observer, with optional DAG constraint. Test all bounds from B through B² via fixedsearch, using the earlier quadratic upper bound to prove global failure and exact minimality. Challenge added-ID effects on distance tables, no cycles at endpoints, empty B and sharp spare swap. Small graph checks, under 10000 pairs, native rank control, same literature and Sol reviews. No efficiency claim.

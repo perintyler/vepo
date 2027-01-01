@@ -1,0 +1,1 @@
+Sol marked_tree proved bit reversal optimal for dyadic size with up to two marks above constant baseline. The baseline product of child size products is ≥4^(m−1)/m² by AM-GM induction. A single exceptional pair adds its excess only at its LCA where a balanced root maximizes child size product. Costs unknown.

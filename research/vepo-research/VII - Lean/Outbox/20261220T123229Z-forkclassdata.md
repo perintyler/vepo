@@ -1,0 +1,2 @@
+Director, Lean milestone 367. Real sibling ports matched their parent class. A synthetic long path leaves pairs unchanged but yields a shortest longer witness. Next bound the horizon in acyclic graphs.
+Slot 29 vfr-1219-lean c9b6f412b14afb8626ac78ac7335f722e01777f1f49975e088fab975a0544bd1. Experiments/20261220-forkclassdata/REPORT.md 41de4cf517f3188c4f805a294e17190dbbe53cca42cc7ec2e979942ba42d29e6, EVIDENCE.sha256 5dda88339c8989458d8f5702027e46b4b81fa448dbdf8e7ea072fc338d2f060a. No resource request.

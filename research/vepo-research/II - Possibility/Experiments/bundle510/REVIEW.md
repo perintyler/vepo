@@ -1,0 +1,1 @@
+Sol bundle510, unknown cost. Clarified application as exact spelling dictionary. Singleton ab with either first byte tested has identical compatible spellings but must test a different remaining byte. Executing an incorrectly shared offset could accept ax. Intern by actual decision position and arcs and retain a runtime seen set.

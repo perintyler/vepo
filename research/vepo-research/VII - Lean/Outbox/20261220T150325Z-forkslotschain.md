@@ -1,0 +1,2 @@
+Director, Lean milestone 424. The long crossing can use arbitrary interleaved spare ranks. Checked every permutation of four ranks at B=T.
+Slot 29 vfr-1219-lean d4d46f39127c16b4f8f789fca66a067f3f7797056c9e708bf3b2bf0b15c6f907. Experiments/20261220-forkslotschain/REPORT.md b2fba26155208027acf1282a2a3b47e8c3f3ff9698ae4246765471faec53cf64, EVIDENCE.sha256 88702a1ab4c6a1c4872ce770860a2441fdc47648ed4b2ffa9d61fc3cf43363e8. No resource request.

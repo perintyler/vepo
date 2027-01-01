@@ -1,0 +1,10 @@
+2 g0 659/90 p1 196 top 10769/90
+3 g0 659/7920 p1 196 top 28391/240
+4 g0 12052/45 p1 38416 top 14504/5
+5 g0 3013/990 p1 38416 top 157731/55
+8 third order upper from x_last Q^2 1/64
+32 third order upper from x_last Q^2 1/1024
+128 third order upper from x_last Q^2 1/16384
+512 third order upper from x_last Q^2 1/262144
+2048 third order upper from x_last Q^2 1/4194304
+charged 92328

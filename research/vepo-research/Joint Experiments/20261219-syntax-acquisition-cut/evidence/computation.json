@@ -1,0 +1,396 @@
+{
+  "source_git_objects": {
+    "case.ts": "49ff749ef63129ac2807517779e9ea9fedc841f5",
+    "guard.ts": "5d225ac0f154d1757eb58d0fae02a2fd44d087b8"
+  },
+  "delta": "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452",
+  "observations": {
+    "baseline": {
+      "receipt": {
+        "query": {
+          "deltas": [
+            "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452"
+          ],
+          "paths": [
+            "case.ts",
+            "guard.ts"
+          ]
+        },
+        "response": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "clean",
+                "delta_id": "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452",
+                "draft": null,
+                "files": [
+                  {
+                    "path": "case.ts",
+                    "language": "TypeScript",
+                    "digest": "c3118b8ae42c0beb673cb1af16f5ccfcf6be7f8beb301b00557509b7ef2c4025",
+                    "executable": false,
+                    "issue": null
+                  },
+                  {
+                    "path": "guard.ts",
+                    "language": "TypeScript",
+                    "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                    "executable": false,
+                    "issue": null
+                  }
+                ]
+              }
+            ]
+          },
+          "parses": 2,
+          "pools_created": 0
+        }
+      },
+      "before": [
+        true,
+        true
+      ],
+      "after": [
+        true,
+        true
+      ]
+    },
+    "stable_repeat": {
+      "receipt": {
+        "query": {
+          "deltas": [
+            "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452"
+          ],
+          "paths": [
+            "case.ts",
+            "guard.ts"
+          ]
+        },
+        "response": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "clean",
+                "delta_id": "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452",
+                "draft": null,
+                "files": [
+                  {
+                    "path": "case.ts",
+                    "language": "TypeScript",
+                    "digest": "c3118b8ae42c0beb673cb1af16f5ccfcf6be7f8beb301b00557509b7ef2c4025",
+                    "executable": false,
+                    "issue": null
+                  },
+                  {
+                    "path": "guard.ts",
+                    "language": "TypeScript",
+                    "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                    "executable": false,
+                    "issue": null
+                  }
+                ]
+              }
+            ]
+          },
+          "parses": 0,
+          "pools_created": 0
+        }
+      },
+      "before": [
+        true,
+        true
+      ],
+      "after": [
+        true,
+        true
+      ]
+    },
+    "left_bundle": {
+      "receipt": {
+        "query": {
+          "deltas": [
+            "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452"
+          ],
+          "paths": [
+            "case.ts",
+            "guard.ts"
+          ]
+        },
+        "response": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "unavailable",
+                "delta_id": "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452",
+                "draft": null,
+                "error": "direct view error: I/O error: missing Git object 5d225ac0f154d1757eb58d0fae02a2fd44d087b8: An object with id 5d225ac0f154d1757eb58d0fae02a2fd44d087b8 could not be found"
+              }
+            ]
+          },
+          "parses": 0,
+          "pools_created": 0
+        }
+      },
+      "before": [
+        true,
+        false
+      ],
+      "after": [
+        true,
+        false
+      ]
+    },
+    "left_path": {
+      "receipt": {
+        "query": {
+          "deltas": [
+            "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452"
+          ],
+          "paths": [
+            "case.ts"
+          ]
+        },
+        "response": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "clean",
+                "delta_id": "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452",
+                "draft": null,
+                "files": [
+                  {
+                    "path": "case.ts",
+                    "language": "TypeScript",
+                    "digest": "c3118b8ae42c0beb673cb1af16f5ccfcf6be7f8beb301b00557509b7ef2c4025",
+                    "executable": false,
+                    "issue": null
+                  }
+                ]
+              }
+            ]
+          },
+          "parses": 0,
+          "pools_created": 0
+        }
+      },
+      "before": [
+        true,
+        false
+      ],
+      "after": [
+        true,
+        false
+      ]
+    },
+    "both_missing": {
+      "receipt": {
+        "query": {
+          "deltas": [
+            "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452"
+          ],
+          "paths": [
+            "case.ts",
+            "guard.ts"
+          ]
+        },
+        "response": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "unavailable",
+                "delta_id": "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452",
+                "draft": null,
+                "error": "direct view error: I/O error: missing Git object 49ff749ef63129ac2807517779e9ea9fedc841f5: An object with id 49ff749ef63129ac2807517779e9ea9fedc841f5 could not be found"
+              }
+            ]
+          },
+          "parses": 0,
+          "pools_created": 0
+        }
+      },
+      "before": [
+        false,
+        false
+      ],
+      "after": [
+        false,
+        false
+      ]
+    },
+    "both_missing_reverse": {
+      "receipt": {
+        "query": {
+          "deltas": [
+            "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452"
+          ],
+          "paths": [
+            "guard.ts",
+            "case.ts"
+          ]
+        },
+        "response": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "unavailable",
+                "delta_id": "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452",
+                "draft": null,
+                "error": "direct view error: I/O error: missing Git object 5d225ac0f154d1757eb58d0fae02a2fd44d087b8: An object with id 5d225ac0f154d1757eb58d0fae02a2fd44d087b8 could not be found"
+              }
+            ]
+          },
+          "parses": 0,
+          "pools_created": 0
+        }
+      },
+      "before": [
+        false,
+        false
+      ],
+      "after": [
+        false,
+        false
+      ]
+    },
+    "right_path": {
+      "receipt": {
+        "query": {
+          "deltas": [
+            "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452"
+          ],
+          "paths": [
+            "guard.ts"
+          ]
+        },
+        "response": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "clean",
+                "delta_id": "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452",
+                "draft": null,
+                "files": [
+                  {
+                    "path": "guard.ts",
+                    "language": "TypeScript",
+                    "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                    "executable": false,
+                    "issue": null
+                  }
+                ]
+              }
+            ]
+          },
+          "parses": 0,
+          "pools_created": 0
+        }
+      },
+      "before": [
+        false,
+        true
+      ],
+      "after": [
+        false,
+        true
+      ]
+    },
+    "right_bundle": {
+      "receipt": {
+        "query": {
+          "deltas": [
+            "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452"
+          ],
+          "paths": [
+            "case.ts",
+            "guard.ts"
+          ]
+        },
+        "response": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "unavailable",
+                "delta_id": "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452",
+                "draft": null,
+                "error": "direct view error: I/O error: missing Git object 49ff749ef63129ac2807517779e9ea9fedc841f5: An object with id 49ff749ef63129ac2807517779e9ea9fedc841f5 could not be found"
+              }
+            ]
+          },
+          "parses": 0,
+          "pools_created": 0
+        }
+      },
+      "before": [
+        false,
+        true
+      ],
+      "after": [
+        false,
+        true
+      ]
+    },
+    "restored": {
+      "receipt": {
+        "query": {
+          "deltas": [
+            "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452"
+          ],
+          "paths": [
+            "case.ts",
+            "guard.ts"
+          ]
+        },
+        "response": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "clean",
+                "delta_id": "ed800cc1be42f7a94eb589def127ad5b092fde201df70ccafd89ea14a9a69452",
+                "draft": null,
+                "files": [
+                  {
+                    "path": "case.ts",
+                    "language": "TypeScript",
+                    "digest": "c3118b8ae42c0beb673cb1af16f5ccfcf6be7f8beb301b00557509b7ef2c4025",
+                    "executable": false,
+                    "issue": null
+                  },
+                  {
+                    "path": "guard.ts",
+                    "language": "TypeScript",
+                    "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                    "executable": false,
+                    "issue": null
+                  }
+                ]
+              }
+            ]
+          },
+          "parses": 0,
+          "pools_created": 0
+        }
+      },
+      "before": [
+        true,
+        true
+      ],
+      "after": [
+        true,
+        true
+      ]
+    }
+  },
+  "binary": {
+    "sha256": "31e0c6f93b3198d16004fb4aabc6bff548c1fc05a613496bfc59bcfc091581e4",
+    "revision": "bd6fce606184d54b647c661d348e6cdb94c5f310d61c1ff5df9134ada2921e51"
+  }
+}

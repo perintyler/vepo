@@ -1,0 +1,8 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf b'crates/vepo-cli/src/main.rs' 119 0 1321 1322 [121]
+d6036f206787580a4b0f6d8548b43e1579589ecf b'crates/vepo-cli/src/main.rs' 119 1 1321 1323 [1, 1]
+d6036f206787580a4b0f6d8548b43e1579589ecf b'crates/vepo-project/src/mac_skeleton.rs' 97 0 1321 1322 [99]
+d6036f206787580a4b0f6d8548b43e1579589ecf b'crates/vepo-project/src/mac_skeleton.rs' 97 1 1321 1323 [1, 1]
+d6036f206787580a4b0f6d8548b43e1579589ecf b'crates/vepo-cli/src/lease.rs' 59 0 1321 1322 [61]
+d6036f206787580a4b0f6d8548b43e1579589ecf b'crates/vepo-cli/src/lease.rs' 59 1 1321 1323 [1, 1]
+d6036f206787580a4b0f6d8548b43e1579589ecf b'crates/vepo-project/src/lib.rs' 58 0 1321 1322 [60]
+d6036f206787580a4b0f6d8548b43e1579589ecf b'crates/vepo-project/src/lib.rs' 58 1 1321 1323 [1, 1]

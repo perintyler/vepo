@@ -1,0 +1,1 @@
+Sol ordered_cut independently derives the hitting interval dual, sufficiency of minimum positive union, and four alternating tree observations when the last hold is included independently. Parsing alone adds no constraint. Even a single complete binder need not be atomic, and unknown order requires optimization over admissible orders. Costs unknown.

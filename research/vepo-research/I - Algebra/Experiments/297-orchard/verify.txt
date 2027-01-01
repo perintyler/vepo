@@ -1,0 +1,4 @@
+verified research/delta-algebra/ORCHARD.md
+verified research/delta-algebra/orchard.py
+verified research/delta-algebra/test_orchard.py
+814 817 2db1100a0eb7cd466ea28ac886b4303c3f161c4c43478f8b12c5f987c9185cf4

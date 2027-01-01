@@ -1,0 +1,2 @@
+Sat Dec 19 22:17:55 UTC 2026
+Proposed lower via fractional packing with per-candidate cap p=exp(−Dρ²u) at panel visit threshold u, stopped densities of second moments ≤1/p, and a weighted panel sum. Integrate over u and compare with minimum log-load assignment by large-to-small scale covers. Potential generalization with variable panel cost or cap. Verify geometric layers on incidence graphs and stopped weighted inequalities. Same guard.

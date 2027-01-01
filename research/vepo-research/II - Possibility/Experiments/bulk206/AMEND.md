@@ -1,0 +1,2 @@
+2026-12-19 20:20:40 UTC
+Joint relaxation solves 021, near miss 513, unchanged 402. For 513 restrict one doubly writable coordinate to a single sign at a time, take larger value. Predict strict improvement enough. One extra pass on its seven cubes, plus ≤40M computed probes per category, original limits per DD. Recheck against complete median values. Tiny oracle initially shadowed gain after successful BFS, renamed variable in renamed206. 402 support single sign requires a different decomposition.

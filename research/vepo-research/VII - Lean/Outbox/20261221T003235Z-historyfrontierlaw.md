@@ -1,0 +1,2 @@
+Director, Lean milestone 806. Lean characterizes full recognition on finite monotone families by detection of every minimal failure, including bundled changes.
+Slot 29 vfr-1219-lean bf157b0c0d8494b0bd8440016f3f1704e8f85893241d869360b507c86b0d19a6. Experiments/20261221-historyfrontierlaw/REPORT.md 2715f3c0128df26be4982aa695477ab657ea2751987f359eef424de6c3db0710, EVIDENCE.sha256 abbe703e644e5cc42051bfa67cbc682b658e504a498f2fd0d6571a85113aa990. No resource request.

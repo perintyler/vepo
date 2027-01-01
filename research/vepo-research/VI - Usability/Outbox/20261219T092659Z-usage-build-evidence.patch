@@ -1,0 +1,99 @@
+diff --git a/Tools/usage.py b/Tools/usage.py
+--- a/Tools/usage.py
++++ b/Tools/usage.py
+@@ -10,6 +10,14 @@
+         return result if isinstance(result,dict) else {'invalid':True}
+     except (OSError,ValueError):
+         return {'invalid':True}
++def build_identity(build):
++    if not isinstance(build, dict):
++        return None
++    sha, dirty = build.get('sha'), build.get('dirty')
++    if not isinstance(sha, str) or not sha or not isinstance(dirty, bool):
++        return None
++    return sha, dirty
++
+ def summary(role,run):
+     counts=collections.Counter()
+     operations=collections.Counter()
+@@ -22,6 +30,7 @@
+     lifecycle_last=None
+     checkin=read(run/'checkin.json')
+     receipt=read(run/'verified.json')
++    launch_build=build_identity(receipt.get('build'))
+     end=read(run/'exit.json')
+     live=role!='sync' and run.parent.parent.name=='Runs'
+     ref=roles.get(role,{}).get('ref')
+@@ -53,7 +62,10 @@
+                     if k=='slot_bypass' and not e.get('surface'):raise ValueError()
+                     lifecycle=path.parent.parent.name=='lifecycle'
+                     if lifecycle and k not in ('save','slot_bypass'):continue
+-                    builds.add(e['build']['sha']+('-dirty' if e['build']['dirty'] else ''))
++                    event_build=build_identity(e.get('build'))
++                    if event_build is None:raise ValueError()
++                    sha,dirty=event_build
++                    builds.add(sha+('-dirty' if dirty else ''))
+                     if lifecycle:lifecycle_last=max(lifecycle_last or '',e['time'])
+                     else:last=max(last or '',e['time'])
+                 except (ValueError,TypeError,KeyError,AttributeError):
+@@ -68,7 +80,7 @@
+                     mismatches={field for field,valid in labels.items()
+                                 if field in e and e[field] not in valid}
+                     wrong_labels.update(mismatches)
+-                    if not mismatches and e.get('outcome')=='ok':
++                    if not mismatches and event_build==launch_build and e.get('outcome')=='ok':
+                         if k=='command' and e.get('command')=='read':
+                             read_events.add('CLI')
+                         if k=='mcp_tool' and e.get('tool')=='vepo_read':
+@@ -103,11 +115,11 @@
+     if not counts['mcp_tool']: alerts.append('no MCP work observed')
+     if not counts['command']: alerts.append('no CLI work observed')
+     if counts['unreadable']: alerts.append('incomplete events')
+-    if receipt and (not isinstance(receipt.get('build'),dict) or not isinstance(receipt['build'].get('sha'),str) or 'dirty' not in receipt['build']):
++    if receipt and launch_build is None:
+         alerts.append('invalid receipt')
+     elif receipt:
+-        b=receipt['build']
+-        if builds-{b['sha']+('-dirty' if b['dirty'] else '')}: alerts.append('build mismatch')
++        sha,dirty=launch_build
++        if builds-{sha+('-dirty' if dirty else '')}: alerts.append('build mismatch')
+         if receipt.get('role')!=role or receipt.get('ref')!=roles.get(role,{}).get('ref'): alerts.append('role mismatch')
+     return dict(role=role,run=run.name,state='fixture' if role=='sync' else ('closed' if end else 'no exit recorded'),
+                 last=last,last_lifecycle=lifecycle_last,checkin=checkin,counts=counts,operations=operations,failures=errors,bypasses=bypass,
+diff --git a/Tools/test_usage_gates.py b/Tools/test_usage_gates.py
+--- a/Tools/test_usage_gates.py
++++ b/Tools/test_usage_gates.py
+@@ -67,6 +67,33 @@
+         self.assertIn('no successful CLI revision read observed', alerts)
+         self.assertIn('no successful MCP revision read observed', alerts)
+ 
++    def test_dirty_and_unknown_reads_do_not_fill_missing_pinned_surfaces(self):
++        dirty = self.build | {"dirty": True}
++        unknown = {"sha": "unknown", "dirty": False}
++        for event, source in [(self.cli, "CLI"), (self.mcp, "MCP")]:
++            other = self.mcp if source == "CLI" else self.cli
++            counterpart = "MCP" if source == "CLI" else "CLI"
++            for build in [dirty, unknown]:
++                with self.subTest(surface=source, build=build):
++                    self.events(event | {"build": build}, other)
++                    result = summary("algebra", self.run)
++                    self.assertIn(f"no successful {source} revision read observed", result["alerts"])
++                    self.assertNotIn(f"no successful {counterpart} revision read observed", result["alerts"])
++                    self.assertIn("build mismatch", result["alerts"])
++                    self.assertEqual(result["counts"]["command"], 1)
++                    self.assertEqual(result["counts"]["mcp_tool"], 1)
++
++                    self.events(event | {"build": build}, other, event)
++                    self.assertEqual(self.alerts(), ["build mismatch"])
++
++    def test_malformed_build_cannot_supply_revision_evidence(self):
++        malformed = self.build | {"dirty": "false"}
++        self.events(self.cli | {"build": malformed}, self.mcp)
++        result = summary("algebra", self.run)
++        self.assertIn("no successful CLI revision read observed", result["alerts"])
++        self.assertIn("incomplete events", result["alerts"])
++        self.assertEqual(result["counts"]["unreadable"], 1)
++
+     def test_legacy_stale_and_misattributed_checkins_alert(self):
+         self.events(self.cli, self.mcp)
+         revision_alert = 'live revision evidence missing or mismatched'

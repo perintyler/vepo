@@ -1,0 +1,1 @@
+Sol pull908 reasoning only, cost unknown. Do not replace differing shifted supports by their hull. Two point alternatives 0 and 2 miss degree 1. Retain forward and reverse offsets in width calculation and extract only common multisets of identical arithmetic gate IDs, with the original branch identity kept at union. Arithmetic alone cannot reconstruct arbitrary label provenance.

@@ -1,0 +1,42 @@
+{
+ "pin": "41241376319e2a8ab7fd8d499c0388ef15b57a2505b27a6cab7dc2ae2338f00e",
+ "targets": {
+  "scripts/replay_trace.py": [
+   "parse_trace_file_with_stats"
+  ],
+  "scripts/test_replay_trace.py": [
+   "TraceTimingTests"
+  ]
+ },
+ "overhead": null,
+ "guards": {
+  "scripts/replay_trace.py": "33094663c4d6dc0705223dca8fc98649e3ddb1baa754ad3abb224ceb460b5da2",
+  "scripts/test_replay_trace.py": "b0e7714911e89924456e2b1b39c43286d67845bcf1962e9f6ad2cd11742b642e"
+ },
+ "windows": {
+  "scripts/replay_trace.py": [
+   [
+    23,
+    1222,
+    "\"\"\"Differential replay harness for `VEPO_TRACE_LOG` recordings.\n\nReplays recorded `rg` shim, `vepo` CLI, and `vepo mcp` traffic against a\ncandidate `vepo` binary (e.g. a PR branch build) and compares behavior against\nreal `rg` and/or a baseline `vepo` binary.\n\nUsage examples:\n  # 1. Record real usage in your shell:\n  export VEPO_TRACE_LOG=\"$HOME/.local/share/vepo/trace.jsonl\"\n\n  # 2. Replay recorded `rg` calls against real `rg` vs candidate `rg` shim:\n  python3 scripts/replay_trace.py \\\\\n    --trace \"$HOME/.local/share/vepo/trace.jsonl\" \\\\\n    --surface rg \\\\\n    --candidate-bin ./target/release/vepo \\\\\n    --slot-dir /path/to/slot-0 \\\\\n    --lease-sock /path/to/lease.sock\n\n  # 3. Replay read-only CLI + MCP calls comparing baseline `main` vs candidate PR:\n  python3 scripts/replay_trace.py \\\\\n    --trace \"$HOME/.local/share/vepo/trace.jsonl\" \\\\\n    --surface all \\\\\n    --baseline-bin \"$(which vepo)\" \\\\\n    --candidate-bin ./target/release/vepo\n\"\"\"\n\nfrom __future__ import annotations\n\nimport argparse\nimport difflib\nimport json\nimport math\nimport os\nimport selectors\nimport shutil\nimport subprocess\nimport sys\nimport tempfile\nimport time\nfrom pathlib import Path\nfrom typing import Any\n"
+   ],
+   [
+    3070,
+    4759,
+    "def parse_trace_file_with_stats(path: Path) -> tuple[list[dict[str, Any]], int]:\n    records: list[dict[str, Any]] = []\n    malformed = 0\n    with path.open(\"r\", encoding=\"utf-8\", errors=\"replace\") as f:\n        for line_no, raw in enumerate(f, 1):\n            s = raw.strip()\n            if not s:\n                continue\n            try:\n                obj = json.loads(s)\n            except (ValueError, RecursionError):\n                malformed += 1\n                continue\n            if not isinstance(obj, dict):\n                malformed += 1\n                continue\n            # Support legacy VEPO_RG_SHIM_LOG format ({mode, reason, ms, args}).\n            if \"surface\" not in obj and \"mode\" in obj and \"args\" in obj:\n                try:\n                    ms_val = float(obj.get(\"ms\", 0.0))\n                except (TypeError, ValueError):\n                    ms_val = 0.0\n                except OverflowError:\n                    malformed += 1\n                    continue\n                duration_us = ms_val * 1000\n                if ms_val < 0 or not math.isfinite(duration_us):\n                    malformed += 1\n                    continue\n                obj = {\n                    \"schema\": 0,\n                    \"surface\": \"rg_shim\",\n                    \"args\": obj.get(\"args\", []),\n                    \"mode\": obj.get(\"mode\", \"unknown\"),\n                    \"reason\": obj.get(\"reason\", \"unknown\"),\n                    \"duration_us\": int(duration_us),\n                    \"env\": {},\n                    \"_line\": line_no,\n                }\n            else:\n                obj[\"_line\"] = line_no\n            records.append(obj)\n    return records, malformed\n"
+   ]
+  ],
+  "scripts/test_replay_trace.py": [
+   [
+    23,
+    225,
+    "\"\"\"Unit tests for scripts/replay_trace.py.\"\"\"\n\nimport json\nimport os\nimport stat\nimport sys\nimport tempfile\nimport unittest\nfrom pathlib import Path\nfrom unittest.mock import patch\n\nimport replay_trace\n"
+   ],
+   [
+    10344,
+    12263,
+    "class TraceTimingTests(unittest.TestCase):\n    def test_legacy_timing_and_physical_line_numbers(self):\n        def legacy(**fields):\n            return json.dumps({\"mode\": \"native\", \"args\": [], **fields})\n\n        rows = [\n            legacy(),\n            \"\",\n            legacy(ms=None),\n            legacy(ms=\"unconvertible\"),\n            legacy(ms=\"1.2349\"),\n            legacy(ms=-1),\n            legacy(ms=\"-1\"),\n            legacy(ms=float(\"nan\")),\n            legacy(ms=\"inf\"),\n            legacy(ms=\"-Infinity\"),\n            legacy(ms=\"1e309\"),\n            legacy(ms=10**400),\n            legacy(ms=1e308),\n            json.dumps({\"surface\": \"rg_shim\", \"mode\": \"modern\", \"args\": [], \"ms\": -1, \"duration_us\": 42}),\n        ]\n        records, malformed = self.parse(rows)\n        self.assertEqual(malformed, 8)\n        self.assertEqual([(r[\"_line\"], r[\"duration_us\"]) for r in records],\n                         [(1, 0), (3, 0), (4, 0), (5, 1234), (14, 42)])\n        self.assertEqual(records[-1][\"ms\"], -1)\n\n    def test_json_decoder_limits_count_as_malformed(self):\n        # The decoder's actual nesting and digit limits vary by interpreter.\n        decode = json.loads\n\n        def limited_decode(line):\n            if line == \"deep\":\n                raise RecursionError(\"nesting limit\")\n            if line == \"long\":\n                raise ValueError(\"digit limit\")\n            return decode(line)\n\n        with patch.object(json, \"loads\", side_effect=limited_decode):\n            records, malformed = self.parse([\"long\", \"deep\", '{\"surface\":\"modern\"}'])\n        self.assertEqual(malformed, 2)\n        self.assertEqual(records, [{\"surface\": \"modern\", \"_line\": 3}])\n\n    def parse(self, rows):\n        with tempfile.TemporaryDirectory() as tmp:\n            path = Path(tmp) / \"trace.jsonl\"\n            path.write_text(\"\\n\".join(rows) + \"\\n\")\n            return replay_trace.parse_trace_file_with_stats(path)\n"
+   ]
+  ]
+ }
+}

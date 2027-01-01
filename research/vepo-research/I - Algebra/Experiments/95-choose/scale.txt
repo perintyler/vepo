@@ -1,0 +1,2 @@
+32 601080390 32 Counter({'cells': 2321187, 'overlaps': 134798, 'candidates': 27982, 'pairs': 13975, 'pairings': 2078, 'rounds': 1940, 'joined': 1908, 'nodes': 1290, 'transmit': 527, 'rank': 32, 'runs': 32})
+96 16777216 25 Counter({'overlaps': 2496308, 'cells': 93508, 'pairings': 4800, 'rounds': 4017, 'joined': 3992, 'transmit': 1200, 'candidates': 459, 'pairs': 411, 'nodes': 95, 'rank': 25, 'runs': 25})

@@ -1,0 +1,1 @@
+Sol lower_author supplied a full-graph reference implementation using all original cross comparisons, two local edges and topological peeling. Independently authored before exposure to projected distances. Retained as independent.py and tested on small instances. For Git use its construction with crossing covers only and adjacency lists for linear-time peeling. Cost unknown.

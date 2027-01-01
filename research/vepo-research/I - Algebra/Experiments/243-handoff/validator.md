@@ -1,0 +1,1 @@
+Sol bundle_review confirmed fresh/stale semantics and supplied the minimal six-job gap: complement of diagonal has six edges, three bicliques necessary but two changes suffice. With fewer jobs the smaller side has size at most two. Cost unknown.

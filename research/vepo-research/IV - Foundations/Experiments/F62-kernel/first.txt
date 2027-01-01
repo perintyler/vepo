@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F62-kernel/verify.py", line 40, in <module>
+    verify([rng.choice(catalog) for _ in range(rng.randrange(5))],rng.randrange(5))
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F62-kernel/verify.py", line 10, in verify
+    p = Learned(sites,L,10,cuts=range(1,len(sites)),rank_limit=16,basis_limit=128)
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F62-kernel/learned.py", line 142, in __init__
+    self.support = LearnedSupport(self._graph, length, rank_limit, basis_limit)
+                   ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F62-kernel/learned.py", line 110, in __init__
+    inverses = [_inverse([[reciprocal(p + y) for y in ys] for p in ps])
+                ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F62-kernel/learned.py", line 16, in _inverse
+    raise ArithmeticError("dependent reciprocal table")
+ArithmeticError: dependent reciprocal table

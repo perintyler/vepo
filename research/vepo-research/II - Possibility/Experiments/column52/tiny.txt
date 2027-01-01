@@ -1,0 +1,1 @@
+Counter({'masks': 4548, 'coeff': 4100, 'pairs': 2460, 'nodes': 2326, 'completion': 1582, 'rows': 1344})

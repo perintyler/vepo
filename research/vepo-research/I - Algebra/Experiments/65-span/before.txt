@@ -1,0 +1,10 @@
+test_fibers (test_trace_verify.VerifyTests.test_fibers) ... ok
+test_repeated_steps_and_multiplicity (test_trace_verify.VerifyTests.test_repeated_steps_and_multiplicity) ... ok
+test_same_obstruction_different_answers (test_trace_verify.VerifyTests.test_same_obstruction_different_answers) ... ok
+test_suffixes (test_trace_verify.VerifyTests.test_suffixes) ... ok
+test_weighted_and_limits (test_trace_verify.VerifyTests.test_weighted_and_limits) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.003s
+
+OK

@@ -1,0 +1,2 @@
+2026-12-19T23:49:22Z
+Majority check failed. Preserve failure. Repeat once with same per-pass bounds to count exceptional classes by union weight and support size. If all exceptions at budget p have no surplus omissions, directly compute SCCs for their unique masks and transfer mass to correct bins, otherwise report root counts only and retain exact largest bins on smaller orders passing majority. Still validate first two orders and witness checks where certified. No assumption on number of exceptions.

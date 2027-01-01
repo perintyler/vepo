@@ -1,0 +1,1 @@
+Sol dual902 reasoning only, unknown cost. Componentwise prices give the hull only. Two equal hidden bits between 00 and 11 miss weight one. Keep the interval certificate and disjoint conditioned product requirements.

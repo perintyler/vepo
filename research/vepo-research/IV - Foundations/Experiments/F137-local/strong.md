@@ -1,0 +1,3 @@
+Sat Dec 19 17:30:10 UTC 2026
+# Stronger sparsity condition
+Allow max effective trial size d (number of independent inputs per trial) satisfying ln(d+1)=o(√ln(1/p)), with arbitrary number of trials per source. Sparsify optimal matching to multiples of 1/K by oversubscription alteration with K≫ln d, K ln d=o(ln 1/p). Positive incidence degree ≤K d in the induced intersection graph. Reject if a flagged component is not a clique or has more than (1+o(1))K flagged copies. Use Finner on the offending subclique. Need monotone rejection, Poisson approximation and local Gaussian proof. Test exact expectation preservation on small instance and clique counterexamples. Retain initial scope.

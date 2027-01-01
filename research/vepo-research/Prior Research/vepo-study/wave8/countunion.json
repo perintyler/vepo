@@ -1,0 +1,1128 @@
+[
+ {
+  "tag": "general",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_R_main.py"
+  ],
+  "deltas": [
+   "4f3616fb9034398b3695ece2046111dd4c349e4de2b38fc19a10a590c8b7bf0d"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "09fb91832ae167b14496c63ba4035bc40dc055068ec03844d7b34558c56c17c5",
+  "parses": 8,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "P",
+  "paths": [
+   "scripts/proc_sampler.py",
+   "scripts/test_extra_P_other.py"
+  ],
+  "deltas": [
+   "0504e00f00353ca7afae2580c70abfef1edeadc3efa5238de5eb9426fb2dc229"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ]
+  ],
+  "n": 5,
+  "distinct": 4,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 1
+  },
+  "sha": "bbba5f3d66ad6e4a0bfb3455341279a6f3e9e2986a4d64af9d15711eecd0a25e",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "Q",
+  "paths": [
+   "scripts/queue_report.py",
+   "scripts/test_extra_Q_other.py"
+  ],
+  "deltas": [
+   "e84feab38dfb6cd317f82abb20f6511bcb1b9a439ddff600a151dde95accd15b"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ]
+  ],
+  "n": 5,
+  "distinct": 4,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 1
+  },
+  "sha": "f0ae422a755b57977655c7580496f68dc233e4261b14239fe4e67449abd2c7e7",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "B",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/test_extra_B_other.py"
+  ],
+  "deltas": [
+   "58a726f7e9c3eeefd3b73c9ce85d92efb57c84308949b3660ca1be2e2f4e0efd"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ]
+  ],
+  "n": 5,
+  "distinct": 4,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 1
+  },
+  "sha": "805cdbe98bd645faf13d844087e371b4ac25dd592d6b5e33edc6ae7d5024e71a",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "R",
+  "paths": [
+   "scripts/replay_trace.py",
+   "scripts/test_extra_R_other.py"
+  ],
+  "deltas": [
+   "c9e4096179937a7c0d341668138bb5856b1c033659bb843ab77a65715f1dbacd"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 5,
+  "distinct": 4,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 1
+  },
+  "sha": "8a497e9fc6e5e11e9f1d49a5390371155ede5cca26b9e826243b2af2b76cb7dc",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "specialists",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_other.py",
+   "scripts/test_extra_P_other.py",
+   "scripts/test_extra_Q_other.py",
+   "scripts/test_extra_R_other.py"
+  ],
+  "deltas": [
+   "b1003c3089f385f28846ab140a01c8c5530d98aeb14c5e3084f605c08c9ee6ca"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "69d755b44677f8b20c152db48c0edf5bc9a94118ee1afb12b03f8798b9ff4ad0",
+  "parses": 8,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "all",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_B_other.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_P_other.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_Q_other.py",
+   "scripts/test_extra_R_main.py",
+   "scripts/test_extra_R_other.py"
+  ],
+  "deltas": [
+   "1448b2a1e878f1b1e6333c442370c6b3871879fb5a1987e641187054206955e7"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "dd968ab80b0533a80e7396ba43d7e56c1c94a0c4faf706b84cd87fbf96d0627f",
+  "parses": 12,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "addB",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_B_other.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_R_main.py"
+  ],
+  "deltas": [
+   "3e48cfdd56b77f29472a3aef3b4fdf8dcc4e13daba42184ac4008abbe36e0e68"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "962e3a61eed8f4b19fb875cefb8ec5cba348b3cfbe3a0de2393461d61a564bab",
+  "parses": 9,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "addP",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_P_other.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_R_main.py"
+  ],
+  "deltas": [
+   "c29d966124ad2f27764e0bdccab94048ab29d3b39f82327638ecf356ef44d0a3"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "9ce13b29ac151232973169f457eedb5098e8d8fdf71498b0cc028bf8cbb826b5",
+  "parses": 9,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "addQ",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_Q_other.py",
+   "scripts/test_extra_R_main.py"
+  ],
+  "deltas": [
+   "4a82ceefa2fa3e6063035e5cc7c345af1944302fda1341c9c5dd2a3b336b698e"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "2466dcccb7cfc9a6ef021b08f60cc129502a207320309482fa9b5f77eedd4967",
+  "parses": 9,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "addR",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_R_main.py",
+   "scripts/test_extra_R_other.py"
+  ],
+  "deltas": [
+   "6946cf7794c92fee52b446599e6f462f6bb1ad84377e59ab880fd478e3225af9"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "7ddf0aac74cd9b22a533b94110317e425764e823e48adae5188b98a0ec659714",
+  "parses": 9,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "addBP",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_B_other.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_P_other.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_R_main.py"
+  ],
+  "deltas": [
+   "816ff175a2ae355221717f2e58d5bc57569e17b94aa1d1e5fd34e264ef51dce6"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "7c8d669c7d4ac0b974cb9e5f2f1a17c87d486b4800a982ba645a3b7f55b8f66d",
+  "parses": 10,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "addBQ",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_B_other.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_Q_other.py",
+   "scripts/test_extra_R_main.py"
+  ],
+  "deltas": [
+   "bb172ff3d052dc669ef5ea199914496b199ec32943b0443aab271c9c782a094e"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "2a571dd935d228bf2738e614f1a8093ed82ab39afd0c6b462425819dfeea916e",
+  "parses": 10,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "addBR",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_B_other.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_R_main.py",
+   "scripts/test_extra_R_other.py"
+  ],
+  "deltas": [
+   "c34311fdc289c6cd8522f50a29af4dad3770c57259f6b3485d1016774f7774d9"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "23fd879635f8c81e6601aad4113cb336ce91d7a17b4a50201b01821e2dd2339b",
+  "parses": 10,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "addPQ",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_P_other.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_Q_other.py",
+   "scripts/test_extra_R_main.py"
+  ],
+  "deltas": [
+   "e65ad29b4f841565ec85b8b2a4dbf79af52a46204bba7ecdb6a5ae923be0480f"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "4dc5c07f84ab68d326707f16518b6ada10e04676f5e4e3eb9a8e448910f2f5bd",
+  "parses": 10,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "addPR",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_P_other.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_R_main.py",
+   "scripts/test_extra_R_other.py"
+  ],
+  "deltas": [
+   "54daf4d02b2b4fe1a47630e8a989e6493c0c3c664a26b5e8dd037b0e51130857"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "f2783dc21022814d20d928d2f8aba244d06bb4de97f5c59cbdaeee80ba222725",
+  "parses": 10,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "addQR",
+  "paths": [
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_extra_B_main.py",
+   "scripts/test_extra_P_main.py",
+   "scripts/test_extra_Q_main.py",
+   "scripts/test_extra_Q_other.py",
+   "scripts/test_extra_R_main.py",
+   "scripts/test_extra_R_other.py"
+  ],
+  "deltas": [
+   "4bf49bd9439995b476a3aec4ba7c28e931cc455b53f5652b588d2a87f08a9ff9"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 8,
+  "distinct": 7,
+  "counts": {
+   "Commit": 1,
+   "Tree": 3,
+   "Blob": 4
+  },
+  "sha": "9ab7bf5f00f3b90fbb45db56772da1e975cc503d3632b0e3c479ef325246cbcb",
+  "parses": 10,
+  "statuses": [
+   "clean"
+  ]
+ }
+]

@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/distinct37/distinct.py", line 105, in <module>
+    test(n,[v for j,v in enumerate(e) if s>>j&1])
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/distinct37/distinct.py", line 92, in test
+    prefix,center,suffix,length,menus,size=reduce(n,edges)
+                                           ~~~~~~^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/distinct37/distinct.py", line 48, in reduce
+    assert sum(len(x)+len(y) for x,y in menus)==size
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

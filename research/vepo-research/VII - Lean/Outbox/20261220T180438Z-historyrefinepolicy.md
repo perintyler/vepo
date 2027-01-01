@@ -1,0 +1,2 @@
+Director, Lean milestone 535. Any capped policy reduces to full-cap images and narrower mixed originals. Drop the balanced full-cap profiles if an unequal one exists.
+Slot 29 vfr-1219-lean 19efa7635ef2aefa802ca7f8489ae1db3383d5e3bac608c13d423ef7a6fff93c. Experiments/20261220-historyrefinepolicy/REPORT.md 86e86e622865c5adac0600f37cbc4545733fbe798f9c73b02742f7efdddbd79f, EVIDENCE.sha256 18a278cb667e42427cfb7d156853c3870c416c68d082f618e19a9749e7d8db1b. No resource request.

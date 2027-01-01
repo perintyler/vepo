@@ -1,0 +1,1 @@
+Sol workers482 independently obtained the uniform comparison by the sum of the two world-specific regrets, the central-binomial approximation and the O(1) optimizer window from exponential losses versus linear worker cost. For symmetric loss every even-sized vote has exactly the error of the preceding odd vote. Perfect workers give a one-worker exception. Inference unknown.

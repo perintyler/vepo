@@ -1,0 +1,1 @@
+Sol divide_review independently derived kernel-saturated input criterion, output-pattern criterion, strict bypass and equal-rank ideals. Covered zero, identity and one-root feasibility. Parent uses a section and two composition calls. Cost unknown.

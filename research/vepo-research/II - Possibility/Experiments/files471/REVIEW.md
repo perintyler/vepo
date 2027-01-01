@@ -1,0 +1,1 @@
+Sol files471, cost unknown. Intermittence when common but no unchanged or shared location. Force all old providers on and new providers off. Two files swapping a and b change on every edge yet agree at both endpoints.

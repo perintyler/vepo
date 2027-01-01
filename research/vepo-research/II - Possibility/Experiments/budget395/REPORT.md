@@ -1,0 +1,11 @@
+# A tight temporary budget shrinks a 2136-variable chain to 71 variables per layer
+
+Private ca99294fb2ac9407d3e90a1a63e49cd72027902ddbd7a84055e4b173020833f4. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh". Passed on checksum-verified context366 input 1fb85c6cccddeb679f738b8699b9848205395918f6405b09c14f6d8e2739a0af.
+
+For each contained forbidden support, every safe chain must have at least one milestone mixed on it. Intersect unit consequences of all noncontradictory mixed settings. A resulting literal false at both ends identifies a mandatory temporary representative. Also generate pools391 signed cycles with all guards false at both ends. At least one literal from each such pool must hold at a milestone because safe segments cannot jump across the entire support. No unit propagation completeness assumption. Greedily pack disjoint mandatory pools, lower bounding cost by the sum of their minimum raw class sizes. At equal budget freeze all common values outside this union by positivity. Preserve every pool obligation, as Sol stressed. Tiny checks covered 13778 hitting sets, overweight alternatives and two repeated-variable costs.
+
+In the seven-switch case of segments394 there are five forced representatives and two disjoint pools. 186698 literal visits and 25 arc inspections for discovery. Compare on identical 23-segment [bounded model checking](https://www.cs.cmu.edu/~modelcheck/onr/pubs/threshold03.pdf) queries. Baseline both thresholds exhausted 7990000 pinned Z3 units. Extra pool clauses alone prove six impossible at 1894554 units but seven still exhausts. Saturating the budget rules out six directly. At seven only 71 representatives per layer survive. Text shrinks from 3222632 to 99078 bytes. A 70574-unit proposal using temporary switches 205,206,211,217,1240,1423,1599 passed the complete chain checks. The smaller lock falls to four active representatives and 2201 solver units from 2590875. Same solver build as segments394. Neither query optimizes total flips. No time measurements.
+
+Next construct a real pair with a misleading available escape, and learn additional cuts when the saturation bound is loose.
+
+Evidence 7e770c37e0877afe1e0d3e74e2e4f008b058af2264eff00b5c8c18008590f306.

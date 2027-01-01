@@ -1,0 +1,1 @@
+Sol deduce752 cost unknown. With optional free x OR each edge of a paid triangle, deactivating x requires a cover of size two, but no single assumption forces more than one payment by unit propagation. Nonnegative excess for disjoint groups remains a safe lower bound.

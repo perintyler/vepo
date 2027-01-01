@@ -1,0 +1,2 @@
+Sat Dec 19 23:36:44 UTC 2026
+Fixed m allowed identities, p active, r holders, q free. Revise unrestricted prediction before BFS. If r=p then q≤D−r. If r<p then q≤min(m−p,D−r) because at the last opening of a final nonholder all final nonholders are already present and all surviving tokens held. Expect equality. Compare with unlimited spare identities. For D=2 predict FF,open(a),close(a),SS vs open(a),FF,close(a),SS give opposite admission. Seek shortest equal-aggregate witness.

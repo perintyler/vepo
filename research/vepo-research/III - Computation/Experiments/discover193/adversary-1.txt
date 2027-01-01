@@ -1,0 +1,17 @@
+columns 1425 95 1 5bb2f5eb3403b60e6a63213c94e1e17dbff797fae0aaffbaa23c7d366f764807
+[[33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43], [60, 61], [62, 63, 65], [68, 69, 70, 71], [72, 73, 75, 77], [74, 76], [86, 87, 90, 91, 92, 93], [88, 89]]
+diff [(1, 484), (85, 251), (86, 0), (87, 0), (88, 235), (89, 235), (90, 0)]
+2 False reachable 6 allocated 7 14
+2 True reachable 3 allocated 5 50
+4 False reachable 36 allocated 47 208
+4 True reachable 7 allocated 17 660
+8 False reachable 552 allocated 799 3566
+8 True reachable 15 allocated 49 27569
+12 False reachable 8523 allocated 12606 80676
+12 True reachable 24 allocated 96 80826
+16 False reachable 131664 allocated 197183 739908
+16 True reachable 31 allocated 129 740114
+linear 2
+route 3
+union 2
+Counter({'ticks': 740151, 'children': 421908, 'pairs': 421128, 'apply': 284089, 'edges': 30681, 'tests': 4253})

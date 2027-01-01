@@ -1,0 +1,1 @@
+Fresh Sol dag446 once, cost unknown. Verify every accepting path with context, ensure no repeated probes and every label in range. Missing branches reject by construction. Check per-input counts without memoizing by node ID. Structural sharing gives no proof of a globally minimum graph.

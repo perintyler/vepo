@@ -1,0 +1,1 @@
+Sol lazy516 independent audit, unknown cost. Mix high and low bits with overlapping affected lengths. Warm caches and leave some stale across multiple transitions. Check selective demands against uncached semantics, reverse the order too. Verify isolated dependency witnesses for all active bits.

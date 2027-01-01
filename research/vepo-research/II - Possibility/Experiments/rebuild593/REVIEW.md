@@ -1,0 +1,1 @@
+Sol rebuild593 unknown cost. Treat mandatory callers and reach as hard constraints. Zero reward never relaxes a requirement. Check all actual rewards including incidental callers and tie behavior using exhaustive examples.

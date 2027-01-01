@@ -1,0 +1,1 @@
+Sol frontiers_review confirmed charging and Pareto necessity with K1,3 budget 3 scalar 6 but optimum max 4. Noted width-two incomparability graphs may have unbounded vertex separation via complete bipartite graphs. No use of speculative width-two summaries. Cost unknown.

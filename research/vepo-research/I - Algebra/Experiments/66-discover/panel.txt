@@ -1,0 +1,2 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'literal': 658785150, 'output_words': 4588932, 'peak': 4194304, 'bytes': 1999775, 'cells': 399992, 'steps': 94704, 'pairs': 46317, 'edges': 26435, 'states': 26180, 'scans': 14961, 'original': 5287, 'recovered': 5154, 'products': 694, 'cases': 71, 'reductions': 61})

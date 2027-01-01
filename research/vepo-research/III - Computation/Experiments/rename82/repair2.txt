@@ -1,0 +1,1 @@
+2026-12-19T15:03:08Z Python path component sort disagrees with serial54 LC_ALL=C full string sort. Verified string order matches both original hashes. Preserve original failure.

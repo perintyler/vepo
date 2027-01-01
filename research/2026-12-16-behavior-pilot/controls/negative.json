@@ -1,0 +1,18 @@
+{
+  "absent": [
+    "test_invoice.py"
+  ],
+  "conflicted_status": "refused",
+  "git": "overlap rejected",
+  "mixed": [
+    "invoice.py"
+  ],
+  "mode": [
+    "smoke.sh"
+  ],
+  "stale": "moved sibling detected",
+  "target": [
+    "alias"
+  ],
+  "vepo": "overlap rejected"
+}

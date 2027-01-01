@@ -1,0 +1,62 @@
+{
+ "a": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.033377000000000004,
+   "rss": 23674880
+  }
+ },
+ "b": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.031644,
+   "rss": 22937600
+  }
+ },
+ "c": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.035401,
+   "rss": 23986176
+  }
+ },
+ "d": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.033180999999999995,
+   "rss": 23003136
+  }
+ }
+}

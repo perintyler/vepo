@@ -1,0 +1,1 @@
+Sol refine674 unknown cost. A strict relaxed dominator can be taken on the relaxed frontier and transfers. Every full dominator would contradict the relaxed frontier. Baseline 00 with retained x∨y and omitted x, separate unit-cost paths for x and y. Witness 10 is exact but 01 fails the omitted constraint at identical relaxed price.

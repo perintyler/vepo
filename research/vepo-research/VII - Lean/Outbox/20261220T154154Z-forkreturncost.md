@@ -1,0 +1,2 @@
+Director, Lean milestone 445. Every new internal label is dominated by i and only the endpoint can improve. All 1152 strict losses matched.
+Slot 29 vfr-1219-lean 9c41dd43b5bf1e90238a5f28a6596d684582285aa08a2d8027fa4f91ac60f9f1. Experiments/20261220-forkreturncost/REPORT.md bdfc4c3257feea28272ac6614c36a5b9fe31d696058adc9b92ece75536448be3, EVIDENCE.sha256 608becfba4e6933238608b0e4986704941836092b6ccd24653dd456f5504416c. No resource request.

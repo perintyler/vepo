@@ -1,0 +1,2 @@
+Director, Lean milestone 758. A chain returning a different ID from the starting site identifies the old winner. Checked 1944 raw IDs.
+Slot 29 vfr-1219-lean b0a106e09b7eeacaaeb845934f941bd1cf94a315327a7c5d8e4f6a2045793f4f. Experiments/20261220-historyunknown/REPORT.md 83556ebfe008ee4b0681e7015be313f1aa6fb0b2c74261f7919b66a26e14ca2a, EVIDENCE.sha256 ae53c90f7116312be2bd7bef1e846af24451e00edd75707a5c642a4e9aa768e9. No resource request.

@@ -1,0 +1,3 @@
+512 4608 302 {'retained': 22887, 'checked': 5570}
+712 9852 331 {'retained': 38967, 'checked': 7335}
+912 16566 531 {'retained': 55476, 'checked': 20114}

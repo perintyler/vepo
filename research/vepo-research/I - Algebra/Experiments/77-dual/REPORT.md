@@ -1,0 +1,58 @@
+# When independent edit plans remain optimal against arbitrary linked decisions
+
+**Theorem.** A function of named Boolean inputs emits a token word by concatenating fixed words and bit-selected word pairs. Suppose a read-once plan exists, each essential name used once. Charge positive token weights over all stored words, H>0 per fixed stage and T≥H per test stage. Preserve the output on **every** bit assignment. Normalize a read-once plan P by 67, removing common boundaries into fixed text. For each remaining pair i let M_i be the maximum weight of a common subsequence of its two arms. Write C for the cheapest read-once implementation from 69 and 70.
+
+For any realization Q, let B be the subset of essential names it reads at least twice, and r its total number of surplus essential reads beyond one per essential name. Then
+
+    C − cost(Q) ≤ ∑_{i∈B} M_i + |B|H − rT.
+
+Consequently C exceeds the unrestricted optimum by at most ∑ max(0,M_i−(T−H)). Zero possible overlap, or M_i≤T−H everywhere, certifies the global optimum. No bound on repetitions, collisions, output lengths, or number of decisions is needed. This is an optimization over whole linked programs, not just independent rewriting of individual arms. It assumes no side effects, intermediate observations, guard evaluation failures, availability constraints or storage charges for name identities.
+
+**Sharpness.** Take distinct tokens X,w,Y, with X,Y of weight at least H. The read-once program X (Xw | wY) Y has an immovable divergent core, with M=weight(w). Its two fixed gaps each cost H beyond literal weight. The same bit used twice gives (X | empty) XwY (empty | Y). This saves exactly M+H−T. The better of these choices achieves the lower bound, so the uniform overlap threshold is sharp. The certificate computes an optimum when it closes the gap. It need not find the cheapest repeated implementation on other inputs.
+
+## Proof
+
+Specialize irrelevant names of Q to constants without increasing its cost. In P remove such names altogether. Let k be the remaining number of names, S the names used once in Q and B the rest. All occurrences of S in Q have distinct arms. Use 70 to keep the named meanings when normalizing P. Denote the fixed tape weight in normalized P by L, that of the **original** remaining Q fixed stages by L', and Q's fixed stage count by f. If U is twice the uniform expected output weight, the token storage of any plan is U minus its fixed text weight. Indeed each stored arm token is emitted with probability one half and each literal always. This identity holds with arbitrary repetitions. Without any essential names the single fixed word (empty plan if empty) is optimal directly. Assume k>0.
+
+Mark each B core in P and forbid moving it. In every resulting segment use the placements of 69 for the intervening S cores. Recall the precise facts used. For a read-once product, strip common boundaries and treat fixed letters as a tape, deleting the binary cores but recording their coordinates by **rank** in the remaining sequence of cores. A divergent pair with distinct first and last letters is immovable. A pair (empty, ax) crossing the fixed a to its right becomes (empty, xa); the reverse slide is also available. Adjacent commuting optional powers can permute. The two extreme normalizations move every literal as far as possible in one direction. They fix the same tape and componentwise extreme coordinate vectors for all equivalent products by 67. Any monotone placement by rank within these extremes is attainable by the 69 sliding argument. In particular a swap of powers does not change the admissible phase for a one-letter slide. No ordering on token names or proposed correspondence between S ranks of different programs is used.
+
+### Why some boundaries survive specialization
+
+Choose any settings of B. P and Q now give equivalent read-once programs on S. After extracting boundaries of the S pairs, their literal tapes are identical. In P this tape is the old fixed tape with the selected B words inserted. In Q each old fixed word retains its position in its gap by S rank, with other literal text interspersed. These statements are about the tape after **deleting** S cores, so no S arm contributes its own letters.
+
+In P compute the local rank windows [l_i,u_i] in each marked segment. Relax a left endpoint equal to segment start to the global left end, and a right endpoint equal to segment end to the global right end. Every specialized Q rank i has its coordinate inside these relaxed bounds in the specialized tape. To see this, first move the S cores in each segment as far left as possible. Upon specializing B only a group at the left edge can gain new moves to the left. A group strictly inside is preceded by a blocking tape letter or anchored by a divergent pair. The front optional at that coordinate cannot pass its blocking letter, even if other groups arrive there later: a swap at the front can replace it only by a power with identical phase. Earlier ranks moving farther left do not remove a blocking letter. A divergent rank never moves. Thus an interior left bound persists in the global leftmost normalization. This fixes a lower bound on every equivalent placement by rank. Reverse the argument for right bounds. Endpoint sentinels are fixed at tape start and end.
+
+### Simultaneous capacity for all fixed gaps
+
+In a virtual tape replace each mark i by an interval of length M_i. Use token weights as lengths elsewhere. Interpret the relaxed lower and upper bounds on this tape as A_i,D_i. Endpoints are unambiguous because each relaxed bound is interior to a segment or global. Write d_j for the total weight of original Q fixed words in gap j from rank j to rank j+1, with sentinels included.
+
+For any i<j the word concatenating those fixed words over gaps i through j−1 is a subsequence of the specialized tape between the relaxed lower of i and upper of j, for **every** setting of B. That interval is a concatenation of fixed pieces and whole independent B menus. Its guaranteed subsequence has weight at most the weight of the fixed pieces plus the M values for the intervening marks. Indeed, greedily match from left to right, choosing at each mark the arm that advances the least. The newly matched piece is a subsequence of both arms. The whole demand must still finish since it is guaranteed for all settings. This applies 54's distributivity of guaranteed subsequences. Hence
+
+    A_i + ∑_{i≤s<j} d_s ≤ D_j.
+
+Choose real coordinates x starting at zero by x_j=max(A_j,x_{j−1}+d_{j−1}). The inequalities give every upper bound by induction, including the right endpoint. Thus gaps g_j between consecutive cuts are at least d_j. Charge each gap min(H,g_j). Its charge is bounded by g_j−d_j plus H per original Q fixed stage in that gap. When there is no such stage this uses d_j=0. The total is at most
+
+    fH + L + ∑ M_i − L'.
+
+Collapse each virtual interval to a point. Gap costs can only decrease. Insert one cut per B mark at its point, increasing the sum by at most H each. Clamp each S cut to its own original segment. A cut that actually moves now lands on an existing boundary cut. Removing the old split cannot increase total cost by subadditivity. Each clamped rank meets its local window and rank order is preserved. To recover token boundaries, round all cuts inside each token to its endpoints using a shared uniform threshold and each cut's fractional distance through the token. This preserves order and mean coordinates, hence mean gap weights. Concavity of min(H,g) implies some rounding does not increase total cost. Window endpoints themselves are token boundaries.
+
+Realize these placements segment by segment. Each gap may be stored once with a header or absorbed into a neighboring pair by duplicating its text. This costs exactly the smaller charge above the original storage. Therefore
+
+    C ≤ U−L + kT + fH + L + ∑ M_i − L' + |B|H
+      = cost(Q) + ∑ M_i + |B|H − rT.
+
+This proves the theorem.
+
+## Implementation and controls
+
+The weighted common subsequence objective appears in [Abboud et al.](https://people.csail.mit.edu/~virgi/BPSAT.pdf#page=6). Related independent concatenation of downsets is treated by [Kabil, Pouzet and Rosenberg](https://arxiv.org/pdf/1705.09750). Here the contribution is the marked-segment proof and sharp cost bound. Compute M by weighted increasing chains of matching positions, updating a prefix-max Fenwick tree in descending column order per row. For N tokens and menus and r matching positions processed, expected work O(N+r log(N+2)), linear space. When capped, the multiset intersection weight is a safe upper estimate. In the disjoint case the whole certificate is linear. The read-once plan can be supplied or synthesized by 74.
+
+Independent Sol global_once derived the token accounting and fixed-block target, window_proof reviewed rank persistence, and wlcs_audit checked the stronger interval inequality, collapsing order and shared-threshold rounding. Each had fresh context and no file access.
+
+Git d6036f206787580a4b0f6d8548b43e1579589ecf clean Vepo 2bb27f6. Op 3217 from 214eafcaa29eb6362142212e8fd46513502ca4bb7ca0cff5c4d837730c9b1582 to df69e260438f1a0bbdcef6dbffa618e0485e6dac9aafbaf685f2bccf9a591eef. Explicit sync, three MCP digest checks and CLI byte and mode audit of 152 retained plus 3 new paths. Configured vepo check scoped to these paths with CHECK_CHANGED_FILES ran formatting only with host lockfile advisory. PYTHONPATH in order Slot research/delta-algebra, experiments 62-series, 50-anchors and 66-discover. Run python3.13 -B -P -m unittest -v test_certify test_sparse test_split test_once test_linked test_branch_map test_frame test_factor_graph test_binary_normal test_discover test_trace_verify test_trace_product test_trace_triple test_trace_pair test_trace_plan (79 pass), then python3.13 -B -P on retry.py, recheck.py and panel.py. Compare final Counters with retry.txt, recheck.txt and replay.txt. Unordered arms in example printing may vary.
+
+Disjoint cores: 6,300 exhaustive selected-alphabet inputs with at most two names, seven pair types and five literal contexts per gap, and 6,000 seeded additional examples. For 2,234 the gap overhead was at most one extra test, enough by token accounting alone. Remaining 10,066 checked with exact 75; no improvements. General arm overlap, 4,000 seeded cases comparing the stronger per-repeated-name bound with 75. 3,101 global certificates including 621 with positive overlap. Repetition improved 540 and exhausted the per-name upper bound with positive improvement in 24. Original search.py and overlap.py had two and one capped cases respectively; both reruns completed using both projections and higher state cap. Tests include 100 sharp instances varying costs. No timing.
+
+Same 71 Git-derived independent proposals as 74. Provider 1,591 blobs and 48,886,358 bytes, 1,999,775 candidate bytes and 399,992 alignment cells. All 187 names have disjoint arms after extraction. This follows from maximum subsequence anchoring: a shared letter in a gap would extend the subsequence. The 71 programs representing 4,588,932 assignments are thus all certified optimal at 299,476 versus packed original 307,688 with H=T=41 and token cost four plus line bytes. Zero core matching pairs processed. Separate linked comparison used 18,476 term visits. The empirical closures in 76 now have a structural explanation. Next determine if global optimization for arbitrary overlaps can always be attained by factoring one contiguous region per name.
+
+Evidence manifest SHA-256 18d682c3df1501feeb1707d2773c3a9f149b03ac8a8c4c510b006567336a7bc0.

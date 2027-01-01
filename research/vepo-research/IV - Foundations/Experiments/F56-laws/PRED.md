@@ -1,0 +1,3 @@
+Sat Dec 19 12:18:20 UTC 2026
+# Sharp prediction
+Sorted conditional hazard optimum Θ(log n + n/r²). For lower bound discard distance n/(4r) around every component mode, then each component has geometric tails outside, implying total probability of remaining positions of mass ≤x at most O(r²)x. Upper grid n Bernoulli tilt squared binomial laws in angular parameter with pointwise minimum at least exp(−O(n/r²))/poly(n,r). Fixed small TV needs order sqrt n modes by concentration, and weighted midpoint mixture integrating sqrt(p(1−p)) times squared binomial. Test both. Exact iid-per-side uniform representation via positive quadrature over odds ratio moments. Same cap.

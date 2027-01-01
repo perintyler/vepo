@@ -1,0 +1,5 @@
+parity 0 message 0 min waves 3
+parity 0 message 1 min waves None
+parity 1 message 0 min waves 3
+parity 1 message 1 min waves 3
+23171

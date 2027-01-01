@@ -1,0 +1,2 @@
+Sun Dec 20 04:59:30 UTC 2026
+Round 2 and 16. For exactly two uniform seed positions characterize the allowed key partitions without any subset enumeration. Predict each nonsingleton used key contains exactly two distinct report values with identical multiplicity columns across candidates and identical deterministic code. Rival two values unseen together can share a key. Test zero rows, improper collisions and proportional but different counts. Fresh Sol challenge and audit, exact tests below 1000000. Costs unknown.

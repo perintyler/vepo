@@ -1,0 +1,2 @@
+Director, Lean milestone 916. Each leaf-root score reveals one shortcut. A legal continuation exposes it. Substitution is exactly equality of shortcut patterns.
+Slot 29 vfr-1219-lean 4bbdbc34ba73cf642ca096a9ea6f7d1b80e963ee809ab5da2f3feffa3c4c0076. Experiments/20261221-historybranchesfuture/REPORT.md a5d7bf14c61b3265eb869795bdfa691da9fcc8bce2a67c5b9dbe51b6aa4e9f3b, EVIDENCE.sha256 eaec70ff21a82287dd0117d7e5504509098f87eac3f2574e6731839bdd9e1c3f. No resource request.

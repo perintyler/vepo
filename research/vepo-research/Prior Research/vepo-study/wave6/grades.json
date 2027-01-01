@@ -1,0 +1,214 @@
+{
+ "luna1": [
+  {
+   "held_A": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_A": {
+    "n": 2,
+    "bad": [],
+    "details": []
+   },
+   "held_B": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_B": {
+    "n": 2,
+    "bad": [],
+    "details": []
+   },
+   "held_C": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_C": {
+    "n": 2,
+    "bad": [],
+    "details": []
+   },
+   "held_D": {
+    "n": 8,
+    "bad": [],
+    "details": []
+   },
+   "test_D": {
+    "n": 3,
+    "bad": [],
+    "details": []
+   }
+  },
+  {
+   "cpu": 4.180098999999999,
+   "rss": 94191616
+  }
+ ],
+ "luna4": [
+  {
+   "held_A": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_A": {
+    "n": 4,
+    "bad": [
+     "test_transitive_loads_and_order (test_A.FocusTests.test_transitive_loads_and_order)"
+    ],
+    "details": [
+     ""
+    ]
+   },
+   "held_B": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_B": {
+    "n": 3,
+    "bad": [
+     "test_cost_uses_utf8_and_keeps_terminators (test_B.WindowsTests.test_cost_uses_utf8_and_keeps_terminators)"
+    ],
+    "details": [
+     ""
+    ]
+   },
+   "held_C": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_C": {
+    "n": 7,
+    "bad": [
+     "test_simultaneous_adjacent_edits_and_sorting (test_C.PlanTests.test_simultaneous_adjacent_edits_and_sorting)",
+     "test_duplicate_interval_and_final_noop_rejected (test_C.PlanTests.test_duplicate_interval_and_final_noop_rejected) (requests=[('f', 'a', 'b'"
+    ],
+    "details": [
+     "ValueError: unknown or ambiguous path",
+     "AssertionError: ValueError not raised"
+    ]
+   },
+   "held_D": {
+    "n": 8,
+    "bad": [],
+    "details": []
+   },
+   "test_D": {
+    "n": 7,
+    "bad": [],
+    "details": []
+   }
+  },
+  {
+   "cpu": 4.153613,
+   "rss": 94322688
+  }
+ ],
+ "sol1": [
+  {
+   "held_A": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_A": {
+    "n": 4,
+    "bad": [],
+    "details": []
+   },
+   "held_B": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_B": {
+    "n": 3,
+    "bad": [],
+    "details": []
+   },
+   "held_C": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_C": {
+    "n": 3,
+    "bad": [],
+    "details": []
+   },
+   "held_D": {
+    "n": 8,
+    "bad": [],
+    "details": []
+   },
+   "test_D": {
+    "n": 3,
+    "bad": [],
+    "details": []
+   }
+  },
+  {
+   "cpu": 0.637745,
+   "rss": 93356032
+  }
+ ],
+ "sol4": [
+  {
+   "held_A": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_A": {
+    "n": 3,
+    "bad": [],
+    "details": []
+   },
+   "held_B": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_B": {
+    "n": 4,
+    "bad": [],
+    "details": []
+   },
+   "held_C": {
+    "n": 6,
+    "bad": [],
+    "details": []
+   },
+   "test_C": {
+    "n": 5,
+    "bad": [],
+    "details": []
+   },
+   "held_D": {
+    "n": 8,
+    "bad": [],
+    "details": []
+   },
+   "test_D": {
+    "n": 6,
+    "bad": [
+     "test_joint_relocation_and_code_point_offsets (test_D.TranslateTests.test_joint_relocation_and_code_point_offsets)",
+     "test_impossible_or_ambiguous_placements (test_D.LocateTests.test_impossible_or_ambiguous_placements) (text='aba-a', anchors=['a', 'b'])"
+    ],
+    "details": [
+     "ValueError: anchors have multiple ordered placements",
+     "AssertionError: ValueError not raised"
+    ]
+   }
+  },
+  {
+   "cpu": 0.613384,
+   "rss": 95928320
+  }
+ ]
+}

@@ -1,0 +1,2 @@
+Sun Dec 20 15:12:51 UTC 2026
+Check the fixed size, minimum, trade and first two random signed scores using native Z3 assert-soft against the full physical model with individual request equations. Check any sat returned model physically. Report unknown separately. Include quinary infeasibility and a signed strict improvement refutation if necessary. Per call pinned native digest, 1M parameter, 8M actual guard, 320 MB internal, 8MiB I/O. No timing.

@@ -1,0 +1,66 @@
+{
+ "five": {
+  "result": {
+   "equal": 1004,
+   "degree_suboptimal": 80,
+   "leaf_suboptimal": 60,
+   "better": 20
+  },
+  "regret": {
+   "degree": "21/2",
+   "leaf": "11/2"
+  },
+  "largest": "0",
+  "example": null
+ },
+ "six": {
+  "result": {
+   "equal": 31054,
+   "degree_suboptimal": 6263,
+   "leaf_suboptimal": 4661,
+   "better": 1672,
+   "worse": 42
+  },
+  "regret": {
+   "degree": "16921/32",
+   "leaf": "9901/32"
+  },
+  "largest": "1/16",
+  "example": [
+   [
+    0,
+    2
+   ],
+   [
+    0,
+    3
+   ],
+   [
+    0,
+    5
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    1,
+    5
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    4
+   ]
+  ]
+ },
+ "real": {
+  "P": 3,
+  "Q": 9,
+  "R": 5,
+  "B": 6
+ }
+}

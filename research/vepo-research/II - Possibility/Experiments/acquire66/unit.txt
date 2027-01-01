@@ -1,0 +1,10 @@
+test_after_answers (test_acquisition.AcquisitionTests.test_after_answers) ... ok
+test_empty_and_paid_only (test_acquisition.AcquisitionTests.test_empty_and_paid_only) ... ok
+test_projection_can_remove_interaction (test_acquisition.AcquisitionTests.test_projection_can_remove_interaction) ... ok
+test_random_labeled_purchases (test_acquisition.AcquisitionTests.test_random_labeled_purchases) ... ok
+test_shared_contexts (test_acquisition.AcquisitionTests.test_shared_contexts) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.023s
+
+OK

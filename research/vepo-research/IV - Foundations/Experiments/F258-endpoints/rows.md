@@ -1,0 +1,2 @@
+Sun Dec 20 00:43:58 UTC 2026
+Stronger all aspect ratios construction, arity 4. For h≥2 take p rows, each two right movers, separated by p−1 left carriers, m=3p−1. Link at last cut both preceding row movers must go before its carrier, and at first cut that carrier must go before following row. In every odd internal gap impose alternating order on each pair. No constraints on other gap orders. Predict ≥p floor(h/2) additional schedules needed, always Θ(mh). Check first p=1..3,h=2..6, BFS truth for p=1,2 small h. 

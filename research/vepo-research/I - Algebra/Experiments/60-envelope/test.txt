@@ -1,0 +1,8 @@
+chain ('a', 'aa') (0, 1) (1, 1) {'', 'aaa', 'a', 'aa'}
+may_only ('a', 'aa', 'ab') (0, 1, 1) {'aa', 'ab', 'a', 'b'}
+tiny Counter({'pairs': 31116, 'cuts': 16745, 'shifts': 13496, 'chains': 2272, 'may': 1899, 'joint': 1799, 'exact': 1445, 'cases': 575, 'bad': 118, 'fail': 1})
+all Counter({'pairs': 55032, 'cuts': 39196, 'shifts': 23790, 'chains': 3955, 'may': 3054, 'joint': 2882, 'exact': 2242, 'cases': 925, 'bad': 272, 'fail': 1})
+nonlift ['babab', 'baab', 'b']
+4 3 16 7
+8 3 48 12
+1024 10 10240 20

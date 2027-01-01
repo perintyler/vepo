@@ -1,0 +1,82 @@
+{
+  "tool": "tree-sitter",
+  "results": [
+    {
+      "status": "clean",
+      "delta_id": "ffbba5146f58f31b0f2323ba20d7db3f3f5413430689f0626462570f07e35e71",
+      "draft": null,
+      "files": [
+        {
+          "path": "research/foundations/allocation.py",
+          "language": "Python",
+          "digest": "ad3090131202304f9119aa2fdc476e44d6b0a410ee6c929b0b06a340deb00119",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/capacity.py",
+          "language": "Python",
+          "digest": "59dee1233e9782a7f0420ea5510daa7d35e2f9b03669270a6428f588a994b268",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/moments.py",
+          "language": "Python",
+          "digest": "ff34e999ac104906ff3f684313268d1158f1a21a5f5192e0cd2dbcb05ace830f",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/native_trial.py",
+          "language": "Python",
+          "digest": "4a85d05e8ef009992db4fe25189b85e841fe680e8b5447c3976136713f0560ab",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/portfolio.py",
+          "language": "Python",
+          "digest": "166e4537c47e4513259493efe69448b7555e161744f79f5f172ff5fa286bf603",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/signals.py",
+          "language": "Python",
+          "digest": "af27c74660413bff225a3c1961be27983da0f2cccbf452f049ef7cb0ea73a4d4",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_allocation.py",
+          "language": "Python",
+          "digest": "0f76d9ec5f0ecfcda05d9abcc61b544b5da682fabd419ade50331311d199c83c",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_capacity.py",
+          "language": "Python",
+          "digest": "20e84e761972a6acd88484f6553ba60d000ae26c375e87a4639980c44f728fdd",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_moments.py",
+          "language": "Python",
+          "digest": "516b95a3bc4d135cbb795fbfab83b8cee8a31e89cc124bfd88918b02c3c9750f",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_signals.py",
+          "language": "Python",
+          "digest": "a6d9de7f2fcab58647cad9c527d391d81f176898052d7c36c678cbc787394246",
+          "executable": false,
+          "issue": null
+        }
+      ]
+    }
+  ]
+}

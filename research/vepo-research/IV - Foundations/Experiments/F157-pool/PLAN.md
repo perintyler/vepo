@@ -1,0 +1,3 @@
+Sat Dec 19 18:44:43 UTC 2026
+# Is delayed fallback valuable without private probe choices?
+F156 line, deadlines may slip, never violate a precedence, success 1−o(1). q adaptive encoder probes, b message bits, k=n/t. Compare fixed probe positions to private adaptive probes from known pool P of size R. Predict F155 tradeoff persists with q replaced by R, or with extra communicated identity of probe set charged by its entropy. Sharp leading condition for b∼k,q∼2k: R/k→∞ necessary and sufficient when P can be designed. Seek time-of-observation analogue. Deterministic Python3.13 -B ≤500000 structural steps incl reserve, fresh Sol. Same controls.

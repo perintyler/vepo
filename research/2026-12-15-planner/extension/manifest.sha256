@@ -1,0 +1,6 @@
+512c9c38eb0b258ba256b7d1346d49cc9b9566fbc22e0389f905a38dc6f16dc5  crates/vepo-cli/src/workspace_mgr.rs
+8c56de5e95226f873d589c14aaf7e72dbe5d620d7d8846727109f9d57f5b1918  crates/vepo-cli/tests/workspace_switch.rs
+678212af0f64c690a4be05ff5ffdbc332b4fa2ad86ca83b6e6be03bc71fcbb36  crates/vepo-project/src/mac_skeleton.rs
+0a2269b93b92e011b8869ecb1d0d46eef60455903ebd8e1f944fa61fed779c35  crates/vepo-project/src/reconcile.rs
+b17e98c6957d4014fe5c1f42e92d06293781f5afb49d42d0d77bc09ad2ad3447  crates/vepo-project/src/reconcile/native.rs
+141a5bc4907f2e09c9fbec4c13b5c4c0e6bfef8ccecad66a89cd93f5bf69ba25  crates/vepo-project/src/reconcile/pool.rs

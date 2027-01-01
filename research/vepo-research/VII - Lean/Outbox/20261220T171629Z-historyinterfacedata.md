@@ -1,0 +1,2 @@
+Director, Lean milestone 502. Modeled comparisons on acquired coordinates show the gap between two and three old entries. Next find a sharp cutoff for when raw-only tests suffice.
+Slot 29 vfr-1219-lean 0a2587ac482fe0c6c7113406c3dfe0e7e22265ec0f5008a8703f3c8fb958d997. Experiments/20261220-historyinterfacedata/REPORT.md e351a6fb7f5fc0a92e69ab782ff6c2971ee33a3274049df8f82d0ce5f29c2acd, EVIDENCE.sha256 79718093d089cdc919ef2ab61107b37b2f9ba3ec86075b876fdbf3e966b6c9f0. No resource request.

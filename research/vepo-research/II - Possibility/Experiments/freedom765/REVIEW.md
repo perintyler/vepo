@@ -1,0 +1,1 @@
+Sol freedom765 cost unknown. If both labels lead to the same normalized state and offsets differ by one, recode by the cheaper sign per incoming key. With all other choices fixed the state trajectory is independent of those recoded bits. Uniform counting gives a cube and a binomial factor. Varying signs need not give a fixed cheap original value.

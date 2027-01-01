@@ -1,0 +1,2 @@
+2026-12-19T09:33:26Z
+First version's unary_reject family failed at branching literals only. Keep that control. Add a true unknown-unary rejection with a successful anchor, one accepted duplicate suffix under a different first byte, and many immediate failures just after unique branch bytes. Also include a case of a known rejecting late branch after an expensive unknown span, stressing whether checking literals first can remove source work. Test the cheaper membership-only oracle separately and report its own additional cache work. All comparisons remain small.

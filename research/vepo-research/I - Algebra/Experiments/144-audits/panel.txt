@@ -1,0 +1,6 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 249 1756 432
+old 1 1 Counter({'end': 242}) 1 78
+Counter({'pre': 1324, 'terminal': 432, 'rows': 425, 'calls': 1}) Counter({'write': 1756, 'count_update': 1626, 'shape': 1612, 'value': 1324})
+snapshot 172 172 Counter() 172 421
+rows 1992 1 Counter({'end': 242}) 492 900
+fixed 1523 31 Counter({'end': 121, 'start': 47}) 348 746

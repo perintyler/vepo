@@ -1,0 +1,22 @@
+# A pointwise optimum with one revision visit
+
+Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Two paths, each row an edge between its two class vertices in a bipartite multigraph. Exactly one visit per row, gate then known, every live queried class returned, gate-failure price independent of menu. Gates have full support. All live incident classes must be acquired on every input. No payload losses in the theorem. Costs exclude framing. Use packing175 prices w(v) for a singleton and p(e) for both. Write m(e) for the smaller singleton price and d(e) for the sum of singleton prices minus p(e).
+
+## Hidden maximum spanning tree
+
+At each visit ask for all endpoints still unseen, or for the cheaper one if both seen. This is necessary up to buying superfluous endpoints. If this gate lives and all other untested gates die, no missing endpoint can be supplied later. This argument also lower bounds a simultaneous batch by serializing it in a fixed order without granting the batch extra information.
+
+The live edges revealing new classes form a forest. Each packed seed introduces two vertices and each subsequent productive edge extends a tree by one. There is one seed per tree. The least possible number of returned files is therefore L+c, for L live rows and c nonempty connected components. Given any particular forest spanning the live vertices without isolated vertices and any chosen seed per tree, an order witnessing this forest is obtained by visiting seeds first, growing each tree, then processing remaining rows. This order with the stated rule is still correct on every mask.
+
+From a baseline of one cheapest singleton per live edge plus each live vertex's singleton price, the savings are the sum of m over forest edges plus the sum of d over seeds. In this fixture m is at least 330 and d at most 193. Each extra split of a connected component loses at least 330 of forest weight and can add at most 193 of seed bonus. The upper bound on savings per component is thus maximum spanning tree weight plus largest seed bonus.
+
+Test edges touching exactly one reached vertex in descending m, recomputing the frontier after every live answer. When no frontier remains take a heaviest untested edge with both endpoints unreached, preferring larger d at ties. Postpone edges with both endpoints reached. Dead edges are discarded. This is [Prim's rule](https://doi.org/10.1002/j.1538-7305.1957.tb01515.x) on the hidden live graph. The first live edge of each component has maximum m there and also maximum d, since BC has m=380 and d=193 while every other type has lower m and d=187. Growth uses only heaviest live crossing edges by skipping failures. Thus the upper bound is attained for every live set by one controller, with exactly L+c file records. A pair of priority queues with lazy deletion handles arbitrary input graphs in O(E log(E+1)) work. The script uses simpler scans.
+
+Sol independently confirmed the result and supplied a price counterexample. On an all-live four-edge path with singleton prices 10,10,1,10,10 and packed prices 11,10,10,11, minimizing records forces five files costing at least 32. Two end seeds give six files at cost 24. Next pursue a general byte optimum even when the objectives conflict.
+
+## Evidence
+
+Python 3.13.12. Run python3.13 -B forest.py all then tree.py xyb in an adjacent private copy. Independent DP over live orders verifies both minima for 7936 masks of all doubled-square edge-type multisets of sizes 1 through 6 and 8192 masks over sixteen 3-by-3 graph price/order cases (four price assignments and four orderings). For the actual six-row pattern 265 files and 149287 row bytes over 64 masks. Reversing priorities cost six extra on 21 masks and 56 extra on nine.
+
+With the same backward suffix search as header176, the least header charge supporting this exact row optimum is 910 bytes via bbbyxbyx. The 448-byte table's row cost agrees with the independent forest controller on every mask. Composing this schedule on the two large177 intact panels gives 2446832 and 2446041 modeled bytes before extra counter digits, in 512 and 505 calls. It processes 6144 targets and 4240 returned files per panel. It trades 208 fewer targets against 480 more returned files compared with mixed packing in large177, and reduces requests. No new native measurement, payload recovery claim or timing.
+Evidence manifest SHA-256 5c8945f449116c2595eb7c8b612610d647be76b41a84c5c75d16d50aec5e4a22.

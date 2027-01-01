@@ -1,0 +1,2 @@
+Sun Dec 20 00:49:57 UTC 2026
+Resource stop. matrix.py completed all 12 gap/union graph families and the 2,2 and 3,1 projected core enumerations. The guard stopped in 3,2 at 650000 structural cases before completion. No further evaluation in this run. Reproduce via Python 3.13 -B matrix.py with output redirection, expect nonzero and final guard, path varies. Exclude the partial case from evidence claims. 

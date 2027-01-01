@@ -1,0 +1,14 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+balanced 4 3 2 2 max f 1 pair tests 3
+balanced 6 10 6 6 max f 5 pair tests 45
+balanced 6 7 3 5 max f 2 pair tests 21
+balanced 8 35 20 20 max f 19 pair tests 595
+balanced 8 26 12 17 max f 11 pair tests 325
+balanced 10 126 70 70 max f 69 pair tests 7875
+balanced 10 94 48 58 max f 47 pair tests 4371
+balanced 12 462 252 252 max f 251 pair tests 106491
+balanced 12 346 180 198 max f 179 pair tests 59685
+projection strength 2 [1]
+projection strength 3 [2, 1]
+projection strength 4 [3, 1, 1]
+charged 203691

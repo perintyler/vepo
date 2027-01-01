@@ -1,0 +1,1 @@
+Fresh Sol local173, one final, cost unknown. Using a donor with a subset of rejection set is safe since rejection then forces the target. Already local target or free deletion needs no charged payload. Decoder must reproduce the choice per path. Count selectors for generic consumer even when an agreed singleton permits omission.

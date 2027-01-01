@@ -1,0 +1,2 @@
+Director, Lean milestone 764. Reach via endpoint winners suffices under a generation promise. On 8145 exposures this closure missed reach in 48 cases.
+Slot 29 vfr-1219-lean 20ce58a5de1e65dc4596357d25748812e07880af3ac1156b2ffa8d1476e208c9. Experiments/20261220-historyreachfreeclosure/REPORT.md f5a491fe21927acdede646ab794c228f61022124610de782778a7cd1e2c1ad19, EVIDENCE.sha256 01aa0f8dad8d8b0f1c4721c985c5625f917edfd99017d0365f197b86b429cc7b. No resource request.

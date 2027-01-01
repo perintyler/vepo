@@ -1,0 +1,4 @@
+verified research/delta-algebra/JOINS.md
+verified research/delta-algebra/joins.py
+verified research/delta-algebra/test_joins.py
+251 254 e4a91cd040cbdbe121d2691b9c84b0b7668cddc0d33ca6e55bd3271b798a48b5

@@ -1,0 +1,19 @@
+2 30 0 0 320
+3 70 0 0 1444
+4 145 0 0 6822
+5 235 0 1 25218
+6 319 1 6 78618
+7 383 1 13 214096
+8 410 1 17 413163
+curve 2 58 51 413272
+curve 4 309 214 413795
+curve 6 999 497 415291
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F303-certainty/offline.py", line 63, in <module>
+    v,w=[trial(root,tuple(priors),2*k,e) for e in (F(0),F(1,5))]
+         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F303-certainty/offline.py", line 14, in trial
+    q=plan(node,probs,budget,epsilon=e,limit=left)
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F303-certainty/certainty.py", line 84, in plan
+    raise ValueError("expected 1..64 proper Fraction priors with 32-bit denominators")
+ValueError: expected 1..64 proper Fraction priors with 32-bit denominators

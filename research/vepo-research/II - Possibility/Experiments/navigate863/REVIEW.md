@@ -1,0 +1,1 @@
+Independent fresh Sol navigate863, reasoning only, cost unknown. Exclude the two disjoint bad tails in each shared output prefix. Prefixes must address the same observation events in both circuits. With x supported at 0 and y at 2, opposite orderings immediately lose x at target 0 if local prefix zeroes are equated.

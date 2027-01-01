@@ -1,0 +1,1 @@
+Fresh Sol nested163, cost unknown, one final. A prefix-optimal ranking over all orders can be mapped pointwise into representatives. Keep first occurrences in order then append unused representatives. Every prefix covers the images of its original prefix, hence attains that budget's optimum. A negative result on representatives extends to all orders.

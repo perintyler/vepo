@@ -1,0 +1,1 @@
+Sol consider_review confirmed the one- or two-reversed-edge cycle criterion and saturation proof via splitting. Invariant: every sufficient order contains a retained weaker order at saturation, without insisting on generating either exact child. Cost unknown.

@@ -1,0 +1,12 @@
+check 0 0 74 1059124494712 Counter({'scenarios': 1}) 1011316948992
+check 0 1 82 35582254736 Counter({'scenarios': 14}) 1011316948992
+check 0 2 93 570753024 Counter({'scenarios': 105}) 1066623344640
+greedy 0 (95, Counter({'scenarios': 7489}))
+check 1 0 74 1059124494712 Counter({'scenarios': 1}) 1011316948992
+check 1 1 82 35582254736 Counter({'scenarios': 14}) 1011316948992
+check 1 2 93 570753024 Counter({'scenarios': 105}) 1066623344640
+greedy 1 (95, Counter({'scenarios': 8840}))
+check 2 0 74 1059124494712 Counter({'scenarios': 1}) 1011316948992
+check 2 1 82 35582254736 Counter({'scenarios': 14}) 1011316948992
+check 2 2 93 570753024 Counter({'scenarios': 105}) 1066623344640
+greedy 2 (99, Counter({'scenarios': 4967}))

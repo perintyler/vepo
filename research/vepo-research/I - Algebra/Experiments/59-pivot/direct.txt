@@ -1,0 +1,17 @@
+test_arity_barrier (test_trace_triple.TripleTests.test_arity_barrier) ... ok
+test_caps_and_bounds (test_trace_triple.TripleTests.test_caps_and_bounds) ... ok
+test_literal_cuts (test_trace_triple.TripleTests.test_literal_cuts) ... ok
+test_three_way_constraints (test_trace_triple.TripleTests.test_three_way_constraints) ... ok
+test_all_cuts (test_trace_pair.PairTests.test_all_cuts) ... ok
+test_compact_intervals_and_mixed_tokens (test_trace_pair.PairTests.test_compact_intervals_and_mixed_tokens) ... ok
+test_legal_cuts_are_not_arbitrarily_composable (test_trace_pair.PairTests.test_legal_cuts_are_not_arbitrarily_composable) ... ok
+test_repeats_and_unreachable_finishes (test_trace_pair.PairTests.test_repeats_and_unreachable_finishes) ... ok
+test_independent_stages (test_trace_plan.TraceTests.test_independent_stages) ... ok
+test_missing_edges_and_repeats (test_trace_plan.TraceTests.test_missing_edges_and_repeats) ... ok
+test_oracle (test_trace_plan.TraceTests.test_oracle) ... ok
+test_unit_and_limits (test_trace_plan.TraceTests.test_unit_and_limits) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.210s
+
+OK

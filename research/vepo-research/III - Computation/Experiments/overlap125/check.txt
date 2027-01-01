@@ -1,0 +1,11 @@
+Counter({(12, 12, 1): 9, (11, 11, 1): 2, (1, 1, 1): 1})
+4095 [] [('first', 6, 32), ('local', 6, 72), ('native', 6, 72), ('second', 8, 24), ('tour', 6, 24)]
+0 [] [('first', 1, 12), ('local', 1, 12), ('native', 6, 72), ('second', 4, 12), ('tour', 4, 12)]
+1 [] [('first', 6, 17), ('local', 6, 17), ('native', 6, 72), ('second', 8, 17), ('tour', 6, 17)]
+4095 [0] [('first', 6, 32), ('local', 6, 72), ('native', 6, 72), ('second', 8, 24), ('tour', 6, 24)]
+Counter({(12, 12, 1): 9, (11, 11, 1): 2, (1, 1, 1): 1})
+4095 [] [('first', 6, 32), ('local', 6, 72), ('native', 6, 72), ('second', 8, 24), ('tour', 6, 24)]
+0 [] [('first', 1, 12), ('local', 1, 12), ('native', 6, 72), ('second', 4, 12), ('tour', 4, 12)]
+1 [] [('first', 6, 17), ('local', 6, 17), ('native', 6, 72), ('second', 8, 17), ('tour', 6, 17)]
+4095 [0] [('first', 6, 32), ('local', 6, 72), ('native', 6, 72), ('second', 8, 24), ('tour', 6, 24)]
+schedules identical

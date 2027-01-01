@@ -1,0 +1,197 @@
+{
+  "021": {
+    "construction": {},
+    "observer": {
+      "calls": 102408,
+      "file_bits": 151,
+      "functions": 5003,
+      "graph_visits": 383735,
+      "parse_flags": 32,
+      "parsed": 245,
+      "parser": "nodes 1260029 missed 39 outside 47",
+      "paths": 195,
+      "roots": 2997
+    },
+    "peak": 2317,
+    "peak_work": {
+      "boundary": 359640,
+      "closure": 22801,
+      "implications": 2639,
+      "lower_checks": 359642,
+      "prefix_checks": 455544,
+      "work": 1200266
+    },
+    "refs": [
+      "6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b",
+      "d6036f206787580a4b0f6d8548b43e1579589ecf"
+    ],
+    "total": 161967,
+    "verified": true,
+    "work": {
+      "blocks": 4028,
+      "boundaries": 32,
+      "key_terms": 279,
+      "projection": 742354,
+      "scores": 2314260,
+      "states": 420,
+      "updates": 2646,
+      "width": 7
+    }
+  },
+  "402": {
+    "construction": {},
+    "observer": {
+      "calls": 73164,
+      "file_bits": 46,
+      "functions": 3148,
+      "graph_visits": 125760,
+      "parse_flags": 21,
+      "parsed": 126,
+      "parser": "nodes 884763 missed 37 outside 37",
+      "paths": 94,
+      "roots": 1919
+    },
+    "peak": 1326,
+    "peak_work": {
+      "boundary": 51813,
+      "closure": 2116,
+      "implications": 261,
+      "lower_checks": 51813,
+      "prefix_checks": 90193,
+      "work": 196196
+    },
+    "refs": [
+      "53193fa2cc5d39cda0a48a4d8ebea5c1c4f03a99",
+      "6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b"
+    ],
+    "total": 27733,
+    "verified": true,
+    "work": {
+      "blocks": 343,
+      "boundaries": 8,
+      "key_terms": 124,
+      "projection": 18862,
+      "scores": 37842,
+      "states": 96,
+      "updates": 210,
+      "width": 3
+    }
+  },
+  "513": {
+    "construction": {},
+    "observer": {
+      "calls": 66398,
+      "file_bits": 56,
+      "functions": 2787,
+      "graph_visits": 103588,
+      "parse_flags": 20,
+      "parsed": 119,
+      "parser": "nodes 809160 missed 34 outside 31",
+      "paths": 88,
+      "roots": 1766
+    },
+    "peak": 1142,
+    "peak_work": {
+      "boundary": 56512,
+      "closure": 3136,
+      "implications": 513,
+      "lower_checks": 56513,
+      "prefix_checks": 100662,
+      "work": 217336
+    },
+    "refs": [
+      "0bab9ae8f1c14d7ba657a4d8a75f4e496d6f5857",
+      "551a7f51a598cfb1e99f026dfd95590e8cd4e543"
+    ],
+    "total": 24630,
+    "verified": true,
+    "work": {
+      "blocks": 352,
+      "boundaries": 8,
+      "key_terms": 195,
+      "projection": 28921,
+      "scores": 83984,
+      "states": 172,
+      "updates": 660,
+      "width": 5
+    }
+  },
+  "604": {
+    "construction": {},
+    "observer": {
+      "calls": 71731,
+      "file_bits": 80,
+      "functions": 2991,
+      "graph_visits": 138368,
+      "parse_flags": 24,
+      "parsed": 131,
+      "parser": "nodes 866342 missed 34 outside 35",
+      "paths": 94,
+      "roots": 1919
+    },
+    "peak": 1259,
+    "peak_work": {
+      "boundary": 103626,
+      "closure": 6400,
+      "implications": 560,
+      "lower_checks": 103627,
+      "prefix_checks": 155439,
+      "work": 369652
+    },
+    "refs": [
+      "ffd495f9758eaf8e1b1e7d9485b29f653b8d50e9",
+      "6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b"
+    ],
+    "total": 39138,
+    "verified": true,
+    "work": {
+      "blocks": 3764,
+      "boundaries": 64,
+      "key_terms": 351,
+      "projection": 397724,
+      "scores": 328614,
+      "states": 1498,
+      "updates": 16443,
+      "width": 9
+    }
+  },
+  "615": {
+    "construction": {},
+    "observer": {
+      "calls": 67655,
+      "file_bits": 73,
+      "functions": 2771,
+      "graph_visits": 106239,
+      "parse_flags": 21,
+      "parsed": 124,
+      "parser": "nodes 819427 missed 33 outside 34",
+      "paths": 88,
+      "roots": 1766
+    },
+    "peak": 1155,
+    "peak_work": {
+      "boundary": 84768,
+      "closure": 5329,
+      "implications": 510,
+      "lower_checks": 84769,
+      "prefix_checks": 130684,
+      "work": 306060
+    },
+    "refs": [
+      "ffd495f9758eaf8e1b1e7d9485b29f653b8d50e9",
+      "551a7f51a598cfb1e99f026dfd95590e8cd4e543"
+    ],
+    "total": 33302,
+    "verified": true,
+    "work": {
+      "blocks": 3230,
+      "boundaries": 64,
+      "key_terms": 348,
+      "projection": 316289,
+      "scores": 246168,
+      "states": 1522,
+      "updates": 16713,
+      "width": 9
+    }
+  }
+}

@@ -1,0 +1,1 @@
+Sol roles256 found 15/32 >4/9. Let A use single coordinate tests of four-bit names, B use all three-coordinate parities. Given distinct choices in each pair, the two columns left after observing A are a uniform pair among types 01,10,11,11 in B. Five of six pairs succeed. Inference unknown.

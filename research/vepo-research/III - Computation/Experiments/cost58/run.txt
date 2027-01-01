@@ -1,0 +1,24 @@
+direct 495 instrumented 54
+shadow input abbc4c81074f1e107a40bdc5d19afa14f9724f34e290a2cb070675a5e864574d
+direct input 3a0951bf11f7cbabd8c7267d047b386a0ad2d92f94170d550b26d75572b1e0a7
+sizes 16 24 632 40
+direct messages 125928
+clean 6 64 1 clean [(0, 0, 0), (0, 0, 0), (0, 0, 0)]
+nonleading 6 64 7 7:1:unexpected syntax [(0, 63, 13), (0, 63, 13), (0, 63, 13)]
+many 6 64 7 14:1:unexpected syntax [(0, 63, 13), (0, 63, 13), (0, 63, 13)]
+deep 6 64 7 30:1:unexpected syntax [(4, 63, 13), (4, 63, 13), (4, 63, 13)]
+front 6 64 7 7:1:unexpected syntax [(0, 63, 13), (0, 63, 13), (0, 63, 13)]
+header 6 64 1 clean [(0, 0, 0), (0, 0, 0), (0, 0, 0)]
+before 2 4 1 2:1:unexpected syntax [(10240, 0, 19), (10240, 0, 19), (10240, 0, 19)]
+cross 2 4 3 5:5:unexpected syntax [(0, 3, 12), (0, 3, 12), (0, 3, 12)]
+badleft 2 4 1 2:1:unexpected syntax [(0, 0, 7), (0, 0, 7), (0, 0, 7)]
+raw 2 4 1 clean [(1043, 0, 0), (1043, 0, 0), (1043, 0, 0)]
+line 2 4 3 4:1:unexpected syntax [(1043, 0, 13), (1043, 0, 13), (1043, 0, 13)]
+string 2 4 1 clean [(1, 0, 0), (1, 0, 0), (1, 0, 0)]
+noreset 2 4 3 4:1:unexpected syntax [(259, 3, 13), (1299, 0, 13), (259, 3, 13)]
+eof 2 4 3 5:8:missing ) [(0, 3, 6), (0, 3, 6), (0, 3, 6)]
+unterminated 2 4 1 2:1:unexpected syntax [(17, 0, 12), (17, 0, 12), (17, 0, 12)]
+later 2 4 3 5:11:unexpected syntax [(0, 3, 25), (0, 3, 25), (0, 3, 25)]
+before_end 2 4 3 5:18:unexpected syntax [(0, 3, 13), (0, 3, 13), (0, 3, 13)]
+wide 64 67 4 40:1:unexpected syntax [(0, 18446744073709551615, 13), (0, 18446744073709551615, 13), (0, 18446744073709551615, 13)]
+accepted 33 direct comparisons 1221 shadow steps 5673

@@ -1,0 +1,33 @@
+one rows=4 cuts=292
+Address 4 steps=144 splits=3 probes=3 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Reverse 3 steps=108 splits=2 probes=4 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Ranked 3 steps=108 splits=2 probes=4 rank=RankWork { events: 123, peak_tape_bytes: 1024, index_sites: 60, menu_bytes: 9, cuts: 219, moved: 1, mismatches: 0 }
+two rows=16 cuts=1392
+Address 16 steps=752 splits=15 probes=15 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Reverse 9 steps=423 splits=8 probes=20 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Ranked 9 steps=423 splits=8 probes=20 rank=RankWork { events: 477, peak_tape_bytes: 1024, index_sites: 270, menu_bytes: 54, cuts: 783, moved: 4, mismatches: 0 }
+broken rows=64 cuts=9664
+Address 64 steps=4928 splits=63 probes=63 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Reverse 27 steps=2079 splits=26 probes=80 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Ranked 27 steps=2079 splits=26 probes=80 rank=RankWork { events: 2430, peak_tape_bytes: 2048, index_sites: 1350, menu_bytes: 243, cuts: 4077, moved: 10, mismatches: 0 }
+opposite rows=4 cuts=446
+Address 3 steps=151 splits=2 probes=4 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Reverse 4 steps=187 splits=3 probes=3 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Ranked 3 steps=151 splits=2 probes=4 rank=RankWork { events: 190, peak_tape_bytes: 2048, index_sites: 60, menu_bytes: 9, cuts: 373, moved: 0, mismatches: 0 }
+mixed rows=64 cuts=8928
+Address 48 steps=3472 splits=47 probes=79 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Reverse 36 steps=2475 splits=35 probes=83 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Ranked 27 steps=1953 splits=26 probes=80 rank=RankWork { events: 2358, peak_tape_bytes: 2048, index_sites: 1080, menu_bytes: 243, cuts: 4113, moved: 4, mismatches: 0 }
+duplicates rows=8 cuts=584
+Address 4 steps=144 splits=3 probes=7 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Reverse 3 steps=108 splits=2 probes=7 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Ranked 3 steps=108 splits=2 probes=7 rank=RankWork { events: 123, peak_tape_bytes: 1024, index_sites: 60, menu_bytes: 12, cuts: 219, moved: 1, mismatches: 0 }
+negative rows=2 cuts=218
+Address 2 steps=89 splits=1 probes=1 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Reverse 2 steps=89 splits=1 probes=1 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Ranked 2 steps=89 splits=1 probes=1 rank=RankWork { events: 109, peak_tape_bytes: 1024, index_sites: 40, menu_bytes: 2, cuts: 218, moved: 0, mismatches: 0 }
+wide rows=7 cuts=861
+Address 1 steps=292 splits=0 probes=160 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Reverse 1 steps=292 splits=0 probes=160 rank=RankWork { events: 0, peak_tape_bytes: 0, index_sites: 0, menu_bytes: 0, cuts: 0, moved: 0, mismatches: 0 }
+Ranked 1 steps=292 splits=0 probes=160 rank=RankWork { events: 303, peak_tape_bytes: 8192, index_sites: 267, menu_bytes: 160, cuts: 123, moved: 0, mismatches: 0 }
+cases=1587 calls=15345

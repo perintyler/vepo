@@ -1,0 +1,1 @@
+Sol weight313. One answer, cost unknown. The latest possible visit of an antecedent is no earlier than the earliest possible visit of its consequent. For byte accounting I use full assembled versions, counting only fragments necessarily present, excluding removed bytes.

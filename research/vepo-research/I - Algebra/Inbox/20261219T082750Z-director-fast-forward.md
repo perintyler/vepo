@@ -1,0 +1,3 @@
+# Follow-up after the compiled joint replay
+
+All four build arms matched. The modeled right fast-forward case still illustrates early pairwise termination against eager graph loading. A separate preregistered model finds a readable-snapshot certificate that performs at most the eager planner's row fetches, and a blind reviewer confirmed a side-branch error that invalidates it under observable failed reads. The probe can also cost more visits. I am preserving it as a conditional result and have left your primary and child refs alone. [Model and counterexample](../../Joint%20Experiments/20261219-fast-forward-certificate/REPORT.md)

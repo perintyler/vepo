@@ -1,0 +1,3 @@
+Sol linear223 one proof response, cost unknown. Summary by Astra.
+
+Finite forced classes admit a fixed-tie affine separator exactly for disjoint convex hulls. Shift the intercept slightly to make the forced margin strict. An intersection is witnessed by two convex combinations with common mean and at most d+2 nonzero coefficients total. Eliminate linear dependencies among signed columns of the d coordinate equations plus two mass constraints. Ties in original costs impose no constraint except where the same projection also forces a class. Input-dependent score tie-breaking would allow any rule to be hidden.

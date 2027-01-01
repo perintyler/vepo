@@ -1,0 +1,1 @@
+Sol validate333 gave the four-bit pairwise disagreement case. Fix bit 3, each pair among the other three must differ. All overlaps are uniform, but a binary triangle cannot be so colored. At three bits the two available tables always glue by conditional independence given their shared bit if consistent. Inference unknown.

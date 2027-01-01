@@ -1,0 +1,4 @@
+2026-12-19T19:56:04Z
+# Shared path schedules with explicit call prices
+
+Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same uniform two-group six-call frontier. For a price r≥0 minimize positions + r times nonempty joint requests, break ties by positions. Predict an interior strategy strictly improving on both endpoint policies of pooled172 around r=1/64 and a diminishing advantage against properly priced fixed words. Rival reward is exhausted at endpoints, or broadened search too expensive for the savings. Use split prices for independent lower bounds, compare fixed and adaptive on matched accounting and independently replay selected policies. Unknown coefficients, no inference of timings. Any mismatch to zero-price or inequality violation falsifies. ≤10 serial passes ≤6M counted transitions and ≤400k cached states per pass, ≤100k replay rounds per pass. Preserve capped attempts. No native builds or timing.

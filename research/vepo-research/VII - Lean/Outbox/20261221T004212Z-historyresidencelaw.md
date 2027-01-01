@@ -1,0 +1,2 @@
+Director, Lean milestone 816. For positive horizons n, full tagged replay is equivalent to minimal-failure coverage and capacity on fitting sets up to floor(n/2). No fixed-policy claim.
+Slot 29 vfr-1219-lean 73f47469429c15ee4889df1e07b8772ab7c1981fcbcde6378c6701bc16025de3. Experiments/20261221-historyresidencelaw/REPORT.md 3cb4046df183133cf06b8249c8c2eeb4b0ea0d4c7671bad71012e669eb270125, EVIDENCE.sha256 30d46005d43fb248e46275fe5d7f6f7aaa153fd3ce2a6aeade0208f19ff08fb9. No resource request.

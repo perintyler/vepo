@@ -1,0 +1,1 @@
+Sol image472 cost unknown. Substitute visible bits into residual OR, eliminate hidden switches, then multiplicatively convolve independent fiber histograms. Keep multiplicities of exposed coordinates even when equal residual clauses suggest merging.

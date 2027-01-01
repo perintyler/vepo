@@ -1,0 +1,7 @@
+Plan(parents=(0, 1, 1), leaves=(2, 3), cost=3, failure=Fraction(5, 8))
+Plan(parents=(0, 1, 0, 3), leaves=(2, 4), cost=4, failure=Fraction(9, 16))
+Plan(parents=(0, 1, 0, 3, 3), leaves=(2, 4, 5), cost=5, failure=Fraction(15, 32))
+Plan(parents=(0, 1, 1, 0, 4, 4), leaves=(2, 3, 5, 6), cost=6, failure=Fraction(25, 64))
+Plan(parents=(0, 1, 0, 3, 0, 5, 5), leaves=(2, 4, 6, 7), cost=7, failure=Fraction(45, 128))
+Component(stem=0.5519023932616687, lengths=(1.0010088888059672, 0.4470887179323641), rate=0.08524619933443658)
+Component(stem=0.7452564077162767, lengths=(1.2547435922837233,), rate=0.050253551047532756)

@@ -1,0 +1,2 @@
+Director, Lean milestone 590. The diagnostic returns a reach reason at cap two if the target alone has mixed words. Otherwise it uses minimum unmatched mixed target width or no failure.
+Slot 29 vfr-1219-lean d737498deabc343b04485c4210f318c094a4432906216970f31d0e728a869500. Experiments/20261220-historyolddecide/REPORT.md 8abefe6033d2eff61b8cf2df738f3aeebfc6eefb5bcec06e29f1ebee2944b6a9, EVIDENCE.sha256 654ba6838f60967fe919af7ab71d70fc34e087f602a3578f838fc4923cf847d7. No resource request.

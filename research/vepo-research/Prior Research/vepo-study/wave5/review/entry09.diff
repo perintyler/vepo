@@ -1,0 +1,142 @@
+--- bench_guard.py
++++ bench_guard.py
+@@ -22,8 +22,9 @@
+    is also appended to `~/.cache/vepo-bench/runs.jsonl`.
+ 3. **Noisy flag.** A run is `noisy` if the 1-minute load average was above half the
+    cores when it started, or above half the cores plus the harness's own parallelism when
+-   it ended. `render_bench.py` refuses noisy results, so they can't reach docs/ or the
+-   README.
++   it ended. A run is also noisy when a supplied snapshot has no usable one-minute
++   load reading or when the threshold cannot be computed. `render_bench.py` refuses
++   noisy results, so they can't reach docs/ or the README.
+ 
+ Environment:
+   VEPO_BENCH_LOCK=wait|refuse   what to do when the lock is held (default: wait)
+@@ -40,6 +41,7 @@
+ 
+ import fcntl
+ import json
++import math
+ import os
+ import re
+ import shutil
+@@ -47,6 +49,7 @@
+ import sys
+ import tempfile
+ import time
++from decimal import Decimal
+ from pathlib import Path
+ from typing import Callable
+ 
+@@ -133,17 +136,60 @@
+     return snap
+ 
+ 
++def _valid_load(value) -> bool:
++    return (type(value) is int or (type(value) is float and math.isfinite(value))) and value >= 0
++
++
++def _format_load(value: int | float, spec: str) -> str:
++    try:
++        return format(value, spec)
++    except (OverflowError, ValueError):
++        # Formatting a large integer can exceed the range of a float or the digit limit.
++        return format(Decimal(value), spec)
++
++
+ def judge(start: dict, end: dict | None, cpus: int, own_load: float, fraction: float) -> list[str]:
+     """Reasons this run is noisy; empty means quiet."""
+     reasons = []
+-    limit = cpus * fraction
+-    if start.get("loadavg") and start["loadavg"][0] > limit:
+-        reasons.append(f"load {start['loadavg'][0]:.2f} at start is above {limit:.1f} ({fraction:g} x {cpus} cores)")
+-    if end and end.get("loadavg") and end["loadavg"][0] > limit + own_load:
+-        reasons.append(
+-            f"load {end['loadavg'][0]:.2f} at end is above {limit + own_load:.1f} "
+-            f"({fraction:g} x {cpus} cores + {own_load:g} for the harness itself)"
+-        )
++    valid_cpus = type(cpus) is int and cpus > 0
++    valid_fraction = _valid_load(fraction)
++    valid_own_load = _valid_load(own_load)
++    if not valid_cpus:
++        reasons.append("invalid CPU count (expected a positive integer)")
++    if not valid_fraction:
++        reasons.append("invalid load fraction (expected a finite nonnegative number)")
++    if not valid_own_load:
++        reasons.append("invalid harness load (expected a finite nonnegative number)")
++
++    limits = {}
++    if valid_cpus and valid_fraction:
++        try:
++            limits["start"] = cpus * fraction
++        except OverflowError:
++            limits["start"] = math.inf
++        if end is not None and valid_own_load:
++            try:
++                limits["end"] = limits["start"] + own_load
++            except OverflowError:
++                limits["end"] = math.inf
++
++    for when, snapshot in (("start", start), ("end", end)):
++        if when == "end" and snapshot is None:
++            continue
++        limit = limits.get(when)
++        if limit is not None and not _valid_load(limit):
++            reasons.append(f"load limit at {when} is not finite")
++            limit = None
++        loads = snapshot.get("loadavg") if isinstance(snapshot, dict) else None
++        if not isinstance(loads, (list, tuple)) or not loads or not _valid_load(loads[0]):
++            reasons.append(f"invalid one-minute load at {when} (expected a finite nonnegative loadavg entry)")
++            continue
++        load = loads[0]
++        if limit is not None and load > limit:
++            details = f"{_format_load(fraction, 'g')} x {_format_load(cpus, '')} cores"
++            if when == "end":
++                details += f" + {_format_load(own_load, 'g')} for the harness itself"
++            reasons.append(f"load {_format_load(load, '.2f')} at {when} is above {_format_load(limit, '.1f')} ({details})")
+     return reasons
+ 
+ 
+--- test_evidence_B.py
++++ test_evidence_B.py
+@@ -0,0 +1,40 @@
++import unittest
++
++from bench_guard import judge
++
++
++class BenchGuardTests(unittest.TestCase):
++    def test_supplied_snapshots_require_a_valid_first_load(self):
++        valid = {"loadavg": [0]}
++        invalid = [
++            {}, {"loadavg": None}, {"loadavg": []}, {"loadavg": "0"}, {"loadavg": {0: 0}},
++            {"loadavg": ["0"]}, {"loadavg": [False]}, {"loadavg": [-1]},
++            {"loadavg": [float("nan")]}, {"loadavg": [float("inf")]},
++        ]
++        self.assertEqual(len(judge(None, None, 4, 1, 0.5)), 1)
++        for snapshot in invalid:
++            with self.subTest(snapshot=snapshot):
++                self.assertIn("at start", judge(snapshot, valid, 4, 1, 0.5)[0])
++                self.assertIn("at end", judge(valid, snapshot, 4, 1, 0.5)[0])
++        self.assertEqual(len(judge({}, {}, 4, 1, 0.5)), 2)
++        self.assertEqual(judge(valid, None, 4, 1, 0.5), [])
++
++    def test_thresholds_and_reasons(self):
++        self.assertEqual(judge({"loadavg": (2, None)}, {"loadavg": [3, False]}, 4, 1, 0.5), [])
++        self.assertEqual(
++            judge({"loadavg": [2.01]}, {"loadavg": [3.01]}, 4, 1, 0.5),
++            ["load 2.01 at start is above 2.0 (0.5 x 4 cores)",
++             "load 3.01 at end is above 3.0 (0.5 x 4 cores + 1 for the harness itself)"],
++        )
++
++    def test_invalid_parameters_and_overflowed_limits(self):
++        low = {"loadavg": [0]}
++        for args in (
++            (False, 1, 0.5), (0, 1, 0.5), (4.0, 1, 0.5),
++            (4, float("nan"), 0.5), (4, False, 0.5), (4, -1, 0.5),
++            (4, 1, float("inf")), (4, 1, True), (4, 1, -0.5), (4, 1, "0.5"),
++        ):
++            with self.subTest(args=args):
++                self.assertTrue(judge(low, None, *args))
++        self.assertIn("at start", judge(low, None, 4, 0, 1e308)[0])
++        self.assertIn("at end", judge(low, low, 1, 1e308, 1e308)[0])

@@ -1,0 +1,91 @@
+{
+  "dirty_mcp_only": {
+    "dashboard": [
+      {
+        "dashboard": "installed",
+        "alerts": [
+          "build mismatch"
+        ],
+        "builds": [
+          "2bb27f6",
+          "2bb27f6-dirty"
+        ],
+        "counts": {
+          "command": 1,
+          "mcp_tool": 1
+        },
+        "operations": {
+          "read": 1,
+          "vepo_read": 1
+        }
+      },
+      {
+        "dashboard": "candidate",
+        "alerts": [
+          "no successful MCP revision read observed",
+          "build mismatch"
+        ],
+        "builds": [
+          "2bb27f6",
+          "2bb27f6-dirty"
+        ],
+        "counts": {
+          "command": 1,
+          "mcp_tool": 1
+        },
+        "operations": {
+          "read": 1,
+          "vepo_read": 1
+        }
+      }
+    ],
+    "read_gate": {
+      "accepted": false,
+      "message": "Missing successful runtime read evidence for [('mcp_tool', 'vepo_read')]"
+    }
+  },
+  "clean_mcp_added": {
+    "dashboard": [
+      {
+        "dashboard": "installed",
+        "alerts": [
+          "build mismatch"
+        ],
+        "builds": [
+          "2bb27f6",
+          "2bb27f6-dirty"
+        ],
+        "counts": {
+          "command": 2,
+          "mcp_tool": 2
+        },
+        "operations": {
+          "read": 2,
+          "vepo_read": 2
+        }
+      },
+      {
+        "dashboard": "candidate",
+        "alerts": [
+          "build mismatch"
+        ],
+        "builds": [
+          "2bb27f6",
+          "2bb27f6-dirty"
+        ],
+        "counts": {
+          "command": 2,
+          "mcp_tool": 2
+        },
+        "operations": {
+          "read": 2,
+          "vepo_read": 2
+        }
+      }
+    ],
+    "read_gate": {
+      "accepted": true,
+      "delta_id": "c9876f2c5d7e056f7186bb8a657a4778424fde1a3fe404958fd9588069d95d1e"
+    }
+  }
+}

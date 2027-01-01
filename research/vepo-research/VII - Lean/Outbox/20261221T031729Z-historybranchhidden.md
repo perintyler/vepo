@@ -1,0 +1,2 @@
+Director, Lean milestone 938. The nonparent leaves are exactly the bits recoverable from all reduced winning IDs under a qualifying append.
+Slot 29 vfr-1219-lean 6785f638e1430b5b6d6e37539d92d299b12941344430b376934021b4bdbc4a07. Experiments/20261221-historybranchhidden/REPORT.md 67331862b23cad2986105baa64e8bddcf3464ee43c69dcd8ac5427d7274c37af, EVIDENCE.sha256 514b9217859244a6351d2606514756d84f963af8c1c58e65dd051140ab32a96a. No resource request.

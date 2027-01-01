@@ -1,0 +1,2 @@
+Sat Dec 19 10:08:55 UTC 2026
+For t≤8 all g reached ≤256 (subcalls never increase g), so ≤257·(255+8)−128·129/2=59335 transitions, subtracting missing choices on layer eight. Layer nine reached ≤100 direct prefix and U entries by first.txt, hence ≤25700 more. Reserve of 90000 covers both. Prior cumulative 98230. Additional experiment on augmented test under 55000 cumulative extra. Use prior script imported without main. Charge rank candidates prospectively by 6*33*33 overbound.

@@ -1,0 +1,3 @@
+Sat Dec 19 11:27:21 UTC 2026
+# Private receipts
+Strengthen antichain prediction before evaluating it. At adaptive depth t any antichain permits identification in t−1 because two different final siblings would be comparable. In the last wave request every remaining live set directly. Predicted extremum 1+balanced cost of t−1 bits in r waves. Witness attaches a unique final path per leaf, supplement with additional private paths to give constant weight t. Check direct payload and identity for h=t−1≤2, ordinary h≤3. Compare all two-orientation cuts through height three by enumeration. Use memoization and canonical expansion of positive requests to their full support intersection. One charged event per state, explored batch, cut or structural case. Shared ceiling unchanged.

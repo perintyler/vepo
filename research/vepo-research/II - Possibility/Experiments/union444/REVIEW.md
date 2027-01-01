@@ -1,0 +1,1 @@
+Fresh independent Sol union444 once, cost unknown. Enforce shared length variables with a weighted covering problem across steps. Integer optimum lower bounds selection count. Optimize actual choices to justify feasibility. The inequalities here come from exact scalar minima over supported tree points.

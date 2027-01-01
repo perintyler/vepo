@@ -1,0 +1,1 @@
+Sol filter489, unknown cost. Ascending fallback must match at every reachable state with no negative samples. Do not accept on singleton while positions remain. Count cumulative surviving candidate visits beyond query probes.

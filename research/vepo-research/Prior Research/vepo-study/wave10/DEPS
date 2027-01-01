@@ -1,0 +1,14 @@
+[dev-dependencies.toml]
+workspace = true
+
+[package]
+name = "vepo-cli"
+
+[package.edition]
+workspace = true
+
+[package.license]
+workspace = true
+
+[package.version]
+workspace = true

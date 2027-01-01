@@ -1,0 +1,1350 @@
+{
+ "ceiling": 12263,
+ "identity": "b53bbec5ffb3e057b975bf00f331a29b4f53c409e7663cc7cb4bfc77a0185f17",
+ "new": "d6036f206787580a4b0f6d8548b43e1579589ecf",
+ "offers": {
+  "crates/vepo-cli/src/assumptions.rs": [
+   0,
+   7
+  ],
+  "crates/vepo-cli/src/compute_cmd.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/drafts.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/experiment/consistency.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/experiment/edges.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/experiment/mod.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/experiment/plan.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/experiment/probe.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/experiment/runner.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/export.rs": [
+   0,
+   7
+  ],
+  "crates/vepo-cli/src/lease.rs": [
+   2722258935367507707706996859454145691647
+  ],
+  "crates/vepo-cli/src/lease/fresh.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/lease/owner.rs": [
+   1
+  ],
+  "crates/vepo-cli/src/live.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/main.rs": [
+   205688068994683956140542049966649058895770449695502695948877821
+  ],
+  "crates/vepo-cli/src/mount.rs": [
+   0,
+   15393162788863,
+   17583596109823,
+   17592118935551,
+   17592169267199,
+   17592177655807,
+   17592186028031,
+   17592186044351,
+   17592186044415
+  ],
+  "crates/vepo-cli/src/review/contract.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/review/engine.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/review/mod.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/review/runner.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/shared_owner.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/strict.rs": [
+   1
+  ],
+  "crates/vepo-cli/src/team.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/src/verify_engine.rs": [
+   550343069689
+  ],
+  "crates/vepo-cli/src/workspace_mgr.rs": [
+   4398046511103
+  ],
+  "crates/vepo-cli/tests/base_drift.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/btrfs_snapshot.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/capture_off_isolation.rs": [
+   0,
+   63
+  ],
+  "crates/vepo-cli/tests/code_mode.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/common/strict.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/compare_source.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/compute_cli.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/compute_events.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/draft_edits.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/draft_edits/syntax.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/e2e.rs": [
+   0,
+   31457279,
+   33521663,
+   33546239,
+   33550335,
+   33552383,
+   33553407,
+   33553919,
+   33554429,
+   33554431,
+   67108863,
+   1073741823
+  ],
+  "crates/vepo-cli/tests/experiment.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/experiment/adversary.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/experiment/evidence.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/experiment/stacked.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/export_pr.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/gc_orphaned_pools.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/lifecycle_chaos.rs": [
+   0,
+   511,
+   895,
+   991,
+   1023
+  ],
+  "crates/vepo-cli/tests/local_file_safety.rs": [
+   0,
+   3
+  ],
+  "crates/vepo-cli/tests/publication_anchor.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/publication_race.rs": [
+   0,
+   63
+  ],
+  "crates/vepo-cli/tests/publication_race/create.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/publication_race/land.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/publication_race/mount.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/publication_race/owner.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/publication_race/verified.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/publication_race/workspace.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/publication_tree.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/qa_pipelines.rs": [
+   0,
+   383,
+   447,
+   479,
+   495,
+   503,
+   509,
+   511
+  ],
+  "crates/vepo-cli/tests/slot_index.rs": [
+   0,
+   63
+  ],
+  "crates/vepo-cli/tests/status_base_relation.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/syntax_stream.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/verification_boundary.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/verification_boundary/capture_save.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/verification_boundary/rebase_links.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/verification_boundary/strict.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/verification_boundary/warm_pool.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/virtual_admission.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/virtual_source.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/virtual_source_artifact.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/virtual_source_live.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/virtual_source_refusal.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/virtual_source_team.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-cli/tests/warm_target.rs": [
+   0,
+   7671,
+   7863,
+   7927,
+   8055,
+   8119,
+   8167,
+   8181,
+   8183,
+   8191
+  ],
+  "crates/vepo-core/src/algebra.rs": [
+   0,
+   8191
+  ],
+  "crates/vepo-core/src/events.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-core/src/store.rs": [
+   536870911
+  ],
+  "crates/vepo-core/src/store/drafts.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-core/src/store/drafts/pieces.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-direct/src/drafts.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-direct/src/edit.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-direct/src/lib.rs": [
+   9223372036854775807
+  ],
+  "crates/vepo-direct/src/literal.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-direct/src/moves.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-direct/src/namespace.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-direct/src/source.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-git/src/advance.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-git/src/ancestry.rs": [
+   0,
+   3
+  ],
+  "crates/vepo-git/src/compat.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-git/src/lib.rs": [
+   0,
+   147573952581086478335,
+   147573952589407977471,
+   147573952589668024319,
+   147573952589674315775,
+   147573952589676412895,
+   147573952589676412927
+  ],
+  "crates/vepo-git/src/publish.rs": [
+   0,
+   65535,
+   130047,
+   131007,
+   131069,
+   131070,
+   131071
+  ],
+  "crates/vepo-git/src/tree.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-lift/src/hunk_lift.rs": [
+   0,
+   2031,
+   2046,
+   2047
+  ],
+  "crates/vepo-lift/src/json_lift.rs": [
+   0,
+   63,
+   95,
+   111,
+   119,
+   123,
+   125,
+   127
+  ],
+  "crates/vepo-lift/src/lib.rs": [
+   0,
+   14,
+   15
+  ],
+  "crates/vepo-lift/src/ts_lift.rs": [
+   15
+  ],
+  "crates/vepo-mcp/src/flow.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-mcp/src/flow/identity.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-mcp/src/flow/plan.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-mcp/src/lib.rs": [
+   0,
+   156105216389714361990740583175572791251376062,
+   156105216389714361990740583175572791251392446,
+   156105216389714361990750027908538530541803454,
+   156105216389714361990750027908538530541819838,
+   713623846352979940529142984724747568191373311
+  ],
+  "crates/vepo-mcp/src/live.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-mcp/src/shared.rs": [
+   1
+  ],
+  "crates/vepo-mcp/src/team.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-mcp/src/verify.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/cargo_target.rs": [
+   0,
+   3
+  ],
+  "crates/vepo-project/src/compute/engine.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/compute/executor.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/compute/key.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/compute/mod.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/compute/singleflight.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/compute/spec.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/compute/store.rs": [
+   1
+  ],
+  "crates/vepo-project/src/compute/tests.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/compute/virtual_runner.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/diagnostic.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/execution.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/git_lower.rs": [
+   0,
+   1023
+  ],
+  "crates/vepo-project/src/index_stat_sync.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/lazy_slot.rs": [
+   0,
+   1023
+  ],
+  "crates/vepo-project/src/lease_client.rs": [
+   0,
+   49151,
+   65407,
+   65519,
+   65527,
+   65531,
+   65535
+  ],
+  "crates/vepo-project/src/lib.rs": [
+   0,
+   35184371835076559,
+   106116065966161871,
+   107241957283069903,
+   107241963725520847,
+   107241965873003983,
+   107241965873004431,
+   107241965873004495,
+   107241965873004511,
+   107241965873004527,
+   107241965889781711,
+   144115188075855871
+  ],
+  "crates/vepo-project/src/linux_fuse.rs": [
+   0,
+   4,
+   8,
+   16,
+   32,
+   64,
+   128,
+   512,
+   1024,
+   2048,
+   4096,
+   8192,
+   16384,
+   32767
+  ],
+  "crates/vepo-project/src/linux_overlay.rs": [
+   31
+  ],
+  "crates/vepo-project/src/live/compose.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/live/mod.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/live/protocol.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/live/queue.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/local_files.rs": [
+   0,
+   7
+  ],
+  "crates/vepo-project/src/mac_fskit.rs": [
+   0,
+   122879,
+   126975,
+   129023,
+   131055,
+   131063,
+   131067,
+   131069,
+   131071
+  ],
+  "crates/vepo-project/src/mac_skeleton.rs": [
+   649037107316853453566312041151439
+  ],
+  "crates/vepo-project/src/mac_skeleton/pool.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/mac_skeleton/private.rs": [
+   1
+  ],
+  "crates/vepo-project/src/mac_vm.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/plugin.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/pnpm/attempt.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/pnpm/build.rs": [
+   1
+  ],
+  "crates/vepo-project/src/pnpm/deps.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/pnpm/inputs.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/pnpm/installation.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/pnpm/linux.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/pnpm/mod.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/pnpm/pinned.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/python_venv.rs": [
+   0
+  ],
+  "crates/vepo-project/src/rebase.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/reconcile.rs": [
+   0,
+   1,
+   3
+  ],
+  "crates/vepo-project/src/reconcile/candidate.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/reconcile/native.rs": [
+   131071
+  ],
+  "crates/vepo-project/src/reconcile/source.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/remote_overlay.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/syntax.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/syntax/tests.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/vfs_engine.rs": [
+   0,
+   453345885315715108306861,
+   453345885315715108306863,
+   453345885315717524225965,
+   453345885315717524225967,
+   604462909807314587353087
+  ],
+  "crates/vepo-project/src/vfs_engine/artifact.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/vfs_engine/identity.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/vfs_engine/image.rs": [
+   0,
+   1
+  ],
+  "crates/vepo-project/src/vfs_server.rs": [
+   0,
+   49151,
+   63487,
+   65527,
+   65535
+  ]
+ },
+ "old": "6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b",
+ "schedules": [
+  [
+   [
+    "crates/vepo-lift/src/hunk_lift.rs",
+    2031
+   ],
+   [
+    "crates/vepo-lift/src/hunk_lift.rs",
+    2046
+   ],
+   [
+    "crates/vepo-cli/tests/lifecycle_chaos.rs",
+    511
+   ],
+   [
+    "crates/vepo-cli/tests/lifecycle_chaos.rs",
+    895
+   ],
+   [
+    "crates/vepo-cli/tests/lifecycle_chaos.rs",
+    991
+   ],
+   [
+    "crates/vepo-project/src/vfs_server.rs",
+    49151
+   ],
+   [
+    "crates/vepo-project/src/vfs_server.rs",
+    63487
+   ],
+   [
+    "crates/vepo-project/src/vfs_server.rs",
+    65527
+   ],
+   [
+    "crates/vepo-git/src/lib.rs",
+    147573952581086478335
+   ],
+   [
+    "crates/vepo-git/src/lib.rs",
+    147573952589407977471
+   ],
+   [
+    "crates/vepo-git/src/lib.rs",
+    147573952589668024319
+   ],
+   [
+    "crates/vepo-git/src/lib.rs",
+    147573952589674315775
+   ],
+   [
+    "crates/vepo-git/src/lib.rs",
+    147573952589676412895
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    63
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    95
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    111
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    119
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    123
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    125
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17583596109823
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17592186044351
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    15393162788863
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17592118935551
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17592169267199
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17592177655807
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17592186028031
+   ],
+   [
+    "crates/vepo-cli/tests/warm_target.rs",
+    7927
+   ],
+   [
+    "crates/vepo-cli/tests/warm_target.rs",
+    8119
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    35184371835076559
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    106116065966161871
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241957283069903
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241963725520847
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241965889781711
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241965873003983
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241965873004431
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241965873004527
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241965873004511
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    16384
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    8192
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    4096
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    2048
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    1024
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    512
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    128
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    64
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    32
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    16
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    8
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    4
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    479
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    383
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    447
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    495
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    503
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    509
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    129023
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    122879
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    126975
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    131055
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    131063
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    131067
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    131069
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33546239
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    67108863
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    31457279
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33521663
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33550335
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33552383
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33553407
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33553919
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33554429
+   ],
+   [
+    "crates/vepo-project/src/lease_client.rs",
+    65531
+   ],
+   [
+    "crates/vepo-project/src/lease_client.rs",
+    49151
+   ],
+   [
+    "crates/vepo-project/src/lease_client.rs",
+    65407
+   ],
+   [
+    "crates/vepo-project/src/lease_client.rs",
+    65519
+   ],
+   [
+    "crates/vepo-project/src/lease_client.rs",
+    65527
+   ],
+   [
+    "crates/vepo-git/src/publish.rs",
+    65535
+   ],
+   [
+    "crates/vepo-git/src/publish.rs",
+    130047
+   ],
+   [
+    "crates/vepo-git/src/publish.rs",
+    131007
+   ],
+   [
+    "crates/vepo-git/src/publish.rs",
+    131069
+   ],
+   [
+    "crates/vepo-git/src/publish.rs",
+    131070
+   ]
+  ],
+  [
+   [
+    "crates/vepo-lift/src/hunk_lift.rs",
+    2031
+   ],
+   [
+    "crates/vepo-lift/src/hunk_lift.rs",
+    2046
+   ],
+   [
+    "crates/vepo-cli/tests/lifecycle_chaos.rs",
+    511
+   ],
+   [
+    "crates/vepo-cli/tests/lifecycle_chaos.rs",
+    895
+   ],
+   [
+    "crates/vepo-cli/tests/lifecycle_chaos.rs",
+    991
+   ],
+   [
+    "crates/vepo-project/src/vfs_server.rs",
+    49151
+   ],
+   [
+    "crates/vepo-project/src/vfs_server.rs",
+    63487
+   ],
+   [
+    "crates/vepo-project/src/vfs_server.rs",
+    65527
+   ],
+   [
+    "crates/vepo-git/src/lib.rs",
+    147573952581086478335
+   ],
+   [
+    "crates/vepo-git/src/lib.rs",
+    147573952589407977471
+   ],
+   [
+    "crates/vepo-git/src/lib.rs",
+    147573952589668024319
+   ],
+   [
+    "crates/vepo-git/src/lib.rs",
+    147573952589674315775
+   ],
+   [
+    "crates/vepo-git/src/lib.rs",
+    147573952589676412895
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    63
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    95
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    111
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    119
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    123
+   ],
+   [
+    "crates/vepo-lift/src/json_lift.rs",
+    125
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17583596109823
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17592186044351
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    15393162788863
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17592118935551
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17592169267199
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17592177655807
+   ],
+   [
+    "crates/vepo-cli/src/mount.rs",
+    17592186028031
+   ],
+   [
+    "crates/vepo-cli/tests/warm_target.rs",
+    7927
+   ],
+   [
+    "crates/vepo-cli/tests/warm_target.rs",
+    8119
+   ],
+   [
+    "crates/vepo-cli/tests/warm_target.rs",
+    7671
+   ],
+   [
+    "crates/vepo-cli/tests/warm_target.rs",
+    7863
+   ],
+   [
+    "crates/vepo-cli/tests/warm_target.rs",
+    8055
+   ],
+   [
+    "crates/vepo-cli/tests/warm_target.rs",
+    8167
+   ],
+   [
+    "crates/vepo-cli/tests/warm_target.rs",
+    8181
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    35184371835076559
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    106116065966161871
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241957283069903
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241963725520847
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241965889781711
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241965873003983
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241965873004431
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241965873004527
+   ],
+   [
+    "crates/vepo-project/src/lib.rs",
+    107241965873004511
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    16384
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    8192
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    4096
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    2048
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    1024
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    512
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    128
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    64
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    32
+   ],
+   [
+    "crates/vepo-project/src/linux_fuse.rs",
+    16
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    479
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    383
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    447
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    495
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    503
+   ],
+   [
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    509
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    129023
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    122879
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    126975
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    131055
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    131063
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    131067
+   ],
+   [
+    "crates/vepo-project/src/mac_fskit.rs",
+    131069
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33546239
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    67108863
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    31457279
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33521663
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33550335
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33552383
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33553407
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33553919
+   ],
+   [
+    "crates/vepo-cli/tests/e2e.rs",
+    33554429
+   ],
+   [
+    "crates/vepo-git/src/publish.rs",
+    65535
+   ],
+   [
+    "crates/vepo-git/src/publish.rs",
+    130047
+   ],
+   [
+    "crates/vepo-git/src/publish.rs",
+    131007
+   ],
+   [
+    "crates/vepo-git/src/publish.rs",
+    131069
+   ],
+   [
+    "crates/vepo-git/src/publish.rs",
+    131070
+   ],
+   [
+    "crates/vepo-lift/src/lib.rs",
+    14
+   ],
+   [
+    "crates/vepo-project/src/reconcile.rs",
+    1
+   ]
+  ]
+ ],
+ "target": "20e95f5c848fc0a6a76b78eba51c3ac53ff69f94",
+ "volume": 1000000000000
+}

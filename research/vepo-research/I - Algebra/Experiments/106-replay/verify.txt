@@ -1,0 +1,4 @@
+verified research/delta-algebra/REPLAY.md
+verified research/delta-algebra/replay.py
+verified research/delta-algebra/test_replay.py
+236 239 85c4edb9ded8f8f0ed8ef0af35a41564daf22240bf71764b2d6eb96837722ee6

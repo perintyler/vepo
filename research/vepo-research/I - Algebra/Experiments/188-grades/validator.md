@@ -1,0 +1,1 @@
+Sol grades_review confirmed necessity via equality of the maximal job-free and check-free tags when a check is invisible. Warned the result is a normal form for a given observer family. Unneeded coordinates may disappear if one changes which checks are individually observable. Cost unknown.

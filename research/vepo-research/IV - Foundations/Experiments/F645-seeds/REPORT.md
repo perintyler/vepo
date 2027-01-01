@@ -1,0 +1,19 @@
+# Decouple diagnosis after sharing a fixed anchor subsequence
+
+Saved 2af64d6196312a3829ef1438d011618b5407687ef91fbfa43714d4664bd70cb7, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence 4d2ca1fd0db344bf54a025c2215d3d698094ed2805017a694ee9155867b71c96.
+
+Take F638's local graph H with b>r vertices. First choose any identifying graph on an ordered subsequence of at least b+1 anchors including both endpoints. Between the anchors insert arbitrarily many copies of H with each vertex of a given copy in a separate gap. No comparisons link components. The comparison schedule is fixed before observing anything.
+
+## Independent decoding
+
+Recover each label on anchors relative to the first anchor. For each copy retain a candidate if the subsequence of anchors and this copy changes at most r times and the copy's observations fit the local degree bound. There is at most one such candidate per bit. Indeed on each gap where two candidates disagree, their two subsequences have at least two changes combined. They start and end equal to one another but differ inside. Thus the differing set has size at most r. F638 supplies a k-crossing witness and the two local error allowances cannot explain this cut. The actual assignment is retained on promised inputs. Sol obtained the same bound. Unbracketed exterior insertions can cost just one combined change per gap, so the proof requires bracketing.
+
+Each worker only needs its own observed pairs and the common decoded anchor bits. A final reduction checks changes in the real interleaving and the shared per-vertex masks. This is necessary for rejecting arbitrary input, since separate local bounds need not hold simultaneously on the full order. For fixed seed and H, even exhaustive local decoding takes constant work per label per copy. Parallel reduction of the ordered change counts takes logarithmic depth. For r=2 and t observed anchor changes, try either the common anchor bits with at most one flipped insert when t=0, or the at most 2^t assignments inside differing gaps otherwise.
+
+## Capacity under snapshot exclusivity
+
+Impose at most one comparison touching each snapshot per wave. For fixed D≥2 and r≥2, on infinitely many sizes the optimal count F644 is attained simultaneously with the minimum k+1 waves and constant-size local decoders. Use F641's graph, replacing it by its bipartite double cover if necessary, preserving the internal-witness guarantee by projection. Make the anchor panel out of finitely many copies using F638, then add arbitrarily many new copies. All components are bipartite of maximum degree k+1, hence [edge colorable in k+1 waves](https://www.lamsade.dauphine.fr/~cornaz/Enseignement/M2_MODO/DATA/A2.PDF). The pair obstruction F637 requires some vertex of degree ≥k+1. This gives Θ(n) useful pair investigations per wave under a constant number of waves, assuming enough workers and a fixed comparison cost. A seed of this type may be impractically large. The same argument for r=2,D=1 uses K_(3,4).
+
+## Evidence
+
+Python3.13.12 -B -P offline.py. At r=2,D=1 one K_(3,4) copy has 106 locally legal assignments across 29 possible sequences of anchor changes on eight positions. The 73 possible matchings produce 7738 distinct observations when the anchor sequence is included. No eight-anchor panel at the edge lower bound 14 works. Four vertices must have degree three, forming an independent set, and four degree four. Indeed there must be at least four degree-three vertices by degree sum and at most four by independence and edge count. The high vertices induce two edges, either disjoint or a path. Each lower vertex misses one high, with miss counts determined by those two edges. This leaves only two types up to isomorphism. For each, all 2520 cyclic orders modulo reflection and rotation failed. 1264004 inclusive units. Inference unknown. Next build a practical sparse seed and test the scheduler on real immutable labels.

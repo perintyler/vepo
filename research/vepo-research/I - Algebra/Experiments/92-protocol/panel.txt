@@ -1,0 +1,5 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71})
+1 Counter({'sim_bits': 16531076, 'sent': 2116180, 'board_bits': 2066881, 'sim_bytes': 2066385, 'board_bytes': 258361, 'tokens': 258290, 'cases': 71, 'lower': 71, 'caught': 71, 'all_invalid': 64})
+3 Counter({'sim_bits': 2414, 'board_bits': 1278, 'sent': 852, 'sim_bytes': 355, 'board_bytes': 213, 'tokens': 142, 'cases': 71, 'all_invalid': 71, 'caught': 71, 'lower': 0})
+999 Counter({'sim_bits': 1278, 'board_bits': 710, 'sent': 284, 'sim_bytes': 213, 'board_bytes': 142, 'cases': 71, 'tokens': 71, 'all_invalid': 71, 'caught': 71, 'lower': 0})

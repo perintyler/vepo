@@ -1,0 +1,4 @@
+verified research/delta-algebra/TEAMS.md
+verified research/delta-algebra/teams.py
+verified research/delta-algebra/test_teams.py
+310 313 e2177909b10bdfaca5009ba2e6390d141c1f09b5fe9bfdb7afb74b56906bac69

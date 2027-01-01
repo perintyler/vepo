@@ -1,0 +1,2 @@
+2026-12-20 14:10:17 UTC
+Local signature certificates after deleting 22 hubs achieve 1.52e17 free order but only 1536 source width. Probe the unmodified projection cut at 1325 by symbolic restriction with a fixed integer functional on remaining decision variables annihilating constants. Count unequal signatures of reachable states. Forecast at least 16384. Bound 200k distinct residual keys per level, 400k stored keys, 40M transitions or signature terms. Test signed tiny cases.

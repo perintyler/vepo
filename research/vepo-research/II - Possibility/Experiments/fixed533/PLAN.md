@@ -1,0 +1,2 @@
+2026-12-20T09:53:39Z
+Private e28f81c7dde19a371fbb0044f18f31e915c9093d5bb39aac83a90ebcac5ca330. Exact count attached item byte maps by imposing canonical532 fixed points on static projection. Compare bounds and dynamic projection attempts. Condition on hints, measure peak live nodes. Predict log2 in [1302,1305], rival live-node blowup. Tiny exhaustive, witness counts. Per independently split block 40M operations per metric, 2M allocated nodes, 200k live, 400k memo. Up to 24 initial count blocks, serial target 512MiB. No timing.

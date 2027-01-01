@@ -1,0 +1,4 @@
+verified research/delta-algebra/DIALOGUE.md
+verified research/delta-algebra/dialogue.py
+verified research/delta-algebra/test_dialogue.py
+733 736 43a18b2360f84ed81ab97c666a3304eafbaccb027adbb1c9f00ea34b6495c0f7

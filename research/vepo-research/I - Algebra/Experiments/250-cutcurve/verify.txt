@@ -1,0 +1,4 @@
+verified research/delta-algebra/CUTCURVE.md
+verified research/delta-algebra/cutcurve.py
+verified research/delta-algebra/test_cutcurve.py
+673 676 85a0397ad5ae8b3b6fbb59bef3d33b5d5b200c252bf68a6f95b3a927b667c5c0

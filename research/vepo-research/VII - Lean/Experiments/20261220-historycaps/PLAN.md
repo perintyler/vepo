@@ -1,0 +1,3 @@
+Sun Dec 20 15:44:52 UTC 2026
+Round 2 arbitrary histories. Does a raw and maximal observation with length n and at most d distinct queried labels factor through pure words obeying both caps? A split can accidentally pick different entries for repeated labels. Try choosing one optimal entry per distinct label and destination.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

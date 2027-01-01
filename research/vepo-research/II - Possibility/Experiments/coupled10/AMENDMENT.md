@@ -1,0 +1,1 @@
+2026-12-19T08:45:23Z before code or outcomes. In addition to the Sol chain, predict an exponential fixed/adaptive gap on n singleton questions and all middle-layer sets augmented by one extra coordinate. Predict n+1 exactly by counting rows. Verify through n=10 by simulation of explicit strategy and irreducibles plus an analytic calculation at n=40. Same caps.

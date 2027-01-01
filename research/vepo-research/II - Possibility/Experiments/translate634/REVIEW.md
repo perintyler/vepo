@@ -1,0 +1,1 @@
+Sol translate634 cost unknown. Check full maximal membership and ordinal roundtrip before projected tests. Down-set 00,01,10 must reject 00 as input as well as ordinal two. An in-range ordinal needs an external identity to disambiguate a different ordering. Provide explicit digest.

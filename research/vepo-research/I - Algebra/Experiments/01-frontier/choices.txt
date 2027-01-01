@@ -1,0 +1,101 @@
+vepo 0.1.0 (d6036f2, dirty) 713f339941d0b66b327f7c4e0b57ff681d8b4ef6
+A 07c2ca595bd0f60a46815693fa0b642e08583bf8b9667b2adf386f3f55372170 '1\n' []
+B 19cc795bf5663cd654002d96137b0c76504876ecd604d20522e40ea79c8ac1a6 '1\n' []
+C 07b9692276a3e9d76afb7d84e37e890379d06d5a6287824e36156f55fdf91df8 '0\n' []
+AB af968f72631b503197a940795051e6fd336285e229d5f39ca7adab46e0d95964 '1\n' []
+BC a09147b5b184ab1fc886b5b3054c2e58eae092de0072693e79a3fd6228176f33 '1\n' []
+Left b434ad7d5a32cfb425e8e2dcf6c699d167a01edcf2b4218c4375c24b14ae6f7d '0\n' []
+Right a09147b5b184ab1fc886b5b3054c2e58eae092de0072693e79a3fd6228176f33 '1\n' []
+Flat fa0112a3bfc438796d4cf0f6433266a9fc0c9680c124629964e02a10759fcf0d '1\n' []
+clean ('1\n', []) ('1\n', []) ('0\n', []) ('1\n', []) ('1\n', [])
+L 0aab3666418b538d953f7b1687e2f9c73f57c37e98fdc21ec55c4bd391ede96e 'const s={x:1,y:0};\n' []
+R 3665be775287b6610f9876a50fb9b4e06b8f5a1eab4855baa4c40984bdd1d477 'const s={x:0,y:1};\n' []
+plain a913c4ffbb7fed3b4d04eb9cf71ac07ce6e1c2dd873fb1f4def652955111c56a 'const s={x:1,y:1};\n' []
+dup 435db6e8cd48f11f0c85009987c6020f1e82c34e3a0d10f8cb16b717172742f5 'const s={x:0,y:0};\n' [
+  {
+    "id": "9a77bea51cc0acded5fc7e06ff0d77e69ce07f906f433bcbd56905ea934132fe",
+    "path": "s.ts",
+    "key": "decl:s#body",
+    "reason": "Concurrent edits to declaration `s`",
+    "sides": [
+      {
+        "delta_id": "0aab3666418b538d953f7b1687e2f9c73f57c37e98fdc21ec55c4bd391ede96e",
+        "op": {
+          "path": "s.ts",
+          "tier": "Structural",
+          "key": "decl:s#body",
+          "op": {
+            "kind": "replace_decl",
+            "symbol": "s",
+            "base_hash": "0b311cff5b0b",
+            "text": "const s={x:1,y:0};",
+            "base_text": "const s={x:0,y:0};"
+          }
+        }
+      },
+      {
+        "delta_id": "3665be775287b6610f9876a50fb9b4e06b8f5a1eab4855baa4c40984bdd1d477",
+        "op": {
+          "path": "s.ts",
+          "tier": "Structural",
+          "key": "decl:s#body",
+          "op": {
+            "kind": "replace_decl",
+            "symbol": "s",
+            "base_hash": "0b311cff5b0b",
+            "text": "const s={x:0,y:1};",
+            "base_text": "const s={x:0,y:0};"
+          }
+        }
+      }
+    ]
+  }
+]
+L2 2ac3262dd3a3ac6ae17f8f78c3eb8285032030e9bb097d34a0d6d3138fd92d7a 'const s={x:2,y:0};\n' []
+plain2 d59789c1de77d57363a9d9b63ab2dc4f6d8bf6881f29663205f6b9e0104af841 'const s={x:2,y:1};\n' []
+anc bb295f5268ef733b88d75b81de3dcab43202d259a69ad565b40a5cf1e5823791 'const s={x:0,y:0};\n' [
+  {
+    "id": "482fe46421fe8e29b177720af4145acb1ddf0c6d062e274116ba7510779b1c6d",
+    "path": "s.ts",
+    "key": "decl:s#body",
+    "reason": "Concurrent edits to declaration `s`",
+    "sides": [
+      {
+        "delta_id": "2ac3262dd3a3ac6ae17f8f78c3eb8285032030e9bb097d34a0d6d3138fd92d7a",
+        "op": {
+          "path": "s.ts",
+          "tier": "Structural",
+          "key": "decl:s#body",
+          "op": {
+            "kind": "replace_decl",
+            "symbol": "s",
+            "base_hash": "0b311cff5b0b",
+            "text": "const s={x:2,y:0};",
+            "base_text": "const s={x:0,y:0};"
+          }
+        }
+      },
+      {
+        "delta_id": "3665be775287b6610f9876a50fb9b4e06b8f5a1eab4855baa4c40984bdd1d477",
+        "op": {
+          "path": "s.ts",
+          "tier": "Structural",
+          "key": "decl:s#body",
+          "op": {
+            "kind": "replace_decl",
+            "symbol": "s",
+            "base_hash": "0b311cff5b0b",
+            "text": "const s={x:0,y:1};",
+            "base_text": "const s={x:0,y:0};"
+          }
+        }
+      }
+    ]
+  }
+]
+dup0 e262727e39069a608465c59e8b00e384070f2ca83a7e1ea9d63daf35c7b66a68 'const s={x:1,y:0};\n' []
+dup1 4e6058c6155036f832b52ba1d4f7826bd43613f4a94dada99f931959e0e11bbc 'const s={x:0,y:1};\n' []
+dup 23d483fc7f5f98a24e2dfba30e0344d79c2c9394f213091f65ea81c5f626998e 'const s={x:0,y:0};\n' []
+anc0 38d365be7d100537218c1cfa5e9daabfa7db101539d20b5c35555a06f287317c 'const s={x:2,y:0};\n' []
+anc1 df29148126d29453a9d6da25399745fce6898124ca4ca0a23c592483d9e6ece9 'const s={x:0,y:1};\n' []
+anc 993aaede57cf5cf9d1f7e8f8c73f4f70ba81134be86b1289fa1910f1b18760fa 'const s={x:0,y:0};\n' []

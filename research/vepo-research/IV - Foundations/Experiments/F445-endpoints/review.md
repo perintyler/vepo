@@ -1,0 +1,1 @@
+Fresh Sol endpoints445 confirmed that a preference class inside an outer lane has constant winner status. For different preferences any displaced site of the class is equivalent. For equal preferences a fixed central winner requires the earliest displaced witness, a fixed central loser needs a later winner. First and last suffice. No tools. Inference unknown.

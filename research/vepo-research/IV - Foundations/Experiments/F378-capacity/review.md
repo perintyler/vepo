@@ -1,0 +1,1 @@
+Sol prices378 supplied weights (6,3,1) and two rounds. A schedule pausing in round one is essential, peak 10/13, normalized prices (8/13,5/13). Used in the regression test and guide with original labels permuted. Cost unknown.

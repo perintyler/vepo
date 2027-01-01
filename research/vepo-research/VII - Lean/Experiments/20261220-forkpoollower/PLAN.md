@@ -1,0 +1,3 @@
+Sun Dec 20 13:14:52 UTC 2026
+Challenge the two-question bound with a single arbitrary extension, unrestricted tips, visible inputs allowed and all repetitions. Try a missing direct edge and a new smaller private common candidate away from that edge. Does their joint detection contradict the scoring order?
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

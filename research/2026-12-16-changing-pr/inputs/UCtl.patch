@@ -1,0 +1,252 @@
+diff --git a/crates/vepo-cli/tests/publication_race.rs b/crates/vepo-cli/tests/publication_race.rs
+index d0f7067..3fdf29c 100644
+--- a/crates/vepo-cli/tests/publication_race.rs
++++ b/crates/vepo-cli/tests/publication_race.rs
+@@ -1,5 +1,5 @@
+ #![cfg(unix)]
+-//! Saves made through `vepo open` and `vepo mount` racing `vepo gc` and other writers.
++//! Saves made through editors, mounts and the primary workspace racing `vepo gc` and other writers.
+ //!
+ //! The gc tests stop the publisher between lifting a save and publishing its Delta with
+ //! `VEPO_TEST_PUBLISH_BARRIER` (honoured by debug builds only), run `vepo gc` there, and then
+@@ -13,6 +13,10 @@ use std::process::{Child, Command, Output, Stdio};
+ use std::time::{Duration, Instant};
+ use tempfile::TempDir;
+ 
++#[cfg(debug_assertions)]
++#[path = "publication_race/workspace.rs"]
++mod workspace_publication;
++
+ struct Fixture {
+     _tmp: TempDir,
+     repo: PathBuf,
+@@ -171,7 +175,13 @@ impl Fixture {
+         let finished_early =
+             wait_until(Duration::from_secs(3), || gc.try_wait().unwrap().is_some());
+         fs::write(self.ctl.join(format!("{site}.release")), b"").unwrap();
++        if !wait_until(Duration::from_secs(30), || gc.try_wait().unwrap().is_some()) {
++            let _ = gc.kill();
++            let _ = gc.wait();
++            panic!("gc still blocked after releasing {site}");
++        }
+         let out = gc.wait_with_output().unwrap();
++        eprintln!("{site}: GC finished before release={finished_early}, {out:?}");
+         assert!(
+             out.status.success(),
+             "vepo gc failed: {}",
+diff --git a/crates/vepo-cli/tests/publication_race/workspace.rs b/crates/vepo-cli/tests/publication_race/workspace.rs
+new file mode 100644
+index 0000000..34a0802
+--- /dev/null
++++ b/crates/vepo-cli/tests/publication_race/workspace.rs
+@@ -0,0 +1,189 @@
++//! Exercise the shared switch/recover writer in fresh repositories. Each
++//! readback starts a new CLI, after the competing collector has exited.
++use super::{wait_until, Fixture, FRESH};
++use std::fs;
++use std::path::PathBuf;
++use std::process::{Child, Output, Stdio};
++use std::time::Duration;
++
++const TRACKED: &str = "src/lib.ts";
++const EDIT: &str = "export const outgoing = 123;\n";
++const FILE: &str = "src/unique.txt";
++const BLOB: &str = "workspace-blob";
++const COMMIT: &str = "workspace-commit";
++const RECOVER: &[&str] = &["workspace", "recover", "user-primary", "--as", "saved"];
++
++impl Fixture {
++    fn dirty_workspace(&self, detached: bool) -> PathBuf {
++        self.ok(&["new", "other"]);
++        let path = if detached {
++            self.ok(&["switch", "--detached", "work"])
++        } else {
++            self.ok(&["switch", "work"])
++        };
++        let ws = PathBuf::from(path.trim());
++        assert_eq!(ws, self.repo.join(".vepo/workspaces/primary"));
++        fs::write(ws.join(TRACKED), EDIT).unwrap();
++        fs::write(ws.join(FILE), FRESH).unwrap();
++        ws
++    }
++
++    fn paused_workspace(&self, args: &[&str], site: &str) -> Child {
++        let skip = if site == BLOB { COMMIT } else { BLOB };
++        fs::write(self.ctl.join(format!("{skip}.release")), b"").unwrap();
++        let mut writer = self
++            .vepo()
++            .args(args)
++            .env("VEPO_TEST_PUBLISH_BARRIER", &self.ctl)
++            .stdout(Stdio::piped())
++            .stderr(Stdio::piped())
++            .spawn()
++            .unwrap();
++        let reached = self.ctl.join(format!("{site}.reached"));
++        if !wait_until(Duration::from_secs(30), || {
++            reached.exists() || writer.try_wait().unwrap().is_some()
++        }) || !reached.exists()
++        {
++            let _ = writer.kill();
++            panic!("missing {site}: {:?}", writer.wait_with_output());
++        }
++        writer
++    }
++
++    fn finish_workspace(&self, mut writer: Child) -> Output {
++        if !wait_until(Duration::from_secs(30), || {
++            writer.try_wait().unwrap().is_some()
++        }) {
++            let _ = writer.kill();
++            let _ = writer.wait();
++            panic!("workspace writer did not finish");
++        }
++        let out = writer.wait_with_output().unwrap();
++        eprintln!("workspace writer: {out:?}");
++        out
++    }
++
++    fn collect_during_save(&self, args: &[&str], site: &str, target: &str) {
++        let writer = self.paused_workspace(args, site);
++        // Check exclusion directly, independently of GC startup speed.
++        let lock = fs::File::open(self.repo.join(".vepo/gc.lock")).unwrap();
++        let blocked = matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock));
++        drop(lock);
++        let early = self.gc_at_barrier(site);
++        let out = self.finish_workspace(writer);
++        assert!(out.status.success(), "{out:?}");
++        let tracked = self.ok(&["read", target, TRACKED]);
++        assert_eq!(tracked, EDIT);
++        let read = self.ok(&["read", target, FILE]);
++        eprintln!("after GC: {target} {FILE} = {read:?}, exclusive lock blocked={blocked}");
++        assert_eq!(read, FRESH);
++        assert!(blocked && !early);
++    }
++}
++
++#[test]
++fn switch_keeps_outgoing_bytes_after_gc() {
++    let f = Fixture::new();
++    let ws = f.dirty_workspace(false);
++    f.collect_during_save(&["switch", "other"], BLOB, "work");
++    assert_ne!(fs::read_to_string(ws.join(TRACKED)).unwrap(), EDIT);
++    assert!(!ws.join(FILE).exists());
++    assert!(!f.run(&["read", "other", FILE]).status.success());
++}
++
++#[test]
++fn recover_keeps_new_ref_readable_after_gc() {
++    let f = Fixture::new();
++    let ws = f.dirty_workspace(false);
++    f.collect_during_save(RECOVER, BLOB, "saved");
++    assert_eq!(fs::read_to_string(ws.join(TRACKED)).unwrap(), EDIT);
++    assert_eq!(fs::read_to_string(ws.join(FILE)).unwrap(), FRESH);
++    assert!(f.read(FILE).is_err());
++}
++
++#[test]
++fn save_as_keeps_detached_edits_through_commit() {
++    let f = Fixture::new();
++    let ws = f.dirty_workspace(true);
++    f.collect_during_save(&["switch", "other", "--save-as", "saved"], COMMIT, "saved");
++    assert_ne!(fs::read_to_string(ws.join(TRACKED)).unwrap(), EDIT);
++    assert!(!ws.join(FILE).exists());
++    assert!(f.read(FILE).is_err());
++}
++
++#[test]
++fn merge_keeps_both_writers_through_commit() {
++    let f = Fixture::new();
++    f.dirty_workspace(false);
++    f.edit("src/peer.txt", "second writer\n");
++    f.collect_during_save(&["switch", "other"], COMMIT, "work");
++    assert_eq!(f.read("src/peer.txt").unwrap(), "second writer\n");
++}
++
++#[test]
++fn rejected_save_keeps_bytes_and_releases_guard() {
++    let f = Fixture::new();
++    let ws = f.dirty_workspace(false);
++    let writer = f.paused_workspace(&["switch", "other"], COMMIT);
++    f.edit("src/peer.txt", "advanced\n");
++    fs::write(f.ctl.join("workspace-commit.release"), b"").unwrap();
++    let out = f.finish_workspace(writer);
++    assert!(!out.status.success());
++    assert!(String::from_utf8_lossy(&out.stderr).contains("nothing on disk was changed"));
++    f.ok(&["gc"]);
++    assert_eq!(fs::read_to_string(ws.join(TRACKED)).unwrap(), EDIT);
++    assert_eq!(fs::read_to_string(ws.join(FILE)).unwrap(), FRESH);
++    assert_eq!(f.read("src/peer.txt").unwrap(), "advanced\n");
++    assert!(f.read(FILE).is_err());
++    f.ok(&["switch", "other"]);
++    assert_eq!(f.read(TRACKED).unwrap(), EDIT);
++    assert_eq!(f.read(FILE).unwrap(), FRESH);
++    assert_eq!(f.read("src/peer.txt").unwrap(), "advanced\n");
++}
++
++#[test]
++fn interrupted_rescue_can_be_retried_twice_after_gc() {
++    let f = Fixture::new();
++    let ws = f.dirty_workspace(false);
++    let mut writer = f.paused_workspace(RECOVER, COMMIT);
++    let journal = f.repo.join(".vepo/workspaces/primary.transition.json");
++    assert!(journal.is_file());
++    writer.kill().unwrap();
++    assert!(!writer.wait().unwrap().success());
++    f.ok(&["gc"]);
++    assert_eq!(fs::read_to_string(ws.join(TRACKED)).unwrap(), EDIT);
++    assert_eq!(fs::read_to_string(ws.join(FILE)).unwrap(), FRESH);
++    assert!(!f.run(&["read", "saved", FILE]).status.success());
++    assert!(!f.run(&["switch", "other"]).status.success());
++    let mut previous = None;
++    for _ in 0..2 {
++        f.ok(RECOVER);
++        f.ok(&["gc"]);
++        assert_eq!(f.ok(&["read", "saved", TRACKED]), EDIT);
++        assert_eq!(f.ok(&["read", "saved", FILE]), FRESH);
++        assert_eq!(fs::read_to_string(ws.join(TRACKED)).unwrap(), EDIT);
++        assert_eq!(fs::read_to_string(ws.join(FILE)).unwrap(), FRESH);
++        assert!(!journal.exists());
++        let store = vepo_core::VepoStore::open(&f.repo).unwrap();
++        let id = store.get_ref_id("saved").unwrap().unwrap();
++        if let Some(first) = previous.replace(id.clone()) {
++            assert_eq!(first, id);
++        }
++    }
++}
++
++#[test]
++fn inspecting_dirty_workspace_does_not_stage_bytes() {
++    let f = Fixture::new();
++    f.dirty_workspace(false);
++    let list = f.ok(&["workspace", "list", "--json"]);
++    let entries: serde_json::Value = serde_json::from_str(&list).unwrap();
++    assert_eq!(entries[0]["pending_writes"], true);
++    let store = vepo_core::VepoStore::open(&f.repo).unwrap();
++    assert!(store
++        .get_blob(&vepo_core::HashId::from_bytes(FRESH.as_bytes()))
++        .is_err());
++    f.ok(&["switch", "other"]);
++    assert_eq!(f.read(TRACKED).unwrap(), EDIT);
++    assert_eq!(f.read(FILE).unwrap(), FRESH);
++}
+--- a/crates/vepo-cli/src/workspace_mgr.rs
++++ b/crates/vepo-cli/src/workspace_mgr.rs
+@@ -638,7 +638,9 @@
+         let op = match disk {
+             DiskEntry::File { bytes, exec } => {
+                 let blob = if store_blobs {
+-                    store.put_blob(&bytes)?
++                    let id = store.put_blob(&bytes)?;
++                    crate::test_publish_barrier("workspace-blob");
++                    id
+                 } else {
+                     vepo_core::HashId::from_bytes(&bytes)
+                 };
+@@ -1515,6 +1517,7 @@
+ 
+     // Save the outgoing work first; only then touch the directory.
+     if let Some(sp) = &save_plan {
++        crate::test_publish_barrier("workspace-commit");
+         if let Err(e) = commit_save(store, sp) {
+             // Nothing was saved or written: put the record back as it was.
+             match &prev_ws {

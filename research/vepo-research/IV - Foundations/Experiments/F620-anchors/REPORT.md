@@ -1,0 +1,17 @@
+# Predicting the value of an anchor panel before verification
+
+Saved 8bbc93fab7eaa02cf0d179f8fcd7d0aca000b783acadca18c5f327320358ae69, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence 23591cbfc3ff6dfad6a9cd6f00952b804a63e8ee36d1007b6af27d1bde6f5521.
+
+Use F604's 11 snapshots and 15 checked presence histories, the F613 simulated stale-copy scenarios and F619 verifier. The reported values arise from one vector per snapshot, so every triangle has consistent XOR. The verifier must still guard against arbitrary completions with one faulty endpoint. Three anchor stars cost 27 pair vectors versus 55 in full.
+
+## Prediction
+
+For a coherent table of binary differences let J consist of vertices whose fault membership varies across feasible supports of size ≤f. With ≥2f+1 anchors, every partial explanation extends to the actual coherent table. For each hypothesis some anchor is honest. Every unobserved pair avoiding that support must have the predicted XOR through the anchor. By F618, when at least f+2 nonanchors remain, completeness is equivalent to J contained in the anchor set. Indeed two or more nonanchors remain honest under each support, so the induced clique identifies all honest nonanchors. The membership question has become a weighted problem of selecting entire sets of vertices. This uses coherence to score the design, without assuming it in the [certificate](https://homepages.cwi.nl/~rdewolf/publ/other/tcs.pdf) check.
+
+For F613 every transition introduces at least one path. Replacing an interior snapshot by an adjacent one is still a valid monotone observation, giving J all vertices. Replacing an extreme by an adjacent one instead forces removal of one extreme, giving J the extreme pair. For distance two an interior replacement gives the pair of target and intervening snapshot. Replacing an extreme at distance two leaves only the target feasible, giving empty J. At greater distance the target is the only feasible deletion. Sol derived this from the alternating-triple obstructions apart from the extra extreme constraint. For a forward copy i←j, a path introduced at t with i+2≤t≤j has bad triples containing i and an intermediate b with i<b<t, together with either an index before i or one at or after t. At distance two this forces i or its neighbor. At larger distances two such b choices force i alone, using t=j−1 too if copying the far extreme onto the first. Reflect for reverse copies. A constant surviving bit is possible only if at least one original extreme is missing. This last condition corrects the boundary cases.
+
+## Results
+
+All 110 equally weighted replacements give 74 empty J, 18 full and 18 pairs. Each internal neighbor pair and the extreme pair occur twice. Among 165 triples the predicted counts sufficient are 74 for 91 triples, 76 for 67 and 78 for seven. F619 confirmed every per-case decision for (0,1,2), (0,5,10), (3,4,5) and (1,2,3), the first maximizing triple, plus an untouched open control. The interior consecutive triples win, yet the boundary consecutive triple ties the dispersed one at 76. Contiguity alone is insufficient.
+
+Python3.13.12 -B -P offline.py with research/foundations on PYTHONPATH and the cited digest-checked inputs. 497142 inclusive units. Inference unknown. This controlled model gives no estimate of real fault frequencies. Next determine how many shared failures make optimal advance selection intractable.

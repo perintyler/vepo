@@ -1,0 +1,1 @@
+Sol hidden269 highlighted the need for one shared response across all depth vectors on the first batch, especially small ranks and one-group-heavy probes. Resolve by padding both ends, explaining nonideals with chain arcs, and using the imbalance ≤m of chain ideals. Pair-specific tie rule used only thereafter. Inference unknown.

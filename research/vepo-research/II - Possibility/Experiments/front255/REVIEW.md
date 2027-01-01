@@ -1,0 +1,1 @@
+Sol front255. One proof, unknown cost. Astra summary. Coalesce equal residual triples at equal levels only. The two suffix counts multiply at settlement under endpoint independence. Report summed distinct triples across levels, live entries across two layers, and all transition attempts including immediate settlements.

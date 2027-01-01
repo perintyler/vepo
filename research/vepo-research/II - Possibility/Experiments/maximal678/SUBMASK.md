@@ -1,0 +1,2 @@
+2026-12-20T20:36:03Z
+Three outside cases have no immediate whole-context witness from a single direct solve. Try dropping up to four coordinates from a reference, indexed by clauses it can affect. Dropping flips preserves caller and charge upper bounds when no touched conjunction can turn newly true. Check each explicitly. Prefer a common reference of smallest path cost. Try propagation on the remaining rows. 

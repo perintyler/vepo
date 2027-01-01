@@ -1,0 +1,1 @@
+Sol radius327 verified the parity projection of an extremal interval on the 2t+2 exterior coordinates. Weighting by any monomial of degree d on the middle coordinates gives after parity normalization a polynomial in the exterior bits of degree at most d. In particular the normalized first moments are affine across exterior assignments. Inference unknown.

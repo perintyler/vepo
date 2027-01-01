@@ -1,0 +1,1 @@
+Sol index256. One response, cost unknown. Astra summary. Reflexive predecessors grow by inclusion along arcs. Same cardinality implies equality only on comparable sets. Group by full sets before sorting. Test two disjoint interleaved cycles of equal size.

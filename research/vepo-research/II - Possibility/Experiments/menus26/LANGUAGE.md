@@ -1,0 +1,2 @@
+2026-12-19T10:09:02Z
+Before outcomes, count distinct output files in the menu. For independent hunk bits intern deterministic acyclic languages of line records from suffix to prefix. Union the two alternatives when optional. Estimate sizes up to 200000 nodes and 400000 union and edge visits per path, <=2000000 over all changed paths, 128MiB target local. Frozen relative17 projections simply project <=8 variants per path. Hypothesis most mask bits survive, loss of <5 percent in log2 count. Construct a collision example even if none found. No further global materializations.

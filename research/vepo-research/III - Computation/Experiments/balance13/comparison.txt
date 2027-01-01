@@ -1,0 +1,15 @@
+identifier P R U B 68550 68421 315 120 sum P+U+B 68985 full 68922 digest input either 70016
+recover P R U B 68550 68421 1071 120 sum P+U+B 69741 full 69678 digest input either 70784
+alternating P R U B 67476 67316 1452 120 sum P+U+B 69048 full 68985 digest input either 70080
+early P R U B 888 759 67347 120 sum P+U+B 68355 full 68292 digest input either 69376
+distinct 1 radix P R B U digest 4032 4032 0 0 64 direct fresh retained mask digest 4032 4032 0 4096
+distinct 2 radix P R B U digest 3974 3912 1 58 128 direct fresh retained mask digest 3968 3968 64 4096
+distinct 4 radix P R B U digest 3857 3736 4 174 256 direct fresh retained mask digest 3840 3840 192 4096
+distinct 8 radix P R B U digest 3622 3449 11 406 512 direct fresh retained mask digest 3584 3584 448 4096
+distinct 16 radix P R B U digest 3151 2942 26 870 1024 direct fresh retained mask digest 3072 3072 960 4096
+distinct 32 radix P R B U digest 2208 1999 57 1798 2048 direct fresh retained mask digest 2048 2048 1984 4096
+distinct 64 radix P R B U digest 321 192 120 3654 4096 direct fresh retained mask digest 0 0 4032 4096
+warm P V 12 2 excess 0 deficit 0
+warm P V 12 7 excess 5 deficit 0
+warm P V 12 0 excess 0 deficit 2
+abandoned/retry P 6 committed P 3

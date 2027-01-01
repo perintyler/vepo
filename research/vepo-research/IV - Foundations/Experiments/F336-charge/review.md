@@ -1,0 +1,1 @@
+Sol layers336 independently contracted fixed ordinary outcomes and used Pascal recursion on the next special query, verifying the per-layer capacity even with arbitrary interleavings. Distinct inspections required, allowed by padding. Inference unknown.

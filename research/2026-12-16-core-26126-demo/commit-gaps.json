@@ -1,0 +1,42 @@
+[
+  {
+    "large": "eb542c2add4d880e4612e016301e72927e618550",
+    "foundation": "cbac60f320364ecbcc77bf6574afd9a05491bc22",
+    "foundation_minus_large_seconds": -92
+  },
+  {
+    "large": "7687f904d4dca24b19bb8bbebbe9c1d7a822dcc8",
+    "foundation": "63bc58b90f0b2d22efacf9b7e4057d318f24de9b",
+    "foundation_minus_large_seconds": 35
+  },
+  {
+    "large": "4b6b5b6f75b0ca6e280463d10480611555ea9fc1",
+    "foundation": "036172fc75868319dc749c2751db37fcef8e6783",
+    "foundation_minus_large_seconds": -7
+  },
+  {
+    "large": "be2fc18cdd20be0001307118ca4df30d80b60892",
+    "foundation": "18092751c437f3adeb959d7cdd0675da980d3e91",
+    "foundation_minus_large_seconds": -9
+  },
+  {
+    "large": "3c9a1908af23e7c5981e56f5cb8e21d9c4606c76",
+    "foundation": "2515a03e667ec17e6ee081691192868490a8bdac",
+    "foundation_minus_large_seconds": -7
+  },
+  {
+    "large": "58ab5020c127a11a3e5b3317fe29a18167463bea",
+    "foundation": "7b484ad3afeb02d33ebc23a1a5d8375083eaa01e",
+    "foundation_minus_large_seconds": -7
+  },
+  {
+    "large": "2e435278350d420df43fbb31d9b8c97a214acb04",
+    "foundation": "87e9136706783b3cdb88d70f482ec02da731ea81",
+    "foundation_minus_large_seconds": 37
+  },
+  {
+    "large": "539c9634490710aed05ce509c8d61800b9ed5f97",
+    "foundation": "75593b360c08cd683912778e7fc81d14daf51ffb",
+    "foundation_minus_large_seconds": 16
+  }
+]

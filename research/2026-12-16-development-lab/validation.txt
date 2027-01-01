@@ -1,0 +1,43 @@
+tickets output reproduced
+sessions output reproduced
+slices output reproduced
+composition output reproduced
+checks output reproduced
+reviews output reproduced
+retrospective output reproduced
+collisions forecast, replay and remedy reproduced
+alternatives search and withheld solution replay reproduced
+workaround evidence reproduced
+PASS synthetic review, independent answer table, controls and SQL references
+PASS frozen hashes, probe counts and transfer comparison
+graph exercise regenerated exactly
+--- /Users/tyler/repos/vepo/research/2026-12-16-development-lab/restructure/evidence.txt	2026-12-16 03:26:45
++++ -	2026-12-16 03:29:01
+@@ -49,4 +49,3 @@
+ 
+ Relax order. Swap 07 before 06. Verified cap 2 plan.
+ 01 | 02 | 03 | 04 | 26 | 05 | 07 | 06+08 | 09 | 10 | 11 | 12 | 13 | 14 | 15+16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 27 | 28 | 29 | 30
+-PASS. 58320 comparisons for four changes. All positions and earliest partitions agree.
+The first restructure diff omitted the oracle line. Compared both scripts together below.
+Both restructure proof and oracle match
+43 observed contracts match the independent specification.
+before                ready       2/12 ready   writer=dual -> settlement=strict -> receipts=strict
+stale green only      untested    0/12 ready   resolve [(('dual', 'strict', 'strict'), 'wire/2')]
+strict readers        impossible  0/12 ready   4 failed snapshots cover every order
+allow bridges         ready       2/48 ready   settlement=bridge -> receipts=bridge -> writer=clean
+missing final check   untested    0/48 ready   resolve [(('clean', 'bridge', 'bridge'), 'wire/2')]
+missing prefix        untested    0/48 ready   resolve [(('old', 'bridge', 'bridge'), 'delivery/1')]
+conflicting rerun     untested    0/48 ready   resolve [(('clean', 'bridge', 'bridge'), 'wire/2')]
+empty record          untested    0/48 ready   resolve [(('old', 'old', 'old'), 'delivery/1'), (('dual', 'old', 'old'), 'delivery/1'), (('dual', 'strict', 'old'), 'delivery/1'), (('dual', 'strict', 'strict'), 'delivery/1'), (('dual', 'strict', 'strict'), 'wire/2')]
+release outputs reproduced
+test_archived_replay (__main__.Checks.test_archived_replay) ... ok
+test_green_B_does_not_exonerate_A (__main__.Checks.test_green_B_does_not_exonerate_A) ... ok
+test_inconclusive_control (__main__.Checks.test_inconclusive_control) ... ok
+test_no_guaranteed_repair_comparison (__main__.Checks.test_no_guaranteed_repair_comparison) ... ok
+test_unavailable_control (__main__.Checks.test_unavailable_control) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.001s
+
+OK
+connections replay including 16 deletions and swapped citations reproduced

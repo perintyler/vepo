@@ -1,0 +1,4 @@
+verified research/delta-algebra/RESIDUALS.md
+verified research/delta-algebra/residuals.py
+verified research/delta-algebra/test_residuals.py
+520 523 f29c109a78ce52cd424b2a59f85f05cc7aa5acc828d22bc2ad80eea5ed6381c0

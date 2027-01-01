@@ -1,0 +1,8 @@
+archive 27c916941fb56b581873a549a230f4c12c786fe6 vepo 0.1.0 (unknown) masks 256 legal 192 source 96
+outcomes [('conflict', 64), ('fail', 76), ('pass', 90), ('unknown', 26)]
+legal degrees [5, 5, 6, 6]
+merged degrees [4, 4, 5, 5]
+zero-filled degrees [6, 6, 7, 7]
+named 24 entries [24, 6, 4] histogram 29 matched 96
+alias mutation 8 differs from 4
+adaptive states 3 calls 27 matches 96 extra [(0, 0, 0, 0, 1, 0), (0, 0, 1, 0, 0, 1), (2, 0, 0, 0, 1, 0)]

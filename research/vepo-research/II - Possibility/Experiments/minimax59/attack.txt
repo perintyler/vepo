@@ -1,0 +1,46 @@
+preparation Counter({'hunt': 1472408, 'records': 273076, 'arity2': 472, 'arity1': 40})
+targets [('crates/vepo-cli/tests/lifecycle_chaos.rs', 8), ('crates/vepo-cli/tests/warm_target.rs', 2), ('crates/vepo-git/src/lib.rs', 1), ('crates/vepo-lift/src/hunk_lift.rs', 1), ('crates/vepo-project/src/vfs_server.rs', 8)]
+hit (('crates/vepo-cli/tests/lifecycle_chaos.rs', 8),)
+optimistic solve Counter({'pairs': 217871, 'retained': 93799, 'profiles': 1629, 'visits': 1359, 'peak': 969, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 78 1011316948992 12263 retains 0
+volume 1011316948992
+hit (('crates/vepo-cli/tests/lifecycle_chaos.rs', 8), ('crates/vepo-cli/tests/warm_target.rs', 2))
+optimistic solve Counter({'pairs': 216401, 'retained': 93474, 'profiles': 1618, 'visits': 1359, 'peak': 974, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 78 1011316948992 12263 retains 0
+volume 1011316948992
+hit (('crates/vepo-cli/tests/lifecycle_chaos.rs', 8), ('crates/vepo-git/src/lib.rs', 1))
+optimistic solve Counter({'pairs': 213772, 'retained': 92400, 'profiles': 1620, 'visits': 1359, 'peak': 952, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 81 1066623344640 12263 retains 0
+volume 1066623344640
+hit (('crates/vepo-cli/tests/lifecycle_chaos.rs', 8), ('crates/vepo-lift/src/hunk_lift.rs', 1))
+optimistic solve Counter({'pairs': 216948, 'retained': 93859, 'profiles': 1610, 'visits': 1359, 'peak': 969, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 84 1042920603648 12263 retains 0
+volume 1042920603648
+hit (('crates/vepo-cli/tests/lifecycle_chaos.rs', 8), ('crates/vepo-project/src/vfs_server.rs', 8))
+optimistic solve Counter({'pairs': 216548, 'retained': 93685, 'profiles': 1619, 'visits': 1359, 'peak': 969, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 85 1042920603648 12263 retains 0
+volume 1042920603648
+hit (('crates/vepo-cli/tests/warm_target.rs', 2), ('crates/vepo-git/src/lib.rs', 1))
+optimistic solve Counter({'pairs': 213872, 'retained': 92835, 'profiles': 1619, 'visits': 1359, 'peak': 962, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 79 1053455155200 12263 retains 0
+volume 1053455155200
+hit (('crates/vepo-cli/tests/warm_target.rs', 2), ('crates/vepo-lift/src/hunk_lift.rs', 1))
+optimistic solve Counter({'pairs': 217024, 'retained': 94288, 'profiles': 1609, 'visits': 1359, 'peak': 979, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 77 1011316948992 12263 retains 0
+volume 1011316948992
+hit (('crates/vepo-cli/tests/warm_target.rs', 2), ('crates/vepo-project/src/vfs_server.rs', 8))
+optimistic solve Counter({'pairs': 216759, 'retained': 94160, 'profiles': 1618, 'visits': 1359, 'peak': 979, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 78 1011316948992 12263 retains 0
+volume 1011316948992
+hit (('crates/vepo-git/src/lib.rs', 1), ('crates/vepo-lift/src/hunk_lift.rs', 1))
+optimistic solve Counter({'pairs': 214899, 'retained': 93421, 'profiles': 1611, 'visits': 1359, 'peak': 957, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 85 1086375628800 12263 retains 0
+volume 1086375628800
+hit (('crates/vepo-git/src/lib.rs', 1), ('crates/vepo-project/src/vfs_server.rs', 8))
+optimistic solve Counter({'pairs': 214631, 'retained': 93290, 'profiles': 1620, 'visits': 1359, 'peak': 957, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 81 1066623344640 12263 retains 0
+volume 1066623344640
+hit (('crates/vepo-lift/src/hunk_lift.rs', 1), ('crates/vepo-project/src/vfs_server.rs', 8))
+optimistic solve Counter({'pairs': 217787, 'retained': 94745, 'profiles': 1610, 'visits': 1359, 'peak': 973, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 84 1042920603648 12263 retains 0
+volume 1042920603648

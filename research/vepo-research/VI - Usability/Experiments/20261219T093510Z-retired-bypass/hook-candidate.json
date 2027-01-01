@@ -1,0 +1,29 @@
+{
+  "live_cli_inside": [],
+  "live_cli_host": [
+    {
+      "surface": "cli",
+      "operation": "ls"
+    }
+  ],
+  "live_mcp_host": [],
+  "live_mcp_outside": [
+    {
+      "surface": "mcp",
+      "operation": null
+    }
+  ],
+  "retired_cli_host": [
+    {
+      "surface": "cli",
+      "operation": "ls"
+    }
+  ],
+  "retired_mcp_host": [
+    {
+      "surface": "mcp",
+      "operation": null
+    }
+  ],
+  "unbound_cli_host": []
+}

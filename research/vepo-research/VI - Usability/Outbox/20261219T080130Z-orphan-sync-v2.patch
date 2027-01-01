@@ -1,0 +1,170 @@
+diff --git a/crates/vepo-cli/src/lease.rs b/crates/vepo-cli/src/lease.rs
+index 07d168f..47ca4e5 100644
+--- a/crates/vepo-cli/src/lease.rs
++++ b/crates/vepo-cli/src/lease.rs
+@@ -3168,6 +3168,30 @@ pub fn is_lease_socket_unusable(e: &anyhow::Error) -> bool {
+     })
+ }
+ 
++/// Locate the checkout left by a stopped lease while its registration still
++/// agrees with the marker in the checkout. A numbered Slot can be reclaimed.
++#[cfg(unix)]
++pub fn unreachable_slot_path(repo_root: &Path, target: &str) -> Option<PathBuf> {
++    let registration = fs::read(lease_meta_path(repo_root, target)).ok()?;
++    let meta: LeaseMeta = serde_json::from_slice(&registration).ok()?;
++    let sock = lease_sock_path(repo_root, target);
++    if meta.delta != target || Path::new(&meta.sock_path) != sock {
++        return None;
++    }
++    let slot = fs::canonicalize(&meta.slot_dir).ok()?;
++    let marker = fs::read(slot.join(vepo_project::lease_client::SLOT_META_FILE)).ok()?;
++    let marker: vepo_project::lease_client::SlotMeta = serde_json::from_slice(&marker).ok()?;
++    if marker.delta != target
++        || marker.sock_path != meta.sock_path
++        || fs::canonicalize(&marker.repo_root).ok()? != fs::canonicalize(repo_root).ok()?
++        || fs::canonicalize(&marker.slot_dir).ok()? != slot
++        || owner::ping(repo_root, target).ok()?.is_some()
++    {
++        return None;
++    }
++    Some(slot)
++}
++
+ /// Tell the user where a closing Slot's local files went (stderr).
+ pub fn report_preserved(delta: &str, resp: &LeaseResp) {
+     if let Some(dir) = &resp.preserved_dir {
+diff --git a/crates/vepo-cli/src/main.rs b/crates/vepo-cli/src/main.rs
+index cf746d0..57fdf04 100644
+--- a/crates/vepo-cli/src/main.rs
++++ b/crates/vepo-cli/src/main.rs
+@@ -4657,6 +4657,19 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                 let effective_repo = find_repo_root_from_slot_path(Path::new(&raw_target))
+                     .or_else(|| find_repo_root_from_slot_path(&repo_root))
+                     .unwrap_or_else(|| repo_root.clone());
++                let unavailable = || {
++                    if from_hook {
++                        return Ok(());
++                    }
++                    #[cfg(unix)]
++                    if let Some(path) = lease::unreachable_slot_path(&effective_repo, &raw_target) {
++                        bail!(
++                            "no active slot found for `{raw_target}`. The previous Slot at {} may contain unsaved edits. Inspect and copy out any edits before creating a replacement.",
++                            path.display()
++                        );
++                    }
++                    bail!("no active slot found for `{raw_target}`");
++                };
+                 let (delta_name, slot_dir, resp) =
+                     if !raw_target.contains('/') && !raw_target.starts_with('.') {
+                         match lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id)) {
+@@ -4669,10 +4682,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                             Err(e) if !lease::is_lease_socket_unusable(&e) => return Err(e),
+                             Err(_) => {
+                             let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
+-                                if from_hook {
+-                                    return Ok(());
+-                                }
+-                                bail!("no active slot found for `{raw_target}`");
++                                return unavailable();
+                             };
+                             let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
+                             (meta.delta, meta.slot_dir, r)
+@@ -4680,10 +4690,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                         }
+                     } else {
+                         let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
+-                            if from_hook {
+-                                return Ok(());
+-                            }
+-                            bail!("no active slot found for `{raw_target}`");
++                            return unavailable();
+                         };
+                         let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
+                         (meta.delta, meta.slot_dir, r)
+diff --git a/crates/vepo-cli/tests/lifecycle_chaos.rs b/crates/vepo-cli/tests/lifecycle_chaos.rs
+index 2c70a29..1d422e7 100644
+--- a/crates/vepo-cli/tests/lifecycle_chaos.rs
++++ b/crates/vepo-cli/tests/lifecycle_chaos.rs
+@@ -629,6 +629,82 @@ fn chaos_sigkill_lease_daemon_recovers_cleanly() {
+     );
+ }
+ 
++#[test]
++fn explicit_sync_identifies_an_unreachable_slot_before_replacement() {
++    for target in ["work", "team/work"] {
++        assert_unreachable_slot_hint(target);
++    }
++}
++
++fn assert_unreachable_slot_hint(target: &str) {
++    let tmp = TempDir::new().unwrap();
++    let repo = tmp.path();
++    fs::write(repo.join("tracked.txt"), "saved\n").unwrap();
++    init_git_repo(repo);
++    let vepo = vepo_bin();
++    let created: serde_json::Value = serde_json::from_str(&run_ok_env(
++        repo,
++        &vepo,
++        &["slot", "create", target, "--json"],
++        &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
++    ))
++    .unwrap();
++    let slot = fs::canonicalize(created["path"].as_str().unwrap()).unwrap();
++    let pid = libc::pid_t::try_from(created["pid"].as_u64().unwrap()).unwrap();
++    fs::write(slot.join("tracked.txt"), "unsaved\n").unwrap();
++    // This PID belongs to the private fixture lease returned by create.
++    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
++    let socket = created["env"]["VEPO_LEASE_SOCK"].as_str().unwrap();
++    let deadline = Instant::now() + Duration::from_secs(3);
++    loop {
++        match UnixStream::connect(socket) {
++            Err(e)
++                if matches!(
++                    e.kind(),
++                    std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
++                ) =>
++            {
++                break
++            }
++            Err(e) => panic!("checking stopped lease: {e}"),
++            Ok(_) => {
++                assert!(
++                    Instant::now() < deadline,
++                    "killed lease still accepts connections"
++                );
++                std::thread::sleep(Duration::from_millis(20));
++            }
++        }
++    }
++
++    let hint = run_cmd(repo, &vepo, &["slot", "sync", target], &[]);
++    assert!(!hint.status.success());
++    let stderr = String::from_utf8_lossy(&hint.stderr);
++    assert!(stderr.contains(slot.to_str().unwrap()), "{stderr}");
++    assert!(stderr.contains("before creating a replacement"), "{stderr}");
++    assert_eq!(
++        fs::read_to_string(slot.join("tracked.txt")).unwrap(),
++        "unsaved\n"
++    );
++    assert_eq!(
++        run_ok(repo, &vepo, &["read", target, "tracked.txt"]),
++        "saved\n"
++    );
++
++    let marker_path = slot.join(vepo_project::lease_client::SLOT_META_FILE);
++    let mut marker: serde_json::Value =
++        serde_json::from_slice(&fs::read(&marker_path).unwrap()).unwrap();
++    marker["delta"] = serde_json::json!("replacement");
++    fs::write(&marker_path, serde_json::to_vec(&marker).unwrap()).unwrap();
++    for target in [target, "unknown"] {
++        let response = run_cmd(repo, &vepo, &["slot", "sync", target], &[]);
++        assert!(!response.status.success());
++        let stderr = String::from_utf8_lossy(&response.stderr);
++        assert!(stderr.contains("no active slot found"), "{stderr}");
++        assert!(!stderr.contains(slot.to_str().unwrap()), "{stderr}");
++    }
++}
++
+ #[test]
+ fn chaos_host_git_advances_while_slot_warm() {
+     let tmp = TempDir::new().unwrap();

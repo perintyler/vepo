@@ -1,0 +1,784 @@
+{
+  "start": 1797387274.1288118,
+  "python": "3.11.2 (main, Oct  7 2026, 12:35:07) [GCC 12.2.0]",
+  "script": "a52037bf33d6b72376f987d6d92baeca3e6fde9f9f30e9b738e66803a9776166",
+  "history": {
+    "click": [
+      {
+        "ids": [
+          "8abb77a8432e03ed14a95f972b44f905279415a7",
+          "8d0cd41bb5c36b792cc3a22d2c668472b8b9b079",
+          "a2b9b2f29580aa253fdbc210718f047a1e98b916",
+          "e38188e9e205005d5af5f9e59df51904c984586a"
+        ],
+        "label": "clean",
+        "test": "test_basic.py",
+        "merge": "exact",
+        "signals": {
+          "files": false,
+          "names": false,
+          "imports": true,
+          "bindings": false
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 109
+            },
+            {
+              "status": "pass",
+              "tests": 109
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 109
+            },
+            {
+              "status": "pass",
+              "tests": 109
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 109
+            },
+            {
+              "status": "pass",
+              "tests": 109
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 109
+            },
+            {
+              "status": "pass",
+              "tests": 109
+            }
+          ]
+        ],
+        "seconds": 5.788029057000131
+      },
+      {
+        "ids": [
+          "ac0e297ec2d7d78455a7d18ce306996e668c4a85",
+          "dd149eb3129d887a22202c3fafa5ceb0e0d7018d",
+          "90a2973f85fffc4d8a20effb2bcdff3f394c5e62",
+          "fdb65f4809719580436acb067410cec64433e5de"
+        ],
+        "label": "clean",
+        "test": "test_basic.py",
+        "merge": "exact",
+        "signals": {
+          "files": true,
+          "names": true,
+          "imports": false,
+          "bindings": false
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 109
+            },
+            {
+              "status": "pass",
+              "tests": 109
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 109
+            },
+            {
+              "status": "pass",
+              "tests": 109
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 109
+            },
+            {
+              "status": "pass",
+              "tests": 109
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 109
+            },
+            {
+              "status": "pass",
+              "tests": 109
+            }
+          ]
+        ],
+        "seconds": 5.581225550999989
+      },
+      {
+        "ids": [
+          "b551fe85714c906565303fae98136d7c72b252ea",
+          "7df2f82305f20f1611a9668b38d26933b648d807",
+          "051725fa7e0c69effc9107066d8791c5b99242c3",
+          "333c28d79cd982990ee98eef61ec20ab1a4f38ba"
+        ],
+        "label": "clean",
+        "test": "test_basic.py",
+        "merge": "exact",
+        "signals": {
+          "files": false,
+          "names": false,
+          "imports": true,
+          "bindings": true
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 102
+            },
+            {
+              "status": "pass",
+              "tests": 102
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 102
+            },
+            {
+              "status": "pass",
+              "tests": 102
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 102
+            },
+            {
+              "status": "pass",
+              "tests": 102
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 102
+            },
+            {
+              "status": "pass",
+              "tests": 102
+            }
+          ]
+        ],
+        "seconds": 5.542545231999611
+      },
+      {
+        "ids": [
+          "240603f240a9ff179d834fede836060d897c6980",
+          "b551fe85714c906565303fae98136d7c72b252ea",
+          "cbc676549ec50e391c75560a8e560f37aa3ab524",
+          "7df2f82305f20f1611a9668b38d26933b648d807"
+        ],
+        "label": "clean",
+        "test": "test_basic.py",
+        "merge": "exact",
+        "signals": {
+          "files": false,
+          "names": false,
+          "imports": true,
+          "bindings": true
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 93
+            },
+            {
+              "status": "pass",
+              "tests": 93
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 93
+            },
+            {
+              "status": "pass",
+              "tests": 93
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 93
+            },
+            {
+              "status": "pass",
+              "tests": 93
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 93
+            },
+            {
+              "status": "pass",
+              "tests": 93
+            }
+          ]
+        ],
+        "seconds": 5.261735856000087
+      },
+      {
+        "ids": [
+          "240603f240a9ff179d834fede836060d897c6980",
+          "fe3ad76e5807e7a401ed7520f051071c6ae1fa6e",
+          "dbfb10aba610605dc646bf9374e888905366c545",
+          "16fc00e2f4a2717a521084f193709a6058afc693"
+        ],
+        "label": "clean",
+        "test": "test_basic.py",
+        "merge": "exact",
+        "signals": {
+          "files": false,
+          "names": false,
+          "imports": true,
+          "bindings": false
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 93
+            },
+            {
+              "status": "pass",
+              "tests": 93
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 93
+            },
+            {
+              "status": "pass",
+              "tests": 93
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 93
+            },
+            {
+              "status": "pass",
+              "tests": 93
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 93
+            },
+            {
+              "status": "pass",
+              "tests": 93
+            }
+          ]
+        ],
+        "seconds": 5.1950612690002345
+      },
+      {
+        "ids": [
+          "8929d392781c8113bc569f388c15c47b94f86581",
+          "679a7a0eccbdded7a6e85680bdaaf08003765e01",
+          "df2e5ed8c4e89f51ff4eddb9600d913083613e62",
+          "240603f240a9ff179d834fede836060d897c6980"
+        ],
+        "label": "unknown",
+        "test": "test_basic.py",
+        "merge": "conflict",
+        "signals": {
+          "files": true,
+          "names": true,
+          "imports": true,
+          "bindings": true
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 88
+            },
+            {
+              "status": "pass",
+              "tests": 88
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 88
+            },
+            {
+              "status": "pass",
+              "tests": 88
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 88
+            },
+            {
+              "status": "pass",
+              "tests": 88
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 88
+            },
+            {
+              "status": "pass",
+              "tests": 88
+            }
+          ]
+        ],
+        "observed_label": "clean",
+        "seconds": 5.116642375000083
+      }
+    ],
+    "jinja": [
+      {
+        "ids": [
+          "ab8218c7a1b66b62e0ad6b941bd514e3a64a358f",
+          "6aeab5d1da0bc0793406d7b402693e779b6cca7a",
+          "01d0bab939f46a03fb3babb9f4770cadb50aaef0",
+          "220e67ae999c24e4077d7bf5bdc932757b65a338"
+        ],
+        "label": "unknown",
+        "test": "test_api.py",
+        "merge": "conflict",
+        "signals": {
+          "files": true,
+          "names": false,
+          "imports": true,
+          "bindings": false
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 34
+            },
+            {
+              "status": "pass",
+              "tests": 34
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 34
+            },
+            {
+              "status": "pass",
+              "tests": 34
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 34
+            },
+            {
+              "status": "pass",
+              "tests": 34
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 34
+            },
+            {
+              "status": "pass",
+              "tests": 34
+            }
+          ]
+        ],
+        "observed_label": "clean",
+        "seconds": 4.919632974000251
+      },
+      {
+        "ids": [
+          "d3d0910d8a05b3f97a3bcfe881a2d99f15f69ced",
+          "d680a959324400487b4f0e8b8119bed7376b7973",
+          "ab8218c7a1b66b62e0ad6b941bd514e3a64a358f",
+          "6aeab5d1da0bc0793406d7b402693e779b6cca7a"
+        ],
+        "label": "unknown",
+        "test": "test_api.py",
+        "merge": "conflict",
+        "signals": {
+          "files": true,
+          "names": true,
+          "imports": true,
+          "bindings": true
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "unknown",
+              "tests": 33,
+              "reason": ".py:389: Failed\n=========================== short test summary info ============================\nFAILED tests/test_api.py::TestUndefined::test_default_undefined - Failed: DID...\nFAILED tests/test_api.py::TestUndefined::test_chainable_undefined - Failed: D...\nFAILED tests/test_api.py::TestUndefined::test_debug_undefined - Failed: DID N...\nFAILED tests/test_api.py::TestUndefined::test_strict_undefined - Failed: DID ...\n4 failed, 29 passed in <time>\n"
+            },
+            {
+              "status": "unknown",
+              "tests": 33,
+              "reason": ".py:389: Failed\n=========================== short test summary info ============================\nFAILED tests/test_api.py::TestUndefined::test_default_undefined - Failed: DID...\nFAILED tests/test_api.py::TestUndefined::test_chainable_undefined - Failed: D...\nFAILED tests/test_api.py::TestUndefined::test_debug_undefined - Failed: DID N...\nFAILED tests/test_api.py::TestUndefined::test_strict_undefined - Failed: DID ...\n4 failed, 29 passed in <time>\n"
+            }
+          ],
+          [
+            {
+              "status": "unknown",
+              "tests": 33,
+              "reason": ".py:389: Failed\n=========================== short test summary info ============================\nFAILED tests/test_api.py::TestUndefined::test_default_undefined - Failed: DID...\nFAILED tests/test_api.py::TestUndefined::test_chainable_undefined - Failed: D...\nFAILED tests/test_api.py::TestUndefined::test_debug_undefined - Failed: DID N...\nFAILED tests/test_api.py::TestUndefined::test_strict_undefined - Failed: DID ...\n4 failed, 29 passed in <time>\n"
+            },
+            {
+              "status": "unknown",
+              "tests": 33,
+              "reason": ".py:389: Failed\n=========================== short test summary info ============================\nFAILED tests/test_api.py::TestUndefined::test_default_undefined - Failed: DID...\nFAILED tests/test_api.py::TestUndefined::test_chainable_undefined - Failed: D...\nFAILED tests/test_api.py::TestUndefined::test_debug_undefined - Failed: DID N...\nFAILED tests/test_api.py::TestUndefined::test_strict_undefined - Failed: DID ...\n4 failed, 29 passed in <time>\n"
+            }
+          ]
+        ],
+        "observed_label": "unknown",
+        "seconds": 5.045143444000132
+      },
+      {
+        "ids": [
+          "e82013c39970c336ed33906b3c38464f1fadbd30",
+          "b490da6b23b7ad25dc969976f64dc4ffb0a2c182",
+          "896a1d59b7c831a594db8719c784e0823e16d3c7",
+          "7f0fc0ad2cd5e916d607777efdbbba421893e8ac"
+        ],
+        "label": "unknown",
+        "test": "test_api.py",
+        "merge": "conflict",
+        "signals": {
+          "files": true,
+          "names": true,
+          "imports": true,
+          "bindings": true
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ]
+        ],
+        "observed_label": "clean",
+        "seconds": 5.1141759030001595
+      },
+      {
+        "ids": [
+          "6e7b0face69b9fa498795c4568f28d437a859cab",
+          "a516a99bab2f401771964e5c42f09bcf57492e41",
+          "e82013c39970c336ed33906b3c38464f1fadbd30",
+          "b002d9c6c3acf5c88167894a4963757d5d56b278"
+        ],
+        "label": "unknown",
+        "test": "test_api.py",
+        "merge": "conflict",
+        "signals": {
+          "files": true,
+          "names": true,
+          "imports": true,
+          "bindings": true
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ]
+        ],
+        "observed_label": "clean",
+        "seconds": 4.834446124000351
+      },
+      {
+        "ids": [
+          "a7863ba9d3521f1450f821119c50d19d7ecea329",
+          "bbd5bcee7b15d7420a764d407bd383142957c4c3",
+          "6e7b0face69b9fa498795c4568f28d437a859cab",
+          "11550f9df9ded3fe3f787523a039792776de2409"
+        ],
+        "label": "unknown",
+        "test": "test_api.py",
+        "merge": "conflict",
+        "signals": {
+          "files": true,
+          "names": false,
+          "imports": true,
+          "bindings": false
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ]
+        ],
+        "observed_label": "clean",
+        "seconds": 4.773721781999939
+      },
+      {
+        "ids": [
+          "da3a9f0b804199845fcb76f2e08748bdaeba93ee",
+          "c6dd4bac243828a7381b39d78ba00d387401f061",
+          "a7863ba9d3521f1450f821119c50d19d7ecea329",
+          "bbd5bcee7b15d7420a764d407bd383142957c4c3"
+        ],
+        "label": "unknown",
+        "test": "test_api.py",
+        "merge": "conflict",
+        "signals": {
+          "files": true,
+          "names": false,
+          "imports": false,
+          "bindings": false
+        },
+        "views": [
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ],
+          [
+            {
+              "status": "pass",
+              "tests": 33
+            },
+            {
+              "status": "pass",
+              "tests": 33
+            }
+          ]
+        ],
+        "observed_label": "clean",
+        "seconds": 4.805116509000072
+      }
+    ]
+  },
+  "end": 1797387336.5802593,
+  "guard": {
+    "harness": "interaction_bench",
+    "cpus": 8,
+    "start": {
+      "time": "2026-12-16T02:14:34+0000",
+      "loadavg": [
+        1.41,
+        1.67,
+        1.79
+      ],
+      "swap_used_mb": 0.0,
+      "disk_free_gb": {
+        "~/.cache/vepo-bench": 93.29,
+        "/tmp": 93.29
+      }
+    },
+    "end": {
+      "time": "2026-12-16T02:15:36+0000",
+      "loadavg": [
+        1.17,
+        1.55,
+        1.73
+      ],
+      "swap_used_mb": 0.0,
+      "disk_free_gb": {
+        "~/.cache/vepo-bench": 93.29,
+        "/tmp": 93.29
+      }
+    },
+    "lock": {
+      "path": "~/.cache/vepo-bench/lock",
+      "waited_s": 0.1,
+      "inherited": false
+    },
+    "noisy_threshold": {
+      "load_per_cpu": 0.5,
+      "own_load": 1.0
+    },
+    "noisy": false,
+    "noisy_reasons": []
+  }
+}

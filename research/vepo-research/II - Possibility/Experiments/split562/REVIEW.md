@@ -1,0 +1,1 @@
+Sol split562 unknown cost. Identical domain and ranking of other bits in both branches suffice. F(00)=2t F(10)=2 F(01)=1.5+t F(11)=10 shows an isolated first-bit jump at t=1 but the other bit flips at t>1.5 conditionally on first bit zero.

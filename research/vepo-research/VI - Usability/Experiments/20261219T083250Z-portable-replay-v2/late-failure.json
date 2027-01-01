@@ -1,0 +1,97 @@
+{
+  "platform": "Darwin",
+  "machine": "arm64",
+  "identity": {
+    "pin": {
+      "reported_version": "vepo 0.1.0 (2bb27f6, clean)",
+      "sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6"
+    },
+    "candidate": {
+      "reported_version": "vepo 0.1.0 (2bb27f6, dirty)",
+      "sha256": "d94a890d75080a9e8a0aae7f92380ae9b5a3be235390fa3c56f639efb1932ecd"
+    }
+  },
+  "summary": {
+    "passed": 5,
+    "failed": 1
+  },
+  "results": [
+    {
+      "case": "rg_bypass",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "native_rg_bypasses": 0,
+        "disabled_shim_bypasses": 0,
+        "enabled_shim_bypasses": 1,
+        "verified_files": 1
+      }
+    },
+    {
+      "case": "rg_bypass",
+      "side": "candidate",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "native_rg_bypasses": 0,
+        "disabled_shim_bypasses": 0,
+        "enabled_shim_bypasses": 1,
+        "verified_files": 1
+      }
+    },
+    {
+      "case": "namespaced_orphan",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "saved_id": "5de980db24018ece5ff5c659adfc33911fcfb3f2f6ba5cb4b9d86651a80e20b9",
+        "commands_to_locate_checkout": 2,
+        "reclaimed_path_suppressed": true,
+        "hook_quiet": true,
+        "status_found_old_path_after": false,
+        "orphan_bytes_survived": true
+      }
+    },
+    {
+      "case": "namespaced_orphan",
+      "side": "candidate",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "saved_id": "e2bffbcb951a71f9f5958d6d703cb79c565f9dd1c19c213f94457f4929fd2b56",
+        "commands_to_locate_checkout": 1,
+        "reclaimed_path_suppressed": true,
+        "hook_quiet": true,
+        "status_found_old_path_after": false,
+        "orphan_bytes_survived": true
+      }
+    },
+    {
+      "case": "late_checkpoint",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "binary_sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6",
+        "tool_time": "2026-12-19T08:33:30.478342Z",
+        "save_time": "2026-12-19T08:33:30.523436Z",
+        "late_success": true,
+        "guidance": false,
+        "linked_checkpoint": 0,
+        "reported_failures": {
+          "timeout": 1
+        }
+      }
+    },
+    {
+      "case": "late_checkpoint",
+      "side": "candidate",
+      "exit_code": 1,
+      "status": "failed",
+      "stdout": "",
+      "stderr": "Traceback (most recent call last):\n  File \"/Users/tyler/repos/vepo-research/VI - Usability/Experiments/20261219T083250Z-portable-replay-v2/cases/timeout.py\", line 57, in <module>\n    assert guidance == expect_guidance, message\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Live checkpoint failed. Inspect the slot or retry before relying on these results. (timed out)\n"
+    }
+  ]
+}

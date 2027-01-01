@@ -1,0 +1,1 @@
+Fresh Sol vector387, pure reasoning cost unknown. Require a free query s and cancellation at q=1, with two distinct positive assignments s=0 and s=1 at q=0, each of weight two. Implement an equivalent projection using a long clause with three constrained bits and a free hidden bit.

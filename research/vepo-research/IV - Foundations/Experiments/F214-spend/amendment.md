@@ -1,0 +1,2 @@
+Sat Dec 19 21:58:04 UTC 2026
+Predict even strict profitability NP-complete by choosing n≈3k²/4−k and c just below maximum average benefit per vertex on clique k after padding. Test tangent gap, including no-profit cases and inexact cuts. For arbitrary conjunctive cell protection predict general 2m−v proxy via closure within factor four of saved reads, v incident vertices. Exhaustive masks through four and small portfolios. Same bound.

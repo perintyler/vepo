@@ -1,0 +1,3086 @@
+[
+ {
+  "tag": "v4a0",
+  "deltas": [
+   "453d26816e13b465e73311443ad243e8b80709f697a3654f9a91d15fd696e14e"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_B.py",
+   "scripts/test_evidence_P.py",
+   "scripts/test_evidence_Q.py",
+   "scripts/test_evidence_R.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 30,
+  "distinct": 16,
+  "counts": {
+   "Commit": 2,
+   "Tree": 21,
+   "Blob": 7
+  },
+  "sha": "7023b062e1acbca0ae4c722f43a4c36dd5528060d1f40040f8d30803ad734bce",
+  "parses": 11,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "control-v4a0",
+  "deltas": [
+   "453d26816e13b465e73311443ad243e8b80709f697a3654f9a91d15fd696e14e"
+  ],
+  "paths": [
+   "scripts/proc_sampler.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ]
+  ],
+  "n": 14,
+  "distinct": 10,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 1
+  },
+  "sha": "18d898c040f1e95d41cb0c161833a30466b8d88008d806451f3852659117cf56",
+  "parses": 1,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "v4a1",
+  "deltas": [
+   "ec62952006f634de2f492eec0ab8e2e7feb2f1854e79fecc5bfd278441d1ff0f"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_R.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 21,
+  "distinct": 13,
+  "counts": {
+   "Commit": 2,
+   "Tree": 15,
+   "Blob": 4
+  },
+  "sha": "8eadc39c032e964a958c5a4ccaac3bde9b44a2865bbd36021eae98eae082d340",
+  "parses": 5,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "control-v4a1",
+  "deltas": [
+   "ec62952006f634de2f492eec0ab8e2e7feb2f1854e79fecc5bfd278441d1ff0f"
+  ],
+  "paths": [
+   "scripts/replay_trace.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 14,
+  "distinct": 10,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 1
+  },
+  "sha": "dc5d94f647b55fea959659627ac7bc643270030ad28282f045ae522c0f394567",
+  "parses": 1,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "v4a2",
+  "deltas": [
+   "332ecb58ef100289343de8d190db6336d767a0c055f686386348f417cde9ec0a"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/proc_sampler.py",
+   "scripts/test_evidence_P.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 21,
+  "distinct": 13,
+  "counts": {
+   "Commit": 2,
+   "Tree": 15,
+   "Blob": 4
+  },
+  "sha": "124a682c10e1517a3c61dd6ac02d98aa9d3c67868e24b12589e328f2a92d27a8",
+  "parses": 5,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "control-v4a2",
+  "deltas": [
+   "332ecb58ef100289343de8d190db6336d767a0c055f686386348f417cde9ec0a"
+  ],
+  "paths": [
+   "scripts/proc_sampler.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ]
+  ],
+  "n": 14,
+  "distinct": 10,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 1
+  },
+  "sha": "c4828d3d9e293ad74138a16beb0a4857ff315f459898b5be95c63630b373c862",
+  "parses": 1,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "v4a3",
+  "deltas": [
+   "b1eac5c9626520ef37b71b154113defa85d27f2e08e955e493c3c233544ecc1d"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/proc_sampler.py",
+   "scripts/test_evidence_P.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 21,
+  "distinct": 13,
+  "counts": {
+   "Commit": 2,
+   "Tree": 15,
+   "Blob": 4
+  },
+  "sha": "cf530b5d8387d9a6fd47e17d24d55cab791c18060c43815a88929b5887f36176",
+  "parses": 5,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "control-v4a3",
+  "deltas": [
+   "b1eac5c9626520ef37b71b154113defa85d27f2e08e955e493c3c233544ecc1d"
+  ],
+  "paths": [
+   "scripts/proc_sampler.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ]
+  ],
+  "n": 14,
+  "distinct": 10,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 1
+  },
+  "sha": "5a89355923ed46c398563cde2f3594ebf710dc69d2667f99de359eda2426a214",
+  "parses": 1,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "v4a4",
+  "deltas": [
+   "9fc3695bec88dd2e7f6a4b42db240821329af8b9451e59cb82ad32a2100fcba3"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/test_evidence_B.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 21,
+  "distinct": 13,
+  "counts": {
+   "Commit": 2,
+   "Tree": 15,
+   "Blob": 4
+  },
+  "sha": "75c8ae40e1b58790d80b9cb225ef7b9d0d4a83d540f2da737a70ed052b55afd9",
+  "parses": 5,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "control-v4a4",
+  "deltas": [
+   "9fc3695bec88dd2e7f6a4b42db240821329af8b9451e59cb82ad32a2100fcba3"
+  ],
+  "paths": [
+   "scripts/bench_guard.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ]
+  ],
+  "n": 14,
+  "distinct": 10,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 1
+  },
+  "sha": "4a4d71cc093663efb38525bc4071e6d350cbfc9aea6932ed565a3901c700d396",
+  "parses": 1,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "v4a5",
+  "deltas": [
+   "cb6eb0e96f88e1616cf5108b7f99e26b98809e23e62630a3d26f866543fec7f8"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/queue_report.py",
+   "scripts/test_evidence_Q.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 21,
+  "distinct": 13,
+  "counts": {
+   "Commit": 2,
+   "Tree": 15,
+   "Blob": 4
+  },
+  "sha": "5daf47e6970aea462e5adb159b4deefc89ca2449f61ce658325972c2ba32eced",
+  "parses": 5,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "control-v4a5",
+  "deltas": [
+   "cb6eb0e96f88e1616cf5108b7f99e26b98809e23e62630a3d26f866543fec7f8"
+  ],
+  "paths": [
+   "scripts/queue_report.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ]
+  ],
+  "n": 14,
+  "distinct": 10,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 1
+  },
+  "sha": "517335970eb60bd3478fd1fde65ef46d2bbb779c2679d800ac84256d492bbd2a",
+  "parses": 1,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "v4a6",
+  "deltas": [
+   "790d12327b2d7e70fd651059330e96d2afadba8f44295eb4ce82985a9bc525dc"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_R.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 21,
+  "distinct": 13,
+  "counts": {
+   "Commit": 2,
+   "Tree": 15,
+   "Blob": 4
+  },
+  "sha": "d60a7c5faf30ce52e5c5357f84c101723e78a4d1d7d3f0ccf43c52cee334a1a7",
+  "parses": 5,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "control-v4a6",
+  "deltas": [
+   "790d12327b2d7e70fd651059330e96d2afadba8f44295eb4ce82985a9bc525dc"
+  ],
+  "paths": [
+   "scripts/replay_trace.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ]
+  ],
+  "n": 14,
+  "distinct": 10,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 1
+  },
+  "sha": "62ff4001cd885264d216376bebb95d97f8e30cd08863a0f164261d191afa92f3",
+  "parses": 1,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "v4a7",
+  "deltas": [
+   "8bb2e0cf2d30ecf1ec676f09f5bddb6dde6767dd850fef936584c70a87b1f7f8"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/test_evidence_B.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 21,
+  "distinct": 13,
+  "counts": {
+   "Commit": 2,
+   "Tree": 15,
+   "Blob": 4
+  },
+  "sha": "4b31db346453cc337e7e1c62b68da4d83f74aa83ecb9e8585840a6e6a957cafd",
+  "parses": 5,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "control-v4a7",
+  "deltas": [
+   "8bb2e0cf2d30ecf1ec676f09f5bddb6dde6767dd850fef936584c70a87b1f7f8"
+  ],
+  "paths": [
+   "scripts/bench_guard.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ]
+  ],
+  "n": 14,
+  "distinct": 10,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 1
+  },
+  "sha": "53afe52ee5d06203b9ef5489be5ad5acae5f488c671ee0d77ad6ab51c8d5e798",
+  "parses": 1,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "v4a8",
+  "deltas": [
+   "474e6236c980dbce91d1733ba6bacca60bf4c8d9df4b281f74e48dd539d83056"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/queue_report.py",
+   "scripts/test_evidence_Q.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 21,
+  "distinct": 13,
+  "counts": {
+   "Commit": 2,
+   "Tree": 15,
+   "Blob": 4
+  },
+  "sha": "50b545ec51af3b5b398fb6c5a56194f8d8a93e2b9e6ea05e5918562c9b06a790",
+  "parses": 5,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "control-v4a8",
+  "deltas": [
+   "474e6236c980dbce91d1733ba6bacca60bf4c8d9df4b281f74e48dd539d83056"
+  ],
+  "paths": [
+   "scripts/queue_report.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ]
+  ],
+  "n": 14,
+  "distinct": 10,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 1
+  },
+  "sha": "a4595f9563c1fb069debe61a6003fcc35920e0d30575106726cf1cba1fc338c9",
+  "parses": 1,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "v4a9",
+  "deltas": [
+   "469ced6c99b6f13d89d5a2a3c156f4f729c008dc4c9772d7e3ce53d2b7839bc9"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_B.py",
+   "scripts/test_evidence_P.py",
+   "scripts/test_evidence_Q.py",
+   "scripts/test_evidence_R.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 30,
+  "distinct": 16,
+  "counts": {
+   "Commit": 2,
+   "Tree": 21,
+   "Blob": 7
+  },
+  "sha": "89ef27f8f9ded52a4d2b52944825214ed0a1fbb20c9097aeca7a981a19381399",
+  "parses": 11,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "control-v4a9",
+  "deltas": [
+   "469ced6c99b6f13d89d5a2a3c156f4f729c008dc4c9772d7e3ce53d2b7839bc9"
+  ],
+  "paths": [
+   "scripts/proc_sampler.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ]
+  ],
+  "n": 14,
+  "distinct": 10,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 1
+  },
+  "sha": "d1b9c007bc0980def5a58b8416bc68d890d7767562364aa9dcb28ed3d3ea3829",
+  "parses": 1,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "luna1",
+  "deltas": [
+   "453d26816e13b465e73311443ad243e8b80709f697a3654f9a91d15fd696e14e"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_B.py",
+   "scripts/test_evidence_P.py",
+   "scripts/test_evidence_Q.py",
+   "scripts/test_evidence_R.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 30,
+  "distinct": 16,
+  "counts": {
+   "Commit": 2,
+   "Tree": 21,
+   "Blob": 7
+  },
+  "sha": "7023b062e1acbca0ae4c722f43a4c36dd5528060d1f40040f8d30803ad734bce",
+  "parses": 11,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "luna4",
+  "deltas": [
+   "f3044eadec181a01d5d8750bb70d3155f6388c44ef2c6cf0b5fd285163555579"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_B.py",
+   "scripts/test_evidence_P.py",
+   "scripts/test_evidence_Q.py",
+   "scripts/test_evidence_R.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 30,
+  "distinct": 16,
+  "counts": {
+   "Commit": 2,
+   "Tree": 21,
+   "Blob": 7
+  },
+  "sha": "fe3c65d841e5bf6526ef9feeeb7dc93245e60a79bc529a2ef4c08b5eaae34899",
+  "parses": 11,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "sol1",
+  "deltas": [
+   "469ced6c99b6f13d89d5a2a3c156f4f729c008dc4c9772d7e3ce53d2b7839bc9"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_B.py",
+   "scripts/test_evidence_P.py",
+   "scripts/test_evidence_Q.py",
+   "scripts/test_evidence_R.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 30,
+  "distinct": 16,
+  "counts": {
+   "Commit": 2,
+   "Tree": 21,
+   "Blob": 7
+  },
+  "sha": "89ef27f8f9ded52a4d2b52944825214ed0a1fbb20c9097aeca7a981a19381399",
+  "parses": 11,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "tag": "sol4",
+  "deltas": [
+   "7c90aa2d70be3fabf290a98cb9af2fe318aec6959de1f08a945acf87c5bb5718"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_B.py",
+   "scripts/test_evidence_P.py",
+   "scripts/test_evidence_Q.py",
+   "scripts/test_evidence_R.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "9679f13f455ff0655345e2b31a935b39d9e126e4",
+    "Tree",
+    68
+   ],
+   [
+    "55c25973beff268eb6076a2fbdf8682434f0a3e7",
+    "Tree",
+    1387
+   ],
+   [
+    "f73890d5e70fcbc6300f9e5851692c687d14d4c8",
+    "Tree",
+    36
+   ],
+   [
+    "0ee6a488ebdbff1272927e1f767fb1fd69a1f042",
+    "Tree",
+    68
+   ],
+   [
+    "cd7fbc4cd27d93a986ac25ae606b19f508110f8e",
+    "Tree",
+    334
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f9f76d6c6be640e79393da3374977215f2d83ff5",
+    "Blob",
+    12854
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "a4fb75544359c4cfa61795cc9164a1f2c7188236",
+    "Blob",
+    4666
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "f87b30adb24f326773b17b0cf60f64a1ecc80d27",
+    "Blob",
+    4288
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "241bd68673934ac8c3ffb7ecd7f9f31460a36e52",
+    "Blob",
+    18708
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "01a0349f3a7d5d388cdfeb95d00462c24b7a6b7e",
+    "Blob",
+    13845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "8e7116af3cee181eaaa152be2e3a7ccf286cdfd9",
+    "Blob",
+    7050
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d4d79fc910dcdbac874fb4789ad5939f9cf6410e",
+    "Blob",
+    36676
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ]
+  ],
+  "n": 30,
+  "distinct": 16,
+  "counts": {
+   "Commit": 2,
+   "Tree": 21,
+   "Blob": 7
+  },
+  "sha": "778477888060304323d257c9dce4d04d2641164d83e5de7a095c62fbaf6c4dbb",
+  "parses": 11,
+  "statuses": [
+   "clean"
+  ]
+ }
+]

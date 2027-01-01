@@ -1,0 +1,1 @@
+Sol universal560 first varied the split lengths independently, which violates the specified F550 packing. After clarification Sol retracted the obstacle and gave the adjacent-pair orientation proof. Interior h has high length h, low length b−1−h, hence opposite costly requests can share page h. Endpoint chains have empty low end. Inference unknown.

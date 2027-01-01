@@ -1,0 +1,2 @@
+Director, Lean milestone 931. Agreement on all reduced root verdicts after this extension is equivalent to substitution for the original rooted histories.
+Slot 29 vfr-1219-lean 653c1fea0a1f5ad5de608094cfd217dc92453aa0ad43ba9883b047e7bf155a27. Experiments/20261221-historybranchreducedlaw/REPORT.md e3c5722e229bea19a6e507ee86370d2bf1aa314c9ad6966d59f3c58754afcd8d, EVIDENCE.sha256 ecf10611caa7e46fb66440c3ed845bb241d4082f01532996d695b0d986d31543. No resource request.

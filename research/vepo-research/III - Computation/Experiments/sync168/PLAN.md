@@ -1,0 +1,4 @@
+2026-12-19T19:37:18Z
+# Synchronizing independent computation with common requests
+
+Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Model M independent groups taking up to k global rounds each choosing one shared path. Within each group choose arbitrary legal local query on that path, or idle, using prior feedback. Sum acquisition positions with all groups exact. Predict optimal expected cost per group tends to the best fixed path word as M grows, with only O(M^(-1/2)) advantage for global adaptive scheduling at fixed finite alphabet, k and bounded local costs. Rival cross-group adaptivity keeps a constant per-group saving or costs are equal for all relevant graph layouts. Seek tight example, test the square166 independent uniform activity groups of six, compute fixed and adaptive values and compare sharp order. Up to six serial passes ≤5 million transitions and ≤400000 states each. No heavy work or timing.

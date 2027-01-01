@@ -1,0 +1,2 @@
+assignments 5040 successes 72
+formulas 135 {(True, False): 107, (False, False): 28}

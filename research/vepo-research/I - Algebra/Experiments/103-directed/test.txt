@@ -1,0 +1,11 @@
+test_bad_leaf (test_directed.DirectedTests.test_bad_leaf) ... ok
+test_guards (test_directed.DirectedTests.test_guards) ... ok
+test_masked (test_directed.DirectedTests.test_masked) ... ok
+test_mutual (test_directed.DirectedTests.test_mutual) ... ok
+test_projection_obstruction (test_directed.DirectedTests.test_projection_obstruction) ... ok
+test_star (test_directed.DirectedTests.test_star) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.000s
+
+OK

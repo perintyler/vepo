@@ -1,0 +1,1 @@
+Fresh Sol strict886 reasoning only, unknown cost. A witness gives one affordable predecessor. Any cheaper strict deletion to the same reached relation also works. Allow deletion of skipped moving bits. Two equal unit bits cap two disprove step optimality, tested.

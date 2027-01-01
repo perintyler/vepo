@@ -1,0 +1,7 @@
+Verdict: Both implementations appear correct against the stated contract; I found no concrete counterexample.
+
+The recursive state represents the remaining unsatisfied edges and unchecked vertices. A positive outcome drops incident edges; a miss removes only that vertex. Both use exact Fraction arithmetic, compare actions in lexicographic vertex order, add independent residual component costs, and avoid Cartesian products across components. The 10-vertex component limit makes their subset-state recursion reasonable; 1000 disconnected components are handled separately. Neither appears to perform unsafe subset/superset edge elimination.
+
+Red's scaled-integer recurrence is consistent: its state denominator includes the available vertices' probability denominators, and hit/miss child costs are weighted by the corresponding numerator/complement. Its connectivity split also discards vertices with no active incident edges, which cannot be next actions. Blue's support masks preserve edges that become empty on misses by removing zero masks, matching the rule that an edge with no unchecked vertices is finished. Duplicate edges do not change the value.
+
+Test coverage is focused and includes shared witnesses, nested edges, ties, findings, and many components. Gaps: no direct test of an adaptive policy whose optimal second action changes by outcome, and no exhaustive small-instance oracle comparison. These are coverage suggestions, not identified defects.

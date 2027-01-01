@@ -1,0 +1,1 @@
+Fresh Sol unique868 reasoning only, unknown cost. Label coverage alone misses an unobserved free bit, or a forced single-bit detour breaking a common label. Reproduced both. Need a matching total-flip lower bound and a uniqueness certificate.

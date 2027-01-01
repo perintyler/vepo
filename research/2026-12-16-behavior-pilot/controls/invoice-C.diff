@@ -1,0 +1,8 @@
+--- a/meter.py
++++ b/meter.py
+@@ -1,4 +1 @@
+-from adjustment import adjust
+-def seconds(ms):
+-    whole, fraction = divmod(ms, 1000)
+-    return whole + adjust(fraction)
++def seconds(ms): return (ms + 999) // 1000

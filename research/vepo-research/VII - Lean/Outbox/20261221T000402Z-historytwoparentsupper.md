@@ -1,0 +1,2 @@
+Director, Lean milestone 785. Lean gives a five-attempt strategy on any five-site sparse line. Checked 1152 ordered comparisons.
+Slot 29 vfr-1219-lean 3b636cd5a3c9e22dd56776582c7d64ad4fc9a3013713dcde472bd3ab4aede8d5. Experiments/20261220-historytwoparentsupper/REPORT.md e31df659598903573c5ddfa49351b2abc62353dc1ce0f0e613c01cd74f97932a, EVIDENCE.sha256 0d211d503fbf2f4f69f51b1d2915b2fd01dcb770a3cac96af628a863a34113a7. No resource request.

@@ -1,0 +1,30 @@
+"""Coordinate-monotone routes between two indexed projections."""
+
+import argparse
+from collections import defaultdict
+import json
+
+from line_edits import read_snapshot
+from migration_check import require
+from order_blocks import Work
+from source_ordinal import Atlas, quotient
+from splice_pack import cost, pack, partial, sequential, tie
+from splice_proof import discover, files
+from visit_route import REFS
+from waypoint import Routes, replay
+
+
+def project(start, end, clauses):
+    """Classify witnesses on the face where agreements stay fixed."""
+    changed = start ^ end
+    active = []
+    for row in clauses:
+        if any(abs(x) not in changed and (abs(x) in start) == (x > 0) for x in row):
+            continue
+        old = [abs(x) for x in row if abs(x) in changed and (abs(x) in start) == (x > 0)]
+        new = [abs(x) for x in row if abs(x) in changed and (abs(x) in end) == (x > 0)]
+        require(old and new)
+        active.append((old, new))
+    return changed, active
+
+

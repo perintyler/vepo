@@ -1,0 +1,1 @@
+Sun Dec 20 04:27:53 UTC 2026 First saved replay of panel.py failed before running the panel. A shared dependency search path picked 66-discover/oracle.py ahead of this experiment's driver. Restrict module path to the verified Slot modules and the current experiment in that order. No semantic or Slot edits.

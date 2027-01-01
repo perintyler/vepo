@@ -1,0 +1,1 @@
+Sol joint178. Independent pre-outcome proof, one response, unknown cost. Two queries with independent packet prices A=(1,3), B=(2,2). A has a strictly better rank-one minimum and ties at two. B wins on the second query. One query cannot separate rank dominance from pointwise dominance. Itemwise containment under common packet prices suffices for the latter.

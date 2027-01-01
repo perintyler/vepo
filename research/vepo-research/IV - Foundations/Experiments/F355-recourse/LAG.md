@@ -1,0 +1,2 @@
+Sun Dec 20 06:15:03 UTC 2026
+Extend to additive tolerance τ in empirical counts. Upper refresh every τ+1 rows. Lower alternating end leads τ+1 on a path with nonpath edge counts τ+1 and both endpoint counts high. Require exact risk at each checkpoint. Test direct enumeration through six, include singleton alternatives and two-row reversal. Distinguish changes in a precomputed per-singleton contingency from updates in a tree representation.

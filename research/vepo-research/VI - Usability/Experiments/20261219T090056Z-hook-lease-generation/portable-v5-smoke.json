@@ -1,0 +1,166 @@
+{
+  "platform": "Darwin",
+  "machine": "arm64",
+  "identity": {
+    "pin": {
+      "reported_version": "vepo 0.1.0 (2bb27f6, clean)",
+      "sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6"
+    },
+    "candidate": {
+      "reported_version": "vepo 0.1.0 (2bb27f6, dirty)",
+      "sha256": "3b1d940a41b6700423d783c522a5b222d8d3f31073144b60b070853808cd5ceb"
+    }
+  },
+  "summary": {
+    "passed": 10,
+    "failed": 0
+  },
+  "results": [
+    {
+      "case": "rg_bypass",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "native_rg_bypasses": 0,
+        "disabled_shim_bypasses": 0,
+        "enabled_shim_bypasses": 1,
+        "verified_files": 1
+      }
+    },
+    {
+      "case": "rg_bypass",
+      "side": "candidate",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "native_rg_bypasses": 0,
+        "disabled_shim_bypasses": 0,
+        "enabled_shim_bypasses": 1,
+        "verified_files": 1
+      }
+    },
+    {
+      "case": "namespaced_orphan",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "saved_id": "f2ff01edb64e232ae747fb92b446c32d4bd0fda7624454d2344cf38c5282b84b",
+        "commands_to_locate_checkout": 2,
+        "reclaimed_path_suppressed": true,
+        "hook_quiet": true,
+        "status_found_old_path_after": false,
+        "orphan_bytes_survived": true
+      }
+    },
+    {
+      "case": "namespaced_orphan",
+      "side": "candidate",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "saved_id": "0c32dc3aa4c5e5411d7ba672ed77b8338b8a3d4a920d5ccec6de17cea58e76b8",
+        "commands_to_locate_checkout": 1,
+        "reclaimed_path_suppressed": true,
+        "hook_quiet": true,
+        "status_found_old_path_after": false,
+        "orphan_bytes_survived": true
+      }
+    },
+    {
+      "case": "late_checkpoint",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "binary_sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6",
+        "tool_time": "2026-12-19T09:02:56.162569Z",
+        "save_time": "2026-12-19T09:02:56.223583Z",
+        "late_success": true,
+        "guidance": false,
+        "linked_checkpoint": 0,
+        "reported_failures": {
+          "timeout": 1
+        }
+      }
+    },
+    {
+      "case": "late_checkpoint",
+      "side": "candidate",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "binary_sha256": "3b1d940a41b6700423d783c522a5b222d8d3f31073144b60b070853808cd5ceb",
+        "tool_time": "2026-12-19T09:02:58.627467Z",
+        "save_time": "2026-12-19T09:02:58.707580Z",
+        "late_success": true,
+        "guidance": true,
+        "linked_checkpoint": 1,
+        "reported_failures": {
+          "timeout": 1
+        }
+      }
+    },
+    {
+      "case": "native_check_exit_0",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "script": "control",
+        "exit_code": 0,
+        "fixture_status_events": 1,
+        "fixture_status_events_in_caller": 1,
+        "caller_check_events": 1,
+        "caller_check_outcome": "ok",
+        "mixed_caller_build": true
+      }
+    },
+    {
+      "case": "native_check_exit_0",
+      "side": "candidate",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "script": "candidate",
+        "exit_code": 0,
+        "fixture_status_events": 1,
+        "fixture_status_events_in_caller": 0,
+        "caller_check_events": 1,
+        "caller_check_outcome": "ok",
+        "mixed_caller_build": false
+      }
+    },
+    {
+      "case": "native_check_exit_23",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "script": "control",
+        "exit_code": 23,
+        "fixture_status_events": 1,
+        "fixture_status_events_in_caller": 1,
+        "caller_check_events": 1,
+        "caller_check_outcome": "command_failed",
+        "mixed_caller_build": true
+      }
+    },
+    {
+      "case": "native_check_exit_23",
+      "side": "candidate",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "script": "candidate",
+        "exit_code": 23,
+        "fixture_status_events": 1,
+        "fixture_status_events_in_caller": 0,
+        "caller_check_events": 1,
+        "caller_check_outcome": "command_failed",
+        "mixed_caller_build": false
+      }
+    }
+  ]
+}

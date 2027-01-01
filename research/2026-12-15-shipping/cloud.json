@@ -1,0 +1,50 @@
+{
+  "checked_utc": "2026-12-15T22:20:56Z",
+  "created": "2026-12-15T14:07:39.448-08:00",
+  "machine": "e2-standard-8",
+  "filesystem": "ext4",
+  "auto_delete": "DELETE",
+  "seconds": "2700",
+  "boot_disk_auto_delete": true,
+  "budget": {
+    "amount": {
+      "specifiedAmount": {
+        "currencyCode": "USD",
+        "units": "5"
+      }
+    },
+    "thresholdRules": [
+      {
+        "spendBasis": "CURRENT_SPEND",
+        "thresholdPercent": 0.25
+      },
+      {
+        "spendBasis": "CURRENT_SPEND",
+        "thresholdPercent": 0.5
+      },
+      {
+        "spendBasis": "CURRENT_SPEND",
+        "thresholdPercent": 1.0
+      }
+    ],
+    "period": {
+      "endDate": {
+        "day": 17,
+        "month": 12,
+        "year": 2026
+      },
+      "startDate": {
+        "day": 15,
+        "month": 12,
+        "year": 2026
+      }
+    }
+  },
+  "billed_cost": null,
+  "deletion_confirmed": true,
+  "project_remaining": {
+    "instances": 0,
+    "disks": 0,
+    "addresses": 0
+  }
+}

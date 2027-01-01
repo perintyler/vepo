@@ -1,0 +1,4 @@
+verified research/delta-algebra/CONSENSUS.md
+verified research/delta-algebra/consensus.py
+verified research/delta-algebra/test_consensus.py
+191 194 4ecfcfc6d2c8094cf4166be971bf90a4b27fdf9c0e4824fffe44085c1f6b15ef

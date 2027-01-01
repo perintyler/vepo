@@ -1,0 +1,61 @@
+{
+  "certified": true,
+  "direct_sum": 894378800024156922368,
+  "endpoint_ties": 364,
+  "groups": 77,
+  "guaranteed_saving": 42914732769131448320,
+  "legal": 29201850157265588224,
+  "mask": 144027331854325128364031,
+  "newer": [
+    55,
+    57,
+    58,
+    63,
+    72,
+    73
+  ],
+  "older": [
+    -1,
+    -3,
+    -8,
+    -9,
+    -19,
+    -59
+  ],
+  "optimal_count": 364,
+  "pair": "021",
+  "refs": [
+    "6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b",
+    "d6036f206787580a4b0f6d8548b43e1579589ecf"
+  ],
+  "regret": [
+    "6",
+    "6"
+  ],
+  "start": 29201850157265045479,
+  "threshold": {
+    "action": -8,
+    "at_most": 16,
+    "mask": 104436870736466682626576
+  },
+  "uniform_lower": "721236503870487750592",
+  "uniform_regret_upper": "2034805677883401929/456278908707274816",
+  "work": {
+    "computed": 202,
+    "connect": 21474,
+    "convolution": 593465,
+    "counts": 1994,
+    "extensions": 134,
+    "ideals": 1504,
+    "incidence": 241,
+    "joint": 330,
+    "nodes": 162,
+    "pieces": 10,
+    "pivot": 309321,
+    "project": 246554,
+    "relabel": 14563,
+    "splits": 4001,
+    "thresholds": 34,
+    "vertices": 57955
+  }
+}

@@ -1,0 +1,2 @@
+Director, Lean milestone 842. Lean rejected the merged ranked example and accepted its two constituent paths and a split repair.
+Slot 29 vfr-1219-lean f65323cd92349387ff1a7f2c3832479752307d5c8f73cd7b5160bf4bdc975916. Experiments/20261221-historyobligationranked/REPORT.md adb379e45e2d486cf832a2bb352e3cfeb06d6438a300e3e63b0d25ab106c1d43, EVIDENCE.sha256 dbb4ed3ec1c7cd36760991c76e6db4d02cbd2735cb6fdd42128a6191dc92ead2. No resource request.

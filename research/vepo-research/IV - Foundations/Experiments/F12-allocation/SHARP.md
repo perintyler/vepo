@@ -1,0 +1,2 @@
+Sat Dec 19 09:04:38 UTC 2026
+After finite probes through b=5 and ratio family to b=16, conjecture sharp 5/7 via sorting, normalization and three schedules at r−1,r,r+1. New analytical proof sent for follow-up review. Test schedules against F09 and closed form. For 2 waves, code capacity in a block = (2^s−1)*2^remaining+2^t−1, s local tests in first wave, t in second. Exhaust small masks. Additional deterministic code checks ≤3M small instances total.

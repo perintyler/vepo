@@ -1,0 +1,1 @@
+Sol blind510 independently used V=sup Var, L=ln(1/V), θ≥V^.25, truncated likelihood through L/(4θ), integrated the resulting length tail to obtain p ln²(1/p)/512 for sufficiently small p. Includes randomization and endpoint controls. Inference unknown.

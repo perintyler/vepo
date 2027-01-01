@@ -1,0 +1,2 @@
+2026-12-19T14:38:34Z
+After post.py showed 47 to 48 gaps and the 7 to 8 synthetic gap. Fold both opposite corner pairs by hand whenever responses permit. This targets reachable state count independently of lattice index. Check all 512 synthetic masks and the complete small b0 b1 b3 post-event domains purely combinatorially, ≤25000 additional valid transitions. Prediction closes all observed gaps. If corners fail to match in any on-demand gap, retain it as open.

@@ -1,0 +1,1 @@
+Sol maxport_review justified projection for reachability, warned adding interior shortcuts alters counts of added edges, and proposed checking longest paths through both jumps simultaneously, plus pair conflicts. Cost unknown.

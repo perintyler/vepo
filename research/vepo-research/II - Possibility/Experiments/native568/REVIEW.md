@@ -1,0 +1,1 @@
+Sol native568, cost unknown. Encode both directions of occurrence, independently rescore and validate every model. Allow tied optima and separate attainment from lower-bound proof. Use overlapping conjunction controls with a binding budget. Here each path/chunk/offset label has a single occurrence, even if guards are shared, and repeated textual spellings must stay distinct.

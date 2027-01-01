@@ -1,0 +1,10 @@
+5 arms 116
+menu 3668
+5 ('vertex', (40, 28, 22, 6), 0.8261948561121757) CacheInfo(hits=677, misses=647, maxsize=None, currsize=647) 99656
+4 arms 155
+menu 5967
+4 ('vertex', (93, 57, 33, 9), 0.8265330757571276) CacheInfo(hits=220, misses=235, maxsize=None, currsize=235) 125016
+3 arms 200
+menu 8879
+3 ('vertex', (100, 64, 28, 0), 0.8260654952778889) CacheInfo(hits=256, misses=161, maxsize=None, currsize=161) 166668
+Counter({'dominance': 49863, 'elevatedpair': 48774, 'extra': 22000, 'pair': 12142, 'front': 11844, 'earlier_pairs': 7000, 'reserve': 5000, 'coefficient': 4375, 'elevate': 2895, 'early': 1099, 'late': 859, 'relax': 325, 'row': 325, 'simplex': 167}) 166668

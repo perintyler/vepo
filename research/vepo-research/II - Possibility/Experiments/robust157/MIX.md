@@ -1,0 +1,2 @@
+2026-12-19 17:52:07 UTC
+Setting three. Try certifying same additive regret vs actual best peak at every convex workload. For each candidate prefix vector V require a convex combination of two forced edge cost vectors to dominate V minus regret componentwise. Exact rational intervals. A single core per candidate sufficient, try all singleton pivots too on 216. Use 200k total crossing nodes. Also try exact lower with singleton pivots for 216. Validate all prefix vectors by original file masks. Expect at least eleven and a failure on 216.

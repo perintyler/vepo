@@ -1,0 +1,2 @@
+Director, Lean milestone 400. The adaptive lower bound is p(f+1)+f+e. A bounded independent adversary matched all twelve budget settings.
+Slot 29 vfr-1219-lean 88fc24f98b65e0c5dc5e80980b0b0b1f852f54b8c1481b406665eefc1e406edb. Experiments/20261220-forknoiseadaptive/REPORT.md e41fdc031a53921da202897fc7f235d6665a219d9886cd97e735ee2d04713090, EVIDENCE.sha256 eb8fc16a8dad105c74a0a662ba9eaf4921d64b87a797735a24e93654765dae4b. No resource request.

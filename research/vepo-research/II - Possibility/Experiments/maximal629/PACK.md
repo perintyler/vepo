@@ -1,0 +1,1 @@
+2026-12-20T16:40:34Z. All ground BDD builds exhausted cell guard. Store active row bitsets, include untouched suffix clauses implicitly via the current level and test for completed violations at the final literal. Same orders and budgets, 2M packed words. Add order interleaving disconnected components as a negative control.

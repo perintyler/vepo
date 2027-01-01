@@ -1,0 +1,3 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'base_count': 4588932, 'terms': 2112162, 'bytes': 1999775, 'cells': 399992, 'rows': 17209, 'stages': 4259, 'assignments': 276, 'bits': 187, 'cases': 71, 'same': 40, 'repeated': 12})
+80 Counter({'terms': 230400, 'rows': 480})

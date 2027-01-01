@@ -1,0 +1,5 @@
+# Comparison density across fixed change budgets
+
+F638 reduces the long-history problem to a graph optimization on small subsets. F639 shows that at one allowed incident error, an exterior witness reduces the price at three changes to 9/5 comparisons per snapshot, with rigid equality. F640 gives an exact finite directed-message program for interior witnesses, with realization by finite graphs of sufficiently large girth. F641 proves a closed form, F642 extends it to the first exterior threshold above k=3, and F643–644 prove it for every fixed r and every fixed D≥2. With k=2D+1 the limiting comparison count per snapshot is (k+1−1/B)/2, where B is the mass of a k-ary tree down to depth floor((r−1)/2), adding k^(r/2)/(k+1) for even r. This theorem concerns nonadaptive observation count. No inference about actual changes or fault frequencies follows. D=1 with r≥5 remains open.
+
+All 1333 ledger rows and 311 immutable paths verified. Six replays matched at 2993380 units. Prior controls, corrections and scope stops unchanged. Next translate density into bounded rounds and independent decoding.

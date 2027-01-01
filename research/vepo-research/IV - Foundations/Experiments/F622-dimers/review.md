@@ -1,0 +1,1 @@
+Fresh Sol dimers622 independently derived the inversion pairs, one per target run. When their count is below budget every position is variable by first avoiding it and then adding it. The prefix guard rules out the opposite orientation. Inference unknown.

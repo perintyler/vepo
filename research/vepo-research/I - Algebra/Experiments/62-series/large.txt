@@ -1,0 +1,2 @@
+('0', '1') Counter({'total': 79228162514264337593543950336, 'peak': 79228162514264337593543950336, 'edges': 1344, 'features': 1257, 'observations': 676, 'axpy': 625, 'basis': 340, 'boundary': 98, 'states': 97, 'cases': 1})
+('0', '10') Counter({'total': 79228162514264337593543950336, 'peak': 79228162514264337593543950336, 'edges': 43056, 'boundary': 9506, 'features': 1881, 'observations': 1012, 'basis': 676, 'axpy': 625, 'states': 193, 'cases': 1})

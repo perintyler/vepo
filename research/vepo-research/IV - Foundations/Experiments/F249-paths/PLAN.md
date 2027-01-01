@@ -1,0 +1,3 @@
+Sun Dec 20 00:07:45 UTC 2026
+# Constructive paths and distortion
+Model F247. Two legal schedules, ask shortest distance under adjacent valid swaps vs ordinary inversion count. Endpoint projection has a monotone bit geodesic in 2-CNF. Predict distortion can grow unbounded even with one checkpoint and ternary exclusions, against isometric schedule components. Seek upper by counting crossed free pairs, lower via forced detours and constructive certificate. Python3.13 -B aggregate ≤650000 structural schedules, endpoint pairs or families. No native action. Fresh challenge. Saved 9b6c3baac2e460a02d13bd9c3533d00c343451a3186ad8fd18f4517f55c51414, base d6036f206787580a4b0f6d8548b43e1579589ecf.

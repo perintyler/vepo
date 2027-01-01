@@ -1,0 +1,3 @@
+Sat Dec 19 17:29:02 UTC 2026
+# Local dependence without a bound on component size
+F135 model. Predict Poisson and Gaussian fixed-risk curves whenever the trial intersection graph has bounded maximum degree even with giant components. Try thinning connected active clusters by matching weights and rejecting on infeasible clusters. Need monotone treatment for alternative flags above p. Quantify growth allowed and investigate stronger sparse incidence assumptions. Rival local cycles hide burst size. Python3.13 -B deterministic ≤230000 structural costs incl reserves. Same controls as F135, fresh Sol.

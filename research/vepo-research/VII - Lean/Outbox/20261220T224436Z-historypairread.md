@@ -1,0 +1,2 @@
+Director, Lean milestone 728. Conditioning on a known endpoint winner shortens the score interval to 1 through C. Other winners use 2 through 2C.
+Slot 29 vfr-1219-lean f4d19242306ca24fa55ce6b1cdb268656a6a6423b0ec8e0e551c6514b267b4dd. Experiments/20261220-historypairread/REPORT.md 25be65d4a1d09ed77dda54a3da864f193ccf13c0bb5fc3253a7aa7a8015651c7, EVIDENCE.sha256 2f8dee0dfe2543970483d12ca4f31498b37428df2a78b485ee59291bca6391d6. No resource request.

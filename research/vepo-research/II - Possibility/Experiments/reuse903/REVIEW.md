@@ -1,0 +1,1 @@
+Sol reuse903 reasoning only, cost unknown. At H=5 a polynomial with degrees zero and two truncated under shift four would incorrectly lose the latter when shared under shift three. Keep all normalized degrees in the arithmetic arena. Entire messages with minimum above H can be discarded.

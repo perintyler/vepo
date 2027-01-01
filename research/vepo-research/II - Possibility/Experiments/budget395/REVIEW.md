@@ -1,0 +1,1 @@
+Sol budget395 fresh reasoning unknown cost. At equal budget on disjoint pools any extra positive cost is impossible. Omitted overlapping pools still constrain the choices among selected minima. Must preserve all original constraints.

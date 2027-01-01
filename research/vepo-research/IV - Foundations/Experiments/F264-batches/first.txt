@@ -1,0 +1,17 @@
+reserved 225238 plans 1144 compositions 510
+plan False 1 [11440]
+plan False 2 [464, 210]
+plan False 3 [128, 72, 56]
+plan False 4 [16, 14, 72, 56]
+plan False 5 [16, 14, 12, 50, 15]
+plan False 6 [16, 14, 12, 10, 8, 15]
+plan False 7 [16, 14, 12, 10, 8, 6, 4]
+plan False 8 [16, 14, 12, 10, 8, 6, 4]
+plan True 2 [592, 460]
+plan True 3 [144, 84, 124]
+plan True 4 [16, 112, 60, 33]
+plan True 5 [16, 14, 12, 60, 33]
+plan True 6 [16, 14, 12, 10, 8, 33]
+plan True 7 [16, 14, 12, 10, 8, 6, 8]
+plan True 8 [16, 14, 12, 10, 8, 6, 4, 1]
+cases 4893 queries 218691 total 225238

@@ -1,0 +1,21 @@
+{
+  "utc": "2026-12-19T12:56:29.757554+00:00",
+  "path": "/Users/tyler/.vepo/slots.noindex/vepo/slot-19",
+  "platform": "darwin",
+  "unavailable": {},
+  "advisories": [],
+  "disk": {
+    "total_bytes": 994662584320,
+    "free_bytes": 42184355840
+  },
+  "cpu": {
+    "logical_cpus": 10,
+    "load_averages_1_5_15_min": [
+      2.98388671875,
+      3.52783203125,
+      3.87109375
+    ]
+  },
+  "memory_pressure_level": 1,
+  "swap_usage": "total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)"
+}

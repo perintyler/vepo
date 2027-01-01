@@ -1,0 +1,1 @@
+2026-12-21 01:00:24 UTC Add independent synthetic enumeration of proposed Sol lower bound, k=1..3 using m=1,4,13 inside out. At most 2^18 prefix strings, 8 probes per count vector, under 2M cells. Predict target vector product exactly, falsify by any collision. No parameter chosen from revision outcomes.

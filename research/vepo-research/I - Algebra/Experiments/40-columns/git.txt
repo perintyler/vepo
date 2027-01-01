@@ -1,0 +1,6 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+4360 10328 1 2 39 56 6270 6282 6288
+6607 739 10 48 3604 3958 259 438 438
+6774 4833 3 4 5 3641 1843 1861 2354
+10488 6605 1 2 6 45 1533 1541 1572
+{'aligned': 1999902, 'cases': 4, 'index': 50734, 'literals': 22505, 'fixed': 9905, 'guarded': 10122, 'coarse': 10652, 'unstable': 3654, 'conservative': 7700, 'improved': 3, 'fixed_stale': 4, 'options': 15, 'max_count': 48} {'runs': 545, 'placements': 545, 'bytes': 100960}

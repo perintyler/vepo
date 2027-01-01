@@ -1,0 +1,1 @@
+Sol visible527 unknown cost. In a DAG every present hidden coordinate needs an incoming edge from a present node. Reachability then equals closure of visible positives. Without the deterministic transcript property, reveal nothing iff a is present and reveal a=0 otherwise; positive closure empty in both cases.

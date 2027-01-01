@@ -1,0 +1,99 @@
+{
+  "base": "9a11fba3d53215dc2ff08d8e9d0d5780c08fbe8f",
+  "base_digest": "391ab6d7ec6b1e6a0c3ca50448c611554dfaf461b3ea9ce1f0152e360f631c08",
+  "changes": {
+    "A": {
+      "src/packaging/version.py": [
+        [
+          "100644",
+          "75a0cc93861194a3604a24249089717e6a6c8ffa8689685582180c8865327363"
+        ],
+        [
+          "100644",
+          "ebd37dc4f4b12cfb38debe61b0855c2a77ad5e3e24d5ab8ac4f5b8290a86af29"
+        ]
+      ]
+    },
+    "B": {
+      "src/packaging/direct_url.py": [
+        [
+          "100644",
+          "b5c576114c136724758e726f1e4f75106b3d2097369bb3fdc743e33d49937b66"
+        ],
+        [
+          "100644",
+          "843baa95d04cbb49288de9d9fd77ee946e862cb603123e7e46a69e171fa7d06b"
+        ]
+      ]
+    }
+  },
+  "check": "0820c87fdc383fe36527e2dcb428604172459b5a32382ec394af5a0060f2eed6",
+  "groups": [
+    "",
+    "A",
+    "B",
+    "AB"
+  ],
+  "held": [],
+  "history": {
+    "A": "d3e7f5d96da0c27103324cb9fb349b54e753a877",
+    "B": "a0661b5f5c8838af81c5098b2a564e62852decb4"
+  },
+  "inputs": [],
+  "pins": {
+    "git": {
+      "": "9a11fba3d53215dc2ff08d8e9d0d5780c08fbe8f",
+      "A": "b180e2e11b2e153c5259eecf99601ba71ff6b235",
+      "B": "a82c540665501237541fc3f7812c77463e4cc6f7"
+    },
+    "vepo": {
+      "": "1bbc89ba2f45b0d04e53ba98f42d1a351c8bcceb6c8b653ade5b8ff1734e717b",
+      "A": "b0761ec28db76672f7293c3bf5d1cc5c46d7ef0ea5ed45da1d93ad2bd8782c80",
+      "B": "3d9b0d6db571cfa5e38a791842b9b852b46671145123fe3fdf54f7b32d0ef7b5"
+    }
+  },
+  "questions": {
+    "git": {
+      "input": "Version(None), valid version and absolute file URL"
+    },
+    "vepo": {
+      "input": "Version(None), valid version and absolute file URL"
+    }
+  },
+  "setup": {
+    "git": {
+      "load": [
+        1.59521484375,
+        1.91748046875,
+        2.04541015625
+      ],
+      "ms": 59.04
+    },
+    "vepo": {
+      "load": [
+        1.70751953125,
+        1.93505859375,
+        2.05078125
+      ],
+      "ms": 40.23
+    }
+  },
+  "skipped": [],
+  "stable_refs": true,
+  "task": "independent",
+  "tests": "",
+  "views": {
+    "git": {
+      "": "9a11fba3d53215dc2ff08d8e9d0d5780c08fbe8f",
+      "A": "b180e2e11b2e153c5259eecf99601ba71ff6b235",
+      "AB": "7df1ad9bf2c659034cabe7fd51563888f93b4dc7",
+      "B": "a82c540665501237541fc3f7812c77463e4cc6f7"
+    },
+    "vepo": {
+      "": "1bbc89ba2f45b0d04e53ba98f42d1a351c8bcceb6c8b653ade5b8ff1734e717b",
+      "A": "b0761ec28db76672f7293c3bf5d1cc5c46d7ef0ea5ed45da1d93ad2bd8782c80",
+      "AB": "2ff716de6ab5e71c70a80e074366262d13707713770ea1b384936a3aa5d093de",
+      "B": "3d9b0d6db571cfa5e38a791842b9b852b46671145123fe3fdf54f7b32d0ef7b5"
+    }
+  }
+}

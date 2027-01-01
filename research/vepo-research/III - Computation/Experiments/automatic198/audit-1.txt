@@ -1,0 +1,12 @@
+registration 34068
+packed Counter({'wire': 512515, 'positions': 1868, 'parses': 66, 'calls': 25, 'monitored': 0})
+edited Counter({'wire': 339963, 'positions': 949, 'parses': 66, 'calls': 22, 'monitored': 0})
+exact Counter({'wire': 356386, 'positions': 942, 'derived': 488, 'monitored': 61, 'calls': 22, 'parses': 3})
+remember Counter({'wire': 365956, 'positions': 971, 'derived': 459, 'refused': 29, 'calls': 22, 'monitored': 15, 'parses': 7})
+retry Counter({'wire': 365956, 'positions': 971, 'derived': 459, 'monitored': 40, 'refused': 29, 'calls': 22, 'parses': 7})
+vectors Counter({'wire': 526591, 'positions': 1430, 'parses': 66, 'calls': 22, 'monitored': 0})
+derived Counter({'clean': 301, 'error': 158}) destinations 2860
+blocked remember Counter({15: 1, 18: 1, 21: 1, 37: 1})
+blocked retry Counter({37: 8, 15: 7, 18: 7, 21: 7})
+blocked exact Counter()
+prior move e17327099ff52209d37bf3a7f4e5e442bb404b6d24c6b8df05746b4564988d93

@@ -1,0 +1,1 @@
+Sol reuse792 cost unknown. Normalize each finite coordinate including degree and both costs. Convolution restores summed offsets. Retain the demand window and holes. Equal zero costs on supports {0,1} versus {0,2} differ after convolution with a singleton.

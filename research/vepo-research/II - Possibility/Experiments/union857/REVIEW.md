@@ -1,0 +1,1 @@
+Fresh Sol union857, cost unknown, reasoning only. Stable sort each leg by topological SCC order preserving local simultaneous steps. Any external witness edge protects a clause. A component can straddle the target and may take multiple batches. Example c,a,b schedule under a or not b, b or not a or c.

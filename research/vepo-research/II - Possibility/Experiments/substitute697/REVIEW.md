@@ -1,0 +1,1 @@
+Sol substitute697 unknown cost. Substitute repaired outputs as Boolean functions of the input toggles. Check each clause and price over these functions. Avoid adding per-edit costs across shared paths and repeated physical changes.

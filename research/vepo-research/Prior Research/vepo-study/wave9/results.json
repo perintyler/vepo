@@ -1,0 +1,202 @@
+{
+ "winners": {
+  "A": "A14",
+  "B": "B16",
+  "C": "C19",
+  "D": "D18"
+ },
+ "accepted": [
+  "A07",
+  "A11",
+  "A14",
+  "B02",
+  "B10",
+  "B16",
+  "C09",
+  "C12",
+  "C19",
+  "C20",
+  "D04",
+  "D06",
+  "D15",
+  "D18"
+ ],
+ "incidence": {
+  "d6036f206787580a4b0f6d8548b43e1579589ecf": {
+   "a": 12,
+   "b": 8,
+   "c": 8,
+   "d": 8,
+   "e": 8,
+   "f": 12,
+   "g": 8,
+   "h": 8,
+   "i": 8,
+   "j": 8,
+   "sol1": 12,
+   "solFree": 12,
+   "solSplit": 12,
+   "luna1": 12,
+   "lunaFree": 12,
+   "lunaSplit": 12
+  },
+  "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4": {
+   "a": 13,
+   "b": 9,
+   "c": 9,
+   "d": 9,
+   "e": 9,
+   "f": 13,
+   "g": 9,
+   "h": 9,
+   "i": 9,
+   "j": 9,
+   "sol1": 13,
+   "solFree": 13,
+   "solSplit": 13,
+   "luna1": 13,
+   "lunaFree": 13,
+   "lunaSplit": 13
+  },
+  "76c371386cc798534729066b1e7d6524073b3054": {
+   "a": 11,
+   "b": 7,
+   "c": 7,
+   "d": 7,
+   "e": 7,
+   "f": 11,
+   "g": 7,
+   "h": 7,
+   "i": 7,
+   "j": 7,
+   "sol1": 11,
+   "solFree": 11,
+   "solSplit": 11,
+   "luna1": 11,
+   "lunaFree": 11,
+   "lunaSplit": 11
+  }
+ },
+ "rows": {
+  "sol1": {
+   "attempts": "ABCD",
+   "coverage": "ABCD",
+   "tests_only": "ABCD",
+   "net": 12070,
+   "total": 56268,
+   "size": 13117,
+   "reads": [
+    72,
+    32,
+    8
+   ],
+   "caps": [
+    0,
+    4,
+    4,
+    4,
+    4
+   ]
+  },
+  "solFree": {
+   "attempts": "ABDD",
+   "coverage": "ABD",
+   "tests_only": "ABD",
+   "net": 15196,
+   "total": 121669,
+   "size": 18640,
+   "reads": [
+    84,
+    40,
+    12
+   ],
+   "caps": [
+    0,
+    3,
+    3,
+    3,
+    3
+   ]
+  },
+  "solSplit": {
+   "attempts": "ABCD",
+   "coverage": "ABCD",
+   "tests_only": "ABCD",
+   "net": 16161,
+   "total": 104480,
+   "size": 16207,
+   "reads": [
+    84,
+    40,
+    12
+   ],
+   "caps": [
+    0,
+    0,
+    4,
+    4,
+    4
+   ]
+  },
+  "luna1": {
+   "attempts": "ABCD",
+   "coverage": "C",
+   "tests_only": "BC",
+   "net": 14532,
+   "total": 123425,
+   "size": 7578,
+   "reads": [
+    72,
+    32,
+    8
+   ],
+   "caps": [
+    0,
+    1,
+    1,
+    1,
+    1
+   ]
+  },
+  "lunaFree": {
+   "attempts": "CCDD",
+   "coverage": "C",
+   "tests_only": "C",
+   "net": 22683,
+   "total": 269804,
+   "size": 8852,
+   "reads": [
+    84,
+    40,
+    12
+   ],
+   "caps": [
+    0,
+    0,
+    1,
+    1,
+    1
+   ]
+  },
+  "lunaSplit": {
+   "attempts": "ABCD",
+   "coverage": "",
+   "tests_only": "",
+   "net": 16846,
+   "total": 181166,
+   "size": 11293,
+   "reads": [
+    84,
+    40,
+    12
+   ],
+   "caps": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  }
+ }
+}

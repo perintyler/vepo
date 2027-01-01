@@ -1,0 +1,13 @@
+{
+ "groups": {
+  "full": {
+   "n": 135,
+   "failures": [],
+   "errors": [],
+   "skips": 0,
+   "details": []
+  }
+ },
+ "cpu": 0.163503,
+ "rss": 36896768
+}

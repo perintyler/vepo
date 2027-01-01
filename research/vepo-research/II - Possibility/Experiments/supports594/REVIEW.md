@@ -1,0 +1,1 @@
+Sol supports594 unknown cost. Induct on finite derivations. Pruning preserves a subset of every derivation by monotonicity of union. Exponential supports from n independent pairs of optional alternatives needed jointly. Resolution can derive p from (p∨q) and (p∨¬q) where UP has no seed.

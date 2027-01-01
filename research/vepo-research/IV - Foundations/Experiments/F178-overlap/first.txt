@@ -1,0 +1,4 @@
+1 global 1/4000 local 1/20 private doubled 1/20
+2 global 41/80000 local 21/400 private doubled 21/400
+3 global 3/4000 local 211/4000 private doubled 2101/40000
+fewest certificates 1 units 150497

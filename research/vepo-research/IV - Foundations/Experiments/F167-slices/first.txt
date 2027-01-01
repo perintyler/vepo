@@ -1,0 +1,5 @@
+relays 4 premium 2 best (15, 3, 12) fixed (16, 0, 0)
+minimizers Counter({(2, 2, 0): 6})
+relays 6 premium 7 best (56, 3, 12) fixed (58, 7, 7)
+minimizers Counter({(2, 2, 0): 90})
+units 104608

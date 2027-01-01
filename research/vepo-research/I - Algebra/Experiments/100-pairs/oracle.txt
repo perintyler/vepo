@@ -1,0 +1,2 @@
+Counter({'queries': 356253, 'cases': 254253, 'steps': 54950, 'graphs': 1099})
+Counter({'queries': 477883, 'cases': 323967, 'steps': 60950, 'graphs': 1219})

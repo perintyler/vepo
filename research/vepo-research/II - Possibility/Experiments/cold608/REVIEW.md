@@ -1,0 +1,1 @@
+Sol cold608 independent cost unknown. Resolve failed branches on each split variable, retaining trial assumptions until both signs fail. DPLL can return a completion or a payment proof, exponential worst case. Four binary clauses forbidding all x,y settings have no initial units yet either sign of x refutes.

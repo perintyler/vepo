@@ -1,0 +1,4 @@
+Sat Dec 19 13:00:41 UTC 2026
+# Can exact productive search be amortized by mixing tasks?
+
+d blocks, unknown vector over rationals in each summing to 1, n coordinates per block. Any scalar linear measurement may mix blocks arbitrarily. Exact deterministic worst case. Find one provably nonzero coordinate in each block. Hypothesis direct sum for fixed r feedback waves, d times the minimum from F66, rival coding measurements across blocks saves calls. One-wave prediction d(n−1) by making every block space fully known. Sequential prediction d ceil(log₂ n) with possible fractional packing. Seek sharp small counterexamples or potential law. Falsifier better explicit protocol or adversary gap. Local deterministic Python3.13 -B, pre-reserve ≤180000 structural cases including retries. Fresh reviewer. No timing.

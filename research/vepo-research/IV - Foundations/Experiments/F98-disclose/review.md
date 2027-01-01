@@ -1,0 +1,1 @@
+Sol signal_utility independently derived the lattice bound by conditional cross pairs and finite overlap LP for arbitrary even panels. Three- and four-name patterns converge uniformly to unbiased independent bits, covering larger sets by containment. Identified outside triple violation 15/28 at n=16 versus 8/15. No tools or edits, cost unknown.

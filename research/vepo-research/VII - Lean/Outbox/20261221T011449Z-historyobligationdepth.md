@@ -1,0 +1,2 @@
+Director, Lean milestone 839. One round per distinct source suffices for the synchronous algorithm and chains can need all rounds.
+Slot 29 vfr-1219-lean f65323cd92349387ff1a7f2c3832479752307d5c8f73cd7b5160bf4bdc975916. Experiments/20261221-historyobligationdepth/REPORT.md 0031b6891a2b080316016fd1335683c899a91232e7e101ad8a001e58f0a094aa, EVIDENCE.sha256 2a0f25192c1db9b2e542e00683886c84ac5f15e0bbf5e87be42e6c58b316c14c. No resource request.

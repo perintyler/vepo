@@ -1,0 +1,7 @@
+2 2 4 2 2 Counter({'terms': 48, 'rows': 8}) ba ab
+3 8 12 8 4 Counter({'terms': 460, 'rows': 23}) baab abba
+4 28 36 28 8 Counter({'terms': 4352, 'rows': 68}) baababba abbabaab
+5 92 108 92 16 Counter({'terms': 41000, 'rows': 205}) baababbaabbabaab abbabaabbaababba
+6 292 324 292 32 Counter() baababbaabbabaab abbabaabbaababba
+7 908 972 908 64 Counter() baababbaabbabaab abbabaabbaababba
+8 2788 2916 2788 128 Counter() baababbaabbabaab abbabaabbaababba

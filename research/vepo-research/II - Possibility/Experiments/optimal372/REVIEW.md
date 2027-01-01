@@ -1,0 +1,1 @@
+Fresh Sol optimal372, pure reasoning, unknown cost. Recheck polarity, closure, pair endpoints and strict label width on every cycle, guard false at both ends. Use the same representative system and explicitly disjoint pools for both lower arguments.

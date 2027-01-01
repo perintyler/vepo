@@ -1,0 +1,9 @@
+# File orientation proof on the saved source reader
+
+Private d9689d5ded1e637d3411a5674aa47f864479f93e5cc3f1e12d5534edd6ecc5aa. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From the assigned Slot on this revision, set E here and run bash "$E/replay.sh". Uses local Vepo projection and verified grammar archives. Verified replay.
+
+Guarded update from 83e3d2f93718d64551a565424410cc55036c15ad7d7f86b82b4da80aa4203873, op 3627. Both full-ID reads matched all six paths, modes 600, named sync lifted zero. The new SPELLING_LAYOUT.md details the scope, methods and prior art. The saved extractor preserves path identities and optional absence for provider disjunctions, including Sol's move and empty-length fixtures. Existing independent-spelling APIs retain their default behavior. Expose explicit cover prices when enumerating distinct reachable keysets. The integrated orientation search checks a witness re-expanded from the original class scores. This phase certifies orientation incidence storage. Native emission is next.
+
+Clean CLI and MCP telemetry 2bb27f6 aligned to upstream. Direct saved output exactly matched stage. From 151 switches and 80 lengths recovered 400 positions and 12956 entries. Reproduced zeta496 orientation, 34476 incidence bytes, 1452 supports, 5374 links, 4843 attached coefficients and width498 floors. Discovery 68372 class rows, 1511724 separation terms, 152154 DD records and memo charges, 144323 local and 222791 elimination rows, 3988533 transform operations. All 251 direct tests passed. First verification harness also tried an unrelated prior demo path after comparison and failed, retained. Resumed at direct tests. Configured scoped check passed formatting only, no Rust tests or clippy. Host lockfile warning unchanged. No publication or tool changes.
+
+Evidence 74f42d0a779e61832f5a2f84e07d8d032b8b5cfe4762c1eae71d7212c1591657.

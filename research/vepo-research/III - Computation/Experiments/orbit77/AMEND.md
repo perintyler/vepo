@@ -1,0 +1,2 @@
+2026-12-19T14:45:51Z
+Pre-outcome optimization. For the memory versus stages model, permit stored exact answer words followed by at most r of the five coordinate swaps. Solve the corresponding small covering problem by exhaustive symmetry reduction where needed, ≤500000 candidate sets. Charge routing decisions explicitly. Predict radius one needs at least six centers for an orbit of size 32 and radius two allows two complementary centers.

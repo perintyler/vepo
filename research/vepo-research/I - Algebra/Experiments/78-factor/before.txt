@@ -1,0 +1,10 @@
+test_crossing (test_two_regions.RegionTests.test_crossing) ... ok
+test_empty (test_two_regions.RegionTests.test_empty) ... ok
+test_invalid (test_two_regions.RegionTests.test_invalid) ... ok
+test_repeated (test_two_regions.RegionTests.test_repeated) ... ok
+test_shift (test_two_regions.RegionTests.test_shift) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.002s
+
+OK

@@ -1,0 +1,16 @@
+exhaust {'calls': 139782, 'raw': 529958, 'whole': 594414, 'direct': 276840, 'yes': 70572, 'setup': 16152, 'bits': 3976, 'peroffset': 5384, 'flags': 15036}
+constant4 {'setup': 43032, 'bits': 1004, 'peroffset': 14344, 'flags': 108915, 'calls': 500, 'raw': 154158, 'whole': 1014492, 'direct': 1968462, 'yes': 500}
+constant16 {'setup': 30816, 'bits': 240, 'peroffset': 10272, 'flags': 43827, 'calls': 500, 'raw': 161702, 'whole': 1014492, 'direct': 1968462, 'yes': 500}
+constant64 {'setup': 18816, 'bits': 52, 'peroffset': 6272, 'flags': 12106, 'calls': 500, 'raw': 226918, 'whole': 1014492, 'direct': 1968462, 'yes': 500}
+three4 {'setup': 43032, 'bits': 1004, 'peroffset': 14344, 'flags': 108915, 'calls': 500, 'raw': 132934, 'whole': 1014492, 'direct': 291808, 'yes': 72}
+three16 {'setup': 30816, 'bits': 240, 'peroffset': 10272, 'flags': 43827, 'calls': 500, 'raw': 139418, 'whole': 1014492, 'direct': 291808, 'yes': 72}
+three64 {'setup': 18816, 'bits': 52, 'peroffset': 6272, 'flags': 12106, 'calls': 500, 'raw': 192058, 'whole': 1014492, 'direct': 291808, 'yes': 72}
+mixed4 {'setup': 43032, 'bits': 1004, 'peroffset': 14344, 'flags': 452, 'calls': 500, 'raw': 97311, 'whole': 1014492, 'direct': 1004, 'yes': 0}
+mixed16 {'setup': 30816, 'bits': 240, 'peroffset': 10272, 'flags': 452, 'calls': 500, 'raw': 97311, 'whole': 1014492, 'direct': 1004, 'yes': 0}
+mixed64 {'setup': 18816, 'bits': 52, 'peroffset': 6272, 'flags': 452, 'calls': 500, 'raw': 97311, 'whole': 1014492, 'direct': 1004, 'yes': 0}
+defect4 {'setup': 43032, 'bits': 1004, 'peroffset': 14344, 'flags': 50986, 'calls': 500, 'raw': 97311, 'whole': 1014492, 'direct': 894048, 'yes': 0}
+defect16 {'setup': 30816, 'bits': 240, 'peroffset': 10272, 'flags': 20479, 'calls': 500, 'raw': 97311, 'whole': 1014492, 'direct': 894048, 'yes': 0}
+defect64 {'setup': 18816, 'bits': 52, 'peroffset': 6272, 'flags': 5610, 'calls': 500, 'raw': 97311, 'whole': 1014492, 'direct': 894048, 'yes': 0}
+short {'setup': 590592, 'bits': 7904, 'peroffset': 196864, 'calls': 8000, 'raw': 88000, 'whole': 88000, 'direct': 16068, 'yes': 0}
+total 153782 88bd14c39598ee34974a80473f3f5fa8ad1e677e34ba6378c140c06a2a1f374c
+weak indistinguishable variants 50

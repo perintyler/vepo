@@ -1,0 +1,1 @@
+2026-12-20T17:36:20Z. The lower witnesses exhibit ties but the first ordinary reconcile failure gave the minimax program cost exactly. Search directly for a state where it overpays. Require every guard except the first and a valid one-bit repair of the first at identical caller truth. Same limits.

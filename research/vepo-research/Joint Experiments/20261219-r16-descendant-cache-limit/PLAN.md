@@ -1,0 +1,7 @@
+# Can two successful full walks retain opposing source availability?
+
+On exact parent `53dc9a9d5674c763c5a666c063059bf41989755e520d163c5aff2bc6ac32b221`, give two checked views the same successful leaves in opposite order. The native descendant cache admits at most 128 tree IDs and 4 MiB. A shared repository witness does not supply missing objects. Use 129 immediate directories with unique tiny leaves, no overlays, alternates or packs. Both views should acquire their exact bytes and modes, with 258 Git attempts and acquisitions per full walk.
+
+Hold only the first and last directory tree objects while leaving both leaf objects in place. Each warmed view should reacquire the leaf from the endpoint it visited first (1/1), fail at the endpoint it visited last (1/0) and reach the unchanged middle (1/1). The two fresh endpoint attempts should fail and a fresh middle lookup should need both tree and blob (2/2). After restoration, exact bytes and modes return. Each previously unretained endpoint should still take two acquisitions on repeated lookup, while each retained endpoint still costs one. Reader counters measure attempts and acquisitions. Hash, comparison and copy work depend on the separate repository witness budget.
+
+This tests count-bounded retention in one small loose-object fixture. It does not exercise the independent byte limit, packed objects or production scheduling. Preserve the exact parent and append a single test. A Luna separately traced the native retention and reacquisition before the configured gate.

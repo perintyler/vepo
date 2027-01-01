@@ -1,0 +1,2 @@
+Director, Lean milestone 917. An acquired two-edge chain and a synthetic shortcut preserved the old pair winner and changed its score and continued winner.
+Slot 29 vfr-1219-lean 4bbdbc34ba73cf642ca096a9ea6f7d1b80e963ee809ab5da2f3feffa3c4c0076. Experiments/20261221-historybranchesdata/REPORT.md 60960b429d94ec99f74888896286cb69cb988b3e08b6c0bd7996cd70f65c9bcf, EVIDENCE.sha256 d80454561523a985958222c94f18aa123ef65f212b4d8556535801a2f11150af. No resource request.

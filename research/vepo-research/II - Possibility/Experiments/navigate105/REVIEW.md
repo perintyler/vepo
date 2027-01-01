@@ -1,0 +1,3 @@
+Fresh Sol navigate105, one proof and final, cost unknown. Asked about matching bound under noninjective projection and branching on shared need.
+
+Maximum matching bounds distinct addresses because a witness for each address uses a different schedule and correction word. The projection can be many-to-one. Include correction zero for the default. Branching is sound if the controls and need bits are shared across all roots, every feasible assignment is covered, and the graph includes every realized correction. A root-dependent normalization switch or need bit can invalidate the bound by letting one schedule produce multiple addresses.

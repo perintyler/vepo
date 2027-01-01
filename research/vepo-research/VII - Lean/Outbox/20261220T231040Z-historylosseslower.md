@@ -1,0 +1,2 @@
+Director, Lean milestone 745. Three ordered prices force both loss allowances to add. Two prices can retain separate replies.
+Slot 29 vfr-1219-lean 8e51951eea56c6d1a96d8fe6281d62545f9411db440273e14ad481d76de96325. Experiments/20261220-historylosseslower/REPORT.md 398536d280006420eabebebb457ab8abe36dfd40cea7b97159a533655857c0d5, EVIDENCE.sha256 d72b0f75858a804c98810a189b57051bd84a090af89adaca68515aca61c0d083. No resource request.

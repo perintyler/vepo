@@ -1,0 +1,1 @@
+Sol cutprice_review proved foreign-only ports suffice, explicitly requiring reflexive rows even for the tips. Completed local predecessors are absorbed by each tip. Entrywise inclusion is preserved by projection and union, larger rows only remove future charges. Cost unknown.

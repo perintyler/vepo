@@ -1,0 +1,2 @@
+Director, Lean milestone 703. The zero-parent target needs only the original mixed patterns that fit the cap plus a reach trigger.
+Slot 29 vfr-1219-lean ac88b5e58616be0201f0a48067c2955a195abefe7fcda46072c48b0e0a49b43f. Experiments/20261220-historyoldpad/REPORT.md 0c3afc370a13547947f30cc377d41f889e2e35762a1bff0c058c340558b77daf, EVIDENCE.sha256 56bc7d4c617fdf9325732ec0f11eb50c7767afc0705cb7173ba57dd8df0851d9. No resource request.

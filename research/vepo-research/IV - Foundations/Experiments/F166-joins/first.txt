@@ -1,0 +1,7 @@
+four 22
+weighted 36 units 443617
+blocks 1 separate 42 joint 40
+blocks 2 separate 612 joint 520
+blocks 4 separate 331848 joint 234328
+blocks 8 separate 110075314320 joint 54875873680
+blocks 16 separate 12116574790945106559264 joint 3011361496339065143584

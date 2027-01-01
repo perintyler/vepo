@@ -1,0 +1,1 @@
+Sol noise387 supplied a ladder at each unit marker vector using only k+1 coordinates. A discrepancy between origin heights zero and L can be shifted stepwise after dropping any marker. This directly gives order n/k. Use symmetric endpoint pairs to normalize row sums.

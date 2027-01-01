@@ -1,0 +1,12 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+random 42 [7639, 6091, 10856, 11217] charged 45941
+boundary d 7 W 64 inputs (6, 17, 3) sizes [1, 1, 1] pred [0, 0, 0] 0 direct 645 sparse 23 carry 241 ripple 229 summary 16 map 8
+dense d 11 W 64 inputs (2048, 2048, 0) sizes [2048, 0, 0] pred [2048, 0, 0] 2048 direct 8192 sparse 26624 carry 4663 ripple 4695 summary 256 map 128
+mixed d 11 W 64 inputs (1813, 3054, 898) sizes [531, 264, 120] pred [234, 148, 82] 649 direct 19190 sparse 10534 carry 4663 ripple 5197 summary 256 map 128
+none d 11 W 64 inputs (0, 0, 0) sizes [0, 0, 0] pred [0, 0, 0] 0 direct 16384 sparse 0 carry 4663 ripple 4183 summary 256 map 128
+few d 11 W 64 inputs (3, 4, 0) sizes [2, 1, 0] pred [0, 0, 0] 0 direct 16400 sparse 50 carry 4663 ripple 4183 summary 256 map 128
+pairs d 11 W 64 inputs (1024, 2048, 0) sizes [0, 1024, 0] pred [0, 0, 0] 0 direct 16384 sparse 2048 carry 4663 ripple 4183 summary 256 map 128
+short d 3 W 8 inputs (2, 3, 0) sizes [1, 1, 0] pred [0, 0, 0] 0 direct 18 sparse 12 carry 61 ripple 62 summary 8 map 4
+duplicates d 8 W 64 inputs (256, 1024, 255) sizes [0, 0, 1] pred [0, 0, 0] 0 direct 1536 sparse 4 carry 508 ripple 468 summary 32 map 16
+same size alias (3, 6, 1)
+5 strict rejections. charged 240736

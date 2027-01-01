@@ -1,0 +1,2 @@
+Sun Dec 20 06:39:15 UTC 2026
+Test robust timing via all monotone transition pairs n≤3 with canonically ordered old trees, all destinations and fallback masks. Additional weighted validation of greedy dual pricing deepest first plus reverse deletion through n=6, three cost patterns. Validate certificates directly. Charge one per transition pair with subset tests, one per certificate, guard before blocks.

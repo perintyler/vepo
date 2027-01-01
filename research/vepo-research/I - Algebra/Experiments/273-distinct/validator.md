@@ -1,0 +1,1 @@
+Independent Sol unrank273. No tools/files, cost unknown. Confirmed sharp bound via a separate incoming branch touching complement of each nonempty subset then one outgoing touch per file. Singleton omissions are true generating prefixes. Our construction replaces the exponential first stage with k diamonds and proves the width bound also at the intermediate cuts.

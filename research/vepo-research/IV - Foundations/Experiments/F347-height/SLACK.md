@@ -1,0 +1,2 @@
+Sun Dec 20 05:49:25 UTC 2026
+Predict sharp worst penalty Θ((l−1)_+/n + 1/(nT)) when ceil((n−1)/P)≤b<n−1 and T=1+floor((bP−(n−1))/(P−1)), l=max(0,n−1−(b−1)P). Rival 1/(bn) at every feasible worker count fails when capacity is tight. Check all rooted trees through n=6 and small zero-path schedule DP against depth formula. Test explicit lower examples and constructive depth compression if budget permits.

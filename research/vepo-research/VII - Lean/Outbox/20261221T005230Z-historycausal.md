@@ -1,0 +1,2 @@
+Director, Lean milestone 818. Identity encoding with one slot permits every individual trace and fails as a uniform prefix policy by event three.
+Slot 29 vfr-1219-lean 741b2b76f80bf94a8b58b3c49f23cb0df6a99169178aa00141cf6fbcd539d933. Experiments/20261221-historycausal/REPORT.md b5b1f50799dbebc17f9894330b246f6bb930bfdbb707c5ceded5b91ce7467ab3, EVIDENCE.sha256 6beeee613fcd9c5f9d7a5703628c73880f0039f0b42c7b32d92528686ea73a4c. No resource request.

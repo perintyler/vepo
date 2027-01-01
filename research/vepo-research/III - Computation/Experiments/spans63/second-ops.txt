@@ -1,0 +1,90 @@
+kernel 153664
+live 0 0 0 spans 6 3 0 0 0 0 114 20 0 0
+live 0 0 0 spans 6 0 0 0 0 0 114 20 0 0
+live 0 0 0 spans 6 6 0 0 0 0 114 20 0 0
+live 0 0 0 spans 6 3 0 1 0 6 111 13 1 2
+live 0 0 0 spans 6 0 0 1 0 6 111 13 1 2
+live 0 0 0 spans 6 6 0 1 0 6 111 13 1 2
+live 0 0 0 spans 6 3 0 1 0 6 205 32 1 2
+live 0 0 0 spans 6 0 0 1 0 6 205 32 1 2
+live 0 0 0 spans 6 6 0 1 0 6 205 32 1 2
+live 12 1 0 spans 6 3 0 1 0 6 699 112 1 2
+live 12 1 0 spans 6 0 0 1 0 6 699 112 1 2
+live 12 1 0 spans 6 6 0 1 0 6 699 112 1 2
+live 0 0 0 spans 6 3 0 1 0 6 109 13 1 1
+live 0 0 0 spans 6 0 0 1 0 6 109 13 1 1
+live 0 0 0 spans 6 6 0 1 0 6 109 13 1 1
+live 0 0 0 spans 6 3 0 0 0 0 80 17 0 0
+live 0 0 0 spans 6 0 0 0 0 0 80 17 0 0
+live 0 0 0 spans 6 6 0 0 0 0 80 17 0 0
+live 0 0 0 spans 2 1 0 18 0 0 169 31 12 8
+live 0 0 0 spans 2 0 0 18 0 0 171 31 12 8
+live 0 0 0 spans 2 2 0 18 0 0 169 31 12 8
+live 0 0 0 spans 2 1 0 12 0 2 158 45 12 4
+live 0 0 0 spans 2 0 0 12 0 2 158 45 12 4
+live 0 0 0 spans 2 2 0 12 0 2 158 45 12 4
+live 0 0 0 spans 2 1 0 4 0 0 88 14 4 5
+live 0 0 0 spans 2 0 0 4 0 0 88 14 4 5
+live 0 0 0 spans 2 2 0 4 0 0 88 14 4 5
+live 0 0 0 spans 2 1 0 0 0 0 48 10 0 0
+live 0 0 0 spans 2 0 0 0 0 0 48 10 0 0
+live 0 0 0 spans 2 2 0 0 0 0 48 10 0 0
+live 0 0 0 spans 2 1 0 0 0 0 111 13 0 0
+live 0 0 0 spans 2 0 0 0 0 0 111 13 0 0
+live 0 0 0 spans 2 2 0 0 0 0 111 13 0 0
+live 0 0 0 spans 2 1 0 0 0 0 56 12 0 0
+live 0 0 0 spans 2 0 0 0 0 0 56 12 0 0
+live 0 0 0 spans 2 2 0 0 0 0 56 12 0 0
+live 0 0 0 spans 2 1 0 1 0 2 111 13 1 2
+live 0 0 0 spans 2 0 0 0 0 0 111 13 0 0
+live 0 0 0 spans 2 2 0 1 0 2 111 13 1 2
+live 0 0 0 spans 2 1 0 2 0 2 130 42 2 1
+live 0 0 0 spans 2 0 0 2 0 2 130 42 2 1
+live 0 0 0 spans 2 2 0 2 0 2 130 42 2 1
+live 0 0 0 spans 2 1 0 0 0 0 121 26 0 0
+live 0 0 0 spans 2 0 0 0 0 0 121 26 0 0
+live 0 0 0 spans 2 2 0 0 0 0 121 26 0 0
+live 0 0 0 spans 2 1 0 2 0 2 221 43 2 2
+live 0 0 0 spans 2 0 0 2 0 2 221 43 2 2
+live 0 0 0 spans 2 2 0 2 0 2 221 43 2 2
+live 0 0 0 spans 2 1 0 2 0 2 477 76 2 1
+live 0 0 0 spans 2 0 0 2 0 2 477 76 2 1
+live 0 0 0 spans 2 2 0 2 0 2 477 76 2 1
+live 0 0 0 spans 64 32 0 1 0 64 215 33 1 2
+live 0 0 0 spans 64 0 0 1 0 64 215 33 1 2
+live 0 0 0 spans 64 64 0 1 0 64 215 33 1 2
+live 0 0 0 spans 800 400 0 1 0 800 111 13 1 2
+live 0 0 0 spans 800 0 0 1 0 800 111 13 1 2
+live 0 0 0 spans 800 800 0 1 0 800 111 13 1 2
+live 0 0 0 spans 100 50 0 1 0 100 804 211 1 2
+live 0 0 0 spans 100 0 0 1 0 100 804 211 1 2
+live 0 0 0 spans 100 100 0 1 0 100 804 211 1 2
+live 34 1 0 spans 225 113 0 1 0 225 1486 244 1 2
+live 34 1 0 spans 225 0 0 1 0 225 1486 244 1 2
+live 34 1 0 spans 225 225 0 1 0 225 1486 244 1 2
+live 0 0 0 spans 145 73 0 1 0 70 116 13 1 6
+live 0 0 0 spans 145 0 0 1 0 70 116 13 1 6
+live 0 0 0 spans 145 145 0 1 0 70 116 13 1 6
+live 0 0 0 spans 65 33 0 2 0 65 130 42 2 1
+live 0 0 0 spans 65 0 0 2 0 65 130 42 2 1
+live 0 0 0 spans 65 65 0 2 0 65 130 42 2 1
+live 0 0 0 spans 200 100 0 1 0 200 111 13 1 4
+live 0 0 0 spans 200 0 0 0 0 0 111 13 0 0
+live 0 0 0 spans 200 200 0 1 0 200 111 13 1 4
+live 0 0 0 spans 270 135 0 1 0 270 142 20 1 2
+live 0 0 0 spans 270 0 0 1 0 270 142 20 1 2
+live 0 0 0 spans 270 270 0 1 0 270 142 20 1 2
+live 5 1 0 spans 600 300 0 0 0 0 438 65 0 0
+live 5 1 0 spans 600 0 0 0 0 0 438 65 0 0
+live 5 1 0 spans 600 600 0 0 0 0 438 65 0 0
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/spans63/trial.py", line 49, in <module>
+    assert control==(here.parent/'overlap60/direct.txt').read_bytes()
+                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.13/3.13.12_1/Frameworks/Python.framework/Versions/3.13/lib/python3.13/pathlib/_abc.py", line 625, in read_bytes
+    with self.open(mode='rb') as f:
+         ~~~~~~~~~^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.13/3.13.12_1/Frameworks/Python.framework/Versions/3.13/lib/python3.13/pathlib/_local.py", line 537, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/computation.9pkGI1/overlap60/direct.txt'

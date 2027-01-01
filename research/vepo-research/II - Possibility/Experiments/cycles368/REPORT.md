@@ -1,0 +1,9 @@
+# Eleven helpers necessary for a universal list
+
+Private 89d9984003a9b8cf4e9b18d53b825a21eb918e51556191f9e4b1d30270e7600e. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh". Passed on checksum-verified context366 input 1fb85c6cccddeb679f738b8699b9848205395918f6405b09c14f6d8e2739a0af. Initial missing context366 import preserved and fixed. Pinned Z3 c6a2d7cf5387b5c8352699952a3d9527351aeddc8df30284ab7fad0afde62a70, at most 121981 units per session.
+
+Two new pairs require individual temporary changes to 122 and 125 respectively. In both, representatives 1616 and 1622 switch from 00 to 11 on more than two paths. Only 01 can intervene, forcing 122 true and 125 false by gate364. Each pair fixes one of those opposite in its endpoints. Lines labeled pair in main.log are full original masks, bit i for switch i. Both masks pass all original clauses. Thus the seven individual switches of gate364, these two and one switch from each disjoint pool of combine365 prove at least eleven for any common list. This combines lower witnesses across pairs, distinct from the maximum per pair.
+
+We then searched the residual regions found by dropping 1426 alone and together with 1427. Three and four candidate differences respectively have wide cycle witnesses. The first search fixes 1427 on. The second allows it to vary. Each directed projected edge in main.log has its outside literals printed. Forcing one guard from every cycle is a hitting problem as Sol emphasized. Shared guards 1534 through 1548 on the 1426 clause suggest replacing both 1426 and 1427 with 1534. Next test all-pair [reconfiguration](https://arxiv.org/abs/1404.3801) using that substitution.
+
+Evidence 059cb0b707eee5f8dfb83c4df0a1a24e7864f051e617281795c2abe9b9f3f3b5.

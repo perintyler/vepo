@@ -1,0 +1,1 @@
+Sol native312. One answer, cost unknown. Even if six other visits share a mandatory final write, visit count alone gives no positive extra payload bound when intermediate files may be empty. Check concrete domains.

@@ -1,0 +1,1 @@
+Sol finite_check independently verified the random urn sampling argument, unconditional weighting of first histories including empty classes, deterministic best choice by missed mask and compactness for strict a=1. No numerical verification claimed. Unknown inference cost.

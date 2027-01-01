@@ -1,0 +1,4 @@
+2026-12-19T16:01:55Z
+# Conditional optimality with unavailable positions
+
+Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Use restart102 contract. After any routed failure reset that reader to empty and plan afresh from the remaining states. Compare cumulative successful bypass counts at every prefix against componentwise minimum on the healthy subsequence of that prefix with no resets. Predict no positive regret for empty or singleton starts for any greedy matching. Seek a separating example for larger forbidden sets and solve the minimax game allowing voluntary bypass before observing each outcome. Falsify on a reachable violating prefix, a noncausal policy, a missing reset or an incorrect comparator. Check exhaustive short ternary words with all outcomes and adversarial routes using independent oracle DP, ≤2M visited game states per pass, two passes and one diagnostic repair. Single Python, paper analysis, no remote or timings.

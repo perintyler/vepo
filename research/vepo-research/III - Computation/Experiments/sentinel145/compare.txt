@@ -1,0 +1,11 @@
+32 {'adapt': (64, 2, 0), 'blocks': (64, 2, 0), 'naive': (64, 1, 0), 'pair': (64, 1, 0), 'single': (64, 8, 0), 'topo': (64, 2, 0)}
+33 {'adapt': (112, 8, 0), 'blocks': (160, 8, 0), 'naive': (176, 8, 0), 'pair': (224, 8, 0), 'single': (64, 8, 0), 'topo': (120, 8, 0)}
+34 {'adapt': (104, 6, 0), 'blocks': (144, 6, 0), 'naive': (208, 10, 32), 'pair': (184, 7, 8), 'single': (64, 8, 0), 'topo': (112, 6, 0)}
+35 {'adapt': (134, 35, 22), 'blocks': (88, 11, 0), 'naive': (176, 45, 28), 'pair': (164, 31, 16), 'single': (64, 8, 0), 'topo': (90, 12, 0)}
+Counter({'lower': 835, 'violations': 81})
+32 {'adapt': (64, 2, 0), 'blocks': (64, 2, 0), 'naive': (64, 1, 0), 'pair': (64, 1, 0), 'single': (64, 8, 0), 'topo': (64, 2, 0)}
+33 {'adapt': (112, 8, 0), 'blocks': (160, 8, 0), 'naive': (176, 8, 0), 'pair': (224, 8, 0), 'single': (64, 8, 0), 'topo': (120, 8, 0)}
+34 {'adapt': (104, 6, 0), 'blocks': (144, 6, 0), 'naive': (208, 10, 32), 'pair': (184, 7, 8), 'single': (64, 8, 0), 'topo': (112, 6, 0)}
+35 {'adapt': (134, 35, 22), 'blocks': (88, 11, 0), 'naive': (176, 45, 28), 'pair': (164, 31, 16), 'single': (64, 8, 0), 'topo': (90, 12, 0)}
+Counter({'lower': 835, 'violations': 81})
+two fixtures matched all schedules

@@ -1,0 +1,4 @@
+Sun Dec 20 08:15:52 UTC 2026
+# Finite shift of the two-wave threshold
+
+Let n=log₂ L, m=n/log₂ n. Predict near W=n+λm workers the maximum capacity divided by L equals n/2+m max((λ−1)/2,λ)+o(m). At fixed W/n=z<1 predict second wave size ∼m. Rival unshifted transition or linear interpolation between endpoint schedules. Seek uniform error analysis and exact grid counts. Python3.13.12 -B ≤500000 binomial comparisons incl replay, n≤16384. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved 66b4bcda957573143e99c7c797dc681fef42260ab61777100a2c73c9a967da24, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

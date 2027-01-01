@@ -1,0 +1,1 @@
+Fresh Sol factor875 unknown cost reasoning only. Equal residual polynomials can be factored once. Conditioning a in (1+za)+(1+zb) to absence leaves 2+z if b is free. Shared mutable factors would give 2. Keep independent labelled derivations.

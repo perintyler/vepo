@@ -1,0 +1,16 @@
+manifest 9128125e560686ff3b29102d092f665ac11bfc3346d239db0abedbd03009d853 567 Budget(rows=340262, blocks=14762652, columns=0, peak_bytes=5152140)
+batch 0 74 1059124494712 22dc360e0edbd706e510550d4b588bf6902b4033e0c95f886763d82be4698bdb {'projection': Counter({'pairs': 53414, 'retained': 18249, 'probes': 9660, 'visits': 1391, 'profiles': 460, 'nodes': 396, 'states': 39, 'branches': 14, 'cache_hits': 0}), 'diagram': Counter({'pairs': 198547, 'advances': 37331, 'edges': 34378, 'labels': 10564, 'compiled': 4220, 'nodes': 3930, 'paired': 1965, 'quantified': 1965, 'batch': 1965})}
+all scenarios 1 1011316948992
+midpoint 1011316948992 12261 e22121f8444e8add87a55b4d40a31d9cf6f46a7091d745e4c48e87df74700f9b
+observed negatives 0 recovered True
+midpoint 1011316948992 12261 e22121f8444e8add87a55b4d40a31d9cf6f46a7091d745e4c48e87df74700f9b
+batch 1 82 35582254736 fe17359e2cd25f9cd25bd00e2ded2b2b433d98e9d59809dbd880e8908a08413c {'projection': Counter({'pairs': 53414, 'retained': 18249, 'probes': 9660, 'visits': 1391, 'profiles': 460, 'nodes': 396, 'states': 39, 'branches': 14, 'cache_hits': 0}), 'diagram': Counter({'pairs': 271879, 'edges': 70698, 'advances': 47685, 'labels': 11473, 'intersections': 11101, 'nodes': 5733, 'quantified': 4567, 'compiled': 4551, 'batch': 3392, 'paired': 2341})}
+all scenarios 14 1011316948992
+midpoint 1011316948992 12261 4d821660aac5de4aed89f742dcd010b7c75f835c93d54f3ea2a54d9a883f5f37
+observed negatives 0 recovered True
+midpoint 1516975423488 12261 b11d832cfb6086eb66c53fec88ef892294ff4676941b9a23fa693d116711e14d
+batch 2 93 570753024 aa06a311fde64c04810725af5c981a69f5b3d68bf4ab32459e61369c3546c2a5 {'projection': Counter({'pairs': 53414, 'retained': 18249, 'probes': 9660, 'visits': 1391, 'profiles': 460, 'nodes': 396, 'states': 39, 'branches': 14, 'cache_hits': 0}), 'diagram': Counter({'pairs': 306964, 'edges': 94615, 'advances': 52040, 'intersections': 15383, 'labels': 11481, 'quantified': 7049, 'nodes': 6006, 'compiled': 4559, 'batch': 3609, 'paired': 2397})}
+all scenarios 105 1066623344640
+midpoint 1066623344640 12260 732a2b394a7b0f601dc0a4a9743ec298f9b420226a322ac05eb17b4179802b32
+observed negatives 0 recovered True
+midpoint 1706597351424 12261 72c3db4f5176199dc49f0d94efcb886dfb3e26056f833c0095cc552f80b462ff

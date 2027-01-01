@@ -1,0 +1,1 @@
+Fresh gpt-6.2-sol one CDF range challenge, cost unknown. Independent inclusive formula via reverse differences. For t in [0,A+B), F needs max(0,t-B) through min(A,t), G symmetrically, totals separately. Complementary point mass controls sensitivity of each interior cumulative so ranges can be sharp. Test every threshold of two two-point supports including repeated endpoints.

@@ -1,0 +1,1 @@
+Sol hidden502, cost unknown. Positive gap requires distinction, only an isolated feasible flip forces its own coordinate among raw fixed subsets. Zero implies intersection for those masks. Pairwise intersections can coexist with a positive family gap. For compressed labels seek a cover by subsets sharing an optimum.

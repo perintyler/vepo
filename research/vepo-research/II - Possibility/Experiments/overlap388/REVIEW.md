@@ -1,0 +1,1 @@
+Sol overlap388, fresh independent reasoning cost unknown. Uniform all-zero or all-one draws make all disjoint events perfectly correlated. For identical unions the intersection counts must agree, using products of complementary projected masses.

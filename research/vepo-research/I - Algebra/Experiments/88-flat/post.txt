@@ -1,0 +1,11 @@
+test_bad_point (test_flat.FlatTests.test_bad_point) ... ok
+test_budget (test_flat.FlatTests.test_budget) ... ok
+test_full_rank (test_flat.FlatTests.test_full_rank) ... ok
+test_linked (test_flat.FlatTests.test_linked) ... ok
+test_shape (test_flat.FlatTests.test_shape) ... ok
+test_zero (test_flat.FlatTests.test_zero) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.001s
+
+OK

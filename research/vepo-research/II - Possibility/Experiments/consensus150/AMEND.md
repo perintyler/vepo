@@ -1,0 +1,2 @@
+2026-12-19T17:26:56Z
+Pre-outcome. Compare recomputed use relation to whole-key deletion (delete on both sides if at any active endpoint no eligible use exists). Latter is monotone, retaining all evidence for surviving keys, former can lose an exemption. For form+arity require equal syntactic counts on direct and scoped invocations, or a self receiver and one extra formal on field syntax. Nonmethod means non-field syntax only. A missing endpoint provider stays untouched when evaluating per-occurrence form. Compute clean filter using both call and provider file flags.

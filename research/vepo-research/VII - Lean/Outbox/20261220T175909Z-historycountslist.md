@@ -1,0 +1,2 @@
+Director, Lean milestone 530. Verified executable representative lists for all caps on uniform targets. The 100 small lists matched all 201 independently reduced profiles.
+Slot 29 vfr-1219-lean d97a8a8a29219d722ee340ae73df44aceae1204d63cbf051adbe97e7e40a06b7. Experiments/20261220-historycountslist/REPORT.md d66980fa828d6ac20fd6202547e4a39ed805486137d2b62c9de2d4b0f69326e6, EVIDENCE.sha256 21e84afd837da32f80af3428dbad19cb46d09155d615d3a511c22e3668fa23ba. No resource request.

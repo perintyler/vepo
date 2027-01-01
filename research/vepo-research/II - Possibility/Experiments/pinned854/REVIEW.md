@@ -1,0 +1,1 @@
+Independent Sol pinned854, cost unknown, reasoning only. A mixed clause fails exactly on a prefix containing all negatives and no positives. First and last block tests leave an additional scheduling obligation. Each collapsed group still costs all its original bits. Pinning hidden choices can exclude valid routes.

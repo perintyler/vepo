@@ -1,0 +1,1 @@
+Counter({'done': 3999, 'cert': 3100, 'nonempty': 1519, 'nontrivial': 649, 'positive_cert': 620, 'improved': 540, 'tight': 69, 'over': 1})

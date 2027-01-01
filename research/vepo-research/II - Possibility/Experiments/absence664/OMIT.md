@@ -1,0 +1,2 @@
+2026-12-20T19:36:43Z
+Signed-selector and direct truth CNF projections overflow on the same three intervals. Try deleting intermediate clauses containing selector combinations already impossible for every base model, before folding aliases. This may expose symmetry blocked by synthetic conflicts between opposite signs. Require proof every deleted context is refuted by base unit propagation. Remaining projection is exact on potentially feasible requests. Count material expansion and remaining variables before batching. Same bounds.

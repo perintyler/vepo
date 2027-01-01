@@ -1,0 +1,4 @@
+late parking 9 13 12
+Counter({'clocks': 5760, 'next': 1764, 'start': 1392})
+Counter({'clocks': 5760, 'next': 1764, 'start': 1392, 'cut': 1096})
+Counter({'arcs': 10768, 'bfs': 42, 'equal': 35})

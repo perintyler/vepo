@@ -1,0 +1,9 @@
+# Exact worst all-pair widths on all eight adjacent windows
+
+Private eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. Window from 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to 20e95f5c848fc0a6a76b78eba51c3ac53ff69f94, offset 16 to 8 from d6036f206787580a4b0f6d8548b43e1579589ecf. Inputs width348. From Slot set E here and run bash "$E/replay.sh". Passed. Z3 c6a2d7cf5387b5c8352699952a3d9527351aeddc8df30284ab7fad0afde62a70 used 31719 resource units to supply the lower witness only. inspect350 and check350 verify with no solver calls.
+
+At width four, 2300752 charged literal visits in the unit proof reduce the remaining hypothetical differences to 28 representatives on five files. Deleting one clause at a time and intersecting the resulting component partitions splits them into 23 on four and five on one. By cuts340 any pair alone on its face lies in just one region. Sol questioned shared labels across a separation. Membership in the same file does not force the switches to move together. For a face hypothetical differences in a child, all outside coordinates agree, so dropping them from a splice is exact. Thus neither region can witness more than four, proving sufficiency by face338.
+
+At width three the second surviving region gave a concrete pair differing on eight original switches across paths 126,128,138,164. The original clause SCC forces them to move together. Exhaustion confirmed just two valid states among all 256 splices. Hence the exact worst peak is four. Together with width348 and lock349, the [reconfiguration](https://arxiv.org/abs/1404.3801) thresholds for the eight preselected windows from oldest to newest are 1,1,1,1,2,1,4,5. This does not imply composition under a single observation contract. The direct 16 to 0 window needs eight. Next test whether a third historical revision actually provides a lower-width bridge under identical rules.
+
+Evidence d3f15d852e05f6e0629ad7c305fd6dc997ad7c92d3001972d69c0b4ed2ef5a6b.

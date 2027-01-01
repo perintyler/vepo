@@ -1,0 +1,3 @@
+Counter({'positions': 255784, 'rounds': 114468, 'pairings': 111465, 'overlaps': 47099, 'transmit': 38468, 'runs': 38039, 'merges': 25009})
+Counter({'positions': 569707, 'pairings': 208700, 'rounds': 153529, 'transmit': 126476, 'overlaps': 112365, 'merges': 61299, 'runs': 47539})
+huge 12

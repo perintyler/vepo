@@ -1,0 +1,1 @@
+Fresh gpt-6.2-sol coupling_attack, no files. Independently derived both signatures and the anchored theorem. Warned that the legal subtable and full Cartesian target require different identifiability. Corrected a side example: all n singleton probes yield 2^n signatures, whereas the n probes omitting one variable yield n+2 signatures for n≥3. Proof only, per-agent counts unknown.

@@ -1,0 +1,3 @@
+Sat Dec 19 13:48:26 UTC 2026
+# Second term
+Write L=log₂ k and D=log₂ L. Predict worst ratio k/(D+log₂ D+O(1)). Lower example ≈LD equal lanes and ≈k/D exits each. For upper choose t=kth largest node entropy weight, threshold s=c α L/(kt) with α=D+log D−C. For node mass p and h steps left use potential p log₂(1+2^(αh/k)/max(1,sp)). Aim to charge (α/k) times conditional entropy against the telescoping potential and weight excess (w−t)_+ with relative o(1/α) loss. Test local inequalities, fixed-list domination of top contributions and sample constructions. Python3.13 -B ≤120000 cases with 60000 reserve.

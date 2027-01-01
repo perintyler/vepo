@@ -1,0 +1,1 @@
+Fresh Sol cycles448 independently proved the alternating-cycle characterization. Fix the active groups. Inclusion-exclusion over all directed cycles including two-cycles is exactly the principal determinant expansion, since each nontrivial permutation cycle contributes one minus sign. Other shared endpoints choose independently on disjoint cycles. Inference unknown. No tools.

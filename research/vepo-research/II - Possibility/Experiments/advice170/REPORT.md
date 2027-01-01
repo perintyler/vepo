@@ -1,0 +1,17 @@
+# Initial file choices for unknown query orders
+
+On both Vepo triples 604 and 513, six initial donor masks suffice and are necessary to cover every individual batch. All sixteen masks are needed for covering all possible arrival orders at every prefix. A mask chooses one local version per path until the first rejecting query fetches target permanently. The chooser knows the requested batch or complete order. This is a finite policy family in the spirit of [online algorithms with advice](https://www.sciencedirect.com/science/article/pii/S0890540117300445). It counts possible initial file selections, without assuming that an online algorithm knows the future.
+
+|Triple|Ambiguous paths|Batch patterns / order patterns|Batch menu / order menu|Worst excess with one minimax mask|Mean excess with that mask|Least possible mean|
+|---|---:|---:|---:|---:|---:|---:|
+|021|1|3 / 3|2 / 2|338938|7.30×10^-183|7.30×10^-183|
+|604|4|28 / 81|6 / 16|136112|32.619|23.218|
+|513|4|30 / 54|6 / 16|406168|4619.168|4619.168|
+
+All amounts are raw bytes beyond the best coherent mixture for that same batch, under fallback167. Means use uniform subsets and ties on worst excess favor smaller mean. Committing to the newer endpoint everywhere has mean excess 7835,89419,57694 bytes. These values say little about operational traffic. Rare demands can dominate worst excess.
+
+Discard zero terms. With comparable rejection sets choose the subset donor universally. Of the rest, a batch forces the second donor when the first alone fails, conversely the first when the second alone fails. The other two cases impose no constraint. Accumulate pairs of rejection masks over incidence classes, multiplying a nonempty transition by 2^h−1 for h equivalent queries. For an order only the first arrival touching either arm of each path matters. Resolve all still-untouched paths reached by this arrival, leaving simultaneous rejections free. Among names touching some untouched path, none has appeared yet and their relative order is uniform conditional on prior effective arrivals. Memoize by touched paths, mixing partial assignment distributions by counts of eligible names. These are exact rational distributions with at most 4^b batch states per layer and at most 4^b touched-state plus future-pattern combinations for b ambiguous paths, before menu search. Enumerate donor-mask subsets by size after taking forced singletons. Worst-case excess of one fixed mask over all orders and ranks is the same as over batches because every batch is a prefix.
+
+Sol advice170 supplied two paths rejected by ({x},{y}) and ({x},{z}). Extend to b paths ({x},{y_i}). Two masks suffice for every batch according as x is present or absent. Orders force every combination by placing an arbitrary subset of y_i before x and the rest afterward. Thus the gap is exponential. Checked through b=4 and verified both pattern distributions directly on 35478 further tiny permutations, including ties.
+
+Private 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a, same Git triples and index as fallback167. CPython 3.13.12 from Slot bash "$E/replay.sh" for advice170. Stages exercised separately, syntax checked. Evidence 2d6846623002beed513777cfba0d672b4279f104a90f4b3305311a2dacd92e4a. Next compute the exact price of bounded advice in bytes across all orders. Prefix excess can lapse after the second rejection, which makes counting wrong initial choices too pessimistic.

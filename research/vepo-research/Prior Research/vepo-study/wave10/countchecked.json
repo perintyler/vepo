@@ -1,0 +1,848 @@
+[
+ {
+  "deltas": [
+   "be6aa8d4fa57f512f1346daf85c582932f7c7e1dd4f5ce40ef239e0202cb5ee6"
+  ],
+  "tag": "base",
+  "paths": [
+   "crates/vepo-cli/tests/check_script.rs",
+   "scripts/check-select.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "51674c089f3f5bad0d738b0bca0c16676d441461",
+    "Blob",
+    3845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d03ddf15912bd9882394ca9dc4b02e444235a7b2",
+    "Blob",
+    3021
+   ]
+  ],
+  "n": 12,
+  "distinct": 8,
+  "counts": {
+   "Commit": 2,
+   "Tree": 8,
+   "Blob": 2
+  },
+  "sha": "51def368a409ea7158187a1f0950c98c57e8588cbe1705707faba55b32ef00e8",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "deltas": [
+   "a880f4a4b38261f4eac6dfd25c66706ccb825e16054d3dd9ba0d1453215f4a6b"
+  ],
+  "tag": "a",
+  "paths": [
+   "crates/vepo-cli/tests/check_script.rs",
+   "scripts/check-select.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "51674c089f3f5bad0d738b0bca0c16676d441461",
+    "Blob",
+    3845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d03ddf15912bd9882394ca9dc4b02e444235a7b2",
+    "Blob",
+    3021
+   ]
+  ],
+  "n": 12,
+  "distinct": 8,
+  "counts": {
+   "Commit": 2,
+   "Tree": 8,
+   "Blob": 2
+  },
+  "sha": "84e8d4764ec2e0301947ec3651abf0db582a2d38ad4d0ac9e45adf6168819dde",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "deltas": [
+   "9625d6b0d7fc04a652d9741c574283251b37a290b0839b407a5b17df5b0fdaee"
+  ],
+  "tag": "b",
+  "paths": [
+   "crates/vepo-cli/tests/check_script.rs",
+   "scripts/check-select.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "51674c089f3f5bad0d738b0bca0c16676d441461",
+    "Blob",
+    3845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d03ddf15912bd9882394ca9dc4b02e444235a7b2",
+    "Blob",
+    3021
+   ]
+  ],
+  "n": 12,
+  "distinct": 8,
+  "counts": {
+   "Commit": 2,
+   "Tree": 8,
+   "Blob": 2
+  },
+  "sha": "4120397a883dd2e424203aaf42afe8ab31ae9f36d4c291cd4f4bc66dd69f516d",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "deltas": [
+   "0ca7e588c7e668c09355411d684013869e04d92f2879a407bd04f7b086118ec5"
+  ],
+  "tag": "c",
+  "paths": [
+   "crates/vepo-cli/tests/check_script.rs",
+   "scripts/check-select.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "51674c089f3f5bad0d738b0bca0c16676d441461",
+    "Blob",
+    3845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d03ddf15912bd9882394ca9dc4b02e444235a7b2",
+    "Blob",
+    3021
+   ]
+  ],
+  "n": 15,
+  "distinct": 8,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 2
+  },
+  "sha": "bbfde8cffae3e654e768ba4c4d3c0ca51f672786c4ef77df33b0bff9593e59ca",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "deltas": [
+   "33cf066ec4f977ac4940dc76845b5c8a99acf8c959a02a4e8a0ac256d100936d"
+  ],
+  "tag": "d",
+  "paths": [
+   "crates/vepo-cli/tests/check_script.rs",
+   "scripts/check-select.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "51674c089f3f5bad0d738b0bca0c16676d441461",
+    "Blob",
+    3845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d03ddf15912bd9882394ca9dc4b02e444235a7b2",
+    "Blob",
+    3021
+   ]
+  ],
+  "n": 15,
+  "distinct": 8,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 2
+  },
+  "sha": "f5dd46d02ceeacedcf088d114664320574a5f2081b237dc64936d97e34c67f8d",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "deltas": [
+   "2ece5e0f0a32d5d742d863df7f296cf4e35fc95981f238c16245e2834ae96d5e"
+  ],
+  "tag": "ac",
+  "paths": [
+   "crates/vepo-cli/tests/check_script.rs",
+   "scripts/check-select.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "51674c089f3f5bad0d738b0bca0c16676d441461",
+    "Blob",
+    3845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d03ddf15912bd9882394ca9dc4b02e444235a7b2",
+    "Blob",
+    3021
+   ]
+  ],
+  "n": 15,
+  "distinct": 8,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 2
+  },
+  "sha": "4c04027fe60f4fe38146a3d7b63a11e8ab93e417918b88313e637bdeed58eb8d",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "deltas": [
+   "42cf3eb60a6da7b735800ac4bb953145f43ccd144919cb2bebcaee1201dd3a06"
+  ],
+  "tag": "ad",
+  "paths": [
+   "crates/vepo-cli/tests/check_script.rs",
+   "scripts/check-select.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "51674c089f3f5bad0d738b0bca0c16676d441461",
+    "Blob",
+    3845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d03ddf15912bd9882394ca9dc4b02e444235a7b2",
+    "Blob",
+    3021
+   ]
+  ],
+  "n": 15,
+  "distinct": 8,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 2
+  },
+  "sha": "7ca1a4935fc6208f48cf412e61425465165d38569a821e8603942344f90a9008",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "deltas": [
+   "3e8e15202d95ac2f9eacce3db8687b177e817c99766d3978244b01efc55d0ad4"
+  ],
+  "tag": "bc",
+  "paths": [
+   "crates/vepo-cli/tests/check_script.rs",
+   "scripts/check-select.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "51674c089f3f5bad0d738b0bca0c16676d441461",
+    "Blob",
+    3845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d03ddf15912bd9882394ca9dc4b02e444235a7b2",
+    "Blob",
+    3021
+   ]
+  ],
+  "n": 15,
+  "distinct": 8,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 2
+  },
+  "sha": "4ac1c4b10bae992e48f89cb3dde37817a9aadfe167f59b133cc5292dc4312f9d",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ },
+ {
+  "deltas": [
+   "211c06cec1dfde9d0a5e97a35dcbd65536ad4f368facd3719cbfd6f47e934145"
+  ],
+  "tag": "bd",
+  "paths": [
+   "crates/vepo-cli/tests/check_script.rs",
+   "scripts/check-select.py"
+  ],
+  "calls": [
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "d6036f206787580a4b0f6d8548b43e1579589ecf",
+    "Commit",
+    1225
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "0f4a585fa8dd6da02832fdf3e626f4f4cf7612d4",
+    "Tree",
+    609
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "54cbcf492f8af69d9b6a2afda7e9fa4cc7399360",
+    "Tree",
+    254
+   ],
+   [
+    "56e7fcc76c3836eb3632b1aa8dddaeb425eaad50",
+    "Tree",
+    171
+   ],
+   [
+    "da63913365220de9dbaaec3c077b3710ffb3278f",
+    "Tree",
+    2102
+   ],
+   [
+    "51674c089f3f5bad0d738b0bca0c16676d441461",
+    "Blob",
+    3845
+   ],
+   [
+    "2932992707a58df8c0eb376a08682bb71167321d",
+    "Tree",
+    1896
+   ],
+   [
+    "d03ddf15912bd9882394ca9dc4b02e444235a7b2",
+    "Blob",
+    3021
+   ]
+  ],
+  "n": 15,
+  "distinct": 8,
+  "counts": {
+   "Commit": 2,
+   "Tree": 11,
+   "Blob": 2
+  },
+  "sha": "f8a43d3b8781732eb0f133f07692c48d463880083aab7af719254a123dc2b58f",
+  "parses": 2,
+  "statuses": [
+   "clean"
+  ]
+ }
+]

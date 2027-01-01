@@ -1,0 +1,1 @@
+Counter({'overlaps': 817731, 'cells': 364714, 'pairings': 249441, 'rounds': 227685, 'transmit': 194570, 'slots': 69148, 'full': 44872, 'candidates': 23642, 'width_sum': 18584, 'runs': 15584, 'columns': 13900, 'basis': 11728, 'queries': 10877, 'witnesses': 7927, 'cases': 5749, 'feasible': 2799, 'merges': 2292, 'needed': 1464, 'max_width': 11})

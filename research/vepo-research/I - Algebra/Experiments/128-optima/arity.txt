@@ -1,0 +1,1 @@
+Counter({'bits': 1364, 'projections': 154, 'winners': 154})

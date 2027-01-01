@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/Joint Experiments/20261219-r2-coupled-observer/observer.py", line 188, in <module>
+    main()
+    ~~~~^^
+  File "/Users/tyler/repos/vepo-research/Joint Experiments/20261219-r2-coupled-observer/observer.py", line 140, in main
+    require(binary_sha == args.expected_binary_sha, ("binary digest mismatch", args.arm, binary_sha))
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/Joint Experiments/20261219-r2-coupled-observer/observer.py", line 22, in require
+    raise AssertionError(evidence)
+AssertionError: ('binary digest mismatch', 'algebra', '4614221f751c0bcfb54b2abc2b27aa37c859aca34e0a1587962dfbbed3bed28b')

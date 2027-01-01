@@ -1,0 +1,1 @@
+Sol native626 cost unknown. Add the sum of absolute negative coefficients when complementing literals, requiring U + C + 1 to beat U. Pin an incumbent, require satisfiability at U and rejection at U+1, and exhaust a small signed control. Unknown does not certify a bound.

@@ -1,0 +1,6 @@
+2026-12-19T13:03:14Z
+# Is a preselected fixed batch optimal in the entire hunk universe?
+
+Immutable c1dff2d2e8fff2906207ff5931267aff267d4ae758e6f51f4ef22c329e71f055, universe70. One leaf all paths independent after freezing. All additional 021 proposals optimistic, including previous extension. Worst ≤2 arbitrary negatives. Reconstruct local count and price tables, test whether any ≤92 purchases can reach 10^12 at ceiling 12263 for all outcomes. Rival broader proposals improve on fixed batch64 93. Predict ≤91 possible. Prove by decision diagram or bounded contradiction, otherwise certified bounds. Use charged outside projection and dominance, free prices, count caps, vulnerable row deletion scenarios. Falsify by brute tiny or missed rank witness. Sol independent.
+
+CPython3.13 local deterministic process, no timing, no new native work. Reuse one universe70 setup. Nominal 256MiB. Paid limit 92 and edit limit 20. ≤800000 active numeric labels, ≤25M charge updates, ≤90M integer comparisons for pruning. Up to 3 diagram orders each with ≤150k subproblems ≤200k intersections ≤2.5M edge entries ≤10M numeric pairs ≤1M retained labels. Up to 800 terminal scenario checks per witness. Tiny seed 7101 ≤100 systems ≤10 keys and ≤1M brute attacks. Preserve stops and dated amendments.

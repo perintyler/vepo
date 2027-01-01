@@ -1,0 +1,1 @@
+2026-12-20T16:04:10Z. Linked suffix keys hit 400k links on both. Try tuple of equal blocks packed from the left. Charge each new interned block length and every pushed tuple of block references. Same guards. Test 4 and 8 items. Compare ordered pop fingerprints to raw solver on median and shared prefix on signed. Also record no-sharing adversary.

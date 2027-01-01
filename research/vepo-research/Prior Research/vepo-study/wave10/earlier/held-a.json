@@ -1,0 +1,99 @@
+[
+ {
+  "case": "executable",
+  "status": "pass"
+ },
+ {
+  "case": "clean_and_ignored",
+  "status": "pass"
+ },
+ {
+  "case": "tracked_modes",
+  "status": "pass"
+ },
+ {
+  "case": "untracked_controls",
+  "status": "pass"
+ },
+ {
+  "case": "tracked_controls",
+  "status": "pass"
+ },
+ {
+  "case": "invalid_utf8",
+  "status": "skip",
+  "skip": "filesystem rejected invalid UTF-8 path (92)"
+ },
+ {
+  "case": "git_invalid_utf8",
+  "status": "pass"
+ },
+ {
+  "case": "no_phantom_paths",
+  "status": "pass"
+ },
+ {
+  "case": "unknown_crate_reason",
+  "status": "pass"
+ },
+ {
+  "case": "global_trigger_reason",
+  "status": "pass"
+ },
+ {
+  "case": "deduplicate",
+  "status": "pass"
+ },
+ {
+  "case": "cross_crate_rename",
+  "status": "pass"
+ },
+ {
+  "case": "explicit_override",
+  "status": "pass"
+ },
+ {
+  "case": "all_override",
+  "status": "pass"
+ },
+ {
+  "case": "all_with_explicit_override",
+  "status": "pass"
+ },
+ {
+  "case": "explicit_base_over_slot_base",
+  "status": "pass"
+ },
+ {
+  "case": "slot_base_over_main",
+  "status": "pass"
+ },
+ {
+  "case": "origin_base_over_main",
+  "status": "pass"
+ },
+ {
+  "case": "missing_base",
+  "status": "pass"
+ },
+ {
+  "case": "invalid_explicit_base",
+  "status": "pass"
+ },
+ {
+  "case": "cli_script_mapping",
+  "status": "pass"
+ },
+ {
+  "case": "diff_failure",
+  "status": "pass"
+ },
+ {
+  "case": "untracked_failure",
+  "status": "pass"
+ },
+ {
+  "case": "many_paths",
+  "status": "pass"
+ }
+]

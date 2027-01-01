@@ -1,0 +1,17 @@
+1 0 designs 4 valid 3 min 1 [0]
+1 1 designs 4 valid 1 min 2 [0, 1]
+2 0 designs 16 valid 15 min 1 [0]
+2 1 designs 16 valid 7 min 2 [1, 2]
+2 2 designs 16 valid 1 min 4 [0, 1, 2, 3]
+3 0 designs 256 valid 255 min 1 [0]
+3 1 designs 256 valid 193 min 2 [3, 4]
+3 2 designs 256 valid 35 min 4 [0, 3, 5, 6]
+3 3 designs 256 valid 2 min 7 [0, 1, 2, 3, 4, 5, 6]
+4 0 designs 65536 valid 65535 min 1 [0]
+4 1 designs 65536 valid 63775 min 2 [7, 8]
+4 2 designs 65536 valid 27535 min 5 [0, 7, 9, 10, 12]
+4 3 designs 65536 valid 1132 min 7 [0, 3, 5, 6, 9, 10, 12]
+4 4 designs 65536 valid 32 min 11 [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 12]
+16 3 common masks 56 changes 406 all pair masks 137 changes 300
+32 3 common masks 90 changes 1308 all pair masks 529 changes 1116
+48 4 common masks 299 changes 5294 all pair masks 1177 changes 2444

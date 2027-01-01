@@ -1,0 +1,2 @@
+2026-12-19T23:12:50Z
+Sol inline paper challenge summarized by lead. One inference unknown. Treat a NUL binding error as unavailable. Check ordinary outcomes independently, including the Unicode supported by the reader. Negative fixtures alone admit a constant unsupported status. The saved run compares exact ordinary bytes and verifies parser counts. The separate positive control checks the intercept, payload bounds and full first issue. The ordinary API shares input binding, so equality alone would not validate that reader.

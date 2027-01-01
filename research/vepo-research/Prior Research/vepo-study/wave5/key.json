@@ -1,0 +1,66 @@
+{
+ "entry00": [
+  "luna4",
+  "Q"
+ ],
+ "entry01": [
+  "sol1",
+  "P"
+ ],
+ "entry02": [
+  "sol1",
+  "R"
+ ],
+ "entry03": [
+  "sol1",
+  "Q"
+ ],
+ "entry04": [
+  "luna1",
+  "Q"
+ ],
+ "entry05": [
+  "sol4",
+  "R"
+ ],
+ "entry06": [
+  "sol4",
+  "Q"
+ ],
+ "entry07": [
+  "luna4",
+  "R"
+ ],
+ "entry08": [
+  "luna4",
+  "B"
+ ],
+ "entry09": [
+  "sol1",
+  "B"
+ ],
+ "entry10": [
+  "sol4",
+  "B"
+ ],
+ "entry11": [
+  "luna4",
+  "P"
+ ],
+ "entry12": [
+  "sol4",
+  "P"
+ ],
+ "entry13": [
+  "luna1",
+  "P"
+ ],
+ "entry14": [
+  "luna1",
+  "R"
+ ],
+ "entry15": [
+  "luna1",
+  "B"
+ ]
+}

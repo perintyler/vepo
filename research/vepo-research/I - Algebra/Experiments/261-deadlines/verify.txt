@@ -1,0 +1,4 @@
+verified research/delta-algebra/DEADLINES.md
+verified research/delta-algebra/deadlines.py
+verified research/delta-algebra/test_deadlines.py
+706 709 541958bc29bc902a96b7bb0f6ee329a40d6195147e79ace4aefdd943bc73a4bb

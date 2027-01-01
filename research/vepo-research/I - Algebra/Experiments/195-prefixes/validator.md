@@ -1,0 +1,1 @@
+Sol prefixes_review verified exact Kraft criterion for a fixed projection assignment and monotone unrounded volume. Five-element chain and independent singleton, one per worker. Publishing bottom chain bit changes rounded volume 16 to 18, raw remains 12. Cost unknown.

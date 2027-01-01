@@ -1,0 +1,3 @@
+Fresh Sol simul92. Asked if pointwise ranks suffice. Reasoning only, cost unknown, example and final.
+
+Take five bits a,b,u,v,w. Let B always read u,v,w, and prescribe the fillers a,b,a XOR b, respectively. Let A read a,b first. The filler triple always disagrees with (0,0,1) in at least one position. Let i be the first such position, and have A read the first coordinate among u,v,w other than i. This leaves two unread coordinates whose parity rows are distinct members of {(1,0),(0,1),(1,1)}, so they have rank two for every input. Each representative disagrees with the target at its unread position i. The unrestricted input space realizes the B trace (0,0,1), so full rank does not ensure coverage.

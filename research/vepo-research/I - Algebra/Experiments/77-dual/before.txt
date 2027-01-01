@@ -1,0 +1,10 @@
+test_disjoint (test_certify.CertificateTests.test_disjoint) ... ok
+test_fallback (test_certify.CertificateTests.test_fallback) ... ok
+test_inert (test_certify.CertificateTests.test_inert) ... ok
+test_invalid (test_certify.CertificateTests.test_invalid) ... ok
+test_sharp (test_certify.CertificateTests.test_sharp) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.018s
+
+OK

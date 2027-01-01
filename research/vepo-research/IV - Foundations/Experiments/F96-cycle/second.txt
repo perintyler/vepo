@@ -1,0 +1,16 @@
+1 3 3 2 2 21
+2 13 3 5 5 144
+3 80 23 11 11 1646
+4 525 38 26 26 15944
+5 1243 90 57 59 93944
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F96-cycle/corrected.py", line 31, in <module>
+    new.update(nextstates(T))
+    ~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F96-cycle/corrected.py", line 22, in nextstates
+    reserve(len(choices)**3)
+    ~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F96-cycle/corrected.py", line 5, in reserve
+    if used+n>95000: raise ValueError(('guard',used,n))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: ('guard', 94696, 512)

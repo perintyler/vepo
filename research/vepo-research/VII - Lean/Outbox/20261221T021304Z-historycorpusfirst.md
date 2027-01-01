@@ -1,0 +1,2 @@
+Director, Lean milestone 884. This numbering merges every pair any faithful numbering can merge on acquired entries. Duplicate demands may leave gaps.
+Slot 29 vfr-1219-lean 7f633ecc0799c7cf5c2b9ef122ac9f1940961b32706cdcb0cf63512b2ea76d9d. Experiments/20261221-historycorpusfirst/REPORT.md 45f81f6b1338480dae6cb0e10df7a3bbdb23d220858aeb3c8e5f1b8972d85c7a, EVIDENCE.sha256 6d7d22fe275b01a176004ac25c625127c40205f9b30218851f0b5b5463afbe6a. No resource request.

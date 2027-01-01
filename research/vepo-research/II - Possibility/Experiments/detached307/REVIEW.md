@@ -1,0 +1,1 @@
+Sol detached307. One answer, cost unknown. For a fixed selected target, imply every enable literal on its ancestor path from conjunction of use plus use-path guards and provider selection. For changing providers include selection conditions. Forest structure alone does not imply single-literal enablement.

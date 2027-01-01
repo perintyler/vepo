@@ -1,0 +1,2 @@
+2026-12-19T15:11:48Z
+Fourth pass. Six common donor digits. For each of 32 control values pack 8192 parity-difference vectors into bits, derive conservative U by possible simultaneous reads per root and digit, then OR covers by all 64 common shifts. If still open test first failing q choices on concrete inputs using exact shift decision. ≤160 direct closures, stop by edge budget. Include exhaustive small oracle. This separates insufficiency of common donors from impossibility.

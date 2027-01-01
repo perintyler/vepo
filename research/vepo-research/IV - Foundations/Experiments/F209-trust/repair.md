@@ -1,0 +1,1 @@
+Sat Dec 19 21:42:02 UTC 2026 Mistook n(n−1) valid zeros as sufficient under lower-only promise. Failed at n=2 with cost three. Revise to n²−1 via approving a hit if it belongs to any surviving permutation and holding one inferred hit for the end. First run consumed 199 states. Second run ≤440000.

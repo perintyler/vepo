@@ -1,0 +1,1 @@
+Sol triple275 independent mathematical review, no tools/files, cost unknown. Confirmed mixed future release and chain test via suffix expansion and exact signed toll comparison. Noted the exact height criterion takes minimum over common suffixes of final height minus corresponding chain length. Weak dominance can discard tied or canonical witnesses. No claim to preserve them.

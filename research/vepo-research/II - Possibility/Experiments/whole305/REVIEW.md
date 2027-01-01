@@ -1,0 +1,1 @@
+Sol whole305. One response, cost unknown. Each SCC must switch from old to new together at least once even with detours. One component per batch attains peak maximum total new-byte weight of an SCC. Assumes nonnegative additive payload at each switch and no additional costs.

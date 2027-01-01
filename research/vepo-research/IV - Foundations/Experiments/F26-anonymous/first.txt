@@ -1,0 +1,44 @@
+grid 28 45 25810
+equal budget 4 1 1 175/256 4
+equal budget 4 2 1 55/128 4
+equal budget 4 4 1 3/32 4
+equal budget 4 1 2 53/64 3
+equal budget 4 2 2 2/3 3
+equal budget 4 4 2 3/8 2
+equal budget 4 1 3 15/16 2
+equal budget 4 2 3 7/8 2
+equal budget 4 4 3 3/4 2
+equal budget 8 1 1 11012415/16777216 8
+equal budget 8 4 1 287343/2097152 8
+equal budget 8 8 1 315/131072 8
+equal budget 8 1 2 1245609/1605632 5
+equal budget 8 4 2 53191771/168591360 5
+equal budget 8 8 2 35/768 5
+equal budget 8 1 3 10874107/12902400 3
+equal budget 8 4 3 37082693/79027200 3
+equal budget 8 8 3 63/400 3
+window 1 1 4.3298089 1.0
+window 1 2 2.1220927 0.252853264
+window 1 3 1.6544487 0.136025239
+window 1 4 1.4574279 0.093430167
+window 4 1 9.1581226 1.0
+window 4 2 2.9642339 0.123916159
+window 4 3 2.0382488 0.047484822
+window 4 4 1.694467 0.026014669
+window 7 1 16.0658779 1.0
+window 7 2 3.59769 0.069450534
+window 7 3 2.2544798 0.021140927
+window 7 4 1.8050083 0.010075644
+window 31 1 71.3279201 1.0
+window 31 2 5.2063949 0.014682813
+window 31 3 2.6451766 0.002894289
+window 31 4 1.9716643 0.001113188
+window 201 1 462.7673859 1.0
+window 201 2 7.1239006 0.002185117
+window 201 3 2.9628518 0.00030814
+window 201 4 2.0860391 0.000104285
+before quantile 33547
+quantile 1 33
+quantile 2 17
+quantile 3 13
+Counter({'planner': 30235, 'option': 10920, 'reserve': 10000, 'numeric': 3900, 'trace': 3388, 'oracle': 264, 'law': 140}) 58847

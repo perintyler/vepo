@@ -1,0 +1,1 @@
+Fresh Sol flips595 supplied the block construction with rotating reflected Gray prefixes. Taking about half the bits as addresses at low rates or floor(log₂ k) address bits at high rates gives a constant-factor bound. I sharpened this via sweeps at low rates and order k² address blocks at high rates. Inference unknown.

@@ -1,0 +1,2 @@
+2026-12-20T09:02:42Z
+Private cc622071c25333b7b80e6f7ef6496d650868568fdead70a08bf7b8f7ec47739e. Integrate lazy514 as independent native selector, reuse budget515 probe templates with immutable guards. Verify exact 134672 immutable/80 mutable bytes, prior engine hash, original probe counts and all three demand traces. Adversarial recenter overflow, tie and partial empty states. Guard edits by full ID and digests, compare saved sources, full tests and scoped configured check. 40M per charge, 400k proof states, 2M rows, serial 512MiB target, no timing.

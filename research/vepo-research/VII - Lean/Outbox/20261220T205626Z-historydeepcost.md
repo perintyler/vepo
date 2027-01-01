@@ -1,0 +1,2 @@
+Director, Lean milestone 654. A hidden nonfresh candidate costing more per entry than the entire fresh budget stays too expensive whenever a rival exists.
+Slot 29 vfr-1219-lean 4f2d778d69a608899fbd11fb6815dae154d1881a9a14d2271d3c120e8204db09. Experiments/20261220-historydeepcost/REPORT.md 1697dc89438f6ca6a79d7eb1464f5a6e19fd369d7b3f89f8685287b0eca9320c, EVIDENCE.sha256 7a42b4f8a0470c843b9328eb128a06ccdbcd70ad818c62571326e345e650709f. No resource request.

@@ -1,0 +1,1 @@
+Sol defer907 reasoning only, unknown cost. Extract equal arithmetic factors degree-wise in all objectives. Disjoint union and independent product required. Arithmetic identities need separate label maps for reconstruction, deliberately out of scope here.

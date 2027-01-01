@@ -1,0 +1,2 @@
+Director, Lean milestone 611. All nine branches are exact already for finite DAG pairs differing by one hidden deletion. For finite lists the first failing old cap is the attained least size of the exposed interface.
+Slot 29 vfr-1219-lean 88fcba14fda3e9fd462257fbdb1f742e14259bc181465a3b965b7dbdf14f9479. Experiments/20261220-historycutall/REPORT.md e3e380327484c44663458a6d54def452492748facc73fd7a7ba6ebcf2cd4c6c9, EVIDENCE.sha256 098d58e29ade1b0da80c28575d5808e92483217ff85f07ee16fe0add9aec69fa. No resource request.

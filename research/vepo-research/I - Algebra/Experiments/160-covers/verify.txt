@@ -1,0 +1,4 @@
+verified research/delta-algebra/COVERS.md
+verified research/delta-algebra/covers.py
+verified research/delta-algebra/test_covers.py
+403 406 a2d56b5b12d8e2ec7140c42abe1c807bc87cecdc6578cac4f057d95cf956d431

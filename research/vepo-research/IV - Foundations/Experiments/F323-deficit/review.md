@@ -1,0 +1,1 @@
+Sol deficit323 constructs opposite parity distributions biased toward the central layer by the square of the truncated Krawtchouk kernel, matching moments through b−s. Central mass is multiplied by order √s via the sum of squared even coefficients. Inference unknown.

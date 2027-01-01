@@ -1,0 +1,13 @@
+base last_delay=0 duplicates=0/4
+shorter last_delay=0 duplicates=0/4
+backoff last_delay=0 duplicates=0/4
+near last_delay=0 duplicates=0/4
+shorter+backoff last_delay=0 duplicates=1/4
+  jitter=(1, 1) arrivals=[0, 6, 20] admissions=[0, 20]
+shorter+near last_delay=0 duplicates=0/4
+Both predictions matched. Trying a final delivery one tick late.
+base last_delay=1 duplicates=0/4
+shorter last_delay=1 duplicates=0/4
+near last_delay=1 duplicates=0/4
+shorter+near last_delay=1 duplicates=1/4
+  jitter=(1, 1) arrivals=[0, 6, 20] admissions=[0, 20]

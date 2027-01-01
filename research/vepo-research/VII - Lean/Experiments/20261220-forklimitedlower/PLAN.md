@@ -1,0 +1,3 @@
+Sun Dec 20 12:40:19 UTC 2026
+For each pair challenge arbitrary visible query words, including mixtures of more than two ports and words longer than a first distinguishing length. Use DAG paths of one to three steps. Predict a strict majority requirement when a destination loses ties, and a weak majority at distance two otherwise. Check h=2 mixed ties explicitly.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

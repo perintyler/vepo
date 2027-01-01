@@ -1,0 +1,4 @@
+verified research/delta-algebra/BINARY_NORMAL.md
+verified research/delta-algebra/binary_normal.py
+verified research/delta-algebra/test_binary_normal.py
+128 131 650702f6fcd01f20caff3d09819165257c810297580857a2fc06985c32340327

@@ -1,0 +1,1 @@
+Fresh Sol faults610 solved the tightest odd splits by component averaging and a path on near-antipodes. I extended the lower to smaller d by the same average and used an evenly dispersed odd subset with the same path plus an opposite matching on its complement. Inference unknown.

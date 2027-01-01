@@ -1,0 +1,10 @@
+caps games online 1980 129 828 Counter({'ops': 284075, 'choice': 199598, 'trie': 21510, 'direct': 17199, 'game': 14702, 'arc': 8560, 'cube': 6703, 'sat': 6680, 'prefix': 3519, 'arithmetic': 1980, 'path': 1340, 'read': 1142, 'check': 1142})
+[6] 1 alphabet 3 nodes 11 arcs 33 actual 6 0 []
+[6, 6] 1 alphabet 8 nodes 46 arcs 283 actual 11 1 [(1, 1)]
+[6, 6, 6] 1 alphabet 32 nodes 176 arcs 3549 actual 15 2 [(1, 2), (1, 1)]
+[6, 6, 6, 6] 1 alphabet 122 nodes 575 arcs 37293 actual 18 3 [(1, 3), (1, 2), (1, 1)]
+[5, 5, 5, 5, 5] 1 alphabet 122 nodes 454 arcs 15632 actual 15 4 [(1, 4), (1, 3), (1, 2), (1, 1)]
+[5, 5, 5, 5, 5, 5, 5] 2 alphabet 62 nodes 349 arcs 7871 actual 26 3 [(2, 6), (2, 4), (2, 2)]
+[6, 5, 4, 3, 2] 2 alphabet 8 nodes 53 arcs 262 actual 16 2 [(2, 4), (2, 2)]
+[5, 5, 5, 5, 5] 5 alphabet 3 nodes 45 arcs 135 actual 25 0 []
+Counter({'ops': 298866, 'choice': 199598, 'trie': 29157, 'direct': 17199, 'game': 14702, 'arc': 13176, 'cube': 8096, 'sat': 7589, 'prefix': 3613, 'arithmetic': 1980, 'path': 1396, 'read': 1180, 'check': 1180})

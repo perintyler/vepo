@@ -1,0 +1,26 @@
+U 4 [(29, 0, 0), (29, 5, 1), (29, 10, 2), (29, 15, 3), (30, 0, 0), (30, 5, 1), (30, 10, 2), (30, 15, 3), (45, 0, 0), (45, 5, 1), (45, 10, 2), (45, 15, 3), (46, 0, 0), (46, 5, 1), (46, 10, 2), (46, 15, 3)]
+h (29, 0, 0) 19 ['xxy', 'yyx'] adaptive 16 within 19
+h (29, 5, 1) 12 ['xyy', 'yxy', 'yyx'] adaptive 12 within 12
+h (29, 10, 2) 12 ['xyy', 'yxy', 'yyx'] adaptive 12 within 12
+h (29, 15, 3) 8 ['xyy', 'yxy', 'yyx', 'yyy'] adaptive 8 within 8
+Counter({'outcome': 126462, 'action': 38788, 'expansion': 25656, 'controls': 15554, 'state': 7559, 'tree': 1966, 'edge': 1524, 'test': 464, 'next': 13})
+U 6 [(29, 0, 0), (29, 5, 1), (29, 10, 2), (29, 15, 3), (30, 0, 0), (30, 5, 1), (30, 10, 2), (30, 15, 3), (31, 0, 0), (31, 10, 2), (45, 0, 0), (45, 5, 1), (45, 10, 2), (45, 15, 3), (46, 0, 0), (46, 5, 1), (46, 10, 2), (46, 15, 3), (47, 0, 0), (47, 10, 2), (61, 0, 0), (61, 5, 1), (62, 0, 0), (62, 5, 1)]
+h (29, 0, 0) 16 ['xxxyy', 'xxyxy', 'xxyyx', 'xxyyy', 'xyxxy', 'xyxyx', 'xyxyy', 'xyyxx', 'xyyxy', 'xyyyx', 'yxxxy', 'yxxyx', 'yxxyy', 'yxyxx', 'yxyxy', 'yxyyx', 'yyxxx', 'yyxxy', 'yyxyx', 'yyyxx'] adaptive 16 within 16
+h (29, 5, 1) 9 ['yxxyy', 'yxyxy', 'yxyyx', 'yyxxy', 'yyxyx', 'yyyxx'] adaptive 9 within 9
+h (29, 10, 2) 9 ['yxxyy', 'yxyxy', 'yxyyx', 'yyxxy', 'yyxyx', 'yyyxx'] adaptive 9 within 9
+h (29, 15, 3) 8 ['xxxyy', 'xxyxy', 'xxyyx', 'xxyyy', 'xyxxy', 'xyxyx', 'xyxyy', 'xyyxx', 'xyyxy', 'xyyyx', 'xyyyy', 'yxxxy', 'yxxyx', 'yxxyy', 'yxyxx', 'yxyxy', 'yxyyx', 'yxyyy', 'yyxxx', 'yyxxy', 'yyxyx', 'yyxyy', 'yyyxx', 'yyyxy', 'yyyyx', 'yyyyy'] adaptive 8 within 8
+h (31, 0, 0) 26 ['xxxyy', 'xxyxy', 'xxyyx', 'xyxxy', 'xyxyx', 'xyyxx', 'yxxyy', 'yxyxy', 'yxyyx', 'yyxxy', 'yyxyx', 'yyyxx'] adaptive 25 within 26
+viol xxxyy [((29, 5, 1), 10, 9), ((30, 5, 1), 10, 9)]
+viol xxyxy [((29, 5, 1), 10, 9), ((30, 5, 1), 10, 9)]
+viol xxyyx [((29, 5, 1), 10, 9), ((30, 5, 1), 10, 9)]
+viol xyxxy [((27, 6, 2), 12, 11), ((29, 5, 1), 10, 9), ((30, 5, 1), 10, 9)]
+viol xyxyx [((27, 6, 2), 12, 11), ((29, 5, 1), 10, 9), ((30, 5, 1), 10, 9)]
+viol xyyxx [((27, 6, 2), 12, 11), ((29, 5, 1), 10, 9), ((30, 5, 1), 10, 9)]
+viol yxxyy [((23, 9, 8), 12, 11), ((29, 5, 4), 10, 9), ((30, 5, 4), 10, 9)]
+viol yxyxy [((23, 9, 8), 12, 11), ((29, 5, 4), 10, 9), ((30, 5, 4), 10, 9)]
+viol yxyyx [((23, 9, 8), 12, 11), ((29, 5, 4), 10, 9), ((30, 5, 4), 10, 9)]
+viol yyxxy [((29, 5, 4), 10, 9), ((30, 5, 4), 10, 9)]
+viol yyxyx [((29, 5, 4), 10, 9), ((30, 5, 4), 10, 9)]
+viol yyyxx [((29, 5, 4), 10, 9), ((30, 5, 4), 10, 9)]
+h (31, 10, 2) 16 ['yyxxy', 'yyxyx', 'yyyxx'] adaptive 16 within 16
+Counter({'outcome': 978233, 'action': 268198, 'expansion': 237139, 'controls': 115433, 'state': 42329, 'edge': 11737, 'tree': 10331, 'test': 3264, 'next': 92})

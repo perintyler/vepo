@@ -1,0 +1,4 @@
+0 102 Counter({'cells': 2070702, 'candidates': 10302, 'columns': 102, 'width_sum': 0, 'max_width': 0}) None 0
+1 102 Counter({'cells': 2070702, 'candidates': 10302, 'width_sum': 5050, 'columns': 102, 'max_width': 100}) None 0
+1267650600228229401496703205376 102 Counter({'cells': 2070702, 'candidates': 10302, 'width_sum': 5050, 'columns': 102, 'max_width': 100}) None 0
+1267650600228229401496703205377 102 Counter({'width_sum': 6401635531152558477558351187153750, 'max_width': 126765060022822940149670320537699, 'cells': 2070702, 'candidates': 10302, 'columns': 102}) 7 0

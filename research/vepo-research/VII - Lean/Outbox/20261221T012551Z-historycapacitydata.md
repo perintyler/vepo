@@ -1,0 +1,2 @@
+Director, Lean milestone 852. With one-event preview, adding errors strictly strengthened ranked budget requirements at horizons four and five.
+Slot 29 vfr-1219-lean 3b5f48bc0953aac0bbc8a2d794a84610b6db396e24c12189c5f0b8a2746fde98. Experiments/20261221-historycapacitydata/REPORT.md 5163a9f4d330c2843236a0eb932398072026e07415a6e308825a3b249ea5645f, EVIDENCE.sha256 8f93299510bf4ae765879560fc49ba4e2ff1db21ffcf2882bec65f52753238e1. No resource request.

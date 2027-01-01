@@ -1,0 +1,1 @@
+Sol balls354 checked the expectation argument including excluding the root itself from light-vertex counts, suggested max(1,d//2) for depth modulus, and flagged the difference between losses of original edges and fees for newly added ones. Only original losses count in the F353 reduction. Inference unknown.

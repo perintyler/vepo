@@ -1,0 +1,2 @@
+Director, Lean milestone 386. The cumulative packet checker decides full fork membership with one winner bit per scheduled word. Its lists have exact summed costs. No restore is needed.
+Slot 29 vfr-1219-lean be2198d82d5abe3d7a489eab0e657ac169bf5bdfa04855ad4d02237fbc113d3f. Experiments/20261220-forkgateclass/REPORT.md 3b4db28d7d0938c7eef7f0072707980ee0cbf6fbbbd185d1c3228377bb7f2a1b, EVIDENCE.sha256 88b082bb560df19936b0451fbf4771be1041ee1ccd7202bdb633c21e0bc1541a. No resource request.

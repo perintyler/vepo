@@ -1,0 +1,9 @@
+peak 11 sum 76 ties 1 opening 208 7 [11, 9, 11, 6, 6, 10, 6, 6, 11]
+peak 12 sum 72 ties 1 opening 144 39 [12, 10, 10, 6, 6, 10, 6, 6, 6]
+peak 13 sum 72 ties 2 opening 48 39 [12, 10, 10, 6, 6, 10, 6, 6, 6]
+peak 14 sum 69 ties 2 opening 144 37 [11, 11, 12, 5, 5, 10, 5, 5, 5]
+peak 15 sum 69 ties 5 opening 48 37 [11, 11, 12, 5, 5, 10, 5, 5, 5]
+peak 16 sum 69 ties 2 opening 50 38 [6, 11, 11, 6, 6, 11, 6, 6, 6]
+control 160 5 14 86 [10, 10, 14, 10, 10, 14, 4, 4, 10]
+control 224 7 11 83 [11, 9, 10, 11, 9, 10, 6, 6, 11]
+units 735360

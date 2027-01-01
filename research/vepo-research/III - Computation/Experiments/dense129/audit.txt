@@ -1,0 +1,13 @@
+0 healthy (24, 4) missing (24, 4) exhaustive (384, 64) normalized bytes 306863
+1 healthy (24, 5) missing (9, 4) exhaustive (314, 78) normalized bytes 277848
+2 healthy (24, 6) missing (9, 4) exhaustive (274, 86) normalized bytes 265198
+3 healthy (24, 7) missing (9, 4) exhaustive (264, 88) normalized bytes 260498
+native healthy (24, 4) missing (24, 4) exhaustive (384, 64) normalized bytes 349568
+stat healthy (24, 4) missing (9, 4) exhaustive (229, 64) normalized bytes 247568
+0 healthy (24, 4) missing (24, 4) exhaustive (384, 64) normalized bytes 306863
+1 healthy (24, 5) missing (9, 4) exhaustive (314, 78) normalized bytes 277848
+2 healthy (24, 6) missing (9, 4) exhaustive (274, 86) normalized bytes 265198
+3 healthy (24, 7) missing (9, 4) exhaustive (264, 88) normalized bytes 260498
+native healthy (24, 4) missing (24, 4) exhaustive (384, 64) normalized bytes 349568
+stat healthy (24, 4) missing (9, 4) exhaustive (229, 64) normalized bytes 247568
+matched tapes and priority

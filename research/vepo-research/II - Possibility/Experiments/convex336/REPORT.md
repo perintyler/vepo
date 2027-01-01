@@ -1,0 +1,9 @@
+# A universal 47-batch waypoint guarantee
+
+Private 477844cc0b52709fc751147f72e3415e33577d230b54ea94af7924b5cc16b9d9. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. Run bash "$E/replay.sh" in Slot with E here. Passed. This adds partial file contractions to merge334 for the pinned [solution reconfiguration](https://arxiv.org/abs/1404.3801) problem.
+
+In the condensation DAG, tying a nonempty set S merges exactly the intersection of its reflexive upward and downward closures. Paths to and from S can be truncated at their first or last encounter, and all new cycles traverse S. After successful full-file ties, group each remaining file's components in topological or reverse order, adding a candidate when the intersection covers at most eight files. Recompute after every contraction. Sol's two-edge example a→c and d→b shows why testing disjoint pairs ab and cd simultaneously on the original DAG is unsafe. 8084 tiny tie checks matched the component oracle.
+
+Recheck every conditional scheduling inequality after packing. With file order and component order both forward, each prefix takes 24 steps before restriction, 187 or 185 file visits. Reversing both orders in the dual gives 23 steps and 184 visits. The latter used 947719 union charges and 798 candidate trials after initial ties. Compare merge334 at 29+26 and mixed335 lower bound 38. For arbitrary two indexed models, use their dual paths through the all-on map, at most 46 steps with eight files each, allowing switch reversals. This is over a family of about 8.3 × 10^1066 ordered pairs. No pair enumeration or per-query speed estimate follows from that cardinality. Next integrate a bounded independent verifier and path constructor.
+
+Evidence f7b88b50320f85034a0b7fa0617e02da0fc585fdd39e2316bbd58479b8484dbb.

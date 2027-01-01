@@ -1,0 +1,1 @@
+Independent Sol native852, reasoning only, cost unknown. Reversal must retain newer feasibility when donors disagree. Model has no newer endpoint flag restrictions. Omit only flag definitions. Independent tests pin the endpoint to the newer sign and also check contradiction.

@@ -1,0 +1,9 @@
+test_arity_barrier (test_trace_triple.TripleTests.test_arity_barrier) ... ok
+test_caps_and_bounds (test_trace_triple.TripleTests.test_caps_and_bounds) ... ok
+test_literal_cuts (test_trace_triple.TripleTests.test_literal_cuts) ... ok
+test_three_way_constraints (test_trace_triple.TripleTests.test_three_way_constraints) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.124s
+
+OK

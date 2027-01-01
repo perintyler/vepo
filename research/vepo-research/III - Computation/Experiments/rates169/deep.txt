@@ -1,0 +1,4 @@
+strict win 3 [] adaptive [] Counter({'outcome': 25305, 'action': 9030, 'expansion': 2897, 'controls': 2311, 'state': 2303, 'eval': 945, 'tree': 590, 'visits': 128, 'reachable': 26})
+strict win 4 [] adaptive [((29, 0, 0), 'yyx', 19, 16)] Counter({'outcome': 128247, 'action': 39500, 'expansion': 15604, 'controls': 9880, 'state': 7812, 'eval': 4959, 'tree': 1387, 'visits': 937, 'reachable': 111})
+strict win 5 [((8, 15, 7), 'xy', 2, 1)] adaptive [((29, 10, 2), 'xxyy', 10, 9)] Counter({'outcome': 401246, 'action': 115560, 'eval': 36255, 'expansion': 20755, 'state': 20208, 'controls': 12148, 'visits': 8765, 'tree': 1561, 'reachable': 1076})
+strict win 6 [] adaptive [((31, 0, 0), 'yyxxy', 26, 25)] Counter({'outcome': 1020847, 'action': 282878, 'expansion': 136368, 'eval': 135372, 'controls': 62360, 'state': 45509, 'visits': 37718, 'tree': 4886, 'reachable': 4852})

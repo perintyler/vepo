@@ -1,0 +1,2 @@
+2026-12-20T02:55:17Z
+Private 1b1ca6c3cc6c02549853c0cb05519d2b61407d635fa4953fe5836e8fbdc11c07. Explain 33-variable residual after deleting (-2127,2132). Enumerate all residual models by ordered recursion and compute per-component bit invariants and pairwise equality/implication using bit columns. Seek short unit-resolution proof or CNF witnesses of invariant from the remaining clauses. Predict a synchronized equality missed by the singleton algorithm, rival true nonlinear separation. Tiny parity adversary. ≤40M per Work metric, ≤200k models, ≤512MiB, serial plus replay. Sol.

@@ -1,0 +1,4 @@
+m k fixed adaptive min-radius calls 2 1 2 2 1 24
+m k fixed adaptive min-radius calls 2 2 4 4 1 192
+m k fixed adaptive min-radius calls 4 1 6 4 2 256
+m k fixed adaptive min-radius calls 4 2 12 8 2 8192

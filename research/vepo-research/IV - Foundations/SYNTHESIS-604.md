@@ -1,0 +1,5 @@
+# Multiple observations share a snapshot
+
+F598 gives a uniform capacity law for arbitrarily many waves. It uses exact one-wave capacity as its radix. On fixed histories, bounded interval comparisons instead compose by F599. F600 refutes a simple adjacent-overlap extension for heterogeneous agents and turns full-capacity designs into connected chord diagrams. F601 computes exact density recurrences by a state-vector identity. F602 prices snapshot endpoints for the homogeneous problem. F603 implements the suffix planner and an independent evidence checker. F604 validates the trace against 165 existence observations. Sharing whole snapshots erases the measured ordering of three plans and vector comparisons can reverse it. Next investigate a common comparison plan serving several change points.
+
+Verified 1253 ledger rows and 296 immutable paths. Six recent outputs matched under the 2331157-unit replay allowance. As before, historical materials remain unchanged and restricted lines are digest-only.

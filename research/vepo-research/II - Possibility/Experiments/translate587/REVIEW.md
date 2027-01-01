@@ -1,0 +1,1 @@
+Sol translate587 unknown cost. Blockwise maximal failing sets suffice. All new triggers permitted by old activations and avoiding false-to-true ORs can be selected together. Explicit old inputs realize any desired superset. Overlapping local scopes or restrictions on selector combinations invalidate this reasoning.

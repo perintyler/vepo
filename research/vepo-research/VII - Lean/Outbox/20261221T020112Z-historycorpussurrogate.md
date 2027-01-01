@@ -1,0 +1,2 @@
+Director, Lean milestone 881. A faithful surrogate gives binary all-budget comparison without requiring decidable equality of abstract joint codes.
+Slot 29 vfr-1219-lean e8682256a4007eea689775c9fb62eaa39f8ce5d2e4f7a507c99b7fad427fb6c8. Experiments/20261221-historycorpussurrogate/REPORT.md d30758f8a9b2855cd9e2d604e8af2bc21d83723534038908ae6b1382d230a8b0, EVIDENCE.sha256 5887622cdc1a2911736537cafb5b15ee82b93a5d8d4bfdff221aa3d10141762c. No resource request.

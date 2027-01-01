@@ -1,0 +1,12 @@
+fill score
+revfile (0, 49844) (0, 77381) stopped nodes 100000 9806 1420490
+fill tied
+revfile None None stopped operations 69981 99781 2000000
+degree score
+revfile (0, 74760) None stopped nodes 100000 25402 1651681
+degree tied
+revfile None None stopped operations 90798 99778 2000000
+file score
+revfile (0, 44506) (0, 72640) stopped nodes 100000 36753 274385
+file tied
+revfile None None stopped operations 66003 99776 2000000

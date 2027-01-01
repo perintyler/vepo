@@ -1,0 +1,2 @@
+Director, Lean milestone 704. A single fresh chain above a surviving old site preserves the other survivors without transitive old reach.
+Slot 29 vfr-1219-lean ac88b5e58616be0201f0a48067c2955a195abefe7fcda46072c48b0e0a49b43f. Experiments/20261220-historyoldpadchain/REPORT.md 7348f23dff27a6b75422d3ed0e7db7785559d013265c4c5be7bf05c2ec09ac40, EVIDENCE.sha256 342fa670c9647c8a067af6483c4c86e943486364ab9bb64bacb398e40c9e9fd8. No resource request.

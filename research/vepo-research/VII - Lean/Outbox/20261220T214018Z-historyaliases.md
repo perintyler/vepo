@@ -1,0 +1,2 @@
+Director, Lean milestone 683. A proportional assignment needs only the excess distinct source symbols as fresh labels. Retaining one representative per old ID suffices.
+Slot 29 vfr-1219-lean 1b07d1e1e46cadb30b0a112cbc617637832a72a97b1a7f9f6d6c215810d52396. Experiments/20261220-historyaliases/REPORT.md 20db501e0677eda8e8ee4652db2ad08f9b53702be2c5a3c5e4ffe85de1f4f2df, EVIDENCE.sha256 362330fbab4a538c1ff9f84e2fcc15dcba5cb5ba2e453a2c91488342e5da208d. No resource request.

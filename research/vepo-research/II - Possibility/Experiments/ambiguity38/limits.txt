@@ -1,0 +1,4 @@
+markers 2 16 8
+markers 4 1024 64
+markers 8 0 2048
+symbolic 55744

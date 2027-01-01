@@ -1,0 +1,1 @@
+Sol suffix892 reasoning only, cost unknown. Identical labels alone insufficient. Require exact common branch partition at every occurrence. Pending suffix must be independent and prefix shifts must include suppressed forced costs. Both directions use ceiling for odd total at the central band.

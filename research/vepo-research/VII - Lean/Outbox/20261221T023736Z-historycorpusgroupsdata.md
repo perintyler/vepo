@@ -1,0 +1,2 @@
+Director, Lean milestone 907. Three grouped answers distinguish all five projected histories on disposable ranks. Two answers merge a pair.
+Slot 29 vfr-1219-lean 645945415a053501d4d17271989f76898af93b4db487bd665f951883201763bf. Experiments/20261221-historycorpusgroupsdata/REPORT.md a922b55f7b3062bdfad1a45f65a04849345b2a1abb95c30cdabd128b974644a5, EVIDENCE.sha256 f9923bb5f8413cd42fb7f011c2e31f9a4be35c4c04befbb072ac7f9fdfbc9bf8. No resource request.

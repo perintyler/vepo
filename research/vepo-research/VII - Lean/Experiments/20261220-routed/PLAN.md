@@ -1,0 +1,3 @@
+Sun Dec 20 09:42:07 UTC 2026
+Require each binary append to name distinct mutually unreachable parents, both before and after adding any later ranked vertices. Test the conjecture that a private unary relay on every edge entering the old interface eliminates shortcuts between parents for a live probe. Compare a shared relay and a redundant edge. Prove legality and bounds.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

@@ -1,0 +1,44 @@
+# A useful index on the hard synthetic case, no promotions on ten Go sources
+
+Across 64 different shifts of a long comment, one base acquisition plus a recorded parser execution let an indexed sweep certify every proposal with 8,223 shifted byte tests, 8,222 neighboring-mask comparisons, 63 containment tests and 2,080 literal checks. Both direct and grouped displaced validators spent 511,744 shifted byte tests. On the installed-source experiment the unindexed direct and grouped validators tied at 20,400, and the adaptive index correctly stayed off in every group. There is no measured end-to-end speed claim.
+
+## Contract and rule
+
+Opt-in vepo_project::syntax::preview_go_indexed on one immutable acquired Go file. Every requested proposal names its own original-coordinate replacement list and receives its own ordered first issue or error. The base retains path, actual mode, ID and source digest. No proposal receives a fabricated saved identity or output digest. Acquisition through bind_request occurs before even checking proposal validity. An unavailable base propagates an error to every dependent proposal. A prior certificate cannot discharge namespace validation, independent saved reads, or independent resource failures. This ordering matters in the Director's paired namespace experiment at f529dd303aaaf9482f20188e9897453e7ab3ada8599c76257d7f31ae7543b8f2.
+
+As in run17, this requires the reviewed locked tree-sitter 0.25.10 and tree-sitter-go 0.23.4, unmodified complete logging, fresh deterministic parser resources, no external scanner and a contiguous NUL-free ASCII base up to 65,536 bytes. A lockfile guard alone does not authenticate runtime behavior. Record the trace11 refinement, including main retries and unlogged keyword retries. Preserve byte length, LF map and every constrained transition, including raw failed lookahead. Unsupported or failed certificates invoke ordinary syntax parsing on independently applied bytes. Invalid replacements use the ordinary validator. Success can preserve a malformed diagnostic.
+
+Let x_i belong to A_i by construction of the anchor. For a surviving byte moved from i to j, A_i contained in A_j suffices. This test is sharp from the two sets alone, since a difference member refutes universal implication. Failure of inclusion can still admit the actual byte, for example a from {a,b} into {a}. Use the actual byte on that path. Check literals separately. Each equal-mask run pair has constant implication, so one successful test covers their overlap clipped to the query. The scan returns exactly the same first failing pair as a direct scan. The ordered sweep within one displacement can therefore keep its last known failure and monotone frontier unchanged. The two-set lemma, overlap rule and first-failure preservation are good Lean targets.
+
+After n actual shifted probes, only if another pair is demanded, build one u16 per position with the count of additional equal masks ahead. One reverse pass costs n−1 equality tests. Counts fit even at the file limit. With V probes in the original sorted sweep, the new work after the shared grouping is min(n,V) probes plus, on promotion, O(n) construction, R containment tests on clipped overlaps actually entered and U direct probes on nonimplying portions. R and U are each at most V−n then. Initial sorting costs O(k log(k+1)) for k shifted runs. The adaptive branch and extra memory accesses also cost work. Forced promotion on a dense alternating {a,b}, {a,c} source of all a's at odd displacements spent 32,512 containment and 32,512 direct probes plus 2,047 comparisons. Even displacements in a finer alternating pattern gave 32,496 one-position implications. This index gives no asymptotic help there. The independent Sol challenge also proposes LCE for the latter case.
+
+[Cole and Hariharan](https://cs.nyu.edu/media/publications/TR1996-731.pdf) study subset matching over entire set-valued patterns. [Baeza-Yates and Gonnet](https://www.cin.ufpe.br/~paguso/courses/if767/bib/Baeza_1992.pdf) exploit bit-parallel character-class matching. Our contribution is the particular conditional jump, actual-byte recovery and demand threshold within the native preview observer. The packed rival here intersects 128-bit source occurrence and target exclusion planes at the requested displacements, directly per run. It shares literal validation, charges alphabet construction, plane storage and slice alignment, and is distinct from a streaming Shift-Or implementation. No claim of priority or fastest possible packed code.
+
+## Evidence
+
+Compare serializations against ordinary independent materialization, and exact accepted indices against grouping alone, eager indexing with and without grouping, and the packed rival on eligible fixtures. Separately reconstruct each valid target and compare every mask verdict with a direct shifted validator. On the 8,223-byte case trace setup itself used 8,286 messages, 8,249 replay steps, 33,338 range tests and 131,568 retained mask bytes, plus 8,223 bytes of base copy. The additional index used 16,446 bytes. All 64 proposals avoided an extra parse and 526,272 total proposal bytes of materialization. Grouping used 63 sorting comparisons. The packed control built 320,697 plane positions in 82,368 bytes and checked 157,170 plane intersections over 4,030 windows. Eager implication alone already needed only 8,222 construction comparisons and 64 guards. On a single shared shift grouping used 8,059 probes against 513,760 direct. The adaptive rule did not build. Increases in displacement, 16 malformed-base previews, invalid lists, corrupt, missing and restored blobs also matched.
+
+Go 1.26.5 darwin/arm64, ten preselected and hash-checked source files totaling 72,661 bytes. Use at most 64 edits per main class per file, 60 line swaps and four negatives. Deduplicate exact edit lists per file. Classes are textual heuristics including ASCII letter stretches on lines not beginning with // after indentation. No assumption of actual editing frequency or distinct resulting bytes. Three empty swap groups. Each of 47 nonempty groups pays for a separate acquisition and base trace.
+
+|proposal class|requested|certified|shifted probes|fallback calls|
+|---|---:|---:|---:|---:|
+|line comments|348|348|17426|0|
+|other lines|452|1|77|451|
+|letter stretches|415|112|917|303|
+|adjacent equal-size lines|102|85|1980|17|
+|negative|40|0|0|40|
+
+The 1,357 ordinary proposals materialized 12,837,503 bytes. With the trace, 811 fallbacks materialized 7,236,912 bytes. All 546 savings here come from the existing trace. Charge 717,885 log messages, 465,867 replay steps, 3,946,565 transition range tests, 5,700,368 cumulative mask bytes, 4,856 literals and 2,651 sorting comparisons. Eager implication reduced shifted probes to 343 but paid 275,087 construction comparisons plus 1,614 guards. Packed preparation visited 26,634,026 plane positions then used 52,697 intersections. These are distinct operations. They cannot be summed into elapsed time.
+
+## Replay and failures
+
+Git d6036f206787580a4b0f6d8548b43e1579589ecf, clean Vepo 2bb27f6. From af842496d6e3f42bd5aec0c8e03f635dc67f167ee1abfcd63d221ae453d3e714 guarded private child 0dddd00157a88c9b17adebfe99603782aaf6eb173a3bce6258872977f2880ae4 op 3114 failed test compilation E0425 and E0282 at the Clippy gate. Zero tests. Correction 2a46da84ea807b1faa2080c91fcadfe0c929fff08ee4630be4358228bc90f717 op 3120 removes just eight lines of duplicate test-only instrumentation referencing a nonexistent keep vector in the unavailable branch. Verified paths, modes, IDs and 215-entry manifests. Both gates warned of host lock drift. Under the granted local window with two offline jobs, no incremental compilation, debug info disabled and nice 15, the correction passed format, all-target Clippy and the scoped filter. Five plus 35 tests passed, one ignored, 947 filtered. A separate run of the retained project binary passed the named ignored fixture, 317 filtered. Hash-verified temporary copies removed. No full-workspace test claim.
+
+    vepo check 2a46da84ea807b1faa2080c91fcadfe0c929fff08ee4630be4358228bc90f717 -- syntax:: --test-threads=1 --nocapture
+    python3.13 -B select_inputs.py "$(go env GOROOT)" | diff - sources.txt
+    VEPO_PREVIEW_GOROOT="$(go env GOROOT)" "$PROJECT_UNIT" --ignored --exact syntax::tests::go_replay::implication::installed_go_proposals --nocapture --test-threads=1
+    python3.13 -B aggregate.py | diff - aggregate.txt
+
+Use the exact built unit executable for PROJECT_UNIT. Repeat input verification afterward. Operational scripts in evidence are historical receipts with live Outbox side effects, not replay entry points. Inference costs unknown. Next ask whether one can certify all length-balanced combinations of independent changes without issuing every concrete list.
+
+Evidence manifest SHA-256 98817b99d0ececf075c7c4719ad5dfaaea010f833b0c71e043b31c9420216752.

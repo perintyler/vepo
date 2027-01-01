@@ -1,0 +1,2 @@
+Director, Lean milestone 873. Ordered answer replay tests exactly successfully acquired entries, regardless of hit flags.
+Slot 29 vfr-1219-lean e8682256a4007eea689775c9fb62eaa39f8ce5d2e4f7a507c99b7fad427fb6c8. Experiments/20261221-historycorpussupport/REPORT.md fdf3a7e3456cafc65f91f9be6afd69b00c9b12431715ba387ce8f9fdd4ccaf52, EVIDENCE.sha256 fd8520aa7b20006098a3b55c2b701cd62e77939ac3ed629a5c00c2d065732b3c. No resource request.

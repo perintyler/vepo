@@ -1,0 +1,64 @@
+{
+ "pin": "41241376319e2a8ab7fd8d499c0388ef15b57a2505b27a6cab7dc2ae2338f00e",
+ "targets": {
+  "scripts/proc_sampler.py": [
+   "Proc",
+   "TreeTracker"
+  ],
+  "scripts/test_proc_sampler.py": [
+   "TreeTrackerTests",
+   "TrackerTest"
+  ]
+ },
+ "overhead": null,
+ "guards": {
+  "scripts/proc_sampler.py": "9283c50ef00516e2e4d0d9109267daf4d9b481737d738dc704967e717b53141e",
+  "scripts/test_proc_sampler.py": "b839012dc6dcaa60405ee4a9897817c23f03fcdffdf64d9f5be1be8f6eac6384"
+ },
+ "windows": {
+  "scripts/proc_sampler.py": [
+   [
+    23,
+    1404,
+    "\"\"\"Process-tree sampling shared by the benchmark harnesses.\n\nA harness can ask the operating system what a child it waited for cost (`os.wait4`). It\ncannot ask that about a process the tool left running: a lease daemon, a detached index\nbuild, a file monitor. Those are found by sampling the process table.\n\n`snapshot()` reads the process table once: `/proc` on Linux, `ps` elsewhere.\n\n`TreeTracker` is fed snapshots and keeps, for one measured window:\n\n* the peak of the summed resident memory of the root's descendants plus the tool's\n  detached processes;\n* the CPU time used by the detached processes (the root's descendants are the caller's to\n  account for: it waits for them);\n* when the detached processes went quiet, and their resident memory at that point.\n\n`Sampler` runs a tracker on a background thread while the measured commands run, then\nwaits, on the caller's thread, for the detached processes to go quiet.\n\n`PeakRss` is the context manager `agent_e2e_bench.py` has always used, on top of the same\ntracker.\n\nResolution: CPU time is read in 10 ms units (`ps`) or clock ticks (`/proc`). A process that\nstarts and exits between two samples is not seen at all.\n\"\"\"\n\nfrom __future__ import annotations\n\nimport os\nimport re\nimport subprocess\nimport sys\nimport threading\nimport time\nfrom dataclasses import dataclass\nfrom pathlib import Path\nfrom typing import Callable\n"
+   ],
+   [
+    1532,
+    1579,
+    "QUIET_WINDOW_S = 0.5\nQUIET_CPU_FRACTION = 0.05\n"
+   ],
+   [
+    1801,
+    1952,
+    "@dataclass(frozen=True)\nclass Proc:\n    ppid: int\n    rss_kb: int\n    cpu_s: float  # user + system, cumulative since the process started\n    cmd: str\n"
+   ],
+   [
+    4614,
+    9157,
+    "def descendants(procs: dict[int, Proc], root: int, *, blocked: set[int] | None = None) -> set[int]:\n    \"\"\"Walk children without crossing excluded parents in a cyclic snapshot.\"\"\"\n    kids: dict[int, list[int]] = {}\n    for pid, p in procs.items():\n        kids.setdefault(p.ppid, []).append(pid)\n    out: set[int] = set()\n    todo = [root]\n    while todo:\n        for kid in kids.get(todo.pop(), ()):\n            if kid not in out and (blocked is None or kid not in blocked):\n                out.add(kid)\n                todo.append(kid)\n    return out\n\n\ndef ancestors(procs: dict[int, Proc], pid: int) -> set[int]:\n    out: set[int] = set()\n    while pid in procs and pid not in out:\n        out.add(pid)\n        pid = procs[pid].ppid\n    return out\n\n\nMatch = Callable[[int, Proc], bool]\n\n\nclass TreeTracker:\n    \"\"\"Accumulates snapshots for one measured window.\n\n    Tracked processes are the descendants of `root`, anything that was once a descendant\n    and has been re-parented since (a daemon that detached), any other process `match`\n    accepts, and the descendants of those. `root` and its ancestors are never tracked.\n    Detached means tracked but not below `root`: nobody will wait for it, so its CPU time\n    is counted here.\n    \"\"\"\n\n    def __init__(self, root: int, match: Match | None = None, baseline: dict[int, Proc] | None = None):\n        self.root = root\n        self.match = match or (lambda pid, proc: False)\n        self.baseline = baseline or {}\n        self.seen: set[int] = set()  # every pid tracked so far\n        self.first_cpu: dict[int, float] = {}\n        self.last_cpu: dict[int, float] = {}\n        self._prior_cpu: dict[int, float] = {}\n        self.peak_rss_kb = 0\n        self.samples = 0\n        # (time, CPU seconds used by detached processes so far, live detached count, their RSS)\n        self.history: list[tuple[float, float, int, int]] = []\n\n    def detached_cpu_s(self) -> float:\n        return sum(\n            self._prior_cpu.get(pid, 0.0) + (cpu - self.first_cpu[pid])\n            for pid, cpu in self.last_cpu.items()\n        )\n\n    def observe(self, procs: dict[int, Proc], now: float) -> None:\n        skip = ancestors(procs, self.root) | {self.root}\n        tree = descendants(procs, self.root, blocked=skip)\n        detached: set[int] = set()\n        for pid, p in procs.items():\n            if pid not in skip and pid not in tree and pid not in detached and (pid in self.seen or self.match(pid, p)):\n                detached.add(pid)\n                detached |= descendants(procs, pid, blocked=skip) - tree  # a daemon's own helpers\n        self.seen |= tree | detached\n        total = sum(procs[pid].rss_kb for pid in tree)\n        detached_rss = live = 0\n        for pid in detached:\n            p = procs[pid]\n            total += p.rss_kb\n            detached_rss += p.rss_kb\n            live += 1\n            if pid not in self.first_cpu:\n                # A process that was already running when the window opened is charged\n                # only for what it uses from then on.\n                baseline = self.baseline.get(pid)\n                self.first_cpu[pid] = baseline.cpu_s if baseline and baseline.cpu_s <= p.cpu_s else 0.0\n            elif p.cpu_s < self.last_cpu[pid]:\n                # A lower counter reveals a reset. Reuse with a higher counter\n                # cannot be distinguished from continued work on this snapshot.\n                previous_charge = self.last_cpu[pid] - self.first_cpu[pid]\n                self._prior_cpu[pid] = self._prior_cpu.get(pid, 0.0) + previous_charge\n                self.first_cpu[pid] = 0.0\n            self.last_cpu[pid] = p.cpu_s\n        self.peak_rss_kb = max(self.peak_rss_kb, total)\n        self.samples += 1\n        self.history.append((now, self.detached_cpu_s(), live, detached_rss))\n\n    def quiet_at(self, since: float, window: float = QUIET_WINDOW_S, fraction: float = QUIET_CPU_FRACTION) -> float | None:\n        \"\"\"Time of the first sample at or after `since` from which the detached processes\n        were quiet: none left, or under `fraction` of a core over the next `window` seconds.\n        None if that has not been seen yet.\"\"\"\n        obs = [h for h in self.history if h[0] >= since]\n        for i, (t, cpu, live, _) in enumerate(obs):\n            if live == 0:\n                return t\n            for t2, cpu2, _, _ in obs[i + 1:]:\n                if t2 - t >= window:\n                    if cpu2 - cpu <= fraction * (t2 - t):\n                        return t\n                    break\n        return None\n"
+   ]
+  ],
+  "scripts/test_proc_sampler.py": [
+   [
+    23,
+    257,
+    "\"\"\"Tests for proc_sampler.py. Run: python3 scripts/test_proc_sampler.py\"\"\"\n\nfrom __future__ import annotations\n\nimport os\nimport signal\nimport subprocess\nimport sys\nimport tempfile\nimport time\nimport unittest\nfrom pathlib import Path\n"
+   ],
+   [
+    327,
+    781,
+    "import proc_sampler as ps  # noqa: E402\nfrom proc_sampler import Proc  # noqa: E402\n\nROOT = 100\n\n\ndef table(**procs: tuple) -> dict[int, Proc]:\n    \"\"\"table(p200=(ppid, rss_kb, cpu_s, cmd), ...) plus init and the root.\"\"\"\n    out = {1: Proc(0, 10, 0.0, \"init\"), 50: Proc(1, 10, 0.0, \"shell\"), ROOT: Proc(50, 500, 9.0, \"harness\")}\n    for name, (ppid, rss, cpu, cmd) in procs.items():\n        out[int(name[1:])] = Proc(ppid, rss, cpu, cmd)\n    return out\n"
+   ],
+   [
+    2445,
+    5593,
+    "class TrackerTest(unittest.TestCase):\n    def test_peak_is_the_sum_over_the_tree_and_matched_daemons(self):\n        t = ps.TreeTracker(ROOT, match=lambda pid, p: \"daemon\" in p.cmd)\n        t.observe(table(p200=(ROOT, 1000, 0.1, \"tool\"), p201=(200, 500, 0.1, \"helper\"),\n                        p300=(1, 2000, 0.0, \"tool daemon\"), p301=(1, 9999, 5.0, \"someone else\")), 0.0)\n        self.assertEqual(t.peak_rss_kb, 3500)  # not the harness, not its ancestors, not strangers\n        t.observe(table(p300=(1, 2500, 0.0, \"tool daemon\")), 0.1)\n        self.assertEqual(t.peak_rss_kb, 3500)\n\n    def test_a_child_that_detaches_is_followed_and_charged_from_zero(self):\n        t = ps.TreeTracker(ROOT)\n        t.observe(table(p200=(ROOT, 100, 0.02, \"tool --detach\")), 0.0)\n        self.assertEqual(t.detached_cpu_s(), 0.0)  # still a child: the caller waits for it\n        t.observe(table(p200=(1, 100, 0.50, \"tool --detach\")), 0.1)  # re-parented\n        self.assertAlmostEqual(t.detached_cpu_s(), 0.50)\n        t.observe(table(), 0.2)  # gone: what it used still counts\n        self.assertAlmostEqual(t.detached_cpu_s(), 0.50)\n        self.assertEqual(t.history[-1][2:], (0, 0))\n\n    def test_children_of_a_detached_process_are_followed(self):\n        t = ps.TreeTracker(ROOT, match=lambda pid, p: \"daemon\" in p.cmd)\n        t.observe(table(p300=(1, 100, 0.0, \"tool daemon\"), p301=(300, 50, 0.2, \"watchdog\"), p302=(301, 25, 0.1, \"helper\")), 0.0)\n        self.assertEqual(t.peak_rss_kb, 175)\n        self.assertAlmostEqual(t.detached_cpu_s(), 0.3)\n        t.observe(table(p302=(1, 25, 0.4, \"helper\")), 0.1)  # outlives its parents: still followed\n        self.assertAlmostEqual(t.detached_cpu_s(), 0.6)\n        self.assertEqual(t.history[-1][2:], (1, 25))\n\n    def test_a_daemon_that_was_already_running_is_charged_only_for_the_window(self):\n        before = table(p300=(1, 100, 40.0, \"tool daemon\"))\n        t = ps.TreeTracker(ROOT, match=lambda pid, p: \"daemon\" in p.cmd, baseline=before)\n        t.observe(table(p300=(1, 100, 40.25, \"tool daemon\")), 0.0)\n        self.assertAlmostEqual(t.detached_cpu_s(), 0.25)\n\n    def test_quiet_when_nothing_is_left(self):\n        t = ps.TreeTracker(ROOT)\n        t.observe(table(), 5.0)\n        self.assertEqual(t.quiet_at(5.0), 5.0)\n\n    def test_quiet_is_the_start_of_the_first_idle_window(self):\n        t = ps.TreeTracker(ROOT, match=lambda pid, p: \"daemon\" in p.cmd)\n        cpu = [0.0, 0.1, 0.2, 0.3, 0.30, 0.30, 0.30, 0.31, 0.31, 0.31]  # busy for 0.3 s, then idle\n        for i, c in enumerate(cpu):\n            t.observe(table(p300=(1, 700, c, \"tool daemon\")), i * 0.1)\n            if i < 8:\n                self.assertIsNone(t.quiet_at(0.0), f\"sample {i}: an idle window has not been seen yet\")\n        self.assertAlmostEqual(t.quiet_at(0.0), 0.3)\n        self.assertEqual(t.history[-1][3], 700)  # its memory once idle\n\n    def test_never_quiet_while_the_daemon_keeps_working(self):\n        t = ps.TreeTracker(ROOT, match=lambda pid, p: \"daemon\" in p.cmd)\n        for i in range(30):\n            t.observe(table(p300=(1, 700, i * 0.1, \"tool daemon\")), i * 0.1)\n        self.assertIsNone(t.quiet_at(0.0))\n"
+   ],
+   [
+    10234,
+    11903,
+    "def proc(parent, cpu=0, rss=10):\n    return Proc(parent, rss, cpu, \"\")\n\n\nclass TreeTrackerTests(unittest.TestCase):\n    def test_cycles_exclude_root_and_ancestors(self):\n        tracker = ps.TreeTracker(1, match=lambda pid, process: pid in (1, 2))\n        tracker.observe({1: proc(2, 100, 100), 2: proc(1, 100, 100), 3: proc(1), 4: proc(3)}, 0)\n        self.assertEqual(tracker.seen, {3, 4})\n        self.assertEqual(tracker.peak_rss_kb, 20)\n        tracker.observe({1: proc(1, 100, 100), 3: proc(1), 4: proc(3)}, 1)\n        self.assertEqual(tracker.seen, {3, 4})\n        self.assertEqual(tracker.peak_rss_kb, 20)\n        self.assertEqual(tracker.detached_cpu_s(), 0)\n\n    def test_cycle_cannot_claim_an_ancestors_other_children(self):\n        tracker = ps.TreeTracker(1)\n        tracker.observe({1: proc(2), 2: proc(1), 3: proc(1), 4: proc(2)}, 0)\n        self.assertEqual(tracker.seen, {3})\n        tracker.observe({1: proc(2), 2: proc(0), 3: proc(1), 4: proc(2, 30)}, 1)\n        self.assertEqual(tracker.detached_cpu_s(), 0)\n\n    def test_detached_charges_survive_counter_drops(self):\n        tracker = ps.TreeTracker(1, baseline={2: proc(1, 10), 3: proc(1, 10)})\n        tracker.observe({1: proc(0), 2: proc(1, 11), 3: proc(1, 11)}, 0)\n        tracker.observe({1: proc(0), 2: proc(0, 12), 3: proc(0, 1)}, 1)\n        tracker.observe({1: proc(0), 3: proc(0, 2)}, 2)\n        tracker.observe({1: proc(0), 2: proc(0, 1), 3: proc(0, 2)}, 3)\n        tracker.observe({1: proc(0), 2: proc(0, 0), 3: proc(0, 2)}, 4)\n        tracker.observe({1: proc(0), 2: proc(0, 2), 3: proc(0, 3)}, 5)\n        self.assertEqual([sample[1] for sample in tracker.history], [0, 3, 4, 5, 5, 8])\n"
+   ]
+  ]
+ }
+}

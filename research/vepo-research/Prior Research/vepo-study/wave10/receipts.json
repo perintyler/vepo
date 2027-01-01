@@ -1,0 +1,182 @@
+{
+ "base": {
+  "pin": "be6aa8d4fa57f512f1346daf85c582932f7c7e1dd4f5ce40ef239e0202cb5ee6",
+  "files": {
+   "crates/vepo-cli/tests/check_script.rs": {
+    "sha": "9ae5ce54cddc92ed4d520a15a780239d8eb0a40c8e0b4af3c45cb53bad3889cd",
+    "size": 3845,
+    "executable": false
+   },
+   "scripts/check-select.py": {
+    "sha": "2e63b52b129cd9d68e954fce871882bdcaef9e37cfce425869b717f2765568bb",
+    "size": 3021,
+    "executable": true
+   },
+   "scripts/check.sh": {
+    "sha": "a137a3ff6ee7efcab681e5d2d697a77cc0752b0a38c94edc6a6e66cb8db340ed",
+    "size": 5142,
+    "executable": true
+   }
+  }
+ },
+ "a": {
+  "pin": "a880f4a4b38261f4eac6dfd25c66706ccb825e16054d3dd9ba0d1453215f4a6b",
+  "files": {
+   "crates/vepo-cli/tests/check_script.rs": {
+    "sha": "9ae5ce54cddc92ed4d520a15a780239d8eb0a40c8e0b4af3c45cb53bad3889cd",
+    "size": 3845,
+    "executable": false
+   },
+   "scripts/check-select.py": {
+    "sha": "85cefe8e16d920346597188d4c44b6d0203722bbe1efd3a44debb3fc3c59e7db",
+    "size": 4176,
+    "executable": true
+   },
+   "scripts/check.sh": {
+    "sha": "1120abebf53a03c8b996ea428fa0b37cd0701ec57fcc6e23130828477b712e35",
+    "size": 4680,
+    "executable": true
+   }
+  }
+ },
+ "b": {
+  "pin": "9625d6b0d7fc04a652d9741c574283251b37a290b0839b407a5b17df5b0fdaee",
+  "files": {
+   "crates/vepo-cli/tests/check_script.rs": {
+    "sha": "9ae5ce54cddc92ed4d520a15a780239d8eb0a40c8e0b4af3c45cb53bad3889cd",
+    "size": 3845,
+    "executable": false
+   },
+   "scripts/check-select.py": {
+    "sha": "38effb26d2fee13d3b528c9f7effb7def72ba4a4af544c7d672489a844fe1a9c",
+    "size": 3479,
+    "executable": true
+   },
+   "scripts/check.sh": {
+    "sha": "8a1ddbe6310eb84fe53362cb4cf00266da138db633ab10f0216cc7aefb2c94e6",
+    "size": 5414,
+    "executable": true
+   }
+  }
+ },
+ "c": {
+  "pin": "0ca7e588c7e668c09355411d684013869e04d92f2879a407bd04f7b086118ec5",
+  "files": {
+   "crates/vepo-cli/tests/check_script.rs": {
+    "sha": "6ac9d179b3bb33ae831bd3a91967bb283be44bfc99bde0fd6b17c5f1cc45804f",
+    "size": 7753,
+    "executable": false
+   },
+   "scripts/check-select.py": {
+    "sha": "2e63b52b129cd9d68e954fce871882bdcaef9e37cfce425869b717f2765568bb",
+    "size": 3021,
+    "executable": true
+   },
+   "scripts/check.sh": {
+    "sha": "a137a3ff6ee7efcab681e5d2d697a77cc0752b0a38c94edc6a6e66cb8db340ed",
+    "size": 5142,
+    "executable": true
+   }
+  }
+ },
+ "d": {
+  "pin": "33cf066ec4f977ac4940dc76845b5c8a99acf8c959a02a4e8a0ac256d100936d",
+  "files": {
+   "crates/vepo-cli/tests/check_script.rs": {
+    "sha": "44bea8fbba16554bd77538e3b6ed0e368e092ad7a991d879e235b2b4b224e46a",
+    "size": 8051,
+    "executable": false
+   },
+   "scripts/check-select.py": {
+    "sha": "2e63b52b129cd9d68e954fce871882bdcaef9e37cfce425869b717f2765568bb",
+    "size": 3021,
+    "executable": true
+   },
+   "scripts/check.sh": {
+    "sha": "a137a3ff6ee7efcab681e5d2d697a77cc0752b0a38c94edc6a6e66cb8db340ed",
+    "size": 5142,
+    "executable": true
+   }
+  }
+ },
+ "ac": {
+  "pin": "2ece5e0f0a32d5d742d863df7f296cf4e35fc95981f238c16245e2834ae96d5e",
+  "files": {
+   "crates/vepo-cli/tests/check_script.rs": {
+    "sha": "6ac9d179b3bb33ae831bd3a91967bb283be44bfc99bde0fd6b17c5f1cc45804f",
+    "size": 7753,
+    "executable": false
+   },
+   "scripts/check-select.py": {
+    "sha": "85cefe8e16d920346597188d4c44b6d0203722bbe1efd3a44debb3fc3c59e7db",
+    "size": 4176,
+    "executable": true
+   },
+   "scripts/check.sh": {
+    "sha": "1120abebf53a03c8b996ea428fa0b37cd0701ec57fcc6e23130828477b712e35",
+    "size": 4680,
+    "executable": true
+   }
+  }
+ },
+ "ad": {
+  "pin": "42cf3eb60a6da7b735800ac4bb953145f43ccd144919cb2bebcaee1201dd3a06",
+  "files": {
+   "crates/vepo-cli/tests/check_script.rs": {
+    "sha": "44bea8fbba16554bd77538e3b6ed0e368e092ad7a991d879e235b2b4b224e46a",
+    "size": 8051,
+    "executable": false
+   },
+   "scripts/check-select.py": {
+    "sha": "85cefe8e16d920346597188d4c44b6d0203722bbe1efd3a44debb3fc3c59e7db",
+    "size": 4176,
+    "executable": true
+   },
+   "scripts/check.sh": {
+    "sha": "1120abebf53a03c8b996ea428fa0b37cd0701ec57fcc6e23130828477b712e35",
+    "size": 4680,
+    "executable": true
+   }
+  }
+ },
+ "bc": {
+  "pin": "3e8e15202d95ac2f9eacce3db8687b177e817c99766d3978244b01efc55d0ad4",
+  "files": {
+   "crates/vepo-cli/tests/check_script.rs": {
+    "sha": "6ac9d179b3bb33ae831bd3a91967bb283be44bfc99bde0fd6b17c5f1cc45804f",
+    "size": 7753,
+    "executable": false
+   },
+   "scripts/check-select.py": {
+    "sha": "38effb26d2fee13d3b528c9f7effb7def72ba4a4af544c7d672489a844fe1a9c",
+    "size": 3479,
+    "executable": true
+   },
+   "scripts/check.sh": {
+    "sha": "8a1ddbe6310eb84fe53362cb4cf00266da138db633ab10f0216cc7aefb2c94e6",
+    "size": 5414,
+    "executable": true
+   }
+  }
+ },
+ "bd": {
+  "pin": "211c06cec1dfde9d0a5e97a35dcbd65536ad4f368facd3719cbfd6f47e934145",
+  "files": {
+   "crates/vepo-cli/tests/check_script.rs": {
+    "sha": "44bea8fbba16554bd77538e3b6ed0e368e092ad7a991d879e235b2b4b224e46a",
+    "size": 8051,
+    "executable": false
+   },
+   "scripts/check-select.py": {
+    "sha": "38effb26d2fee13d3b528c9f7effb7def72ba4a4af544c7d672489a844fe1a9c",
+    "size": 3479,
+    "executable": true
+   },
+   "scripts/check.sh": {
+    "sha": "8a1ddbe6310eb84fe53362cb4cf00266da138db633ab10f0216cc7aefb2c94e6",
+    "size": 5414,
+    "executable": true
+   }
+  }
+ }
+}

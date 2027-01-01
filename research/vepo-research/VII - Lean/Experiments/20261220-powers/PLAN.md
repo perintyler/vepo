@@ -1,0 +1,2 @@
+Sun Dec 20 03:58:10 UTC 2026
+Round 16 indexed fixed draws. With disjoint answers the Hall tests only need size of unions of complete words of n iid draws. Predict an exact decision by inclusion-exclusion over intersections of one-draw report supports, powering sizes by n. No enumeration of T^n samples. Test zero draws, empty lists, duplicates, arbitrary families, triple and a large exponent inside bounded controls under 1000000. Rival interleaved overlaps break intersection power rule. Sol challenge and type review, unknown costs. No bit cost claim.

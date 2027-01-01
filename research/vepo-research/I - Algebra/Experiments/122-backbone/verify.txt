@@ -1,0 +1,4 @@
+verified research/delta-algebra/BACKBONE.md
+verified research/delta-algebra/backbone.py
+verified research/delta-algebra/test_backbone.py
+284 287 b4f402727c281ba495df052338993f7a1a253fa9e9a3af910f3e0266105442f2

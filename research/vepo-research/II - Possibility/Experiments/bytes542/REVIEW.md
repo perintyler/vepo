@@ -1,0 +1,1 @@
+Sol bytes542 unknown cost. Missing joint patterns 11,10,01,00 imply corresponding products 0,r,g,r+g-1. All four patterns give nonzero mixed difference. Exact support required. Candidate restrictions preserve identities. Keep original reference distribution explicit. Error in comparing two candidates ≤ twice summed marginal error weighted on differing occurrences.

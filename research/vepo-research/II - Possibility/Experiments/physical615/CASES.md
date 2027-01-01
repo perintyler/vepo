@@ -1,0 +1,2 @@
+Sun Dec 20 15:20:40 UTC 2026
+The hybrid closed baseline. Test fixed domains against auto611 and first signed vector in both pure and mixed objectives. For mixed rewards multiply random integer by 10000 mean bytes. Hard mixed witness includes a caller pair from both donors and one forbidden sign. Same limits per solve. Verify against full C and costs. No previous answer or chosen assignment supplied at solve time.

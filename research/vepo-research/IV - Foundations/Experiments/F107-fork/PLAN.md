@@ -1,0 +1,3 @@
+Sat Dec 19 15:21:55 UTC 2026
+# Continuous-stage optimal forking
+Use the F106 model with arc length ℓ, cost ℓ and independent survival exp(−ℓ). No intermediate observations, all leaves at common height T. Maximize negative log failure per work. Seek a strict gap from κ≤1/2 and sharp optimal branching schedules. Relaxation: along a unary arc, backward field x=−ln failure solves dx/dt=−(exp x−1), adding at branches. Guess potential A(t)x with A′=min_x (1+A(exp x−1))/x yields strict upper bound. Challenge regular binary splitting via local first variation. Compare tractable lower bounds with upper by certified calculations. Fresh independent challenge. Deterministic Python3.13 -B ≤180000 operations including reserve.

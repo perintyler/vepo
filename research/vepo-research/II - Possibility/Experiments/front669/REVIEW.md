@@ -1,0 +1,1 @@
+Sol front669 cost unknown. A positive optimizing vertex is unnecessary. For costs (1,1,1), (2,0,1), (0,2,1), the center is optimal at w1=w2. Its weight segment has endpoints (0,0,1) and (1/2,1/2,0). Check that every coordinate is positive at some feasible vertex. Maximization on a compact polytope gives necessity, averaging gives sufficiency.

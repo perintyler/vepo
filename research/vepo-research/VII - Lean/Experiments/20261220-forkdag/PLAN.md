@@ -1,0 +1,3 @@
+Sun Dec 20 12:27:17 UTC 2026
+Investigate the actual acyclic control separately. Predict h+1 for h≥1 hidden vertices. A candidate receiving an edge from every port cannot be an interior point on a DAG path between ports. Check whether no return from just that candidate already suffices and whether the tie order changes the cap.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

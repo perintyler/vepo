@@ -1,0 +1,30 @@
+{
+  "check-reuse": {
+    "exit": 0,
+    "seconds": 2.169
+  },
+  "interaction-tests": {
+    "exit": 0,
+    "seconds": 2.827
+  },
+  "live-refactors": {
+    "exit": 0,
+    "seconds": 2.17
+  },
+  "queue-rescue": {
+    "exit": 0,
+    "seconds": 3.599
+  },
+  "review-routing": {
+    "exit": 1,
+    "seconds": 0.114
+  },
+  "rollout-paths": {
+    "exit": 0,
+    "seconds": 0.766
+  },
+  "type-preview": {
+    "exit": 0,
+    "seconds": 8.236
+  }
+}

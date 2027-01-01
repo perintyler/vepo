@@ -1,0 +1,1 @@
+2026-12-20T16:55:20Z. Combine strictly forced edges from both tie directions and try up to four additional deterministic tie preferences, matching or mismatching input, and select cases indexed by existing blocked coordinates. Prior bounds per phase. Test sufficiency for five directly with pair graph before full optimization. Count only distinct groups as coordinate advice.

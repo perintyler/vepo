@@ -1,0 +1,3 @@
+Sun Dec 20 13:52:39 UTC 2026
+Can a single Round 2 call use both the winner on the raw word and the winner after taking maximal IDs to verify full membership? Try two layers of fresh tips and a common competitor. Keep maximal and raw outputs coupled. Verify root costs, private intermediates and visible crossings.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

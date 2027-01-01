@@ -1,0 +1,4 @@
+verified research/delta-algebra/ORBIT.md
+verified research/delta-algebra/orbit.py
+verified research/delta-algebra/test_orbit.py
+185 188 71bbd4e5ed779d4c1750c272f8c1693ce3f40a083af0f1d4a04a4534788717d7

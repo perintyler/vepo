@@ -1,0 +1,1 @@
+Sol visible693 cost unknown. Compare all old and new endpoint pairs to catch lost efficient ties. Suggested zero-distance ties at different images cannot arise with deterministic observations of a fixed old image. Adapted to a forced gate flip revealing opposite hidden values. Each efficient image requires a different old witness at distance one.

@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F11-erasure/replay.py", line 120, in <module>
+    check(n,legal)
+    ~~~~~^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F11-erasure/replay.py", line 87, in check
+    assert answer==any(map(separates,combinations(legal,budget)))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

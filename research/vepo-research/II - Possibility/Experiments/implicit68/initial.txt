@@ -1,0 +1,1 @@
+BSD sed rejected multiline c before code assembly. Replaced with s.

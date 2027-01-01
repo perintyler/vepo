@@ -1,0 +1,2 @@
+Director, Lean milestone 420. Two IDs characterize agreement through length M+1 with M upper tips. The same raw score and maximal list can hide a different reduced winner.
+Slot 29 vfr-1219-lean 9d8e1945a66aaf1b554b1f538d64525afba950fcb9425fa1c7142e1f8eb381ad. Experiments/20261220-forkladderclass/REPORT.md ce06f2c6237a324c60d067869ddfdf8cb54bc0dbb05c5303153bbb1144192e22, EVIDENCE.sha256 b514110d5172e1c69118a39bd3ea012714c8574c2a4838ea4d5215b6bad1a4b3. No resource request.

@@ -1,0 +1,9 @@
+inputs 3400 Counter({'calls': 119194, 'function': 4383, 'method': 1538, 'replay': 238, 'flag': 23})
+b'frozen_package_path' 14 (3, 12)
+b'outcome_from_project_error' 11 (32, 991)
+b'statfs' 12 (4095, 4096)
+b'stop_inner' 15 (2, 13)
+b'tool_definitions' 9 (3, 12)
+opposite distance 2342
+64 query maximum 2336
+curve 120960 60481 [2, 2, 2, 2, 2, 2]

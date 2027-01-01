@@ -1,0 +1,1 @@
+Sol prior397 gave a coupling on the all-nonpositive control transcript. With control false-positive probability p≤δ, each packed input must be hit on a control-accepting path with probability ≥1−δ−p. This sharpens the fixed cap lower bound to N(1−2δ)/(1−δ). Richer replies may leak information before any hit. Inference unknown.

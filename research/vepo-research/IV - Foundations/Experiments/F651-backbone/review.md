@@ -1,0 +1,1 @@
+Fresh Sol backbone651 proved a general graph union bound via exchange neighborhoods for maximum independent sets. Independently established adjacent swap lower bound and exact k+1 vs 2k costs for alternating reports. Inference unknown.

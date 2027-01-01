@@ -1,0 +1,1 @@
+Sol rigid386 resolved h=2 directly. The three nonedge pairs of a hexagon must run through the seventh point, as the supporting edges already pair the remaining vertices. The line equations force all six edge multipliers equal. Cost unknown.

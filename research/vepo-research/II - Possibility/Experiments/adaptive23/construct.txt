@@ -1,0 +1,7 @@
+b 3 profiles 9
+b 4 profiles 104
+b 5 profiles 79
+b 6 profiles 201
+tested 393 all losses 16735
+example ([(0,), (1,), (2, 3), (4, 5)], {0: 1, 1: 2, 2: 5, 3: 6, 4: 3, 5: 4})
+padding arithmetic 2079

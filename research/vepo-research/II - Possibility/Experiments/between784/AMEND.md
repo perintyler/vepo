@@ -1,0 +1,1 @@
+2026-12-21 02:13:04 UTC Greedy exceeded periodic high-water threshold, process stopped before double. Fresh serial process for double only. No relaxation. Greedy narrower fallback did not start arithmetic as process peak exceeded.

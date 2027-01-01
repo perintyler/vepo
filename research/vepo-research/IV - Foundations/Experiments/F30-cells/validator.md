@@ -1,0 +1,1 @@
+Luna cell_oracle in fresh context supplied oracle.py, no tools. Costs unknown. Enumerate integer partitions in ascending cell count. The sum of the k largest groups tests every union simultaneously. Relabelings are immaterial. Ordered compositions would charge permutations repeatedly. The lead runs this function in check.py.

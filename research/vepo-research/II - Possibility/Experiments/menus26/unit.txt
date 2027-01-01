@@ -1,0 +1,8 @@
+test_anchor_cost (test_menus.MenuTests.test_anchor_cost) ... ok
+test_bounds (test_menus.MenuTests.test_bounds) ... ok
+test_exhaustive (test_menus.MenuTests.test_exhaustive) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.062s
+
+OK

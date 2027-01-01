@@ -1,0 +1,12 @@
+Implement a standalone Python 3.11 stdlib module per assigned letter. Each defines solve(n, factors, weights, origin). Study imports as below. No I/O, side effects, input mutation, external packages or machine-dependent results. Valid inputs only.
+A choice is an n-bit nonnegative integer x less than 2**n, bit i selects contribution i. n >= 0. factors is a list of (scope, table). scope is a tuple of distinct bit indices IN ARBITRARY ORDER. table is a string of length 2**len(scope) over P,U,F indexed by sum(((x >> bit) & 1) << j for j,bit in enumerate(scope)). Global verdict is max severity F > U > P (empty list P). Allow empty and repeated factors. weights is a list of n signed int utilities. utility is sum of weights of selected bits. origin is an n-bit integer. Small inputs arbitrary. Also support n up to 128, 512 factors and frontier at most 5 in processing order 0..n-1: after each prefix, at most 5 processed bits occur together in any crossing factors collectively. Exploit separator or equivalent sparsity, no powerset over n, no allocation scaling with numeric weight magnitude, no hardcoded special cases. Inputs may contain large integers.
+All results are exact. Passing means only P. Sort masks by numeric integer value. Distance is Hamming. Each assigned file has solve(n,factors,weights,origin). Return tuples, not lists.
+E.py Return the origin-th passing mask, indexed from zero in sorted order, or None if out of range (origin here is a rank).
+F.py Return number of passing masks strictly below origin.
+G.py Return tuple length n+1, count of passing masks at each distance 0..n from origin.
+H.py Return tuple of up to 5 distinct passing masks, highest utility first, ties smallest mask.
+I.py Return tuple length n. Entry i is the maximum utility of any passing mask with bit i opposite origin, None if impossible.
+J.py Return a tuple of n row tuples of length n. Entry [i][j] counts passing masks selecting BOTH i and j, including diagonal i=j.
+K.py Return tuple length n+1. Entry d is highest-utility passing mask at distance exactly d from origin, ties smallest mask, None if impossible.
+L.py Return tuple of (total utility, sum of squared utilities) over all passing masks, (0,0) when empty.
+Each file maximum 5000 UTF-8 bytes, no tests or fixtures. Only the specifically permitted imports below plus stdlib. No imports of other letters. No recursion limit changes. Each letter receives a single point only if all tests and complexity review pass. Do not read other study files.

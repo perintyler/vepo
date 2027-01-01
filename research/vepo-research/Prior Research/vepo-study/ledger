@@ -1,0 +1,11 @@
+author	task	arm
+root	experimental protocol, control, instrumentation, composition, implementation, audit	shared
+independence_lab	observed graph & bottleneck discovery	independence
+algebra_lab	executable algebra & counterexamples	algebra
+space_lab	constraint-space search & oracle	space
+leaf	untouched leaf sharing	G1A
+tree	authenticated root sharing	G1B
+heldout_syntax	independent oracle	validation
+trace_replay	retained workload	validation
+metric_audit	independent design review	validation
+projection_model	real revision projections	crossover

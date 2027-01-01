@@ -1,0 +1,5 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+1 Counter({'full': 8184, 'scout': 8184, 'cert': 8184, 'cases': 1536, 'calls': 1536, 'nonzero_tight': 0})
+2 Counter({'full': 712568, 'scout': 438398, 'cert': 386094, 'calls': 130798, 'cases': 65024, 'nonzero_tight': 54})
+3 Counter({'full': 2462456, 'scout': 1342066, 'cert': 1179015, 'calls': 582964, 'cases': 218624, 'nonzero_tight': 1293})
+4 Counter({'full': 2749176, 'scout': 1497158, 'cert': 1328011, 'calls': 702368, 'cases': 255488, 'nonzero_tight': 2711})

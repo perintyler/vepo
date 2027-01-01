@@ -1,0 +1,2 @@
+support entries 1297 zero 26973/145454572700 fraction 99/100
+charged 49615

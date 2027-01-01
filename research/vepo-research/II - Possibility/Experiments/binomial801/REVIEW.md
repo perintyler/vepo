@@ -1,0 +1,1 @@
+Sol binomial801 cost unknown. Require disjoint singleton branches, identical steps and disjoint scopes. Per-factor branch votes follow binomial coefficients of other k−1 choices. At zero step split votes equally, price independently.

@@ -1,0 +1,4 @@
+Sun Dec 20 13:55:38 UTC 2026
+# Feedback law for nested hazards
+
+Sites A_1..A_m and B_1..B_m, hazard A_i B_j when i≥j. Decide existence of a changed edge via changed-site bits in r rounds. Predict optimal worst deterministic cost m+ceil(m/(2r−1)). Rival strict residual dependence or logarithmic-depth convergence. Falsify by exact small adaptive optimization or all-zero bound failure. Python3.13.12 -B ≤1400000 units incl replay. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved 6eefac09514e9cb968959b1a07c4f619721d382a69c93b0c411ff794a1ee0e42, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

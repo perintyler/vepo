@@ -1,0 +1,17 @@
+# Protecting source and decoding physical changes in the saved optimizer
+
+Private 8857b7ce8b823150d1edc4468ffb4f592d460021de19eebb8b8991b6627d2155 from 7028e840fae08e286cd196477b3f4017b5a1df42a1cc1b1fed9c003ec5f8dafb via op 3787 in Slot 23. Six guarded files verified by checkpoint, full ID reads via both transports and disk modes. 380 saved files. CLI and MCP clean 2bb27f6 matched upstream 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c before editing. Python 3.13 discovery passed all 393 tests. CHECK_CHANGED_FILES on those six paths ran formatting only. Vepo warned of the existing host Cargo.lock mismatch. Saved protected output matched staging byte for byte. No Rust tests, publication or mixed execution.
+
+## Static experiment
+
+On the constructed example over 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b → d6036f206787580a4b0f6d8548b43e1579589ecf, protect occurrence 3. The selected effect charged 40 files, 15480 labelled bytes and 55 physical switches. The source audit parsed 111 paths and 2727080 bytes with no failures or hidden differences. A separate numeric solve pinned the protection and agreed on all seven prices and 14 winners. A further solve with all output activities pinned verified the chosen bill. Protect 3 and 4 and the returned shortest conflict is precisely [3,4]. The entire dual has 52 minimal pairs and four triples with 1105562901045452986706183460 successful masks over 112 active IDs. Unprotected unit rank 105553116266495 reproduces the original native712 audit including visible effect and selected source.
+
+## Costs and correctness
+
+102 constraint states, 46896 scanned literals, 270 provenance records with 1073 cells plus 280477 mask bits charged before querying. 775 pricing states with protection versus 125 numeric search states and 71914 scans. These units differ. The dual used 3794 apply calls and allocated 1070 nodes. Recovery used 177 trace visits and 295 diagram reads plus 3626 endpoint materialization units versus a pinned solve with 37771 scans, 23622 index operations and a separate audit. Counts of 63331869759897600 possible effects and exponential masks give no speed ratio.
+
+The implementation combines the trace716 reconstruction proof and locks713 monotone dual in SOURCE_EFFECTS.md. A shortest path to failure pays one per chosen protection and excludes every high edge outside the requested IDs. Skipped locks can be left free. Dynamic programming thus minimizes conflict cardinality over occurrences, including when a whole path is protected. Prepayment changes fees only. Sol's proposed two-occurrence prepaid path and disappearing alternative passed. Exhaustive checks include all 256 lock masks on each of 200 generated problems, endpoints, minimal blockers and shortest explanations. Positive occurrence prices and fixed visible input are essential. With a required edit the empty support can dominate the only allowed alternative.
+
+This extends [BDD reliability analysis](https://www.altarica-association.org/members/arauzy/Publications/pdf/Rauzy2006-BDDForReliabilityStudies.pdf) and [knowledge compilation](https://arxiv.org/abs/1106.1819) to projected source repair with physical certificates. Replay bash "$E/replay.sh" from this revision with E at native717 and native712 evidence preserved. Next test full projection before dominance for arbitrary required and protected changes.
+
+Evidence 2ace4f9f3ffcc072b14fc05a3aa57086ed509afda045cfbaf857637877c69f20.

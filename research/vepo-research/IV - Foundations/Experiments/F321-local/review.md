@@ -1,0 +1,1 @@
+Sol walk321 independently derived residual d and div H using the clipped positive part ψ. Coupled Q≥3s+c/2, validated the upstream recurrence and bounded expected length using absorption probability ≥3s/(m+5s). Requires m≥1 and reversal of negative edge amounts. Inference unknown.

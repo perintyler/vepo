@@ -1,0 +1,1 @@
+Sol churn355 showed an integer unique optimum cannot be overtaken by one sample. A ground path with alternating singleton lead at its ends forces n changed entries every two inserts independently of ties. Inference unknown.

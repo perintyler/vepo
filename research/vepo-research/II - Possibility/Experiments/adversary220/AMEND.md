@@ -1,0 +1,2 @@
+2026-12-19T21:06:34Z
+Variant one exposed a seven-root failure and passed lower bound twelve before exhausting 200k cumulative hitting recursion states. Reuse necessary edges and enrich each new adversary by toggling single roots or suppressing each touched feature. Prefer small constraints. Permit hierarchical cell traversal with early winner proofs if the complete reachable partition grows too large. Same caps.

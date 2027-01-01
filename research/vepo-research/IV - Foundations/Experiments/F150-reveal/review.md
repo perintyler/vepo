@@ -1,0 +1,2 @@
+Sat Dec 19 18:21:43 UTC 2026
+Sol last_matching achieved O(log n/n) by retaining isolated cube edges from independent p=1/(4n) sampling. Truncate adaptive reveals at k=ceil(2 log2 n) remaining bits, ≤n^(2^n/2^k) prefixes. Each has k2^n/2 potential edges in remaining subcubes, binomial upper tail wins by union bound. Positive probability isolated matching has ≥2^n/32 edges; all reveal strategies cover ≤k2^n/(4n). Inference unknown. Lead optimizes constants and supplies matching constructive lower bound.

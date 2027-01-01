@@ -1,0 +1,9 @@
+test_exhaustive (test_floors.FloorTests.test_exhaustive) ... ok
+test_fixed_and_limits (test_floors.FloorTests.test_fixed_and_limits) ... ok
+test_ternary_gate (test_floors.FloorTests.test_ternary_gate) ... ok
+test_unsupported (test_floors.FloorTests.test_unsupported) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.029s
+
+OK

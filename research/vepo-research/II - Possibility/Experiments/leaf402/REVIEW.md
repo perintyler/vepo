@@ -1,0 +1,1 @@
+Fresh Sol leaf402 reasoning once, cost unknown. If f calls g with a u32 in A and () in B while g accepts only its corresponding type, both revisions check but swapping f alone fails despite identical f headers. Require preservation of typing assumptions or restrict to concrete metadata acceptance.

@@ -1,0 +1,1 @@
+Fresh Sol gate364, pure reasoning, cost unknown. Requires synchronization throughout every state. The two-class transition 00→11 cannot jump, and the implication forbids 10. Every opposite forced common bit flips at least twice. Unions across pairs measure necessary members of a universal list. A worst individual pair needs its own certificate.

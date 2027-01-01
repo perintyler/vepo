@@ -1,0 +1,26 @@
+from ablate838 import E,json
+from collections import Counter
+data={}
+for r in map(json.loads,(E/'main.log').read_text().splitlines()):
+    data[r['key'],r['j'],r['tag']]=r
+    if 'outer' not in r:continue
+    assert set(r['outer'])==set(r['counts'])
+    for d,(l,b,c,h,top) in r['outer'].items():
+        assert l<=h<=top and b>=c and (l<h)==(b>c)
+        if 'front' in r:assert (len(r['front'][d])>1)==(l<h)
+total=Counter()
+assert len(data)==72
+for k in sorted(set(a for a,j,t in data)):
+    rr=[r for r in data.values() if r['key']==k]
+    if any('outer' not in r for r in rr):
+        print('missing endpoint',k)
+        continue
+    ds=set.intersection(*(set(r['counts']) for r in rr))
+    s=Counter(common=len(ds))
+    for r in rr:
+        t=r['tag']+str(r['j'])
+        s[t]=sum(r['outer'][d][0]<r['outer'][d][3] for d in ds)
+        total[t+'all']+=len(r['outer'])
+    total.update(s)
+    print(k,dict(s))
+print(dict(total))

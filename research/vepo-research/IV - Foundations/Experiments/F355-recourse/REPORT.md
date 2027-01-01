@@ -1,0 +1,19 @@
+# One row changes no unique winner, two rows can change every contingency
+
+Saved 017e3d52cd8026593a0dfaf9e33f8126035c4c5f572ccc6bcb3379d12c7c746b, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence 26f8ea4cc5f6b2b451732e6ad2494f0977b5126b81e8a70758c9e5cb755f611f. F343's two-success policy on n≥2 checks. Store the omission on every singleton workload. This table is a parent array with the root pointing to itself. Charge Hamming distance between consecutive published tables, excluding training work and any separately stored probe order. Require each deployed deterministic policy within integer τ≥0 unresolved rows of the optimum on all full historical rows seen so far. Each update appends one row. Initial data can be arbitrary.
+
+A single update cannot force replacement of one unique optimum by another. Every policy loss in counts increases by zero or one, so a strict winner can at worst tie. Even in the presence of ties at least one optimum is shared across the two instances. But the worst amortized number of changed entries per arriving row is Θ(n/(τ+1)). More strongly, any bound below n simultaneous changes can be impossible even with unlimited time to prepare and advance knowledge of the arrival sequence.
+
+## Proof
+
+Recompute every τ+1 updates. Until the next refresh, old excess is bounded by the number of additions since the optimum value cannot fall. This changes at most n entries per refresh.
+
+Sol churn355 identified the key path reversal. Give every edge of a path zero count, every other pair count τ+1. Give both endpoint singletons counts at least 2(τ+1), differing by τ+1. All other singleton counts are zero. Increment the trailing endpoint 2(τ+1) times, and repeat, alternating the direction. At the start and end of each block the only acceptable plan is the path rooted at the leading endpoint. All entries change, including the endpoints. At every intermediate step the only possible acceptable tables are these same two orientations because an extra paid edge or an interior root already exceeds tolerance. Thus a switch of n entries in one transition is unavoidable. This also applies if private randomization must satisfy the tolerance for every realized table. A tolerance in expected cost or a normalized probability tolerance is different.
+
+## Representation
+
+A root plus a set of undirected edges needs only one logical root edit in this example. More generally a singleton insertion can affect just the root, and a pair insertion can be addressed with at most one undirected exchange. For an increased tree edge, take a cheapest edge across its fundamental cut under new weights. If the original edge remains cheapest the old tree is optimal. Otherwise substitute the cheaper crossing. Any competing tree omitting the increased edge could have added it under the old weights and removed some crossing edge, so its old cost was at least the cost of this substituted tree. Competitors keeping the increased edge pay its increment. Other rows cannot force an exchange.
+
+This is a change in logical write costs. It shifts work into decoding or maintaining navigation. [Sleator and Tarjan's dynamic trees](https://www.cs.cmu.edu/~sleator/papers/dynamic-trees.pdf) already provide path reversals, link and cut operations without explicitly rewriting every parent. The result here links this distinction to optimal verification after empirical updates. It does not price finding a replacement edge or promise constant-time execution.
+
+Python3.13 -B offline.py reproduces first.txt. Every rooted tree through six inputs at all intermediate steps for tolerances 0,1,4. Feasibility and both endpoints checked. 211112 structural units with one replay reserved. Inference unknown. Next replace count tolerance by a probability budget and ask how far from optimal a sequence of small valid updates must pass.

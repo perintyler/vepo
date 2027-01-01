@@ -1,0 +1,6 @@
+vector profiles 232
+cohort 1 64 7920 396
+cohort 2 64 7920 396
+matches 284
+bounded checks 140180
+units 143656

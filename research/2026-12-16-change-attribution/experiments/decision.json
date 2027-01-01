@@ -1,0 +1,450 @@
+{
+  "after": {
+    "cap": "reject",
+    "clamp": "reject",
+    "floor": "passes bounded contract",
+    "raw": "reject",
+    "rewrite": "passes bounded contract",
+    "special3": "reject",
+    "special4": "passes bounded contract"
+  },
+  "against_floor": {
+    "questions": [
+      -1,
+      3
+    ],
+    "unresolved": [
+      [
+        "floor",
+        "rewrite"
+      ],
+      [
+        "floor",
+        "special4"
+      ]
+    ]
+  },
+  "approval_cited": [
+    "ADR@1",
+    "old"
+  ],
+  "arrows": [
+    [
+      "base",
+      "clamped"
+    ]
+  ],
+  "attempts": [
+    [
+      "base",
+      "clamped",
+      "eA",
+      "agentA",
+      "modelX@7",
+      "lower@1",
+      "A@1"
+    ],
+    [
+      "base",
+      "clamped",
+      "eB",
+      "agentB",
+      "modelY@2",
+      "upper@1",
+      "B@1"
+    ]
+  ],
+  "before": {
+    "cap": "unknown",
+    "clamp": "unknown",
+    "floor": "unknown",
+    "raw": "unknown",
+    "rewrite": "unknown",
+    "special3": "unknown",
+    "special4": "unknown"
+  },
+  "binding_resolved": {
+    "action": "evaluate",
+    "claims": [
+      "h",
+      "ok"
+    ],
+    "families": [
+      "scope",
+      "text"
+    ]
+  },
+  "binding_with_dispute": {
+    "action": "ask owner",
+    "claims": [
+      "h",
+      "ok",
+      "u"
+    ],
+    "families": [
+      "question",
+      "scope",
+      "text"
+    ]
+  },
+  "conflict": {
+    "cap": "policy conflict",
+    "clamp": "policy conflict",
+    "floor": "policy conflict",
+    "raw": "policy conflict",
+    "rewrite": "policy conflict",
+    "special3": "policy conflict",
+    "special4": "policy conflict"
+  },
+  "contradictory_retry": "inconsistent observations",
+  "copy": {
+    "12": {
+      "action": "ask owner",
+      "claims": [
+        "h",
+        "u"
+      ],
+      "families": [
+        "question",
+        "text"
+      ]
+    },
+    "5": {
+      "action": "ask owner",
+      "claims": [
+        "h",
+        "s",
+        "t"
+      ],
+      "families": [
+        "text"
+      ]
+    },
+    "7": {
+      "action": "ask owner",
+      "claims": [
+        "h",
+        "s",
+        "t",
+        "u"
+      ],
+      "families": [
+        "question",
+        "text"
+      ]
+    }
+  },
+  "core_cover": {
+    "questions": [
+      -1,
+      2
+    ],
+    "unresolved": []
+  },
+  "domain": [
+    -1,
+    0,
+    1,
+    2,
+    3
+  ],
+  "expanded_cover": {
+    "questions": [
+      -1,
+      2,
+      3
+    ],
+    "unresolved": [
+      [
+        "floor",
+        "rewrite"
+      ],
+      [
+        "floor",
+        "special4"
+      ],
+      [
+        "rewrite",
+        "special4"
+      ]
+    ]
+  },
+  "expanded_plus4": {
+    "questions": [
+      -1,
+      3,
+      4
+    ],
+    "unresolved": [
+      [
+        "floor",
+        "rewrite"
+      ]
+    ]
+  },
+  "factors": {
+    "cap": {
+      "expression": "min(1, x)",
+      "removed": 1
+    },
+    "clamp": {
+      "expression": "min(1, max(0, x))",
+      "removed": 0
+    },
+    "floor": {
+      "expression": "max(0, x)",
+      "removed": 1
+    },
+    "raw": {
+      "expression": "x",
+      "removed": 2
+    }
+  },
+  "line_map_remaining": [
+    "A@1"
+  ],
+  "minimal_conflicts": [
+    [
+      "ADR@2",
+      "B@1"
+    ]
+  ],
+  "mutant_agrees_on_questions": true,
+  "mutant_fails_at": [
+    1
+  ],
+  "other_env": {
+    "cap": "unknown",
+    "clamp": "unknown",
+    "floor": "unknown",
+    "raw": "unknown",
+    "rewrite": "unknown",
+    "special3": "unknown",
+    "special4": "unknown"
+  },
+  "probes": {
+    "cap": [
+      -1,
+      0,
+      1,
+      1,
+      1
+    ],
+    "clamp": [
+      0,
+      0,
+      1,
+      1,
+      1
+    ],
+    "floor": [
+      0,
+      0,
+      1,
+      2,
+      3
+    ],
+    "raw": [
+      -1,
+      0,
+      1,
+      2,
+      3
+    ],
+    "rewrite": [
+      0,
+      0,
+      1,
+      2,
+      3
+    ],
+    "special3": [
+      0,
+      0,
+      1,
+      2,
+      1
+    ],
+    "special4": [
+      0,
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "swapped": {
+    "arrows": [
+      [
+        "base",
+        "clamped"
+      ]
+    ],
+    "attempts": [
+      [
+        "base",
+        "clamped",
+        "eA",
+        "agentA",
+        "modelX@7",
+        "lower@1",
+        "B@1"
+      ],
+      [
+        "base",
+        "clamped",
+        "eB",
+        "agentB",
+        "modelY@2",
+        "upper@1",
+        "A@1"
+      ]
+    ]
+  },
+  "unexplained": [
+    "withCopy@1/preview"
+  ],
+  "valid/known": {
+    "10/12": {
+      "expected": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ]
+      ],
+      "goals": [
+        "A@1",
+        "ADR@2",
+        "contract@1"
+      ],
+      "note": [
+        "note@2"
+      ]
+    },
+    "6/12": {
+      "expected": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          1
+        ],
+        [
+          1
+        ]
+      ],
+      "goals": [
+        "A@1",
+        "ADR@1",
+        "B@1",
+        "contract@1"
+      ],
+      "note": [
+        "note@2"
+      ]
+    },
+    "6/6": {
+      "expected": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          1
+        ],
+        [
+          1
+        ]
+      ],
+      "goals": [
+        "A@1",
+        "ADR@1",
+        "B@1",
+        "contract@1"
+      ],
+      "note": [
+        "note@1"
+      ]
+    },
+    "8/8": {
+      "expected": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          1
+        ],
+        [
+          1
+        ]
+      ],
+      "goals": [
+        "A@1",
+        "ADR@1",
+        "B@1",
+        "contract@1"
+      ],
+      "note": [
+        "note@1"
+      ]
+    },
+    "8/9": {
+      "expected": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          3
+        ]
+      ],
+      "goals": [
+        "A@1",
+        "ADR@2",
+        "B@1",
+        "contract@1"
+      ],
+      "note": [
+        "note@1"
+      ]
+    }
+  }
+}

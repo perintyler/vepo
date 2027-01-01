@@ -1,0 +1,1 @@
+Sol order874 fresh reasoning only, cost unknown. A hidden hub equated to all leaves and one observation produces the same constant cost function even when elimination widths differ substantially. Compare same ordered observation queries and caching.

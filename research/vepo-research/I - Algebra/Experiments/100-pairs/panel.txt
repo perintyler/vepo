@@ -1,0 +1,4 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71})
+1 Counter({'cells': 1317062, 'refresh': 70784, 'uniform': 25280, 'queries': 25280, 'updates': 21148, 'repair': 20224, 'candidates': 19913, 'aligned': 15770, 'pairs': 10014, 'edges': 5056, 'setup': 5056, 'baseline_setup': 5056, 'nodes': 2540, 'rank': 195, 'files': 71, 'improved': 0})
+3 Counter({'cells': 7635751, 'refresh': 77914, 'uniform': 33085, 'candidates': 33048, 'aligned': 24356, 'queries': 22895, 'updates': 21148, 'repair': 18345, 'pairs': 16386, 'edges': 6617, 'baseline_setup': 6617, 'setup': 4550, 'nodes': 2540, 'rank': 276, 'files': 71, 'improved': 71})

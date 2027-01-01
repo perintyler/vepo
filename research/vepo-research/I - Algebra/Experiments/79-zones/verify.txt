@@ -1,0 +1,4 @@
+verified research/delta-algebra/ZONES.md
+verified research/delta-algebra/test_zones.py
+verified research/delta-algebra/zones.py
+158 161 8094fa25134ae959b0da54e7471d14b5541ed5af4f57ee6c1e440bea53a47ee0

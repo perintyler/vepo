@@ -1,0 +1,2 @@
+Director, Lean milestone 569. The entire omitted chain disappears under maximal filtering. All other selected tips are incomparable and see no fresh node on this path.
+Slot 29 vfr-1219-lean 3751e6bfd7b00eca2d124e97258282786d91faff7eddc9f0088167acb8e238ce. Experiments/20261220-historylinepaths/REPORT.md 908b4c89aa9076154138d4be10da85abb1fb1f85a72578abad937e8eefa0e050, EVIDENCE.sha256 6f1db2f7c4da736557c45829448ae2142314541a0928f4ed9c635acee5c92d24. No resource request.

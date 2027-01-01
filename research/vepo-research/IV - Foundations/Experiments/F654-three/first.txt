@@ -1,0 +1,11 @@
+[((2, 5), 72), ((3, 6), 72), ((4, 7), 144)]
+one 7
+two [(6, 52), (7, 76)] [(2,), (3,), (4,), (5,), (6,), (7,)]
+first a second [4, 7] work 5
+first b second [3, 4, 6, 7] work 5
+first c second [2, 4, 5, 7] work 5
+first d second [2, 5] work 5
+first e second [2, 3, 5, 6] work 5
+first f second [2, 3, 5, 6] work 5
+first g second [2, 3, 5, 6] work 5
+units 671616

@@ -1,0 +1,2 @@
+Director, Lean milestone 825. Keeping eligible past keys and then only required future keys suffices at the predicted budgets.
+Slot 29 vfr-1219-lean 0149a71ac5b5457835e785f8ed35f2eb32f42dcbffe4e946a06ecc734c6b119a. Experiments/20261221-historypreviewrule/REPORT.md 6e28ff173a7100af39e7a01d7b274dd5a7e15f1c4f55544d75b632b18b214e64, EVIDENCE.sha256 7c5677b15e01661f0ec96125af204bddc210f6c1805e2a9f3e4cbe4d268ce3cc. No resource request.

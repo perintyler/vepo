@@ -1,0 +1,1 @@
+Sol kernel272. One proof response, cost unknown. Astra summary. Fold composition is coordinatewise hence nonexpansive in Hamming distance. Lift via single-coordinate changes to and from the projected path. Two unconstrained bits, 00 to 11, both collapse to 00 but still need total cost two.

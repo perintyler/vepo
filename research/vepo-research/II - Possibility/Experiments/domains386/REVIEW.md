@@ -1,0 +1,1 @@
+Sol domains386, fresh independent reasoning cost unknown. Use a selector making three points freely variable or forcing them equal. Deleting the three-bit blocker must fail discovery despite unrestricted motion in the free slice.

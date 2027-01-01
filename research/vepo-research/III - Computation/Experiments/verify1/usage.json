@@ -1,0 +1,80 @@
+[
+  {
+    "role": "computation",
+    "run": "20261219T074015.867039Z",
+    "state": "no exit recorded",
+    "last": "2026-12-19T08:43:36.303568Z",
+    "last_lifecycle": null,
+    "checkin": {
+      "thread": "01a28d3e-aee2-7bf0-9912-34c89f02889b",
+      "role": "computation",
+      "ref": "vfr-1219-computation",
+      "run": "20261219T074015.867039Z",
+      "utc": "2026-12-19T07:40:38.387317+00:00",
+      "slot": "26",
+      "model": "gpt-6.3-astra",
+      "effort": "high",
+      "cli_id": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a",
+      "mcp_id": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a"
+    },
+    "counts": {
+      "mcp_tool": 144,
+      "command": 1078,
+      "run": 16,
+      "slot_bypass": 32
+    },
+    "operations": {
+      "vepo_read": 132,
+      "read": 393,
+      "slot": 408,
+      "status": 7,
+      "op": 39,
+      "vepo_batch_edit": 6,
+      "ls": 8,
+      "run": 16,
+      "vepo_diff": 1,
+      "init": 30,
+      "new": 33,
+      "edit": 55,
+      "fork": 43,
+      "compose": 2,
+      "vepo_delta_create": 1,
+      "vepo_grep": 4,
+      "gc": 44
+    },
+    "failures": {
+      "run/command_failed": 5,
+      "vepo_read/not_found": 1,
+      "read/not_found": 1
+    },
+    "bypasses": {
+      "cli/init": 24,
+      "cli/new": 8
+    },
+    "builds": [
+      "2bb27f6",
+      "d6036f2-dirty"
+    ],
+    "alerts": [
+      "build mismatch"
+    ],
+    "launch": {
+      "bypass": true,
+      "role": "computation",
+      "model": "gpt-6.3-astra",
+      "threads": 3,
+      "ref": "vfr-1219-computation",
+      "head": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a",
+      "build": {
+        "sha": "2bb27f6",
+        "dirty": false
+      },
+      "mode": "start",
+      "sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6",
+      "effort": "high",
+      "slot": "26",
+      "base": "d6036f206787580a4b0f6d8548b43e1579589ecf"
+    },
+    "exit": {}
+  }
+]

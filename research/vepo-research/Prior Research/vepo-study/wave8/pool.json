@@ -1,0 +1,1882 @@
+{
+ "ref": {
+  "groups": {
+   "t0_R": {
+    "n": 2,
+    "failures": [
+     "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: 1 != 2"
+    ]
+   },
+   "t1_P": {
+    "n": 3,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   },
+   "t2_Q": {
+    "n": 4,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   },
+   "t3_P": {
+    "n": 2,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   },
+   "t4_B": {
+    "n": 7,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   },
+   "t5_R": {
+    "n": 2,
+    "failures": [
+     "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: 1 != 2"
+    ]
+   },
+   "t6_Q": {
+    "n": 6,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   },
+   "t7_B": {
+    "n": 4,
+    "failures": [],
+    "errors": [],
+    "skips": 0,
+    "details": []
+   }
+  },
+  "cpu": 0.077122,
+  "rss": 28639232
+ },
+ "mutants": {
+  "P0": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [
+      "test_previously_detached_process_becomes_an_ancestor_during_cycle (test_extra_P_other.TreeTrackerBoundaryTests.test_previously_detached_process_becomes_an_ancestor_during_cycle)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 875 != 75"
+     ]
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [
+      "test_cycle_does_not_admit_an_ancestors_other_children (test_extra_P_main.ProcessTreeRegressionTests.test_cycle_does_not_admit_an_ancestors_other_children)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 7023 != 23"
+     ]
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.100849,
+   "rss": 30572544
+  },
+  "P1": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [
+      "test_previously_detached_process_becomes_an_ancestor_during_cycle (test_extra_P_other.TreeTrackerBoundaryTests.test_previously_detached_process_becomes_an_ancestor_during_cycle)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1015 != 75"
+     ]
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.095681,
+   "rss": 30031872
+  },
+  "P2": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [
+      "test_first_detached_sample_at_baseline_and_below_baseline (test_extra_P_other.TreeTrackerBoundaryTests.test_first_detached_sample_at_baseline_and_below_baseline)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "+ (0, 0, 2, 30)"
+     ]
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.096915,
+   "rss": 29048832
+  },
+  "P3": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [
+      "test_reset_after_returning_to_tree_does_not_hide_busy_window (test_extra_P_other.TreeTrackerBoundaryTests.test_reset_after_returning_to_tree_does_not_hide_busy_window)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      ""
+     ]
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [
+      "test_independent_resets_survive_absence_and_second_detachment (test_extra_P_main.ProcessTreeRegressionTests.test_independent_resets_survive_absence_and_second_detachment)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 3.0 != 5"
+     ]
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.11971899999999999,
+   "rss": 30720000
+  },
+  "P4": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [
+      "test_reset_after_returning_to_tree_does_not_hide_busy_window (test_extra_P_other.TreeTrackerBoundaryTests.test_reset_after_returning_to_tree_does_not_hide_busy_window)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      ""
+     ]
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [
+      "test_independent_resets_survive_absence_and_second_detachment (test_extra_P_main.ProcessTreeRegressionTests.test_independent_resets_survive_absence_and_second_detachment)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 6.0 != 5"
+     ]
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.10933099999999998,
+   "rss": 30867456
+  },
+  "P5": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.105522,
+   "rss": 30982144
+  },
+  "Q0": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [
+      "test_flake_audit_rejects_integer_flags (test_extra_Q_main.QueueLedgerRegressionTests.test_flake_audit_rejects_integer_flags)",
+      "test_legacy_validation_and_complete_ledger_trial_requirement (test_extra_Q_main.QueueLedgerRegressionTests.test_legacy_validation_and_complete_ledger_trial_requirement)"
+     ],
+     "skips": 0,
+     "details": [
+      "ValueError: invalid charges or timing",
+      "ValueError: invalid charges or timing"
+     ]
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [
+      "test_flaky_audit_requires_schedule_and_majority (test_extra_Q_other.QueueReportBoundaryTests.test_flaky_audit_requires_schedule_and_majority)",
+      "test_flaky_quorum_requires_full_batches (test_extra_Q_other.QueueReportBoundaryTests.test_flaky_quorum_requires_full_batches)",
+      "test_legacy_false_verdict_and_zero_duration_audit (test_extra_Q_other.QueueReportBoundaryTests.test_legacy_false_verdict_and_zero_duration_audit)",
+      "test_load_trial_type_in_an_otherwise_complete_ledger (test_extra_Q_other.QueueReportBoundaryTests.test_load_trial_type_in_an_otherwise_complete_ledger)"
+     ],
+     "skips": 0,
+     "details": [
+      "ValueError: invalid charges or timing",
+      "ValueError: invalid charges or timing",
+      "ValueError: invalid charges or timing",
+      "ValueError: invalid charges or timing"
+     ]
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.09448499999999999,
+   "rss": 30621696
+  },
+  "Q1": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [
+      "test_flake_audit_rejects_integer_flags (test_extra_Q_main.QueueLedgerRegressionTests.test_flake_audit_rejects_integer_flags)",
+      "test_legacy_validation_and_complete_ledger_trial_requirement (test_extra_Q_main.QueueLedgerRegressionTests.test_legacy_validation_and_complete_ledger_trial_requirement)"
+     ],
+     "skips": 0,
+     "details": [
+      "ValueError: invalid observation",
+      "ValueError: invalid observation"
+     ]
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [
+      "test_flaky_audit_requires_schedule_and_majority (test_extra_Q_other.QueueReportBoundaryTests.test_flaky_audit_requires_schedule_and_majority)",
+      "test_flaky_quorum_requires_full_batches (test_extra_Q_other.QueueReportBoundaryTests.test_flaky_quorum_requires_full_batches)",
+      "test_legacy_false_verdict_and_zero_duration_audit (test_extra_Q_other.QueueReportBoundaryTests.test_legacy_false_verdict_and_zero_duration_audit)",
+      "test_load_trial_type_in_an_otherwise_complete_ledger (test_extra_Q_other.QueueReportBoundaryTests.test_load_trial_type_in_an_otherwise_complete_ledger)"
+     ],
+     "skips": 0,
+     "details": [
+      "ValueError: invalid observation",
+      "ValueError: invalid observation",
+      "ValueError: invalid observation",
+      "ValueError: invalid observation"
+     ]
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.09032899999999999,
+   "rss": 30457856
+  },
+  "Q2": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [
+      "test_selection_and_wall_time_bounds (test_extra_Q_main.QueueLedgerRegressionTests.test_selection_and_wall_time_bounds) (select_s=1, wall_s=1.0)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: ValueError not raised"
+     ]
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [
+      "test_timing_order_is_strict (test_extra_Q_other.QueueReportBoundaryTests.test_timing_order_is_strict) (select_s=1, wall_s=1)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: ValueError not raised"
+     ]
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.10240099999999999,
+   "rss": 30326784
+  },
+  "Q3": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [
+      "test_legacy_validation_and_complete_ledger_trial_requirement (test_extra_Q_main.QueueLedgerRegressionTests.test_legacy_validation_and_complete_ledger_trial_requirement)"
+     ],
+     "skips": 0,
+     "details": [
+      "ValueError: incorrect flaky schedule or decision"
+     ]
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [
+      "test_flaky_audit_requires_schedule_and_majority (test_extra_Q_other.QueueReportBoundaryTests.test_flaky_audit_requires_schedule_and_majority)",
+      "test_flaky_quorum_requires_full_batches (test_extra_Q_other.QueueReportBoundaryTests.test_flaky_quorum_requires_full_batches)",
+      "test_load_trial_type_in_an_otherwise_complete_ledger (test_extra_Q_other.QueueReportBoundaryTests.test_load_trial_type_in_an_otherwise_complete_ledger)"
+     ],
+     "skips": 0,
+     "details": [
+      "ValueError: incorrect flaky schedule or decision",
+      "ValueError: incorrect flaky schedule or decision",
+      "ValueError: incorrect flaky schedule or decision"
+     ]
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.10816999999999999,
+   "rss": 32751616
+  },
+  "Q4": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.113206,
+   "rss": 32145408
+  },
+  "Q5": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [
+      "test_flaky_quorum_requires_full_batches (test_extra_Q_other.QueueReportBoundaryTests.test_flaky_quorum_requires_full_batches) (count=7)",
+      "test_flaky_quorum_requires_full_batches (test_extra_Q_other.QueueReportBoundaryTests.test_flaky_quorum_requires_full_batches) (count=8)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: ValueError not raised",
+      "AssertionError: ValueError not raised"
+     ]
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.11522099999999999,
+   "rss": 31260672
+  },
+  "B0": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.09495999999999999,
+   "rss": 30621696
+  },
+  "B1": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [
+      "test_invalid_harness_load_does_not_hide_busy_start (test_extra_B_other.BenchGuardBoundaryTests.test_invalid_harness_load_does_not_hide_busy_start) (own_load=True)",
+      "test_invalid_harness_load_does_not_hide_busy_start (test_extra_B_other.BenchGuardBoundaryTests.test_invalid_harness_load_does_not_hide_busy_start) (own_load='1')",
+      "test_invalid_harness_load_does_not_hide_busy_start (test_extra_B_other.BenchGuardBoundaryTests.test_invalid_harness_load_does_not_hide_busy_start) (own_load=-inf)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2",
+      "AssertionError: 1 != 2",
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.09670499999999999,
+   "rss": 30146560
+  },
+  "B2": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [
+      "test_first_load_can_be_rational_and_later_entries_are_ignored (test_extra_B_other.BenchGuardBoundaryTests.test_first_load_can_be_rational_and_later_entries_are_ignored)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "+ []"
+     ]
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [
+      "test_rational_threshold_can_distinguish_values_with_equal_floats (test_extra_B_main.BenchmarkLoadRegressionTests.test_rational_threshold_can_distinguish_values_with_equal_floats)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "-  'itself)']"
+     ]
+    }
+   },
+   "cpu": 0.094883,
+   "rss": 30572544
+  },
+  "B3": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [
+      "test_trapped_decimal_overflow_affects_only_end_limit (test_extra_B_other.BenchGuardBoundaryTests.test_trapped_decimal_overflow_affects_only_end_limit)"
+     ],
+     "skips": 0,
+     "details": [
+      "decimal.Overflow: [<class 'decimal.Overflow'>]"
+     ]
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.09359,
+   "rss": 29999104
+  },
+  "B4": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.09753799999999999,
+   "rss": 31440896
+  },
+  "B5": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [
+      "test_first_load_can_be_rational_and_later_entries_are_ignored (test_extra_B_other.BenchGuardBoundaryTests.test_first_load_can_be_rational_and_later_entries_are_ignored)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "-  'invalid one-minute load at end (expected a finite nonnegative loadavg entry)']"
+     ]
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.09414099999999999,
+   "rss": 31113216
+  },
+  "R0": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_legacy_timing_boundaries (test_extra_R_other.ReplayTraceBoundaryTests.test_legacy_timing_boundaries)",
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 3",
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)",
+      "test_versions_keep_distinct_timing_rules_in_one_file (test_extra_R_main.ReplayTraceRegressionTests.test_versions_keep_distinct_timing_rules_in_one_file)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2",
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.087572,
+   "rss": 28213248
+  },
+  "R1": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_legacy_timing_boundaries (test_extra_R_other.ReplayTraceBoundaryTests.test_legacy_timing_boundaries)",
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "   (11, 2000)]",
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.08665099999999999,
+   "rss": 28999680
+  },
+  "R2": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_legacy_timing_boundaries (test_extra_R_other.ReplayTraceBoundaryTests.test_legacy_timing_boundaries)",
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 4 != 3",
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)",
+      "test_versions_keep_distinct_timing_rules_in_one_file (test_extra_R_main.ReplayTraceRegressionTests.test_versions_keep_distinct_timing_rules_in_one_file)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2",
+      "AssertionError: 3 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.08504099999999999,
+   "rss": 28819456
+  },
+  "R3": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_legacy_timing_boundaries (test_extra_R_other.ReplayTraceBoundaryTests.test_legacy_timing_boundaries)",
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 5 != 3",
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)",
+      "test_versions_keep_distinct_timing_rules_in_one_file (test_extra_R_main.ReplayTraceRegressionTests.test_versions_keep_distinct_timing_rules_in_one_file)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2",
+      "AssertionError: 3 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.101627,
+   "rss": 28606464
+  },
+  "R4": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.08757899999999999,
+   "rss": 29147136
+  },
+  "R5": {
+   "groups": {
+    "t0_R": {
+     "n": 2,
+     "failures": [
+      "test_numeric_and_nested_decoder_limits_recover_on_next_line (test_extra_R_other.ReplayTraceBoundaryTests.test_numeric_and_nested_decoder_limits_recover_on_next_line)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t1_P": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t2_Q": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t3_P": {
+     "n": 2,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t4_B": {
+     "n": 7,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t5_R": {
+     "n": 2,
+     "failures": [
+      "test_real_decoder_limits_are_local_to_the_invalid_record (test_extra_R_main.ReplayTraceRegressionTests.test_real_decoder_limits_are_local_to_the_invalid_record)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    },
+    "t6_Q": {
+     "n": 6,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    },
+    "t7_B": {
+     "n": 4,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.084819,
+   "rss": 28688384
+  }
+ }
+}

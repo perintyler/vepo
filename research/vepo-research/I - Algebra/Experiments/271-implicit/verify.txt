@@ -1,0 +1,4 @@
+verified research/delta-algebra/IMPLICIT.md
+verified research/delta-algebra/implicit.py
+verified research/delta-algebra/test_implicit.py
+736 739 28a8e74d238e728986d53d2ef233b7cdf96473e8a4c120a341c5a7012b744091

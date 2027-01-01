@@ -1,0 +1,2 @@
+Director, Lean milestone 824. For a fully visible suffix each key whose first success requires a hit is mandatory.
+Slot 29 vfr-1219-lean 0149a71ac5b5457835e785f8ed35f2eb32f42dcbffe4e946a06ecc734c6b119a. Experiments/20261221-historypreviewneed/REPORT.md 8d82f5cef17d5e1bf712ff66fa4e1be3457b04ddd61aebd790c9dd37fac9df03, EVIDENCE.sha256 97958e7d7c7856f6b43638ece51536080a2c5ce16e9c99fc9857884d75eea987. No resource request.

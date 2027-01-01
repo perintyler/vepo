@@ -1,0 +1,2 @@
+Sat Dec 19 23:55:27 UTC 2026
+Restrict first to all ternary rules meeting a totally ordered set of pivots. Generalize F239 by per-cut clauses on side bits of each unpinned item. Dynamic edges enforcing precedence conditional on gap: for rule x not first on x,y,t_j, y→x applies in all gaps before j and downward implications at all cuts ≤j. For x not last reverse and post. Predict full 2-CNF equivalence after cycle exclusions and cross-gap monotonicity. Challenge by illegal gap lifts and cross-pivot rules. Test seeded families by enumerating orders and assignments. 

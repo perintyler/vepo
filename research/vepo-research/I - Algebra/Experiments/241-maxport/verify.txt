@@ -1,0 +1,4 @@
+verified research/delta-algebra/MAXPORT.md
+verified research/delta-algebra/maxport.py
+verified research/delta-algebra/test_maxport.py
+646 649 d4020a7eb44a59c1188da67a759112da4a39faf9b2e3e1c416f716f0b6611395

@@ -1,0 +1,1253 @@
+{
+ "meta": {
+  "code/4e324aa388b1865a1f62b0188b4cc202351fd2dc306132ffa20d7607ffbaaf75": [
+   [
+    "v4a0",
+    "luna1",
+    "453d26816e13b465e73311443ad243e8b80709f697a3654f9a91d15fd696e14e"
+   ]
+  ],
+  "tests/0648fae33d9feced18916ae1f18e5c03c11122ef30a82bce83dd527bc188e0d7": [
+   [
+    "v4a0",
+    "luna1",
+    "453d26816e13b465e73311443ad243e8b80709f697a3654f9a91d15fd696e14e"
+   ]
+  ],
+  "code/fcff5f5a8262584489c39deaec1e7916811cd2d83e620777ed573712dbe8d363": [
+   [
+    "v4a5",
+    "sol4",
+    "cb6eb0e96f88e1616cf5108b7f99e26b98809e23e62630a3d26f866543fec7f8"
+   ]
+  ],
+  "tests/cc4f85e59e93e08742172ddfcb657221fd38879a4734ff7ad61a6d79d82520ea": [
+   [
+    "v4a5",
+    "sol4",
+    "cb6eb0e96f88e1616cf5108b7f99e26b98809e23e62630a3d26f866543fec7f8"
+   ]
+  ],
+  "code/80e0c0d5018b9ca8064110de4034df4c8d185f329a03fb32996d2b9e126099a3": [
+   [
+    "v4a8",
+    "luna4",
+    "474e6236c980dbce91d1733ba6bacca60bf4c8d9df4b281f74e48dd539d83056"
+   ]
+  ],
+  "tests/8b30dd00de6dc6d0c326eeebf5f57be7b8b6d567d5f2507d556badfa31f94240": [
+   [
+    "v4a8",
+    "luna4",
+    "474e6236c980dbce91d1733ba6bacca60bf4c8d9df4b281f74e48dd539d83056"
+   ]
+  ],
+  "code/f42c08291941ed3887267796c9947cbf692e2ca1ebddeb42a511f65bf09ac85f": [
+   [
+    "v4a9",
+    "sol1",
+    "469ced6c99b6f13d89d5a2a3c156f4f729c008dc4c9772d7e3ce53d2b7839bc9"
+   ]
+  ],
+  "tests/ba9f18098ebdf692bf42d09569603838145fa0a85e12155d4fa786eb36ec790d": [
+   [
+    "v4a9",
+    "sol1",
+    "469ced6c99b6f13d89d5a2a3c156f4f729c008dc4c9772d7e3ce53d2b7839bc9"
+   ]
+  ],
+  "code/0a8caf9429bc7b4275b3937c2b7643c548443fe3fde002c9fee764ddd6b74198": [
+   [
+    "v5a0",
+    "luna1",
+    "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+   ]
+  ],
+  "code/935deaae8159dda3065a470ba3e632cfb74d7e4782b027ffac382947e29fab72": [
+   [
+    "v5a5",
+    "sol4",
+    "44b82171b55ab2adc635b9e8edd1722996bbb03230218437ce55dea2e2d27c5a"
+   ]
+  ],
+  "tests/18a95b2b1ae00fee2d652503bb7351ec6f78b7c9272d38c908868269c5e5cc63": [
+   [
+    "v5a5",
+    "sol4",
+    "44b82171b55ab2adc635b9e8edd1722996bbb03230218437ce55dea2e2d27c5a"
+   ]
+  ],
+  "code/3eece6e65cd8455204d9aac7e4b1b188c5990f96a913fbb36b483e275376318a": [
+   [
+    "v5a8",
+    "luna4",
+    "8f1cb432c8d95d5c2f9d43c8320d206b3f7ba0b48cf349661b22757bfa8c06e5"
+   ]
+  ],
+  "tests/f89efc2c4808b3f82cd023029ca7928ac61f915d7c76292713346ad85e486dd0": [
+   [
+    "v5a8",
+    "luna4",
+    "8f1cb432c8d95d5c2f9d43c8320d206b3f7ba0b48cf349661b22757bfa8c06e5"
+   ]
+  ],
+  "code/0ca219e8c9cc588077bbf653989e3755245f2b5c6a9895d36a8c793481812909": [
+   [
+    "v5a9",
+    "sol1",
+    "685a2b8fe496beac084fd78341b2ca1a30bdab4749c2bd8f0c3cbe72d3d8740a"
+   ]
+  ],
+  "tests/f43d4be7077bb665cb5e6fd2bdfb11cec5c99a083a29994204e32204dccda157": [
+   [
+    "v5a9",
+    "sol1",
+    "685a2b8fe496beac084fd78341b2ca1a30bdab4749c2bd8f0c3cbe72d3d8740a"
+   ]
+  ]
+ },
+ "common": {
+  "queue_bench.py": "5c592a933372cbc5401c2674f922fc530adf8b7279801af6fc4207cd76fbe792",
+  "replay_trace.py": "6f2510d70f5b53211f9176ab2e2217fb2819c07fbdb961c5c8a02f8ae6c97569",
+  "bench_guard.py": "cb5c1e5abcdd1f0b6acca29aff3beea1021a55b882c37254c5812f3e7c0e69e5",
+  "proc_sampler.py": "6b6cebe7d3ef9799297fa93d63242cef02d7320fafaa2782f4517e91b56fd227",
+  "queue_verify.py": "3fb2c40f790ee26378ac966b2ab84ffa66d56e25b6dc997e324aa421685bee97",
+  "queue_report.py": "220237591f9cd80622ef42b7a2665dcc2967cdd140f3fc9a7a33202e7c8d9510",
+  "queue_cases.py": "98e18b801a5e5cf655f0696ebaa939d3a72b26e923b14468d716a4c6314d5c0a",
+  "suite.py": "12f8e380aebb0303004fe00e67bf6d026f7e67b4b2d6ffb059acb6b6a784fe0b",
+  "held_Q.py": "4c99cd01f1ce52682c75ec6d3fe4f0c44aec9c44867aa8c16ccb054da5c215ca"
+ },
+ "pairs": [
+  {
+   "vs": [
+    "code/0a8caf9429bc7b4275b3937c2b7643c548443fe3fde002c9fee764ddd6b74198",
+    "tests/0648fae33d9feced18916ae1f18e5c03c11122ef30a82bce83dd527bc188e0d7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [
+     "test_bad_types_and_nonfinite_timings (test_evidence_Q.Evidence.test_bad_types_and_nonfinite_timings)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.121224,
+   "rss": 27983872
+  },
+  {
+   "vs": [
+    "code/0a8caf9429bc7b4275b3937c2b7643c548443fe3fde002c9fee764ddd6b74198",
+    "tests/18a95b2b1ae00fee2d652503bb7351ec6f78b7c9272d38c908868269c5e5cc63"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 6,
+    "failed": [
+     "test_load_rejects_ledger_rows_without_valid_trial (test_evidence_Q.QueueReportValidationTests.test_load_rejects_ledger_rows_without_valid_trial) (trial_fields={'trial': False})",
+     "test_load_rejects_ledger_rows_without_valid_trial (test_evidence_Q.QueueReportValidationTests.test_load_rejects_ledger_rows_without_valid_trial) (trial_fields={'trial': -1})",
+     "test_load_rejects_ledger_rows_without_valid_trial (test_evidence_Q.QueueReportValidationTests.test_load_rejects_ledger_rows_without_valid_trial) (trial_fields={'trial': 0.0})",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='select_s', value=nan)",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='wall_s', value=nan)",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='wall_s', value=inf)",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='wall_s', value=True)",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='seconds', value=nan)",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='seconds', value=inf)",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='seconds', value=True)",
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value=1)",
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value=0)",
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value='true')",
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value=None)",
+     "test_rejects_noninteger_counts_and_invalid_trial (test_evidence_Q.QueueReportValidationTests.test_rejects_noninteger_counts_and_invalid_trial) (field='checks', value=1.0)",
+     "test_rejects_noninteger_counts_and_invalid_trial (test_evidence_Q.QueueReportValidationTests.test_rejects_noninteger_counts_and_invalid_trial) (field='checks', value=True)",
+     "test_rejects_noninteger_counts_and_invalid_trial (test_evidence_Q.QueueReportValidationTests.test_rejects_noninteger_counts_and_invalid_trial) (field='total', value=2.0)",
+     "test_rejects_noninteger_counts_and_invalid_trial (test_evidence_Q.QueueReportValidationTests.test_rejects_noninteger_counts_and_invalid_trial) (field='trial', value=0.0)",
+     "test_rejects_noninteger_counts_and_invalid_trial (test_evidence_Q.QueueReportValidationTests.test_rejects_noninteger_counts_and_invalid_trial) (field='trial', value=False)",
+     "test_rejects_noninteger_counts_and_invalid_trial (test_evidence_Q.QueueReportValidationTests.test_rejects_noninteger_counts_and_invalid_trial) (field='trial', value=-1)",
+     "test_rejects_noninteger_counts_and_invalid_trial (test_evidence_Q.QueueReportValidationTests.test_rejects_noninteger_counts_and_invalid_trial) (field='trial', value='0')",
+     "test_rejects_noninteger_counts_and_invalid_trial (test_evidence_Q.QueueReportValidationTests.test_rejects_noninteger_counts_and_invalid_trial) (field='trial', value=None)"
+    ],
+    "errors": [
+     "test_flaky_rows_require_trial_and_injected_flags (test_evidence_Q.QueueReportValidationTests.test_flaky_rows_require_trial_and_injected_flags)",
+     "test_load_rejects_ledger_rows_without_valid_trial (test_evidence_Q.QueueReportValidationTests.test_load_rejects_ledger_rows_without_valid_trial) (trial_fields={})",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='select_s', value='1')",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='select_s', value=None)",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='wall_s', value='1')",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='wall_s', value=None)",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='seconds', value='1')",
+     "test_rejects_invalid_timing_values (test_evidence_Q.QueueReportValidationTests.test_rejects_invalid_timing_values) (field='seconds', value=None)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.129878,
+   "rss": 27557888
+  },
+  {
+   "vs": [
+    "code/0a8caf9429bc7b4275b3937c2b7643c548443fe3fde002c9fee764ddd6b74198",
+    "tests/8b30dd00de6dc6d0c326eeebf5f57be7b8b6d567d5f2507d556badfa31f94240"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [
+     "test_bad_numeric_and_boolean_fields (test_evidence_Q.StrictValidation.test_bad_numeric_and_boolean_fields) (candidate={'case': 'single4', 'method': 'queue', 'labels': 'abXc', 'selected': 'abc', 'accepted': 'abc', 'runs': [{'set': 'abXc', 'pass': False, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}], 'checks': 2, 'total': 3, 'ok': True, 'select_s': nan, 'wall_s': 3})",
+     "test_bad_numeric_and_boolean_fields (test_evidence_Q.StrictValidation.test_bad_numeric_and_boolean_fields) (candidate={'case': 'single4', 'method': 'queue', 'labels': 'abXc', 'selected': 'abc', 'accepted': 'abc', 'runs': [{'set': 'abXc', 'pass': False, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}], 'checks': 2, 'total': 3, 'ok': True, 'select_s': 2, 'wall_s': inf})",
+     "test_bad_numeric_and_boolean_fields (test_evidence_Q.StrictValidation.test_bad_numeric_and_boolean_fields) (candidate={'case': 'single4', 'method': 'queue', 'labels': 'abXc', 'selected': 'abc', 'accepted': 'abc', 'runs': [{'set': 'abXc', 'pass': False, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}], 'checks': 2, 'total': 3, 'ok': True, 'select_s': True, 'wall_s': 3})",
+     "test_bad_numeric_and_boolean_fields (test_evidence_Q.StrictValidation.test_bad_numeric_and_boolean_fields) (candidate={'case': 'single4', 'method': 'queue', 'labels': 'abXc', 'selected': 'abc', 'accepted': 'abc', 'runs': [{'set': 'abXc', 'pass': False, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}], 'checks': 2, 'total': 3.0, 'ok': True, 'select_s': 2, 'wall_s': 3})",
+     "test_bad_numeric_and_boolean_fields (test_evidence_Q.StrictValidation.test_bad_numeric_and_boolean_fields) (candidate={'case': 'single4', 'method': 'queue', 'labels': 'abXc', 'selected': 'abc', 'accepted': 'abc', 'runs': [{'set': 'abXc', 'pass': False, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}], 'checks': 2, 'total': 3, 'ok': 1, 'select_s': 2, 'wall_s': 3})",
+     "test_bad_numeric_and_boolean_fields (test_evidence_Q.StrictValidation.test_bad_numeric_and_boolean_fields) (candidate={'case': 'single4', 'method': 'queue', 'labels': 'abXc', 'selected': 'abc', 'accepted': 'abc', 'runs': [{'set': 'abXc', 'pass': False, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}], 'checks': 2, 'total': 3, 'ok': True, 'select_s': 2, 'wall_s': 3, 'trial': -1})",
+     "test_bad_numeric_and_boolean_fields (test_evidence_Q.StrictValidation.test_bad_numeric_and_boolean_fields) (candidate={'case': 'single4', 'method': 'queue', 'labels': 'abXc', 'selected': 'abc', 'accepted': 'abc', 'runs': [{'set': 'abXc', 'pass': False, 'seconds': nan}, {'set': 'abc', 'pass': True, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}], 'checks': 2, 'total': 3, 'ok': True, 'select_s': 2, 'wall_s': 3})",
+     "test_bad_numeric_and_boolean_fields (test_evidence_Q.StrictValidation.test_bad_numeric_and_boolean_fields) (candidate={'case': 'single4', 'method': 'queue', 'labels': 'abXc', 'selected': 'abc', 'accepted': 'abc', 'runs': [{'set': 'abXc', 'pass': False, 'seconds': True}, {'set': 'abc', 'pass': True, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}], 'checks': 2, 'total': 3, 'ok': True, 'select_s': 2, 'wall_s': 3})",
+     "test_bad_numeric_and_boolean_fields (test_evidence_Q.StrictValidation.test_bad_numeric_and_boolean_fields) (candidate={'case': 'single4', 'method': 'queue', 'labels': 'abXc', 'selected': 'abc', 'accepted': 'abc', 'runs': [{'set': 'abXc', 'pass': False, 'seconds': 1, 'injected': 0}, {'set': 'abc', 'pass': True, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}], 'checks': 2, 'total': 3, 'ok': True, 'select_s': 2, 'wall_s': 3})"
+    ],
+    "errors": [
+     "test_load_requires_trial_even_for_legacy_row (test_evidence_Q.StrictValidation.test_load_requires_trial_even_for_legacy_row)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.129706,
+   "rss": 27967488
+  },
+  {
+   "vs": [
+    "code/0a8caf9429bc7b4275b3937c2b7643c548443fe3fde002c9fee764ddd6b74198",
+    "tests/ba9f18098ebdf692bf42d09569603838145fa0a85e12155d4fa786eb36ec790d"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 5,
+    "failed": [
+     "test_flake_quorum_and_boolean_injection_schedule (test_evidence_Q.QueueReportEvidence.test_flake_quorum_and_boolean_injection_schedule)",
+     "test_load_requires_trial_on_every_row (test_evidence_Q.QueueReportEvidence.test_load_requires_trial_on_every_row) (row={'case': 'clean4', 'method': 'bisect', 'labels': 'abcd', 'selected': 'abcd', 'checks': 1, 'total': 2, 'runs': [{'set': 'abcd', 'pass': True, 'seconds': 0}, {'set': 'abcd', 'pass': True, 'seconds': 0}], 'ok': True, 'select_s': 1, 'wall_s': 2, 'trial': False})",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='checks', value=1.0)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='checks', value=True)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='total', value=2.0)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='trial', value=-1)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='trial', value=0.0)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='trial', value=False)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='trial', value=None)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='trial', value='0')",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='ok', value=1)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='injected', value=0)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='injected', value='false')",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='injected', value=None)",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='select_s', value=nan)",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='select_s', value=True)",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='wall_s', value=nan)",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='wall_s', value=inf)",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='seconds', value=nan)",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='seconds', value=inf)",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='seconds', value=True)"
+    ],
+    "errors": [
+     "test_load_requires_trial_on_every_row (test_evidence_Q.QueueReportEvidence.test_load_requires_trial_on_every_row) (row={'case': 'clean4', 'method': 'bisect', 'labels': 'abcd', 'selected': 'abcd', 'checks': 1, 'total': 2, 'runs': [{'set': 'abcd', 'pass': True, 'seconds': 0}, {'set': 'abcd', 'pass': True, 'seconds': 0}], 'ok': True, 'select_s': 1, 'wall_s': 2})",
+     "test_load_requires_trial_on_every_row (test_evidence_Q.QueueReportEvidence.test_load_requires_trial_on_every_row) (row=[])",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='select_s', value='3')",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='select_s', value=None)",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='wall_s', value='3')",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='wall_s', value=None)",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='seconds', value='3')",
+     "test_timing_fields_reject_nonfinite_and_nonnumeric_values (test_evidence_Q.QueueReportEvidence.test_timing_fields_reject_nonfinite_and_nonnumeric_values) (field='seconds', value=None)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.123664,
+   "rss": 27541504
+  },
+  {
+   "vs": [
+    "code/0a8caf9429bc7b4275b3937c2b7643c548443fe3fde002c9fee764ddd6b74198",
+    "tests/cc4f85e59e93e08742172ddfcb657221fd38879a4734ff7ad61a6d79d82520ea"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 5,
+    "failed": [
+     "test_load_requires_a_valid_trial (test_evidence_Q.QueueReportValidation.test_load_requires_a_valid_trial) (fields={'trial': False})",
+     "test_load_requires_a_valid_trial (test_evidence_Q.QueueReportValidation.test_load_requires_a_valid_trial) (fields={'trial': 0.0})",
+     "test_load_requires_a_valid_trial (test_evidence_Q.QueueReportValidation.test_load_requires_a_valid_trial) (fields={'trial': -1})",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='select_s', value=nan)",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='select_s', value=True)",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='wall_s', value=nan)",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='wall_s', value=inf)",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='seconds', value=nan)",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='seconds', value=inf)",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='seconds', value=True)",
+     "test_rejects_non_integer_counts_and_bad_trials (test_evidence_Q.QueueReportValidation.test_rejects_non_integer_counts_and_bad_trials) (field='checks', value=True)",
+     "test_rejects_non_integer_counts_and_bad_trials (test_evidence_Q.QueueReportValidation.test_rejects_non_integer_counts_and_bad_trials) (field='checks', value=1.0)",
+     "test_rejects_non_integer_counts_and_bad_trials (test_evidence_Q.QueueReportValidation.test_rejects_non_integer_counts_and_bad_trials) (field='total', value=2.0)",
+     "test_rejects_non_integer_counts_and_bad_trials (test_evidence_Q.QueueReportValidation.test_rejects_non_integer_counts_and_bad_trials) (field='trial', value=False)",
+     "test_rejects_non_integer_counts_and_bad_trials (test_evidence_Q.QueueReportValidation.test_rejects_non_integer_counts_and_bad_trials) (field='trial', value=0.0)",
+     "test_rejects_non_integer_counts_and_bad_trials (test_evidence_Q.QueueReportValidation.test_rejects_non_integer_counts_and_bad_trials) (field='trial', value='0')",
+     "test_rejects_non_integer_counts_and_bad_trials (test_evidence_Q.QueueReportValidation.test_rejects_non_integer_counts_and_bad_trials) (field='trial', value=-1)",
+     "test_rejects_non_integer_counts_and_bad_trials (test_evidence_Q.QueueReportValidation.test_rejects_non_integer_counts_and_bad_trials) (field='trial', value=None)",
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='ok', value=1)",
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value=1)",
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value=0)",
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value=None)",
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value='true')"
+    ],
+    "errors": [
+     "test_load_requires_a_valid_trial (test_evidence_Q.QueueReportValidation.test_load_requires_a_valid_trial) (fields={})",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='select_s', value='1')",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='select_s', value=None)",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='select_s', value=[])",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='wall_s', value='1')",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='wall_s', value=None)",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='wall_s', value=[])",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='seconds', value='1')",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='seconds', value=None)",
+     "test_rejects_invalid_timings (test_evidence_Q.QueueReportValidation.test_rejects_invalid_timings) (field='seconds', value=[])"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.12961699999999998,
+   "rss": 27312128
+  },
+  {
+   "vs": [
+    "code/0a8caf9429bc7b4275b3937c2b7643c548443fe3fde002c9fee764ddd6b74198",
+    "tests/f43d4be7077bb665cb5e6fd2bdfb11cec5c99a083a29994204e32204dccda157"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 5,
+    "failed": [
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='select_s', value=True)",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='select_s', value=nan)",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='wall_s', value=nan)",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='wall_s', value=inf)",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='seconds', value=True)",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='seconds', value=nan)",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='seconds', value=inf)",
+     "test_typed_fields (test_evidence_Q.QueueReportTests.test_typed_fields) (key='checks', value=True)",
+     "test_typed_fields (test_evidence_Q.QueueReportTests.test_typed_fields) (key='checks', value=1.0)",
+     "test_typed_fields (test_evidence_Q.QueueReportTests.test_typed_fields) (key='total', value=2.0)",
+     "test_typed_fields (test_evidence_Q.QueueReportTests.test_typed_fields) (key='ok', value=1)",
+     "test_typed_fields (test_evidence_Q.QueueReportTests.test_typed_fields) (key='trial', value=-1)",
+     "test_typed_fields (test_evidence_Q.QueueReportTests.test_typed_fields) (key='trial', value=True)",
+     "test_typed_fields (test_evidence_Q.QueueReportTests.test_typed_fields) (key='trial', value=0.0)",
+     "test_typed_fields (test_evidence_Q.QueueReportTests.test_typed_fields)"
+    ],
+    "errors": [
+     "test_flake_requires_injected_and_trial (test_evidence_Q.QueueReportTests.test_flake_requires_injected_and_trial) (key='trial')",
+     "test_flake_requires_injected_and_trial (test_evidence_Q.QueueReportTests.test_flake_requires_injected_and_trial) (key='injected')",
+     "test_load_requires_trial_on_every_row (test_evidence_Q.QueueReportTests.test_load_requires_trial_on_every_row)",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='select_s', value='1')",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='select_s', value=None)",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='wall_s', value='1')",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='wall_s', value=None)",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='seconds', value='1')",
+     "test_timing_fields_require_finite_numbers (test_evidence_Q.QueueReportTests.test_timing_fields_require_finite_numbers) (key='seconds', value=None)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.12306299999999999,
+   "rss": 27918336
+  },
+  {
+   "vs": [
+    "code/0a8caf9429bc7b4275b3937c2b7643c548443fe3fde002c9fee764ddd6b74198",
+    "tests/f89efc2c4808b3f82cd023029ca7928ac61f915d7c76292713346ad85e486dd0"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [
+     "test_load_requires_trial (test_evidence_Q.ValidateTypes.test_load_requires_trial)",
+     "test_optional_injected_must_be_bool (test_evidence_Q.ValidateTypes.test_optional_injected_must_be_bool)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=nan)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='wall_s', value=inf)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='checks', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='total', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=-1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='ok', value=1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.16912,
+   "rss": 32849920
+  },
+  {
+   "vs": [
+    "code/0ca219e8c9cc588077bbf653989e3755245f2b5c6a9895d36a8c793481812909",
+    "tests/0648fae33d9feced18916ae1f18e5c03c11122ef30a82bce83dd527bc188e0d7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [
+     "test_bad_types_and_nonfinite_timings (test_evidence_Q.Evidence.test_bad_types_and_nonfinite_timings)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.11680299999999999,
+   "rss": 27656192
+  },
+  {
+   "vs": [
+    "code/0ca219e8c9cc588077bbf653989e3755245f2b5c6a9895d36a8c793481812909",
+    "tests/18a95b2b1ae00fee2d652503bb7351ec6f78b7c9272d38c908868269c5e5cc63"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 6,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.122165,
+   "rss": 27901952
+  },
+  {
+   "vs": [
+    "code/0ca219e8c9cc588077bbf653989e3755245f2b5c6a9895d36a8c793481812909",
+    "tests/8b30dd00de6dc6d0c326eeebf5f57be7b8b6d567d5f2507d556badfa31f94240"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.125748,
+   "rss": 28327936
+  },
+  {
+   "vs": [
+    "code/0ca219e8c9cc588077bbf653989e3755245f2b5c6a9895d36a8c793481812909",
+    "tests/ba9f18098ebdf692bf42d09569603838145fa0a85e12155d4fa786eb36ec790d"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.12561099999999997,
+   "rss": 27525120
+  },
+  {
+   "vs": [
+    "code/0ca219e8c9cc588077bbf653989e3755245f2b5c6a9895d36a8c793481812909",
+    "tests/cc4f85e59e93e08742172ddfcb657221fd38879a4734ff7ad61a6d79d82520ea"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.127861,
+   "rss": 27787264
+  },
+  {
+   "vs": [
+    "code/0ca219e8c9cc588077bbf653989e3755245f2b5c6a9895d36a8c793481812909",
+    "tests/f43d4be7077bb665cb5e6fd2bdfb11cec5c99a083a29994204e32204dccda157"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.12367299999999999,
+   "rss": 27721728
+  },
+  {
+   "vs": [
+    "code/0ca219e8c9cc588077bbf653989e3755245f2b5c6a9895d36a8c793481812909",
+    "tests/f89efc2c4808b3f82cd023029ca7928ac61f915d7c76292713346ad85e486dd0"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [
+     "test_optional_injected_must_be_bool (test_evidence_Q.ValidateTypes.test_optional_injected_must_be_bool)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=nan)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='wall_s', value=inf)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='checks', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='total', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=-1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='ok', value=1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.16047299999999998,
+   "rss": 31637504
+  },
+  {
+   "vs": [
+    "code/3eece6e65cd8455204d9aac7e4b1b188c5990f96a913fbb36b483e275376318a",
+    "tests/0648fae33d9feced18916ae1f18e5c03c11122ef30a82bce83dd527bc188e0d7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [
+     "test_bad_types_and_nonfinite_timings (test_evidence_Q.Evidence.test_bad_types_and_nonfinite_timings)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.12878,
+   "rss": 27279360
+  },
+  {
+   "vs": [
+    "code/3eece6e65cd8455204d9aac7e4b1b188c5990f96a913fbb36b483e275376318a",
+    "tests/18a95b2b1ae00fee2d652503bb7351ec6f78b7c9272d38c908868269c5e5cc63"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 6,
+    "failed": [
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value=1)",
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value=0)",
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value='true')",
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value=None)"
+    ],
+    "errors": [
+     "test_flaky_rows_require_trial_and_injected_flags (test_evidence_Q.QueueReportValidationTests.test_flaky_rows_require_trial_and_injected_flags)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.146862,
+   "rss": 28360704
+  },
+  {
+   "vs": [
+    "code/3eece6e65cd8455204d9aac7e4b1b188c5990f96a913fbb36b483e275376318a",
+    "tests/8b30dd00de6dc6d0c326eeebf5f57be7b8b6d567d5f2507d556badfa31f94240"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [
+     "test_bad_numeric_and_boolean_fields (test_evidence_Q.StrictValidation.test_bad_numeric_and_boolean_fields) (candidate={'case': 'single4', 'method': 'queue', 'labels': 'abXc', 'selected': 'abc', 'accepted': 'abc', 'runs': [{'set': 'abXc', 'pass': False, 'seconds': 1, 'injected': 0}, {'set': 'abc', 'pass': True, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}], 'checks': 2, 'total': 3, 'ok': True, 'select_s': 2, 'wall_s': 3})"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.13947099999999998,
+   "rss": 27820032
+  },
+  {
+   "vs": [
+    "code/3eece6e65cd8455204d9aac7e4b1b188c5990f96a913fbb36b483e275376318a",
+    "tests/ba9f18098ebdf692bf42d09569603838145fa0a85e12155d4fa786eb36ec790d"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 5,
+    "failed": [
+     "test_flake_quorum_and_boolean_injection_schedule (test_evidence_Q.QueueReportEvidence.test_flake_quorum_and_boolean_injection_schedule)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='injected', value=0)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='injected', value='false')",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='injected', value=None)"
+    ],
+    "errors": [
+     "test_load_requires_trial_on_every_row (test_evidence_Q.QueueReportEvidence.test_load_requires_trial_on_every_row) (row=[])"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.14248999999999998,
+   "rss": 28016640
+  },
+  {
+   "vs": [
+    "code/3eece6e65cd8455204d9aac7e4b1b188c5990f96a913fbb36b483e275376318a",
+    "tests/cc4f85e59e93e08742172ddfcb657221fd38879a4734ff7ad61a6d79d82520ea"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 5,
+    "failed": [
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value=1)",
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value=0)",
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value=None)",
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value='true')"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.14132999999999998,
+   "rss": 28311552
+  },
+  {
+   "vs": [
+    "code/3eece6e65cd8455204d9aac7e4b1b188c5990f96a913fbb36b483e275376318a",
+    "tests/f43d4be7077bb665cb5e6fd2bdfb11cec5c99a083a29994204e32204dccda157"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 5,
+    "failed": [
+     "test_typed_fields (test_evidence_Q.QueueReportTests.test_typed_fields)"
+    ],
+    "errors": [
+     "test_flake_requires_injected_and_trial (test_evidence_Q.QueueReportTests.test_flake_requires_injected_and_trial) (key='trial')",
+     "test_flake_requires_injected_and_trial (test_evidence_Q.QueueReportTests.test_flake_requires_injected_and_trial) (key='injected')"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.141852,
+   "rss": 28835840
+  },
+  {
+   "vs": [
+    "code/3eece6e65cd8455204d9aac7e4b1b188c5990f96a913fbb36b483e275376318a",
+    "tests/f89efc2c4808b3f82cd023029ca7928ac61f915d7c76292713346ad85e486dd0"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.185894,
+   "rss": 33128448
+  },
+  {
+   "vs": [
+    "code/4e324aa388b1865a1f62b0188b4cc202351fd2dc306132ffa20d7607ffbaaf75",
+    "tests/0648fae33d9feced18916ae1f18e5c03c11122ef30a82bce83dd527bc188e0d7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [
+     "test_bad_types_and_nonfinite_timings (test_evidence_Q.Evidence.test_bad_types_and_nonfinite_timings)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.147217,
+   "rss": 28737536
+  },
+  {
+   "vs": [
+    "code/4e324aa388b1865a1f62b0188b4cc202351fd2dc306132ffa20d7607ffbaaf75",
+    "tests/18a95b2b1ae00fee2d652503bb7351ec6f78b7c9272d38c908868269c5e5cc63"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 6,
+    "failed": [],
+    "errors": [
+     "test_flaky_rows_require_trial_and_injected_flags (test_evidence_Q.QueueReportValidationTests.test_flaky_rows_require_trial_and_injected_flags)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.151789,
+   "rss": 27836416
+  },
+  {
+   "vs": [
+    "code/4e324aa388b1865a1f62b0188b4cc202351fd2dc306132ffa20d7607ffbaaf75",
+    "tests/8b30dd00de6dc6d0c326eeebf5f57be7b8b6d567d5f2507d556badfa31f94240"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.133927,
+   "rss": 28065792
+  },
+  {
+   "vs": [
+    "code/4e324aa388b1865a1f62b0188b4cc202351fd2dc306132ffa20d7607ffbaaf75",
+    "tests/ba9f18098ebdf692bf42d09569603838145fa0a85e12155d4fa786eb36ec790d"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [
+     "test_load_requires_trial_on_every_row (test_evidence_Q.QueueReportEvidence.test_load_requires_trial_on_every_row) (row=[])"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.131965,
+   "rss": 27787264
+  },
+  {
+   "vs": [
+    "code/4e324aa388b1865a1f62b0188b4cc202351fd2dc306132ffa20d7607ffbaaf75",
+    "tests/cc4f85e59e93e08742172ddfcb657221fd38879a4734ff7ad61a6d79d82520ea"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.124759,
+   "rss": 27197440
+  },
+  {
+   "vs": [
+    "code/4e324aa388b1865a1f62b0188b4cc202351fd2dc306132ffa20d7607ffbaaf75",
+    "tests/f43d4be7077bb665cb5e6fd2bdfb11cec5c99a083a29994204e32204dccda157"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [
+     "test_flake_requires_injected_and_trial (test_evidence_Q.QueueReportTests.test_flake_requires_injected_and_trial) (key='trial')"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.128069,
+   "rss": 28033024
+  },
+  {
+   "vs": [
+    "code/4e324aa388b1865a1f62b0188b4cc202351fd2dc306132ffa20d7607ffbaaf75",
+    "tests/f89efc2c4808b3f82cd023029ca7928ac61f915d7c76292713346ad85e486dd0"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [
+     "test_optional_injected_must_be_bool (test_evidence_Q.ValidateTypes.test_optional_injected_must_be_bool)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=nan)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='wall_s', value=inf)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='checks', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='total', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=-1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='ok', value=1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.169645,
+   "rss": 32571392
+  },
+  {
+   "vs": [
+    "code/80e0c0d5018b9ca8064110de4034df4c8d185f329a03fb32996d2b9e126099a3",
+    "tests/0648fae33d9feced18916ae1f18e5c03c11122ef30a82bce83dd527bc188e0d7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [
+     "test_bad_types_and_nonfinite_timings (test_evidence_Q.Evidence.test_bad_types_and_nonfinite_timings)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.133317,
+   "rss": 28000256
+  },
+  {
+   "vs": [
+    "code/80e0c0d5018b9ca8064110de4034df4c8d185f329a03fb32996d2b9e126099a3",
+    "tests/18a95b2b1ae00fee2d652503bb7351ec6f78b7c9272d38c908868269c5e5cc63"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 6,
+    "failed": [
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value=1)",
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value=0)",
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value='true')",
+     "test_rejects_nonboolean_verdict_and_injected_flag (test_evidence_Q.QueueReportValidationTests.test_rejects_nonboolean_verdict_and_injected_flag) (value=None)"
+    ],
+    "errors": [
+     "test_flaky_rows_require_trial_and_injected_flags (test_evidence_Q.QueueReportValidationTests.test_flaky_rows_require_trial_and_injected_flags)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.14287899999999998,
+   "rss": 28983296
+  },
+  {
+   "vs": [
+    "code/80e0c0d5018b9ca8064110de4034df4c8d185f329a03fb32996d2b9e126099a3",
+    "tests/8b30dd00de6dc6d0c326eeebf5f57be7b8b6d567d5f2507d556badfa31f94240"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [
+     "test_bad_numeric_and_boolean_fields (test_evidence_Q.StrictValidation.test_bad_numeric_and_boolean_fields) (candidate={'case': 'single4', 'method': 'queue', 'labels': 'abXc', 'selected': 'abc', 'accepted': 'abc', 'runs': [{'set': 'abXc', 'pass': False, 'seconds': 1, 'injected': 0}, {'set': 'abc', 'pass': True, 'seconds': 1}, {'set': 'abc', 'pass': True, 'seconds': 1}], 'checks': 2, 'total': 3, 'ok': True, 'select_s': 2, 'wall_s': 3})"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.136681,
+   "rss": 29163520
+  },
+  {
+   "vs": [
+    "code/80e0c0d5018b9ca8064110de4034df4c8d185f329a03fb32996d2b9e126099a3",
+    "tests/ba9f18098ebdf692bf42d09569603838145fa0a85e12155d4fa786eb36ec790d"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 5,
+    "failed": [
+     "test_flake_quorum_and_boolean_injection_schedule (test_evidence_Q.QueueReportEvidence.test_flake_quorum_and_boolean_injection_schedule)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='injected', value=0)",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='injected', value='false')",
+     "test_numeric_and_boolean_fields_require_exact_types (test_evidence_Q.QueueReportEvidence.test_numeric_and_boolean_fields_require_exact_types) (field='injected', value=None)"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.14082799999999998,
+   "rss": 28377088
+  },
+  {
+   "vs": [
+    "code/80e0c0d5018b9ca8064110de4034df4c8d185f329a03fb32996d2b9e126099a3",
+    "tests/cc4f85e59e93e08742172ddfcb657221fd38879a4734ff7ad61a6d79d82520ea"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 5,
+    "failed": [
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value=1)",
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value=0)",
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value=None)",
+     "test_rejects_numeric_boolean_fields (test_evidence_Q.QueueReportValidation.test_rejects_numeric_boolean_fields) (field='injected', value='true')"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.139459,
+   "rss": 27934720
+  },
+  {
+   "vs": [
+    "code/80e0c0d5018b9ca8064110de4034df4c8d185f329a03fb32996d2b9e126099a3",
+    "tests/f43d4be7077bb665cb5e6fd2bdfb11cec5c99a083a29994204e32204dccda157"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 5,
+    "failed": [
+     "test_typed_fields (test_evidence_Q.QueueReportTests.test_typed_fields)"
+    ],
+    "errors": [
+     "test_flake_requires_injected_and_trial (test_evidence_Q.QueueReportTests.test_flake_requires_injected_and_trial) (key='trial')",
+     "test_flake_requires_injected_and_trial (test_evidence_Q.QueueReportTests.test_flake_requires_injected_and_trial) (key='injected')"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.131594,
+   "rss": 27459584
+  },
+  {
+   "vs": [
+    "code/80e0c0d5018b9ca8064110de4034df4c8d185f329a03fb32996d2b9e126099a3",
+    "tests/f89efc2c4808b3f82cd023029ca7928ac61f915d7c76292713346ad85e486dd0"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.167182,
+   "rss": 32210944
+  },
+  {
+   "vs": [
+    "code/935deaae8159dda3065a470ba3e632cfb74d7e4782b027ffac382947e29fab72",
+    "tests/0648fae33d9feced18916ae1f18e5c03c11122ef30a82bce83dd527bc188e0d7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [
+     "test_bad_types_and_nonfinite_timings (test_evidence_Q.Evidence.test_bad_types_and_nonfinite_timings)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.128042,
+   "rss": 27951104
+  },
+  {
+   "vs": [
+    "code/935deaae8159dda3065a470ba3e632cfb74d7e4782b027ffac382947e29fab72",
+    "tests/18a95b2b1ae00fee2d652503bb7351ec6f78b7c9272d38c908868269c5e5cc63"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 6,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.137282,
+   "rss": 28131328
+  },
+  {
+   "vs": [
+    "code/935deaae8159dda3065a470ba3e632cfb74d7e4782b027ffac382947e29fab72",
+    "tests/8b30dd00de6dc6d0c326eeebf5f57be7b8b6d567d5f2507d556badfa31f94240"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.138294,
+   "rss": 28409856
+  },
+  {
+   "vs": [
+    "code/935deaae8159dda3065a470ba3e632cfb74d7e4782b027ffac382947e29fab72",
+    "tests/ba9f18098ebdf692bf42d09569603838145fa0a85e12155d4fa786eb36ec790d"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.138049,
+   "rss": 28278784
+  },
+  {
+   "vs": [
+    "code/935deaae8159dda3065a470ba3e632cfb74d7e4782b027ffac382947e29fab72",
+    "tests/cc4f85e59e93e08742172ddfcb657221fd38879a4734ff7ad61a6d79d82520ea"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.137875,
+   "rss": 27656192
+  },
+  {
+   "vs": [
+    "code/935deaae8159dda3065a470ba3e632cfb74d7e4782b027ffac382947e29fab72",
+    "tests/f43d4be7077bb665cb5e6fd2bdfb11cec5c99a083a29994204e32204dccda157"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.137272,
+   "rss": 28409856
+  },
+  {
+   "vs": [
+    "code/935deaae8159dda3065a470ba3e632cfb74d7e4782b027ffac382947e29fab72",
+    "tests/f89efc2c4808b3f82cd023029ca7928ac61f915d7c76292713346ad85e486dd0"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [
+     "test_optional_injected_must_be_bool (test_evidence_Q.ValidateTypes.test_optional_injected_must_be_bool)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=nan)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='wall_s', value=inf)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='checks', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='total', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=-1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='ok', value=1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.185299,
+   "rss": 33701888
+  },
+  {
+   "vs": [
+    "code/f42c08291941ed3887267796c9947cbf692e2ca1ebddeb42a511f65bf09ac85f",
+    "tests/0648fae33d9feced18916ae1f18e5c03c11122ef30a82bce83dd527bc188e0d7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [
+     "test_bad_types_and_nonfinite_timings (test_evidence_Q.Evidence.test_bad_types_and_nonfinite_timings)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.135863,
+   "rss": 28819456
+  },
+  {
+   "vs": [
+    "code/f42c08291941ed3887267796c9947cbf692e2ca1ebddeb42a511f65bf09ac85f",
+    "tests/18a95b2b1ae00fee2d652503bb7351ec6f78b7c9272d38c908868269c5e5cc63"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 6,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.152912,
+   "rss": 28524544
+  },
+  {
+   "vs": [
+    "code/f42c08291941ed3887267796c9947cbf692e2ca1ebddeb42a511f65bf09ac85f",
+    "tests/8b30dd00de6dc6d0c326eeebf5f57be7b8b6d567d5f2507d556badfa31f94240"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.150812,
+   "rss": 28557312
+  },
+  {
+   "vs": [
+    "code/f42c08291941ed3887267796c9947cbf692e2ca1ebddeb42a511f65bf09ac85f",
+    "tests/ba9f18098ebdf692bf42d09569603838145fa0a85e12155d4fa786eb36ec790d"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.148303,
+   "rss": 27787264
+  },
+  {
+   "vs": [
+    "code/f42c08291941ed3887267796c9947cbf692e2ca1ebddeb42a511f65bf09ac85f",
+    "tests/cc4f85e59e93e08742172ddfcb657221fd38879a4734ff7ad61a6d79d82520ea"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.14854699999999998,
+   "rss": 27639808
+  },
+  {
+   "vs": [
+    "code/f42c08291941ed3887267796c9947cbf692e2ca1ebddeb42a511f65bf09ac85f",
+    "tests/f43d4be7077bb665cb5e6fd2bdfb11cec5c99a083a29994204e32204dccda157"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.140807,
+   "rss": 28131328
+  },
+  {
+   "vs": [
+    "code/f42c08291941ed3887267796c9947cbf692e2ca1ebddeb42a511f65bf09ac85f",
+    "tests/f89efc2c4808b3f82cd023029ca7928ac61f915d7c76292713346ad85e486dd0"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [
+     "test_optional_injected_must_be_bool (test_evidence_Q.ValidateTypes.test_optional_injected_must_be_bool)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=nan)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='wall_s', value=inf)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='checks', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='total', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=-1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='ok', value=1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.179713,
+   "rss": 32636928
+  },
+  {
+   "vs": [
+    "code/fcff5f5a8262584489c39deaec1e7916811cd2d83e620777ed573712dbe8d363",
+    "tests/0648fae33d9feced18916ae1f18e5c03c11122ef30a82bce83dd527bc188e0d7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [
+     "test_bad_types_and_nonfinite_timings (test_evidence_Q.Evidence.test_bad_types_and_nonfinite_timings)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.148134,
+   "rss": 28098560
+  },
+  {
+   "vs": [
+    "code/fcff5f5a8262584489c39deaec1e7916811cd2d83e620777ed573712dbe8d363",
+    "tests/18a95b2b1ae00fee2d652503bb7351ec6f78b7c9272d38c908868269c5e5cc63"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 6,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.157418,
+   "rss": 28360704
+  },
+  {
+   "vs": [
+    "code/fcff5f5a8262584489c39deaec1e7916811cd2d83e620777ed573712dbe8d363",
+    "tests/8b30dd00de6dc6d0c326eeebf5f57be7b8b6d567d5f2507d556badfa31f94240"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.15323299999999998,
+   "rss": 28327936
+  },
+  {
+   "vs": [
+    "code/fcff5f5a8262584489c39deaec1e7916811cd2d83e620777ed573712dbe8d363",
+    "tests/ba9f18098ebdf692bf42d09569603838145fa0a85e12155d4fa786eb36ec790d"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.149484,
+   "rss": 27754496
+  },
+  {
+   "vs": [
+    "code/fcff5f5a8262584489c39deaec1e7916811cd2d83e620777ed573712dbe8d363",
+    "tests/cc4f85e59e93e08742172ddfcb657221fd38879a4734ff7ad61a6d79d82520ea"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.15140900000000002,
+   "rss": 27672576
+  },
+  {
+   "vs": [
+    "code/fcff5f5a8262584489c39deaec1e7916811cd2d83e620777ed573712dbe8d363",
+    "tests/f43d4be7077bb665cb5e6fd2bdfb11cec5c99a083a29994204e32204dccda157"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 5,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.136936,
+   "rss": 28246016
+  },
+  {
+   "vs": [
+    "code/fcff5f5a8262584489c39deaec1e7916811cd2d83e620777ed573712dbe8d363",
+    "tests/f89efc2c4808b3f82cd023029ca7928ac61f915d7c76292713346ad85e486dd0"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [
+     "test_optional_injected_must_be_bool (test_evidence_Q.ValidateTypes.test_optional_injected_must_be_bool)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=nan)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='wall_s', value=inf)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='select_s', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='checks', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='total', value=True)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=-1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='trial', value=1.0)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags) (key='ok', value=1)",
+     "test_rejects_bad_numbers_and_flags (test_evidence_Q.ValidateTypes.test_rejects_bad_numbers_and_flags)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.16793399999999997,
+   "rss": 31866880
+  }
+ ],
+ "control": {
+  "vs": [],
+  "status": "miss",
+  "data": {
+   "n": 22,
+   "failed": [],
+   "errors": [],
+   "skipped": 0
+  },
+  "cpu": 0.16696599999999998,
+  "rss": 32522240
+ }
+}

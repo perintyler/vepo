@@ -1,0 +1,1 @@
+Fresh Sol shared514. Shared-prefix gates preserve marginals for telescoping but disagreement need not shrink. Replacing the disjoint product by all tuple products averages over permutations and admits an O(r) arithmetic recurrence. Use committed grouped checkpoints, charging the scoring block separately, and avoid an extra round. Inference unknown.

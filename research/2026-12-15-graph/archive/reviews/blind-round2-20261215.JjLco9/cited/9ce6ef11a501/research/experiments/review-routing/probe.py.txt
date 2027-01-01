@@ -1,0 +1,179 @@
+"""Route only uniquely owned Python bodies, entirely inside disposable repositories."""
+
+import ast
+import json
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from delta_experiments import fixture, pins
+
+FILE = "shop.py"
+
+
+class Refused(Exception):
+    pass
+
+
+def fresh():
+    return "trial-" + uuid4().hex
+
+
+def snapshot(cli, delta):
+    # Export only inside the fixture. Tree object IDs include all paths, modes and bytes.
+    commit = json.loads(cli("export", delta, "--branch", fresh(), "--json"))["commit"]
+    return cli.git("rev-parse", commit + "^{tree}"), cli.git("show", commit + ":" + FILE)
+
+
+def declarations(source):
+    """This adapter supports unique, undecorated, one-line functions only."""
+    lines, result = source.splitlines(), {}
+    for node in ast.parse(source).body:
+        if (
+            not isinstance(node, ast.FunctionDef)
+            or node.decorator_list
+            or node.name in result
+            or node.lineno != node.end_lineno
+        ):
+            raise Refused("Unsupported declaration")
+        result[node.name] = lines[node.lineno - 1]
+    return result
+
+
+def owners_for(report, original, parents):
+    by_id = {digest: name for name, digest in parents.items()}
+    rows = report["parents"]
+    if (
+        report["delta_id"] != original
+        or report["parent_count"] != len(parents)
+        or len(rows) != len(parents)
+        or len(by_id) != len(rows)
+        or {row["parent_delta_id"] for row in rows} != set(by_id)
+    ):
+        raise Refused("Incomplete parent evidence")
+    owners = {}
+    for row in rows:
+        if row["altered"] or row["dropped"]:
+            raise Refused("Non-retained parent edit")
+        for key in row["retained"]:
+            owners.setdefault(key, set()).add(by_id[row["parent_delta_id"]])
+    return owners
+
+
+def require_current(cli, parents):
+    now = pins(cli)
+    if any(now.get(name) != digest for name, digest in parents.items()):
+        raise Refused("Source ref moved")
+
+
+def route(cli, original, parents, edited, requested):
+    require_current(cli, parents)
+    report = json.loads(cli("diff", original, "--integration"))
+    owners = owners_for(report, original, parents)
+    _, baseline = snapshot(cli, original)
+    target_tree, target = snapshot(cli, edited)
+    old, new = declarations(baseline), declarations(target)
+    changed = {name for name in old if old[name] != new.get(name)}
+    if old.keys() != new.keys() or changed != set(requested):
+        raise Refused("Unexpected declaration edits")
+
+    proposals, joint = {}, []
+    for name in sorted(changed):
+        if old[name].partition(":")[0] != new[name].partition(":")[0]:
+            raise Refused("Signature changed")
+        refs = owners.get(f"{FILE}::decl:{name}#body", set())
+        if len(refs) == 1:
+            proposals.setdefault(next(iter(refs)), []).append(name)
+        else:
+            joint.append(name)
+
+    def amend(digest, names):
+        if not names:
+            return digest
+        trial = fresh()
+        cli("fork", digest, trial)
+        _, source = snapshot(cli, digest)
+        before = declarations(source)
+        for name in names:
+            if before.get(name) != old[name]:
+                raise Refused("Parent body differs")
+            cli("edit", trial, FILE, "--replace", old[name], "--with", new[name])
+        after_id = pins(cli)[trial]
+        _, updated = snapshot(cli, after_id)
+        if declarations(updated) != {**before, **{n: new[n] for n in names}}:
+            raise Refused("Wrong declaration changed")
+        return after_id
+
+    copies = {n: amend(d, proposals.get(n)) for n, d in parents.items()}
+    combined = fresh()
+    cli("compose", *copies.values(), "--as", combined, "--fail-on-conflict")
+    final = amend(pins(cli)[combined], joint)
+    if snapshot(cli, final)[0] != target_tree:
+        raise Refused("Full tree mismatch")
+    require_current(cli, parents)
+    return copies, joint, final
+
+
+def rejects(fn, *args):
+    try:
+        fn(*args)
+    except Refused:
+        return
+    raise AssertionError("Invalid proposal accepted")
+
+
+def exercise(root, shared):
+    source = "def price(): return 10\n\ndef shipping(): return 20\n\ndef tax(): return 30\n"
+    cli = fixture(root, shutil.which("vepo"), {FILE: source, "meta": "m0\n"})
+    for name in ("A", "B"):
+        cli("fork", "old", name)
+    cli("edit", "A", FILE, "--replace", "10", "--with", "11")
+    if shared:
+        cli("edit", "B", FILE, "--replace", "10", "--with", "11")
+    cli("edit", "B", FILE, "--replace", "20", "--with", "21")
+    refs = pins(cli)
+    parents = {n: refs[n] for n in ("A", "B")}
+    cli("compose", *parents.values(), "--as", "original", "--fail-on-conflict")
+    original = pins(cli)["original"]
+
+    def preview(price=12, shipping=21, tax=30, suffix=""):
+        # An independent reviewer supplies a complete file, without using the router.
+        target = root / "review.py"
+        target.write_text(
+            f"def price(): return {price}\n\ndef shipping(): return {shipping}\n\n"
+            f"def tax(): return {tax}\n" + suffix
+        )
+        name = fresh()
+        cli("fork", original, name)
+        cli("edit", name, FILE, "--file", str(target))
+        return pins(cli)[name]
+
+    copies, joint, _ = route(cli, original, parents, preview(shipping=22), ["price", "shipping"])
+    assert joint == (["price"] if shared else [])
+    assert (copies["A"] == parents["A"]) == shared
+    if shared:
+        return
+
+    single = preview()
+    copies, _, _ = route(cli, original, parents, single, ["price"])
+    assert copies["B"] == parents["B"]
+    report = json.loads(cli("diff", original, "--integration"))
+    report["parents"].pop()
+    rejects(owners_for, report, original, parents)
+    rejects(route, cli, original, parents, preview(price=11, tax=31), ["price"])
+    rejects(route, cli, original, parents, preview(suffix="\n"), ["price"])
+    cli("fork", single, "removed")
+    cli("rm", "removed", "meta")
+    rejects(route, cli, original, parents, pins(cli)["removed"], ["price"])
+    cli("edit", "A", "meta", "--replace", "m0", "--with", "m1")
+    rejects(route, cli, original, parents, single, ["price"])
+
+
+if __name__ == "__main__":
+    for shared in (False, True):
+        with tempfile.TemporaryDirectory() as directory:
+            exercise(Path(directory).resolve(), shared)
+    print("Full-tree round trips passed for single, split and joint reviews")

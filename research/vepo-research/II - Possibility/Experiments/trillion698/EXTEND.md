@@ -1,0 +1,2 @@
+2026-12-20T22:00:58Z
+The trillion count concerns priced XOR effects. On the 43-bit core only 12416 distinct output images survive. Grow independently readable passive bits under B and all masks to count both distinct outputs and distinct priced XOR answers. Predict at least 40 safe bits. Keep all callers fixed. Same limits, 2M terms per live solve as in image_front, aggregate counters reported separately.

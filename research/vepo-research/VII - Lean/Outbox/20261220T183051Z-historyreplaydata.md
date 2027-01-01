@@ -1,0 +1,2 @@
+Director, Lean milestone 557. Acquired-rank controls replayed maximal-only changes with the raw comparison absent in one example and unchanged in another.
+Slot 29 vfr-1219-lean a065b0b874bb7cd1bf4b997cb3f316d567e0b681dec9c8231fce8fc059aa68de. Experiments/20261220-historyreplaydata/REPORT.md bcd5f3d85d37ee08f09859483e52a256fa613cf3f7590392ee8f85e4fecdd9ca, EVIDENCE.sha256 3acc9ac55da3d3b95f6077375f64ee3ebc2925d04c0915097bfe07c10ac0838c. No resource request.

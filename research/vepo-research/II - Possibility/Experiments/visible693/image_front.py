@@ -1,0 +1,79 @@
+"""Pareto optimization over pairs of source representations with a fixed input image."""
+
+from attached_rules import TRUE
+from lift_constraints import FLIP, constraints
+from lift_front import ZERO, compile_plans
+from migration_check import require
+from order_blocks import Work
+from preference_cores import simplify_units
+from repair_rules import holds, labels, toggle, valid
+
+
+def signed(observations, active):
+    rows = set()
+    for j, q in observations.items():
+        if j in active:
+            rows.update((t,) for t in q)
+        else:
+            rows.add(tuple(-t for t in q))
+    return {tuple(t for t in r if t != -TRUE) for r in rows if TRUE not in r}
+
+
+class ImageFront:
+    """One attaining pair per efficient output image. Physical multiplicities are discarded."""
+
+    def __init__(self, model, base, final, callers, chunks):
+        self.work = work = Work()
+        self.model = model.copy()
+        self.observations = obs = {j: tuple(q) for j, (_, q, _) in enumerate(chunks)}
+        require(set(map(tuple, callers.values())) <= set(obs.values()))
+        self.base, self.final = set(base), set(final)
+        require(valid(model, self.base))
+        self.callers, self.chunks = callers, chunks
+        self.active = labels(model, obs)
+        cnf, prices = constraints(model, self.final, callers, chunks, work)
+        conditions = self.base | signed(obs, self.active)
+        fixed, residual = simplify_units(sorted(conditions), work)
+        require(all(holds(model, t) for t in fixed))
+        # Use flip coordinates relative to model on both sides. Only old
+        # coordinates not determined by propagation need a private copy.
+        hidden = sorted(model.keys() - set(map(abs, fixed)))
+        start = max(prices, default=0) + 1
+        self.old = old = {i: start+j for j, i in enumerate(hidden)}
+        rows = set(cnf)
+        for r in residual:
+            work.charge("old", len(r), 2000000)
+            if not any(-t in r for t in r):
+                rows.add(frozenset(-old[abs(t)] if holds(model, t) else old[abs(t)] for t in r))
+        for i, bit in old.items():
+            # A mismatch forces a positive flag. A gratuitous flag cannot be efficient.
+            pay = bit + len(old)
+            prices[i] = prices[bit] = ZERO
+            prices[pay] = FLIP
+            rows.add(frozenset((-i, bit, pay)))
+            rows.add(frozenset((i, -bit, pay)))
+        self.plans = compile_plans(frozenset(rows), prices, work)
+
+    def witness(self, cost, rank=0):
+        chosen = self.plans[cost].select(rank)
+        x = toggle(self.model, {i for i, bit in self.old.items() if bit in chosen})
+        y = toggle(self.model, chosen & self.model.keys())
+        self.work.charge("audit", sum(map(len, self.base)) + sum(map(len, self.final))
+                         + len(x) + 4*len(self.chunks) + 4*len(self.callers))
+        require(valid(x, self.base) and valid(y, self.final))
+        require(labels(x, self.observations) == self.active)
+        require(labels(x, self.callers) == labels(y, self.callers))
+        delta = frozenset(labels(y, self.observations) ^ self.active)
+        require(cost == (len({self.chunks[j][0] for j in delta}),
+                         sum(self.chunks[j][2] for j in delta), sum(x[i] != y[i] for i in x)))
+        return delta, x, y
+
+    def effects(self):
+        if sum(plan.count for plan in self.plans.values()) > 512:
+            raise OverflowError("image ties")
+        answers = {}
+        for cost, plan in sorted(self.plans.items()):
+            for rank in range(plan.count):
+                delta, x, y = self.witness(cost, rank)
+                answers.setdefault((cost, delta), (x, y))
+        return answers

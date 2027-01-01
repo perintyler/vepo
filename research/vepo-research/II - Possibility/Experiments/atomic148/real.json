@@ -1,0 +1,600 @@
+{
+  "513": {
+    "batches": [
+      [
+        "crates/vepo-cli/tests/rg_shim_parity.rs"
+      ],
+      [
+        "crates/vepo-project/src/git_lower.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/export_pr.rs"
+      ],
+      [
+        "crates/vepo-core/src/events.rs"
+      ],
+      [
+        "crates/vepo-core/src/interface.rs"
+      ],
+      [
+        "crates/vepo-cli/src/stats.rs"
+      ],
+      [
+        "crates/vepo-core/src/config.rs"
+      ],
+      [
+        "crates/vepo-cli/src/lease.rs",
+        "crates/vepo-cli/src/linux_watcher.rs",
+        "crates/vepo-cli/src/serve_proc.rs",
+        "crates/vepo-cli/src/workspace_mgr.rs",
+        "crates/vepo-cli/tests/local_file_safety.rs",
+        "crates/vepo-cli/tests/serve_cleanup.rs",
+        "crates/vepo-cli/tests/slot_index.rs",
+        "crates/vepo-cli/tests/workspace_switch.rs",
+        "crates/vepo-core/src/store.rs",
+        "crates/vepo-core/src/types.rs",
+        "crates/vepo-direct/src/lib.rs",
+        "crates/vepo-direct/src/query_plan.rs",
+        "crates/vepo-project/src/btrfs_snapshot.rs",
+        "crates/vepo-project/src/cache_prune.rs",
+        "crates/vepo-project/src/cargo_target.rs",
+        "crates/vepo-project/src/index_stat_sync.rs",
+        "crates/vepo-project/src/lib.rs",
+        "crates/vepo-project/src/local_files.rs",
+        "crates/vepo-project/src/mac_skeleton.rs",
+        "crates/vepo-project/src/slot_head.rs",
+        "crates/vepo-project/src/split_plane.rs"
+      ],
+      [
+        "crates/vepo-cli/src/mount.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/warm_target.rs"
+      ],
+      [
+        "crates/vepo-git/src/ancestry.rs"
+      ],
+      [
+        "crates/vepo-project/src/linux_overlay.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/check_cmd.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/cache_prune.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/btrfs_snapshot.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/status_base_relation.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/e2e.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/webapp_serve.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/lifecycle_chaos.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/check_script.rs"
+      ],
+      [
+        "crates/vepo-core/src/trace.rs"
+      ],
+      [
+        "crates/vepo-git/src/lib.rs"
+      ],
+      [
+        "crates/vepo-project/src/slot_guidance.rs"
+      ],
+      [
+        "crates/vepo-project/src/lease_client.rs"
+      ],
+      [
+        "crates/vepo-mcp/src/lib.rs"
+      ],
+      [
+        "crates/vepo-cli/src/rg_shim.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/publication_race.rs"
+      ],
+      [
+        "crates/vepo-cli/src/setup.rs"
+      ],
+      [
+        "crates/vepo-cli/src/verify_engine.rs"
+      ],
+      [
+        "crates/vepo-cli/src/assumptions.rs"
+      ],
+      [
+        "crates/vepo-cli/src/main.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/qa_pipelines.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/metrics.rs"
+      ],
+      [
+        "crates/vepo-core/src/lib.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/spec_surface.rs"
+      ],
+      [
+        "crates/vepo-cli/tests/capture_off_isolation.rs"
+      ]
+    ],
+    "blocks": [
+      [
+        67108864,
+        524288,
+        512,
+        32768,
+        83,
+        8,
+        65536,
+        22548578304,
+        536870912,
+        134217728,
+        2048,
+        20480
+      ],
+      [
+        34401681408,
+        16777216,
+        32,
+        4,
+        2147483648,
+        4194304,
+        262144,
+        131072,
+        8192,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        67108864,
+        524288,
+        512,
+        131072,
+        32768,
+        83,
+        8,
+        65536,
+        22548578304,
+        536870912,
+        134217728,
+        2048,
+        20480
+      ],
+      [
+        34401681408,
+        16777216,
+        32,
+        4,
+        2147483648,
+        4194304,
+        262144,
+        8192,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        67108864,
+        524288,
+        512,
+        262144,
+        32768,
+        83,
+        8,
+        65536,
+        22548578304,
+        536870912,
+        134217728,
+        2048,
+        20480
+      ],
+      [
+        34401681408,
+        16777216,
+        32,
+        4,
+        2147483648,
+        4194304,
+        131072,
+        8192,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        67108864,
+        524288,
+        512,
+        262144,
+        131072,
+        32768,
+        83,
+        8,
+        65536,
+        22548578304,
+        536870912,
+        134217728,
+        2048,
+        20480
+      ],
+      [
+        34401681408,
+        16777216,
+        32,
+        4,
+        2147483648,
+        4194304,
+        8192,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        67108864,
+        524288,
+        512,
+        32768,
+        83,
+        8,
+        65536,
+        22548578304,
+        536870912,
+        134217728,
+        4216832
+      ],
+      [
+        34401681408,
+        16777216,
+        32,
+        4,
+        2147483648,
+        262144,
+        131072,
+        8192,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        67108864,
+        524288,
+        512,
+        32768,
+        131072,
+        83,
+        8,
+        65536,
+        22548578304,
+        536870912,
+        134217728,
+        4216832
+      ],
+      [
+        34401681408,
+        16777216,
+        32,
+        4,
+        2147483648,
+        262144,
+        8192,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        4,
+        2147483648,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        32,
+        4,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        16777216,
+        4,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        4,
+        8192,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        4,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        67108864,
+        524288,
+        512,
+        32768,
+        262144,
+        83,
+        8,
+        65536,
+        22548578304,
+        536870912,
+        134217728,
+        4216832
+      ],
+      [
+        34401681408,
+        16777216,
+        32,
+        4,
+        2147483648,
+        131072,
+        8192,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        67108864,
+        524288,
+        512,
+        32768,
+        262144,
+        131072,
+        83,
+        8,
+        65536,
+        22548578304,
+        536870912,
+        134217728,
+        4216832
+      ],
+      [
+        34401681408,
+        16777216,
+        32,
+        4,
+        2147483648,
+        8192,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ],
+      [
+        4,
+        2097152,
+        268435456,
+        8589934592,
+        1024,
+        256,
+        128
+      ]
+    ],
+    "method": "activation",
+    "observer": {
+      "calls": 66398,
+      "clauses": 181,
+      "file_bits": 56,
+      "functions": 2787,
+      "graph_visits": 106142,
+      "groups": 36,
+      "implications": 181,
+      "parse_flags": 20,
+      "parsed": 119,
+      "parser": "nodes 809160 missed 34 outside 31",
+      "paths": 88,
+      "roots": 1766
+    },
+    "peak_work": {
+      "boundary": 24724,
+      "closure": 1296,
+      "cuts": 90179,
+      "implications": 6814,
+      "lower_checks": 24726,
+      "peeling": 69621,
+      "prefix_checks": 65342,
+      "scores": 1520,
+      "work": 284222
+    },
+    "plan": {
+      "core": 45427467652,
+      "lower": 1220,
+      "misses": [
+        0,
+        1,
+        779,
+        779,
+        799,
+        795,
+        794,
+        798,
+        1177,
+        1176,
+        1181,
+        1187,
+        1194,
+        1201,
+        1209,
+        1220,
+        184,
+        180,
+        180,
+        101,
+        69,
+        46,
+        32,
+        31,
+        31,
+        17,
+        14,
+        11,
+        9,
+        9,
+        9,
+        2,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "order": [
+        18,
+        31,
+        13,
+        24,
+        25,
+        5,
+        23,
+        35,
+        2,
+        21,
+        28,
+        33,
+        10,
+        8,
+        7,
+        20,
+        12,
+        22,
+        14,
+        11,
+        27,
+        29,
+        34,
+        32,
+        30,
+        3,
+        16,
+        4,
+        6,
+        0,
+        1,
+        17,
+        15,
+        26,
+        19,
+        9
+      ],
+      "pairs": {
+        "21": [
+          [
+            718,
+            122
+          ],
+          [
+            1428,
+            29
+          ]
+        ]
+      },
+      "upper": 1220
+    },
+    "prior": {
+      "attempts": [
+        "pivot lower bound weaker than core"
+      ],
+      "construction": {
+        "cuts": 164471,
+        "deltas": 121833,
+        "lower_checks": 24726,
+        "peeling": 69621,
+        "prefix_checks": 65342,
+        "scores": 66215,
+        "work": 512208
+      },
+      "insertion": {
+        "insertion": 258420,
+        "moves": 6986
+      },
+      "work": {
+        "incidences": 954,
+        "keys": 286,
+        "payload": 114368,
+        "thresholds": 12
+      }
+    },
+    "refs": [
+      "0bab9ae8f1c14d7ba657a4d8a75f4e496d6f5857",
+      "551a7f51a598cfb1e99f026dfd95590e8cd4e543"
+    ],
+    "status": "certified",
+    "total": 15216,
+    "work": {
+      "blocks": 254,
+      "coarse": 8,
+      "edges": 8,
+      "key_terms": 353,
+      "prefixes": 117,
+      "projection": 34255,
+      "repairs": 50,
+      "scores": 109185,
+      "seed": 19219,
+      "states": 4424,
+      "tails": 6,
+      "trials": 887,
+      "updates": 59142,
+      "width": 10
+    }
+  }
+}

@@ -1,0 +1,234 @@
+{
+  "algebra": {
+    "after_alerts": [],
+    "before_alerts": [],
+    "by_build": {
+      "2bb27f6": {
+        "counts": {
+          "command": 793,
+          "mcp_tool": 37,
+          "run": 5,
+          "save": 2
+        },
+        "failures": {
+          "read/not_found": 1
+        }
+      }
+    },
+    "counts": {
+      "command": 793,
+      "mcp_tool": 37,
+      "run": 5,
+      "save": 2
+    },
+    "run": "20261219T083625.744913Z"
+  },
+  "computation": {
+    "after_alerts": [
+      "build mismatch"
+    ],
+    "before_alerts": [
+      "build mismatch"
+    ],
+    "by_build": {
+      "2bb27f6": {
+        "counts": {
+          "command": 1280,
+          "mcp_tool": 194,
+          "run": 20,
+          "slot_bypass": 1
+        },
+        "failures": {
+          "ls/not_found": 1,
+          "read/not_found": 1,
+          "run/command_failed": 6,
+          "slot/lease": 1,
+          "vepo_read/not_found": 1
+        }
+      },
+      "d6036f2-dirty": {
+        "counts": {
+          "command": 156,
+          "slot_bypass": 48
+        },
+        "failures": {}
+      }
+    },
+    "counts": {
+      "command": 1436,
+      "mcp_tool": 194,
+      "run": 20,
+      "slot_bypass": 49
+    },
+    "run": "20261219T074015.867039Z"
+  },
+  "director": {
+    "after_alerts": [
+      "build mismatch"
+    ],
+    "before_alerts": [
+      "build mismatch"
+    ],
+    "by_build": {
+      "2bb27f6": {
+        "counts": {
+          "command": 1362,
+          "mcp_tool": 230,
+          "run": 13
+        },
+        "failures": {
+          "read/command_failed": 7,
+          "run/command_failed": 4,
+          "slot/lease": 1,
+          "vepo_read/invalid_input": 2
+        }
+      },
+      "d6036f2-dirty": {
+        "counts": {
+          "command": 52,
+          "slot_bypass": 16
+        },
+        "failures": {}
+      }
+    },
+    "counts": {
+      "command": 1414,
+      "mcp_tool": 230,
+      "run": 13,
+      "slot_bypass": 16
+    },
+    "run": "20261219T073228.475011Z"
+  },
+  "foundations": {
+    "after_alerts": [
+      "build mismatch"
+    ],
+    "before_alerts": [
+      "build mismatch"
+    ],
+    "by_build": {
+      "2bb27f6": {
+        "counts": {
+          "command": 2246,
+          "mcp_tool": 60,
+          "run": 8
+        },
+        "failures": {
+          "compose/conflict": 2,
+          "read/command_failed": 83,
+          "read/not_found": 2,
+          "run/command_failed": 1
+        }
+      },
+      "d6036f2-dirty": {
+        "counts": {
+          "command": 159,
+          "run": 15,
+          "save": 1,
+          "slot_bypass": 16
+        },
+        "failures": {
+          "run/command_failed": 1,
+          "slot/lease": 1
+        }
+      },
+      "unknown": {
+        "counts": {
+          "mcp_tool": 18,
+          "run": 14,
+          "save": 5
+        },
+        "failures": {
+          "vepo_grep/invalid_input": 4,
+          "vepo_read/lease": 1
+        }
+      }
+    },
+    "counts": {
+      "command": 2405,
+      "mcp_tool": 78,
+      "run": 37,
+      "save": 6,
+      "slot_bypass": 16
+    },
+    "run": "20261219T074123.976918Z"
+  },
+  "possibility": {
+    "after_alerts": [
+      "build mismatch"
+    ],
+    "before_alerts": [
+      "build mismatch"
+    ],
+    "by_build": {
+      "2bb27f6": {
+        "counts": {
+          "command": 4069,
+          "mcp_tool": 20,
+          "run": 3,
+          "slot_bypass": 1
+        },
+        "failures": {
+          "compose/not_found": 3,
+          "read/not_found": 3,
+          "run/command_failed": 2
+        }
+      },
+      "d6036f2-dirty": {
+        "counts": {
+          "command": 52,
+          "slot_bypass": 16
+        },
+        "failures": {}
+      }
+    },
+    "counts": {
+      "command": 4121,
+      "mcp_tool": 20,
+      "run": 3,
+      "slot_bypass": 17
+    },
+    "run": "20261219T073841.718981Z"
+  },
+  "usability": {
+    "after_alerts": [
+      "build mismatch"
+    ],
+    "before_alerts": [
+      "build mismatch"
+    ],
+    "by_build": {
+      "2bb27f6": {
+        "counts": {
+          "command": 1206,
+          "mcp_tool": 61,
+          "run": 1,
+          "save": 22,
+          "slot_bypass": 1
+        },
+        "failures": {
+          "ls/not_found": 1,
+          "read/not_found": 1,
+          "run/command_failed": 1,
+          "save/head_moved": 2,
+          "slot/lease": 9
+        }
+      },
+      "2bb27f6-dirty": {
+        "counts": {
+          "command": 26,
+          "slot_bypass": 8
+        },
+        "failures": {}
+      }
+    },
+    "counts": {
+      "command": 1232,
+      "mcp_tool": 61,
+      "run": 1,
+      "save": 22,
+      "slot_bypass": 9
+    },
+    "run": "20261219T073400.648106Z"
+  }
+}

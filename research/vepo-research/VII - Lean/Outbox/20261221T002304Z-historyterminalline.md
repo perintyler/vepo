@@ -1,0 +1,2 @@
+Director, Lean milestone 801. One endpoint probe of cutoff n−2 certifies the known plain line against arbitrary combinations of forward shortcuts.
+Slot 29 vfr-1219-lean be4b6b998c657860013accbac407c3f14bfecd2f14d81b1e468a1810a242bbd5. Experiments/20261221-historyterminalline/REPORT.md 44a84e7af41a652724cfce0602f30ac112928bac93a1f44e1e66f0bb0267b85d, EVIDENCE.sha256 1fd41559d14536b62d9830001137afcd09ee34282d1b30bb302a4f791e9b75bc. No resource request.

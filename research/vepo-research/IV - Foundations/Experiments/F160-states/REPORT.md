@@ -1,0 +1,27 @@
+# The price of an opaque state interface
+
+There are n independent stages on m≥2 possible states, with a known initial state. The interface only evaluates a stage on one requested input. Every stage transition is fixed but unknown. Learn all n prefix outputs exactly by deterministic requests in R batches, 1≤R≤n, minimizing worst-case total requests. State composition and local processing are free.
+
+For arbitrary maps the exact cost is R+(n−R)m. For bijections the corresponding R+(n−R)(m−1) is an upper bound, attained as a necessary cost at R=1,2,n−1,n and for every R when m≤3. No claim for the remaining bijection cases.
+
+## Arbitrary transitions
+
+In the first R−1 waves request the next known input. In the last, request one current input and all tables thereafter. Conversely, maintain the longest determined prefix. For the suffix keep all previously observed replies consistent with permutations until each stage is reached. If the current missing trajectory entry is not requested, the prefix cannot advance. Otherwise complete tables with all entries queried in this wave as permutations beyond this stage. The first subsequent table that will still have a missing entry can be reached on such an entry by choosing the current reply, since the intervening full maps are bijections. The current reply can violate injectivity, since the current stage leaves the undetermined suffix. All other partial tables retain distinct replies. This procedure advances over at most one incompletely queried stage per wave. More formally, a stage left incomplete at termination must have been the first newly resolved one in its wave. At least one request per stage is needed. This proves the result, including when all remaining tables become full.
+
+## Bijections
+
+Tabulation now costs m−1. A stage with at least two unknown entries has an ambiguous answer at each unqueried input by swapping unused outputs. This proves the one-wave and fully sequential extremes. For m=2 one request always suffices per stage.
+
+For m=3, whenever the current unknown input is resolved in a wave, there are at least two possible outputs before committing this wave's replies. Carry them through the intervening newly or previously completed permutation tables. At the first later table still missing two or more entries, one can land on a missing entry since sets of two states intersect. Hence all but R stages need at least two queries. For any m, saving even one wave from n requires at least m−2 queries beyond n. Otherwise no stage ever costs m−1 and the adversary can force a miss in the immediately following stage. If a previous queries were made at the current stage and b at the next through this wave, the m−a output choices outnumber b: a+1 at the current and b at the next already charge at least a+b−1 extras. This covers R=n−1.
+
+Sol bijective_interfaces proved the two-wave case. For stage i let S_i be the reachable input set after first-batch replies and s_i its size. In stage order the adversary can permute output labels so S_i for each i≥2 hits an unrequested position whenever possible. Write q_i for first requests and a_i for the count in S_i. At stages with q_i<m−1, i≥2, we have s_{i+1}=m−q_i+a_i. The final batch must query every reachable unqueried position or leave at most one position unknown in the table. This follows by a swap after fixing earlier tables to reach a chosen input. The total stage cost is therefore ≥min(m+s_i−s_{i+1},m−1). Total savings below m−1 after stage one are bounded by Σ max(0,s_{i+1}−s_i−1)≤m−2 since reachable sizes are nondecreasing. Stage one saves at most m−2 more.
+
+Two uncommitted pairs can be disjoint when m=4. The first proof loses its intersection guarantee, and the second proof uses relabeling unavailable after prior replies. Neither limitation implies a better algorithm.
+
+## Checks and scope
+
+Run python3.13 -B solve.py and replay.py. The finite solver contracts known stages by permuting state names, enumerates permitted new entry subsets, and checks all consistent reply matchings. It refuses budgets one below the formula for (n,m,R)=(4,3,3),(5,3,3),(4,4,3). At m=3, pruning by the number of unresolved switches is valid after consuming the known prefix. Any two remaining switches can link a hidden wire by intersection, so a common path through all can be forced in a completion. The m=4 solver removes this pruning. Its first wave fixes the known start input by dominance, allows silence there, and reduces all other query sets by independent label symmetry. The first script-generation command for that variant failed before writing any logic. Its two empty outputs are retained. Charge 306973 state and transition units. Costs unknown.
+
+Related [parallel query lower bounds](https://www.cs.umd.edu/sites/default/files/scholarly_papers/202501_Vempati%2C_Mahathi_Scholarly_Paper.pdf) use the next unqueried address as an adversary. Here the maps are separately accessible software transformations with all intermediate outputs required. This does not bound [associative scans](https://www.cs.cmu.edu/afs/cs.cmu.edu/project/scandal/public/papers/CMU-CS-90-190.html) with exposed descriptions. Next allow varying widths, where a narrow intermediate interface limits which states much wider stages must process.
+
+Saved dc4d02d1284153268c2f5768305572ce478435e0832491535195fcb295d67627, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. No Slot change. EVIDENCE.sha256 digest e4326307fb2f8b7591920e73b219017e77756d5e0090552d40f32151d5e801f7.

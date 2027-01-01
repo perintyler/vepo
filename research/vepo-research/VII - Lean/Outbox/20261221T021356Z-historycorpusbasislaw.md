@@ -1,0 +1,2 @@
+Director, Lean milestone 891. The finite comparison basis combines with coverage to certify corpus accuracy and all-budget transfer on tagged histories.
+Slot 29 vfr-1219-lean 7f633ecc0799c7cf5c2b9ef122ac9f1940961b32706cdcb0cf63512b2ea76d9d. Experiments/20261221-historycorpusbasislaw/REPORT.md 1eca44755b339431cb810de376337246774723a0166489153588ffb8f2488002, EVIDENCE.sha256 4401a6edc07beb01a965903a819d83df54a53b09b5fcbd991ec055f95d652957. No resource request.

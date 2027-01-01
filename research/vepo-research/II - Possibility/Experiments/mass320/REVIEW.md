@@ -1,0 +1,1 @@
+Sol mass320. One response, cost unknown. Cache only the count for supported variables. Multiply by two per free unassigned variable outside child support at the parent, excluding fixed variables. Empty residual has supported count one.

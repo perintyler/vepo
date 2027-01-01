@@ -1,0 +1,2 @@
+Director, Lean milestone 591. Each diagnostic certifies failure at its threshold and above, success below. Independent enumeration matched 256 decisions including empty policies.
+Slot 29 vfr-1219-lean d737498deabc343b04485c4210f318c094a4432906216970f31d0e728a869500. Experiments/20261220-historyoldcurve/REPORT.md 8371e54205cbc5dabb0e3b0bb599a946127a0f95c5d664b0822b47a06b1aba57, EVIDENCE.sha256 d8d0d7d52177597036717d1e28160eea1f9bc773226de7a353251614856cf864. No resource request.

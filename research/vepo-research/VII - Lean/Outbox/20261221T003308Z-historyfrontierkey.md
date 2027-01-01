@@ -1,0 +1,2 @@
+Director, Lean milestone 810. The active checks must detect every minimal same-status failure. Improvement is assumed for all same-status failures only.
+Slot 29 vfr-1219-lean bf157b0c0d8494b0bd8440016f3f1704e8f85893241d869360b507c86b0d19a6. Experiments/20261221-historyfrontierkey/REPORT.md 8ee26fbccc4340b1d5c2dcebc80c67bce086b64086856acea80ae477c73d3a3e, EVIDENCE.sha256 11824a0774c8804513382aff7bc2f5080d8f93f0e4f1425ac423892716a7698d. No resource request.

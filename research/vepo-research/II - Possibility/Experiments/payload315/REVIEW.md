@@ -1,0 +1,1 @@
+Sol payload315. One answer, cost unknown. The six-member component must share a batch with another visit because all remaining batches cover at most 160. Minimize the added load over compatible partners. My implementation also includes the forced interval after tying.

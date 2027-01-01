@@ -1,0 +1,4 @@
+verified research/delta-algebra/LIFTING.md
+verified research/delta-algebra/lifting.py
+verified research/delta-algebra/test_lifting.py
+820 823 cdafa8251116b622065f0ab22b3d26788df92b207690c6c9a34978813d26dbd9

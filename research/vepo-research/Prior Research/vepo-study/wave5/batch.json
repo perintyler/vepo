@@ -1,0 +1,298 @@
+[
+ {
+  "tag": "v5a0",
+  "deltas": [
+   "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py"
+  ]
+ },
+ {
+  "tag": "control-v5a0",
+  "deltas": [
+   "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+  ],
+  "paths": [
+   "scripts/proc_sampler.py"
+  ]
+ },
+ {
+  "tag": "v5a1",
+  "deltas": [
+   "ac6878f872e8e27a9087a3fa7d6c623014f10bdfa2c550a96df8b674c688fd97"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_R.py"
+  ]
+ },
+ {
+  "tag": "control-v5a1",
+  "deltas": [
+   "ac6878f872e8e27a9087a3fa7d6c623014f10bdfa2c550a96df8b674c688fd97"
+  ],
+  "paths": [
+   "scripts/replay_trace.py"
+  ]
+ },
+ {
+  "tag": "v5a2",
+  "deltas": [
+   "245af1463dc05343bd7cd16ee5860c77895a2f1e867adb0ade04cf7d447751b3"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/proc_sampler.py",
+   "scripts/test_evidence_P.py"
+  ]
+ },
+ {
+  "tag": "control-v5a2",
+  "deltas": [
+   "245af1463dc05343bd7cd16ee5860c77895a2f1e867adb0ade04cf7d447751b3"
+  ],
+  "paths": [
+   "scripts/proc_sampler.py"
+  ]
+ },
+ {
+  "tag": "v5a3",
+  "deltas": [
+   "f03a98a57f316615e5dfd296ac6b1d673a6a626b5226499ec9514f5a38eeca83"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/proc_sampler.py",
+   "scripts/test_evidence_P.py"
+  ]
+ },
+ {
+  "tag": "control-v5a3",
+  "deltas": [
+   "f03a98a57f316615e5dfd296ac6b1d673a6a626b5226499ec9514f5a38eeca83"
+  ],
+  "paths": [
+   "scripts/proc_sampler.py"
+  ]
+ },
+ {
+  "tag": "v5a4",
+  "deltas": [
+   "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py"
+  ]
+ },
+ {
+  "tag": "control-v5a4",
+  "deltas": [
+   "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+  ],
+  "paths": [
+   "scripts/bench_guard.py"
+  ]
+ },
+ {
+  "tag": "v5a5",
+  "deltas": [
+   "44b82171b55ab2adc635b9e8edd1722996bbb03230218437ce55dea2e2d27c5a"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/queue_report.py",
+   "scripts/test_evidence_Q.py"
+  ]
+ },
+ {
+  "tag": "control-v5a5",
+  "deltas": [
+   "44b82171b55ab2adc635b9e8edd1722996bbb03230218437ce55dea2e2d27c5a"
+  ],
+  "paths": [
+   "scripts/queue_report.py"
+  ]
+ },
+ {
+  "tag": "v5a6",
+  "deltas": [
+   "dae86e4550bd855837b16aac1b25a58180c5ee84d848cbfc90f4f5214e1c7feb"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_R.py"
+  ]
+ },
+ {
+  "tag": "control-v5a6",
+  "deltas": [
+   "dae86e4550bd855837b16aac1b25a58180c5ee84d848cbfc90f4f5214e1c7feb"
+  ],
+  "paths": [
+   "scripts/replay_trace.py"
+  ]
+ },
+ {
+  "tag": "v5a7",
+  "deltas": [
+   "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py"
+  ]
+ },
+ {
+  "tag": "control-v5a7",
+  "deltas": [
+   "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+  ],
+  "paths": [
+   "scripts/bench_guard.py"
+  ]
+ },
+ {
+  "tag": "v5a8",
+  "deltas": [
+   "8f1cb432c8d95d5c2f9d43c8320d206b3f7ba0b48cf349661b22757bfa8c06e5"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/queue_report.py",
+   "scripts/test_evidence_Q.py"
+  ]
+ },
+ {
+  "tag": "control-v5a8",
+  "deltas": [
+   "8f1cb432c8d95d5c2f9d43c8320d206b3f7ba0b48cf349661b22757bfa8c06e5"
+  ],
+  "paths": [
+   "scripts/queue_report.py"
+  ]
+ },
+ {
+  "tag": "v5a9",
+  "deltas": [
+   "685a2b8fe496beac084fd78341b2ca1a30bdab4749c2bd8f0c3cbe72d3d8740a"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_B.py",
+   "scripts/test_evidence_P.py",
+   "scripts/test_evidence_Q.py",
+   "scripts/test_evidence_R.py"
+  ]
+ },
+ {
+  "tag": "control-v5a9",
+  "deltas": [
+   "685a2b8fe496beac084fd78341b2ca1a30bdab4749c2bd8f0c3cbe72d3d8740a"
+  ],
+  "paths": [
+   "scripts/proc_sampler.py"
+  ]
+ },
+ {
+  "tag": "luna1",
+  "deltas": [
+   "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py"
+  ]
+ },
+ {
+  "tag": "luna4",
+  "deltas": [
+   "f7e9e7100e49a6213289e007b3b71260a6362d2d61c8422e94260d5a31b18a35"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_P.py",
+   "scripts/test_evidence_Q.py",
+   "scripts/test_evidence_R.py"
+  ]
+ },
+ {
+  "tag": "sol1",
+  "deltas": [
+   "685a2b8fe496beac084fd78341b2ca1a30bdab4749c2bd8f0c3cbe72d3d8740a"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_B.py",
+   "scripts/test_evidence_P.py",
+   "scripts/test_evidence_Q.py",
+   "scripts/test_evidence_R.py"
+  ]
+ },
+ {
+  "tag": "sol4",
+  "deltas": [
+   "8878cfa8e900a1dc3145d9189e19e7c0b9aea4fec0d88cb33eb1a0525f869e6c"
+  ],
+  "paths": [
+   "scripts/queue_bench.py",
+   "scripts/queue_cases.py",
+   "scripts/queue_verify.py",
+   "scripts/bench_guard.py",
+   "scripts/proc_sampler.py",
+   "scripts/queue_report.py",
+   "scripts/replay_trace.py",
+   "scripts/test_evidence_P.py",
+   "scripts/test_evidence_Q.py",
+   "scripts/test_evidence_R.py"
+  ]
+ }
+]

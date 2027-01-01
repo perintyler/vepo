@@ -1,0 +1,1 @@
+Independent Sol sweeps_review confirmed interval-meet bijection, signed determinant with one factor per conditional meet block, and necessity of all interval coefficients at h≥2 via first position update. Cost unknown.

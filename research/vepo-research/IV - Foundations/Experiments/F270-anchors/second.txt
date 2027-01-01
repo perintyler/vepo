@@ -1,0 +1,8 @@
+reserved 61023
+paths 152 possible proper prefixes 89
+grid 1 40 81 2
+grid 2 60 192 4
+grid 4 100 900 8
+grid 8 180 5600 16
+grid 12 260 19600 24
+total 61023

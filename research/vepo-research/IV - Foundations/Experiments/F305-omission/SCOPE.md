@@ -1,0 +1,2 @@
+Sun Dec 20 03:34:34 UTC 2026
+Sol exposed the need for an upper as well as lower bound on marker count. Before evaluation fix 3m≤R≤9m through maximal m=2^a−1 with 4m≤floor(n/k), used for n/k≥12. Smaller ratios use a single OR with k hidden low candidates. Marker odds 1/(16km), hidden tilt δ=8192ε≤1/2. Negligible left mass ≤δ/(10000k) over all candidates. Exact control δ=0 retains tiny common candidate probability. For checks enumerate m=3,R=9,k=1,2 all local masks, omission sets and secrets. Aggregate over secrets in same scan of active sets.

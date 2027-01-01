@@ -1,0 +1,25 @@
+{
+  "base": "2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c",
+  "revisions": [
+    "2c56af6a153bd32933a8c4bfef3c7542bed54a618df86b1987339b2b7ddc454e",
+    "7f51b3483bd7d7737298400fe79bc76919e313e0a23ce06449f55cbce428df37",
+    "b5b3beaff0cce4684ed88227cfb24b7a894c4c46089f255c5782878df19c5e52"
+  ],
+  "paths": [
+    "crates/vepo-cli/src/lease.rs",
+    "crates/vepo-cli/src/lease/owner.rs",
+    "crates/vepo-cli/src/main.rs",
+    "crates/vepo-cli/tests/check_script.rs",
+    "crates/vepo-cli/tests/common/mod.rs",
+    "crates/vepo-cli/tests/e2e.rs",
+    "crates/vepo-cli/tests/lifecycle_chaos.rs",
+    "crates/vepo-cli/tests/metrics.rs",
+    "crates/vepo-cli/tests/qa_pipelines.rs",
+    "crates/vepo-mcp/src/lib.rs",
+    "crates/vepo-project/src/lease_client.rs",
+    "docs/CODEX.md",
+    "scripts/check.sh"
+  ],
+  "bytes_match": true,
+  "executable_flags_match": true
+}

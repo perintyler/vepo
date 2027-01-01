@@ -1,0 +1,1 @@
+Fresh Sol cores933, unknown cost. Each disjoint core forces one distinct soft equality violation. An opposed coordinate or a suffix cost can already pay for the gate flip, so do not add the gate cost on top of the sum.

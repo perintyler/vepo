@@ -1,0 +1,1 @@
+Sol ordinal328, one answer cost unknown. Duplicating a leaf while omitting another preserves totals and local round trips. Check actual partition and conditioned membership. A shared permutation can fool both directions. Check against independently sorted tiny assignments.

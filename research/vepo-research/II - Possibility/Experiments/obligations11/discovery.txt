@@ -1,0 +1,6 @@
+0 2 False 1390 556 1136 {'records': 148087, 'bytes': 5501988, 'declarations': 3662, 'names': 2771, 'calls': 92639, 'tracked': 14328, 'candidates': 9897, 'tautology': 7739, 'exempt': 2630, 'arity2': 1109, 'arity3': 27}
+0 2 True 151 144 660 {'records': 216245, 'bytes': 8060850, 'declarations': 5092, 'names': 2771, 'calls': 134816, 'tracked': 20118, 'candidates': 14066, 'tautology': 12396, 'exempt': 2630, 'arity2': 654, 'arity3': 6}
+1 2 False 342 130 189 {'records': 140853, 'bytes': 5182678, 'declarations': 3605, 'names': 2743, 'calls': 87471, 'tracked': 13377, 'candidates': 10123, 'tautology': 9538, 'exempt': 1456, 'arity2': 186, 'arity3': 3}
+1 2 True 51 41 88 {'records': 175335, 'bytes': 6507382, 'declarations': 4242, 'names': 2743, 'calls': 108584, 'tracked': 16392, 'candidates': 12741, 'tautology': 12335, 'exempt': 1456, 'arity2': 88}
+2 3 False 32 7 4 {'records': 140661, 'bytes': 5170120, 'declarations': 3615, 'names': 2751, 'calls': 87247, 'tracked': 13292, 'tautology': 11455, 'candidates': 11461, 'arity2': 4}
+2 3 True 6 3 3 {'records': 148693, 'bytes': 5461311, 'declarations': 3860, 'names': 2751, 'calls': 92529, 'tracked': 14302, 'candidates': 12530, 'tautology': 12525, 'arity2': 3}

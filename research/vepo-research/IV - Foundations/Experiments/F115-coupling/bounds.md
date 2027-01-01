@@ -1,0 +1,3 @@
+Sat Dec 19 15:58:06 UTC 2026
+# Positive lower and explicit upper
+The sample at eight tips refuted global interleaving. Use telescope of log AM-GM imbalance, charging ≥ln(9/8) per lone leaf in a noncherry. Cherry excess lower bound by sum of lowest c marks for c cherries. Upper: integrate the bit-reversal coupling, using 1/√(1−u) marks on strata (j+v)/2^i at level i. Try alternate bottom arrangement over blocks of eight with ancestors unchanged. Bound tail by second highest mark and use Riemann intervals or Jensen. Seek finite computability by partition into connected pieces of M to 2M leaves. Unconstrained optimum satisfies parent K≥child by local rotation.

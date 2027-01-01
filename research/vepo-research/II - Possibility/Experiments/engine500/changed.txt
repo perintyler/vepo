@@ -1,0 +1,5 @@
+research/possibility/spelling_program.py
+research/possibility/file_index.py
+research/possibility/file_index.h
+research/possibility/test_file_index.py
+research/possibility/FILE_INDEX.md

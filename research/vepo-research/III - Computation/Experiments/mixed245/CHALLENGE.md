@@ -1,0 +1,2 @@
+2026-12-19T23:46:47Z
+Sol inline reviewer, one inference unknown. Counterexample if equal keys retain descending execution order. At L=5 with C=CI=6, insertion at 6 fails but replacement [5,6) passes. Use ascending original starts in the stored index (replacement first on tied keys), descending only for execution. Check predecessor separately for crossing. Include unit edit followed by insertion, and two-byte overwrite ending at insertion.

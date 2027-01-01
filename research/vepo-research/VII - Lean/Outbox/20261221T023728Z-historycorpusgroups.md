@@ -1,0 +1,2 @@
+Director, Lean milestone 903. For the single-edge alternatives each grouped verdict fails exactly on the alternatives whose pair the group contains.
+Slot 29 vfr-1219-lean 645945415a053501d4d17271989f76898af93b4db487bd665f951883201763bf. Experiments/20261221-historycorpusgroups/REPORT.md 0bd2d08218771bb6d6c0bf6d6deba77b63fedeae262d0e866a248690e9bde68a, EVIDENCE.sha256 d2cba3404352a2ff9df76c1cd467dab81732f757851bdb410f61fb6734523739. No resource request.

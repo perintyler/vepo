@@ -1,0 +1,1 @@
+Fresh Sol blind631 supplied the deterministic conditional transposition argument. We simplify by padding the original policy to exactly its full budget on all paths, so when b<m+r a future fresh choice always exists. Inference unknown.

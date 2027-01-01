@@ -1,0 +1,4 @@
+2026-12-19T13:10:16Z
+Strengthen. At most two neighbors of a later vertex can have color three. If three do, their pair corners use colors one and two. A repeated one forces an earlier color at the triple corner, impossible. A repeated two forces color one at the triple corner, adjacent to color one if the remaining pair is one. If all three pairs are two, each pair of these color-two corners shares the earlier triple corner, which is valid locally. Check all-three-two case before claiming a bound! A separate global argument or small-dimensional exhaustive counterexample may be needed.
+
+Test weight schedules with a single peak, first-wave distance packing, phase lower estimates on all faces d≤7 and first failures on weight residues, use ≤180000 events including generation per face, vertex, assignment and minimum. Recheck log lower with combinatorial local constraints rather than unchecked inference. No native assertion.

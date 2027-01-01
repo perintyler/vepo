@@ -1,0 +1,11 @@
+size 1 14 Counter({('gap', 0): 14, ('game', 0): 7})
+size 2 126 Counter({('gap', 0): 126, ('game', 0): 35})
+size 3 798 Counter({('gap', 0): 798, ('game', 0): 119})
+size 4 4158 Counter({('gap', 0): 4140, ('game', 0): 329, ('gap', 1): 18})
+size 5 18942 Counter({('gap', 0): 18765, ('game', 0): 791, ('gap', 1): 177})
+size 6 78078 Counter({('gap', 0): 77071, ('gap', 1): 1007, ('game', 0): 791})
+family (3, 3, 5, 5, 6, 6) 1 CacheInfo(hits=4331, misses=4724, maxsize=None, currsize=4724)
+family (5, 5, 6, 6, 9, 9, 10, 10) 1 CacheInfo(hits=8162, misses=6732, maxsize=None, currsize=6732)
+family (9, 10, 12, 17, 18, 20, 33, 34, 36) 1 CacheInfo(hits=221167, misses=85788, maxsize=None, currsize=85788)
+first {0: ((1,), 0, [(0, 1)], 1, 0), 1: ((1, 2, 5, 6), 14, [(0, 1), (1, 2), (2, 4), (3, None)], 4, 1)}
+edge cache CacheInfo(hits=80333, misses=3559, maxsize=None, currsize=3559)

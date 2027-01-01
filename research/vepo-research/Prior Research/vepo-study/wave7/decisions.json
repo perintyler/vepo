@@ -1,0 +1,82 @@
+{
+ "P": {
+  "final": {
+   "action": "code/f72589b3b58e1040293afc0e099567c29f9e9117de7a98be7e8cd09e677d5a07",
+   "value": "1311/128",
+   "states": 1252,
+   "actions": 1513
+  },
+  "two": {
+   "action": "code/f72589b3b58e1040293afc0e099567c29f9e9117de7a98be7e8cd09e677d5a07",
+   "value": "1311/128",
+   "states": 7631528,
+   "actions": 12130216
+  },
+  "one": {
+   "action": "code/f72589b3b58e1040293afc0e099567c29f9e9117de7a98be7e8cd09e677d5a07",
+   "value": "1311/128",
+   "states": 80830,
+   "actions": 460895
+  }
+ },
+ "Q": {
+  "final": {
+   "action": "code/0a8caf9429bc7b4275b3937c2b7643c548443fe3fde002c9fee764ddd6b74198",
+   "value": "1731/128",
+   "states": 4789,
+   "actions": 6435
+  },
+  "two": {
+   "action": "code/0a8caf9429bc7b4275b3937c2b7643c548443fe3fde002c9fee764ddd6b74198",
+   "value": "1731/128",
+   "states": 31189336,
+   "actions": 33973736
+  },
+  "one": {
+   "action": "code/0a8caf9429bc7b4275b3937c2b7643c548443fe3fde002c9fee764ddd6b74198",
+   "value": "1731/128",
+   "states": 218594,
+   "actions": 1553329
+  }
+ },
+ "R": {
+  "final": {
+   "action": "code/26d48777ecf298c4d6068c0842cdf701185e6a63385d3fcd172b6dc984e4640b",
+   "value": "5711/512",
+   "states": 560,
+   "actions": 657
+  },
+  "two": {
+   "action": "code/26d48777ecf298c4d6068c0842cdf701185e6a63385d3fcd172b6dc984e4640b",
+   "value": "5711/512",
+   "states": 2173408,
+   "actions": 2371712
+  },
+  "one": {
+   "action": "code/26d48777ecf298c4d6068c0842cdf701185e6a63385d3fcd172b6dc984e4640b",
+   "value": "5711/512",
+   "states": 29548,
+   "actions": 155818
+  }
+ },
+ "B": {
+  "final": {
+   "action": "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+   "value": "263/32",
+   "states": 2028,
+   "actions": 2530
+  },
+  "two": {
+   "action": "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+   "value": "263/32",
+   "states": 66357,
+   "actions": 75424
+  },
+  "one": {
+   "action": "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+   "value": "263/32",
+   "states": 5384,
+   "actions": 21416
+  }
+ }
+}

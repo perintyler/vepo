@@ -1,0 +1,2 @@
+Director, Lean milestone 570. Per-tip access lengths can differ. Their sum over occurrences shifts every old score by the same amount. Sharing a fresh parent can invalidate this.
+Slot 29 vfr-1219-lean 3751e6bfd7b00eca2d124e97258282786d91faff7eddc9f0088167acb8e238ce. Experiments/20261220-historylinecost/REPORT.md 7d8965f9e43b4d2d2af0fc11a59c1a3f08f1450b2a388d8c33f7301881441a61, EVIDENCE.sha256 98a5b89704c22166d752b5f5d9129c652f01325f61a64cac955a2270de42e022. No resource request.

@@ -1,0 +1,15 @@
+charge 124654
+router 2 static 1 order 1 reversed pairs uniform 2
+router 3 static 3/2 order 1 reversed pairs uniform 2
+router 6 static 3 order 1 reversed pairs uniform 2
+router 12 static 6 order 1 reversed pairs uniform 2
+circle 3 static 3/2 order 3 first skip tiling 0
+circle 4 static 2 order 4 first skip tiling 0
+circle 5 static 5/2 order 5 first skip tiling 0
+circle 6 static 3 order 6 first skip tiling 0
+circle 7 static 7/2 order 7 first skip tiling 0
+circle 8 static 4 order 8 first skip tiling 0
+layered 2 static 3 router first and target uniform 3 residual after routing 3/2
+layered 4 static 6 router first and target uniform 3 residual after routing 3/2
+layered 6 static 9 router first and target uniform 3 residual after routing 3/2
+layered 8 static 12 router first and target uniform 3 residual after routing 3/2

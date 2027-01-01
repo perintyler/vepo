@@ -1,0 +1,4 @@
+verified research/delta-algebra/POLARITY.md
+verified research/delta-algebra/polarity.py
+verified research/delta-algebra/test_polarity.py
+463 466 15e2e3a66a1f26dc79faaaf6e1a3f35c6e9120354286a038f1181629eede2500

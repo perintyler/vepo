@@ -1,0 +1,10 @@
+test_cycle (test_matching.MatchingTests.test_cycle) ... ok
+test_double (test_matching.MatchingTests.test_double) ... ok
+test_expiry (test_matching.MatchingTests.test_expiry) ... ok
+test_guards (test_matching.MatchingTests.test_guards) ... ok
+test_star (test_matching.MatchingTests.test_star) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.000s
+
+OK

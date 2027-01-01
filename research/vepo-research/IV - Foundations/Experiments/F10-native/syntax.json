@@ -1,0 +1,40 @@
+{
+  "tool": "tree-sitter",
+  "results": [
+    {
+      "status": "clean",
+      "delta_id": "d6014326d1db1835a2808908e8b09677007806c52e705b6463186d8a3de4e6c6",
+      "draft": null,
+      "files": [
+        {
+          "path": "research/foundations/capacity.py",
+          "language": "Python",
+          "digest": "59dee1233e9782a7f0420ea5510daa7d35e2f9b03669270a6428f588a994b268",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/native_trial.py",
+          "language": "Python",
+          "digest": "4a85d05e8ef009992db4fe25189b85e841fe680e8b5447c3976136713f0560ab",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/portfolio.py",
+          "language": "Python",
+          "digest": "166e4537c47e4513259493efe69448b7555e161744f79f5f172ff5fa286bf603",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_capacity.py",
+          "language": "Python",
+          "digest": "20e84e761972a6acd88484f6553ba60d000ae26c375e87a4639980c44f728fdd",
+          "executable": false,
+          "issue": null
+        }
+      ]
+    }
+  ]
+}

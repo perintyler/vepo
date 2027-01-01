@@ -1,0 +1,2 @@
+2026-12-19 19:46:32 UTC
+After factored histogram, add a direct-only symbolic baseline using same first order and a fresh independent crosscheck on 400 non-endpoint-selected uniform source and target ranks seed 195, including all four combinations of h status via conditional sampling with 100 supplementary pairs per case. Reuse multi193 exact whole word solver ≤200k new memo entries and replay. Same caps as PLAN.

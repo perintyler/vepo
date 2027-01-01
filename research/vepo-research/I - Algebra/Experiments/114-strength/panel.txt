@@ -1,0 +1,6 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71})
+1 Counter({'cells': 1317062, 'candidates': 19913, 'aligned': 15770, 'pure': 10112, 'pairs': 10014, 'edges': 5056, 'demands': 5056, 'mixed': 5056, 'weak': 5056, 'better_uniform': 5056, 'nodes': 2540, 'rank': 195, 'files': 71, 'strong': 0, 'wins': 0, 'improve': 0})
+3 Counter({'cells': 7635751, 'candidates': 33048, 'aligned': 24356, 'pairs': 16386, 'pure': 13234, 'demands': 7461, 'better_uniform': 7461, 'mixed': 7226, 'edges': 6617, 'weak': 6604, 'nodes': 2540, 'strong': 311, 'rank': 276, 'files': 71, 'wins': 3, 'improve': 3})
+11 Counter({'pure': 544, 'demands': 272, 'mixed': 272, 'weak': 272, 'better_uniform': 272, 'files': 15, 'strong': 0, 'wins': 0, 'improve': 0})
+13 Counter({'pure': 592, 'demands': 307, 'mixed': 307, 'weak': 307, 'better_uniform': 307, 'files': 15, 'strong': 0, 'wins': 0, 'improve': 0})

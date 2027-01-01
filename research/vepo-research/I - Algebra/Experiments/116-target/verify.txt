@@ -1,0 +1,4 @@
+verified research/delta-algebra/TARGET.md
+verified research/delta-algebra/target.py
+verified research/delta-algebra/test_target.py
+266 269 fb5d9937af3b09d78ebcf0d1eb079c2783e8003bb8e9448bb364625439ebf1b4

@@ -1,0 +1,10 @@
+tools ('b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6', 'syntax.go.v1')
+0 273c612313f3925a28f5e403c0cb6b3db9dfc90b 1d70bd08436bc972798a071e6ce0179dcd53ac0fb06522ce9cb49a11999d2eb9
+1 be08ae392c4c86a547dd86c83440141524eb62d2 e5417335fd194e1fa0a63bd76bc3a5944ce826f220ef056fca4e99c690fc7b28
+2 9530be7504d1a5273cea4db721509df5b68684d5 998a38086a6603e282a70e2b49d2c8573cf6487d0806ac0adbed30726472fa64
+3 6362aac76d7a06cf1b5a747ac2160b48d3e60765 c949195aaae363359852bf1044d6bcebdba8093c4ff86d1cb23ad7ffa4c9960a
+4 e0f9c2d0637b9c4bc94f6879458c1cb190e34f6c b19d9e5332e3b44a110a5dc7a3cc5a519ebcf7376d9ecd0e9c1e7090ef52fa98
+5 93fa685fcf0f4e1953932622451b0e2ae7552191 6913a954e645220818e8b037810d32e7312a751a2c5ab01525156f046bca274b
+pin 6913a954e645220818e8b037810d32e7312a751a2c5ab01525156f046bca274b objects [('273c612313f3925a28f5e403c0cb6b3db9dfc90b', 125), ('be08ae392c4c86a547dd86c83440141524eb62d2', 125), ('9530be7504d1a5273cea4db721509df5b68684d5', 126), ('6362aac76d7a06cf1b5a747ac2160b48d3e60765', 126), ('e0f9c2d0637b9c4bc94f6879458c1cb190e34f6c', 125), ('93fa685fcf0f4e1953932622451b0e2ae7552191', 126), ('c40f991642c50db949a545b987bf7d776f9a505dcbec78c0d7a8aaa886b90903', 29), ('6556f57935af0ceb465fcdac36edc4f76b094b15d1927f4e981e49d04524efcb', 27), ('8c9e8efd928ee7202a26420f3190ad4a47e16f383e16b8c323e857f4d9ad33da', 29), ('bdf25e1ba12eda47286fe6dc4a3f050cc62a144cfb81fc0181a6557cfae5ad79', 29)]
+setup 49 cases 100
+{'p2': Counter({'wire': 297575, 'probes': 778, 'calls': 199, 'extra': 138, 'parses': 4}), 'p3': Counter({'wire': 269236, 'probes': 676, 'calls': 266, 'extra': 36, 'parses': 4}), 'p4': Counter({'wire': 273059, 'probes': 666, 'calls': 331, 'extra': 26, 'parses': 4}), 'p5': Counter({'wire': 268995, 'probes': 648, 'calls': 351, 'extra': 8, 'parses': 4}), 'p6': Counter({'wire': 279043, 'probes': 647, 'calls': 453, 'extra': 7, 'parses': 4}), 'native': Counter({'wire': 449352, 'probes': 1200, 'extra': 560, 'calls': 200, 'parses': 4}), 'round': Counter({'wire': 283229, 'probes': 641, 'calls': 503, 'parses': 4, 'extra': 1})} Counter({'oracle': 640, 'cold': 232, 'withdraw': 114, 'restore': 114, 'warm': 4}) 169 2803 9756

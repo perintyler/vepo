@@ -1,0 +1,1 @@
+Sol certificate317. One answer, cost unknown. Under falsity seeds, propagation of false x to false y proves y implies x. Intersections combine individual-assumption bitsets and cannot derive all consequences from joint assumptions.

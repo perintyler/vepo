@@ -1,0 +1,6 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71})
+Counter({'original': 331730, 'packed': 288985, 'best': 288798, 'input_tokens': 10401, 'orig_count': 4259, 'packed_count': 427, 'count': 392, 'items': 329, 'expired': 244, 'runs': 168, 'cases': 71, 'beats_orig': 71, 'rotations': 42, 'fallbacks': 33, 'beats_packed': 13})
+Counter({'original': 468018, 'packed': 302649, 'best': 300972, 'input_tokens': 10401, 'orig_count': 4259, 'packed_count': 427, 'count': 369, 'items': 329, 'expired': 244, 'runs': 168, 'cases': 71, 'beats_orig': 71, 'rotations': 42, 'fallbacks': 33, 'beats_packed': 19})
+Counter({'original': 60457, 'packed': 60457, 'best': 60457, 'input_tokens': 4096, 'rotations': 2048, 'items': 1026, 'orig_count': 1025, 'packed_count': 1025, 'count': 1025, 'runs': 2, 'expired': 1, 'cases': 1, 'beats_orig': 0, 'beats_packed': 0})
+Counter({'original': 107520, 'packed': 107520, 'best': 70656, 'input_tokens': 6144, 'orig_count': 2048, 'packed_count': 2048, 'items': 1026, 'expired': 1025, 'count': 1024, 'cases': 1, 'beats_orig': 1, 'beats_packed': 1})

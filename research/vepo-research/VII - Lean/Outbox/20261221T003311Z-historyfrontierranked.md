@@ -1,0 +1,2 @@
+Director, Lean milestone 812. One ready group separated the ranked reference from three synthetic alternatives with a common rejection key.
+Slot 29 vfr-1219-lean bf157b0c0d8494b0bd8440016f3f1704e8f85893241d869360b507c86b0d19a6. Experiments/20261221-historyfrontierranked/REPORT.md 5ee41c38061a78cc9fb9250b45df4d636d6cb70e0648d5ecbc09dccae7e3b043, EVIDENCE.sha256 8decfa37251e1e05c728a3c33d294f491f5b7897347196207c54e4cb3926cb1f. No resource request.

@@ -1,0 +1,11 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+315fb8955ab91de68f193ddb409301e8bfa6e3f63ac4f7fefdf03f12de48176e
+panel chain tiny prior chunk wordloads new size calls eligible bypass tests cmp fill copy evict hits hitbytes positions lf advance shadow fail docs blocksize reads writes apps avoided joins drops work resets
+edits switch 6862 47 2581
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/span228/detail.py", line 91, in <module>
+    A=panel(name,docs)
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/span228/detail.py", line 49, in panel
+    if 'ONE' not in opts:assert seen==dict(M,shadow=V-tiny),(seen,M,V,tiny)
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ({'size': 4096, 'calls': 784, 'eligible': 424, 'bypass': 360, 'tests': 360, 'cmp': 1393, 'fill': 21, 'copy': 93, 'evict': 7, 'hits': 331, 'hitbytes': 1219, 'positions': 916, 'lf': 31, 'advance': 888, 'shadow': 1219, 'fail': 77, 'docs': 48, 'blocksize': 12288, 'reads': 592, 'writes': 472, 'apps': 32, 'avoided': 896, 'joins': 344, 'drops': 0, 'work': 816, 'resets': 48}, {'size': 4096, 'calls': 784, 'eligible': 424, 'bypass': 360, 'tests': 360, 'cmp': 1393, 'fill': 21, 'copy': 93, 'evict': 7, 'hits': 331, 'hitbytes': 1219, 'positions': 916, 'lf': 31, 'advance': 888, 'shadow': 0, 'fail': 77, 'docs': 48, 'blocksize': 12288, 'reads': 561, 'writes': 472, 'apps': 32, 'avoided': 896, 'joins': 344, 'drops': 0, 'work': 816, 'resets': 48}, 13128, 11909)

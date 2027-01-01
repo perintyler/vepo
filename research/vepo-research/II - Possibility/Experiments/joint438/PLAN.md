@@ -1,0 +1,2 @@
+2026-12-20T05:25:29Z
+Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Optimize inside 551..620 jointly freeing six-byte moves and each other length. Also group (19,27,30) and sets of small groups. Two waves. Keep fixed boundary masks. Predict continuum <=750 vs prefix anchor traps. Compare exhaustive tiny. Per pass 40M transitions, 200k local masks, 40M term charges, 30k live states per layer and 300k parents per trial. Serial target 512 MiB. No timing.

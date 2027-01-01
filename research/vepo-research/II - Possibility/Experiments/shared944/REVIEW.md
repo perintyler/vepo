@@ -1,0 +1,1 @@
+Fresh Sol shared944, unknown cost. Coordinatewise maxima are necessary and not sufficient. Ordered states 0,1,0,1,0 on one bit require four flips with a maximum two on each single boundary. Keep incomparable options separate.

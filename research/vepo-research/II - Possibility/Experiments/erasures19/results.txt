@@ -1,0 +1,9 @@
+designs valid worlds 68622 1569 697157
+capacity memberships 2 2 2
+capacity memberships 3 6 9
+capacity memberships 4 14 28
+capacity memberships 5 30 75
+capacity memberships 6 62 186
+capacity memberships 7 126 441
+capacity memberships 8 254 1016
+Go letter class cannot answer literal G

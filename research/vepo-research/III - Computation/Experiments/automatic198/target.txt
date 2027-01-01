@@ -1,0 +1,1 @@
+Counter({'events': 9784, 'eligible': 504, 'origins': 488, 'matched': 459, 'would_hit': 116, 'changed': 49, 'refused': 4}) Counter({(105, True, 'clean'): 32, (98, True, '6:1:unexpected syntax'): 16, (67, True, 'clean'): 8, (562, False, 'clean'): 4, (62, True, '4:1:unexpected syntax'): 4})

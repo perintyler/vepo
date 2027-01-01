@@ -1,0 +1,7 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf
+False capped dominance allowance
+True capped dominance allowance
+249 1756 6318 5036 {'shape': 1612, 'write': 1756, 'count_update': 1626, 'value': 1324}
+187 1476 5758 4792 {'shape': 1612, 'write': 1476, 'count_update': 1626, 'value': 1044}
+191 1492 5790 4762 {'shape': 1612, 'write': 1492, 'count_update': 1626, 'value': 1060}
+fused 3635 {'shape': 1612, 'write': 425, 'count_update': 1598}

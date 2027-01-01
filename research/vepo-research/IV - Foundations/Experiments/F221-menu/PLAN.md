@@ -1,0 +1,3 @@
+Sat Dec 19 22:20:50 UTC 2026
+# How many distinct panels buy flexible regrouping?
+M=b² independent null signs, one shifted candidate as in F219, trial can choose one of K fixed panels of size ≤b, repeated. Predict sharp optimal trial order b/ρ² times 1+log_+(b/log(2K)) between disjoint partitions K=b and arbitrary regrouping. Lower via bounded individual likelihood ratio martingales and concentration of panel weights across the menu. Upper random panel designs covering every survivor subset with size-dependent capacity followed by capped halving. Contradicted if polynomial menus already match freely chosen subsets. Fresh Sol. Python3.13 -B deterministic ≤500000 guarded structural checks. Controls unchanged, no Slot edits.

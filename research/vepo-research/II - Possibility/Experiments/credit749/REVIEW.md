@@ -1,0 +1,1 @@
+Sol credit749 cost unknown. Costs one and two viewed relative to their minimum give zero and one. Absolute clipping at one could lose the latter. Here the excess minimum is proved zero globally before any clipping. Only report two absolute coefficients even for a signed query that has a higher minimum.

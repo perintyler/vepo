@@ -1,0 +1,1 @@
+Sol clause478, unknown cost. Missing a complete exact winner set misses all realizers, use any compatible pair for conflict. Equal closed neighborhoods form blocks, open twins can have different prices. Expand before solving and allow subsets of permitted misses.

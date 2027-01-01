@@ -1,0 +1,1 @@
+Sol lift586 unknown cost. Unit a,b, x activates {a,b}, y activates {b}, new payment a. At both empty and full old sets residual optimum unchanged, but falls to zero on singleton x. Need check all local old inputs.

@@ -1,0 +1,3 @@
+Sat Dec 19 20:11:40 UTC 2026
+# Contracting all live conflicts
+Ternary offsets 0,1,3 stencil as F182 with unlimited interaction. The live conflict graph is the third power of a path restricted to unsettled report starts. Their remaining ranks are the numbers of unknown arguments. Querying any slot touching ≥2 reports eliminates all but at most one and reduces the survivor's rank. Conjecture that optimal play can clear the instance using 3n/4+O(1) calls via local separators or a ranking potential. Rival hard residuals require more. Seek a proof, sharpened bound, or exact finite extension. Fresh Sol. Python3.13 -B ≤1800000 state-action transitions including retries. No Slot changes. Controls unchanged.

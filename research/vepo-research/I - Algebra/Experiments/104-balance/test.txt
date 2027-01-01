@@ -1,0 +1,9 @@
+test_codec (test_balance.BalanceTests.test_codec) ... ok
+test_guards (test_balance.BalanceTests.test_guards) ... ok
+test_product (test_balance.BalanceTests.test_product) ... ok
+test_unknown_covered (test_balance.BalanceTests.test_unknown_covered) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.007s
+
+OK

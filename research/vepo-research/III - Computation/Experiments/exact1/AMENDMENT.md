@@ -1,0 +1,4 @@
+2026-12-19T07:49:37Z
+# First amendment
+
+Review of fa78ba3d39aa92cf7e17a24c208586dde6a9760e145040fe153a7ca6fa394b50 identified counter overflow. Saturate cumulative counters at u64::MAX, retain exact bounded payload accounting, add simulated boundary assertions. Challenge the namespace reader directly with an independently derived 13 attempts, 12 acquisitions, 4 vs 12 hashes expectation over valid/removed/restored subtree. The remote compatibility run matched the overlap forecast but failed during fixture repair (permission denied writing over a copied read-only loose blob). Write the substituted payload to a newly created regular file instead. Retain first failures. Same scope and resource bounds, no changed outcome forecasts. The remote offline cache initially lacked sha2. Retried with an isolated, lock-verified dependency cache.

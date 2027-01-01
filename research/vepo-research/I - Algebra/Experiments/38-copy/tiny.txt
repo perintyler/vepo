@@ -1,0 +1,1 @@
+{'cases': 15247, 'input': 241505, 'decoded': 28585, 'states': 250427, 'priced': 325748, 'instructions': 16495, 'copies': 1899, 'rejected': 8}

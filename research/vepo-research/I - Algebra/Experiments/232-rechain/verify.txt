@@ -1,0 +1,4 @@
+verified research/delta-algebra/RECHAIN.md
+verified research/delta-algebra/rechain.py
+verified research/delta-algebra/test_rechain.py
+619 622 b2eedc87c77d2d682e16a88b58663c7af6946646be9b8d745a8c992fd4727e51

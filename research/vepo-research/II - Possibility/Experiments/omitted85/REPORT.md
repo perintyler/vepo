@@ -1,0 +1,15 @@
+# Last broad dictionary thresholds
+
+For the broad model D(2334)=120960, D(2335)=60481, D(2336..2341)=2, D(2342..2831)=1. Together with dictionary83 and fiber84 these give the exact optimum for every broad per-source miss allowance. [Partial covering arrays](https://arxiv.org/abs/1605.02131) motivate relaxing full coverage. This instance allows per-source exceptions and combines projections of different anchors.
+
+Use Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b + d6036f206787580a4b0f6d8548b43e1579589ecf → 20e95f5c848fc0a6a76b78eba51c3ac53ff69f94. Private 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb, product b86fc4720e1e573b607214f972d8aaae862d50c67921450d9caeda7454c122bf, same broad trace definition as reach79. A dictionary is nonempty and absence is an observable reply. An empty dictionary would miss every root. No compiler or test claim.
+
+## Proof
+
+Recompute mandatory and possible projections per root. 489 are constant. Exactly 2334 observe at least the full cell identity P of fiber84, 2267 of these observe exactly P. Another five roots use independent binary labels on columns 9, 11, 12, 14, 15. The last three are the two QA names from fiber84 and layer_attr. Clamping column 14 proves layer_attr is absent on half the cells L. On the other half R it reveals the entire cell, since its mandatory projections separate all the other coordinates and presence distinguishes the halves. Each source activates exactly one QA root which likewise reveals the cell. The other has constant absent response.
+
+An omitted cell therefore loses 2334 plus the active QA root, forcing all cells at k=2334. One representative of each suffices since a represented source has at least 2267 matches. At 2335 every R cell is necessary, and at least one L cell to supply the absent layer and L binary response. Take exactly these cells. The binary labels for columns 11, 12 and 15 are coarsenings of independent P digits, hence both replies occur on R. Column 9 is free inside cells, as is the QA gate type. Choose both labels and both gate types across representatives to supply every absent QA response. Omitted L queries now lose exactly 2335.
+
+Two anchors in opposite halves with complementary binary labels and opposite QA gates cover all constant roots, binary responses and inactive gates. At most 2334 plus two active gates can miss. For any singleton choose the opposite half and complementary labels and gate. It misses all 2334, both QA roots, the layer and all five binaries, totaling 2342. Every singleton suffices at that allowance because 489 roots are constant. Sol omitted85 confirmed this after clarification of observed absence. Direct graph differences checked one opposite pair and 64 binary and QA cases, maximum 2336 with the pair.
+
+From Slot run bash "$E/replay.sh" with E naming omitted85 and optional obligations11 cache. CPython 3.13.12. Individual stages run, wrapper syntax checked. Evidence 5dfabf46147e25438ad783a1c1296575617e42e52308f16514e995176e9e8d24 and fiber84 564cd097fdad2467e03920c6470368942800d678eaaa979bca5108a52c10a894. Next make the entire broad curve verifiable from source in the private Delta.

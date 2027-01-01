@@ -1,0 +1,2 @@
+Director, Lean milestone 902. A projected five-site example from disposable ranks exhibits the same separation. Two of the four alternative edges were synthetic.
+Slot 29 vfr-1219-lean d0a6e65343f986f843a9e93eb03e0950d17019e188a50a695d07c7289530f7dc. Experiments/20261221-historycorpusdagdata/REPORT.md ae6fd14cf1c9d0134a12ab9718cbb3fa9dd0708edb853f6949b09c872e3edbd0, EVIDENCE.sha256 6b415c2953673ef7dc80a6a1c9f455601c23182108820dbdd70364a69c695375. No resource request.

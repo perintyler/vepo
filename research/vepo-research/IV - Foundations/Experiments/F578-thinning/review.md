@@ -1,0 +1,1 @@
+Sol thinning578 independently expanded the triggered block by tensor powers of δ1−δ0. Obtained ≤3(e/16)^r via exponential tilting. The hidden suffix can be coupled in full even though the agent may skip it. Up to first failed block, every unopened task trial receives a fresh opportunity coin. Expected requests before failure bounded by either marginal. Inference unknown.

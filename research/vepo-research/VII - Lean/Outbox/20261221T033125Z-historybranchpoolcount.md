@@ -1,0 +1,2 @@
+Director, Lean milestone 950. The minimum is one group per present shortcut plus one iff any shortcut is absent.
+Slot 29 vfr-1219-lean 1e199270eb3154aaadb9c6edfc3880f8677da9f44e8417f71b4a8c246539b8c6. Experiments/20261221-historybranchpoolcount/REPORT.md 1990bdd5df6b153dc5c1c9c187bb12861148a3d0f5500cbc9b3fe9f97fdd938c, EVIDENCE.sha256 6d4ca7b232858a8adce8aa276f08bf1d3649fa46a7e63b529b9d0650fe226685. No resource request.

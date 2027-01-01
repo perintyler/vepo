@@ -1,0 +1,830 @@
+diff --git a/crates/vepo-cli/src/lease.rs b/crates/vepo-cli/src/lease.rs
+index 07d168f..a8cc0dd 100644
+--- a/crates/vepo-cli/src/lease.rs
++++ b/crates/vepo-cli/src/lease.rs
+@@ -35,6 +35,8 @@ use vepo_project::{
+ pub struct LeaseMeta {
+     pub delta: String,
+     pub delta_id: String,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub projected_delta_id: Option<String>,
+     pub base_oid: String,
+     pub slot_index: usize,
+     pub slot_dir: String,
+@@ -46,6 +48,27 @@ pub struct LeaseMeta {
+     pub services: BTreeMap<String, String>,
+ }
+ 
++#[cfg(unix)]
++impl LeaseMeta {
++    fn update_revision(&mut self, reply: LeaseResp) {
++        // Registration identifies the owner. Only the live reply tracks
++        // checkpoint progress and whether that revision reached the Slot.
++        if let (Some(delta_id), Some(base_oid)) = (reply.delta_id, reply.base_oid) {
++            self.delta_id = delta_id;
++            self.base_oid = base_oid;
++        }
++        self.projected_delta_id = reply.projected_delta_id;
++    }
++}
++
++#[cfg(unix)]
++fn projected_delta_id(cur: &Delta, last_committed: &DeltaId, transition: &Path) -> Option<String> {
++    // Capture can publish merged changes before the Slot sees them.
++    // A pending transition can also leave a partially applied tree.
++    (cur.id == *last_committed && transition.try_exists().ok() == Some(false))
++        .then(|| cur.id.0.clone())
++}
++
+ #[derive(Debug, Default, Serialize, Deserialize)]
+ struct LeaseReq {
+     op: String,
+@@ -99,6 +122,8 @@ pub struct LeaseResp {
+     pub error: Option<String>,
+     #[serde(default)]
+     pub delta_id: Option<String>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub projected_delta_id: Option<String>,
+     #[serde(default)]
+     pub base_oid: Option<String>,
+     #[serde(default)]
+@@ -997,6 +1022,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+     let meta = LeaseMeta {
+         delta: target.to_string(),
+         delta_id: cur.id.0.clone(),
++        projected_delta_id: None,
+         base_oid: cur.base.git_oid.clone(),
+         slot_index: checkout.slot_index,
+         slot_dir: checkout.mount_path.display().to_string(),
+@@ -2046,6 +2072,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+             "resume" => match resume(&mut cur, &mut cur_ops_by_path, &mut last_committed_id) {
+                 Ok(()) => LeaseResp {
+                     ok: true,
++                    delta_id: Some(last_committed_id.0.clone()),
++                    projected_delta_id: projected_delta_id(&cur, &last_committed_id, &transition),
++                    base_oid: Some(cur.base.git_oid.clone()),
+                     ..Default::default()
+                 },
+                 Err(e) => LeaseResp {
+@@ -2058,6 +2087,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
+                 ok: true,
+                 error: None,
+                 delta_id: Some(last_committed_id.0.clone()),
++                projected_delta_id: projected_delta_id(&cur, &last_committed_id, &transition),
+                 base_oid: Some(cur.base.git_oid.clone()),
+                 slot_index: checkout.slot_index,
+                 slot_dir: Some(checkout.mount_path.display().to_string()),
+@@ -3168,6 +3198,30 @@ pub fn is_lease_socket_unusable(e: &anyhow::Error) -> bool {
+     })
+ }
+ 
++/// Locate the checkout left by a stopped lease while its registration still
++/// agrees with the marker in the checkout. A numbered Slot can be reclaimed.
++#[cfg(unix)]
++pub fn unreachable_slot_path(repo_root: &Path, target: &str) -> Option<PathBuf> {
++    let registration = fs::read(lease_meta_path(repo_root, target)).ok()?;
++    let meta: LeaseMeta = serde_json::from_slice(&registration).ok()?;
++    let sock = lease_sock_path(repo_root, target);
++    if meta.delta != target || Path::new(&meta.sock_path) != sock {
++        return None;
++    }
++    let slot = fs::canonicalize(&meta.slot_dir).ok()?;
++    let marker = fs::read(slot.join(vepo_project::lease_client::SLOT_META_FILE)).ok()?;
++    let marker: vepo_project::lease_client::SlotMeta = serde_json::from_slice(&marker).ok()?;
++    if marker.delta != target
++        || marker.sock_path != meta.sock_path
++        || fs::canonicalize(&marker.repo_root).ok()? != fs::canonicalize(repo_root).ok()?
++        || fs::canonicalize(&marker.slot_dir).ok()? != slot
++        || owner::ping(repo_root, target).ok()?.is_some()
++    {
++        return None;
++    }
++    Some(slot)
++}
++
+ /// Tell the user where a closing Slot's local files went (stderr).
+ pub fn report_preserved(delta: &str, resp: &LeaseResp) {
+     if let Some(dir) = &resp.preserved_dir {
+@@ -3220,27 +3274,29 @@ pub fn list_active_leases(repo_root: &Path) -> Result<Vec<LeaseMeta>> {
+     if !dir.is_dir() {
+         return Ok(Vec::new());
+     }
+-    let mut out = Vec::new();
++    let mut out: Vec<LeaseMeta> = Vec::new();
+     for entry in fs::read_dir(&dir)?.flatten() {
+         let p = entry.path();
+         if p.extension().and_then(|s| s.to_str()) != Some("json") {
+             continue;
+         }
+-        if let Ok(raw) = fs::read_to_string(&p) {
+-            if let Ok(meta) = serde_json::from_str::<LeaseMeta>(&raw) {
+-                #[cfg(unix)]
+-                let alive = p == lease_meta_path(repo_root, &meta.delta)
+-                    && owner::ping(repo_root, &meta.delta)
+-                        .ok()
+-                        .flatten()
+-                        .is_some_and(|(pid, reply)| {
+-                            owner::matches(repo_root, &meta.delta, &meta, pid, &reply)
+-                        });
+-                #[cfg(not(unix))]
+-                let alive = false;
+-                if alive {
+-                    out.push(meta);
+-                }
++        #[cfg(unix)]
++        {
++            let Some(mut meta) = fs::read_to_string(&p)
++                .ok()
++                .and_then(|raw| serde_json::from_str::<LeaseMeta>(&raw).ok())
++            else {
++                continue;
++            };
++            if p != lease_meta_path(repo_root, &meta.delta) {
++                continue;
++            }
++            let Ok(Some((pid, reply))) = owner::ping(repo_root, &meta.delta) else {
++                continue;
++            };
++            if owner::matches(repo_root, &meta.delta, &meta, pid, &reply) {
++                meta.update_revision(reply);
++                out.push(meta);
+             }
+         }
+     }
+diff --git a/crates/vepo-cli/src/lease/owner.rs b/crates/vepo-cli/src/lease/owner.rs
+index 48aa146..c607c52 100644
+--- a/crates/vepo-cli/src/lease/owner.rs
++++ b/crates/vepo-cli/src/lease/owner.rs
+@@ -236,18 +236,20 @@ pub(super) fn active(root: &Path, target: &str) -> Result<Option<LeaseMeta>> {
+     }
+     let raw = fs::read(lease_meta_path(root, target))
+         .context("live lease has no readable registration")?;
+-    let meta: LeaseMeta = serde_json::from_slice(&raw)?;
++    let mut meta: LeaseMeta = serde_json::from_slice(&raw)?;
+     if !matches(root, target, &meta, pid, &reply) {
+         bail!("lease metadata does not match the responding daemon for `{target}`");
+     }
++    meta.update_revision(reply);
+     if vepo_project::lease_client::transition_path(root, target).try_exists()? {
+-        send_lease_req_on(
++        let reply = send_lease_req_on(
+             checked_stream(root, target, &meta)?,
+             &LeaseReq {
+                 op: "resume".into(),
+                 ..Default::default()
+             },
+         )?;
++        meta.update_revision(reply);
+     }
+     Ok(Some(meta))
+ }
+diff --git a/crates/vepo-cli/src/main.rs b/crates/vepo-cli/src/main.rs
+index cf746d0..542d5d0 100644
+--- a/crates/vepo-cli/src/main.rs
++++ b/crates/vepo-cli/src/main.rs
+@@ -4629,6 +4629,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                         serde_json::to_string_pretty(&serde_json::json!({
+                             "delta": meta.delta,
+                             "delta_id": meta.delta_id,
++                            "projected_delta_id": meta.projected_delta_id,
+                             "base_oid": meta.base_oid,
+                             "slot_index": meta.slot_index,
+                             "path": meta.slot_dir,
+@@ -4657,6 +4658,19 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                 let effective_repo = find_repo_root_from_slot_path(Path::new(&raw_target))
+                     .or_else(|| find_repo_root_from_slot_path(&repo_root))
+                     .unwrap_or_else(|| repo_root.clone());
++                let unavailable = || {
++                    if from_hook {
++                        return Ok(());
++                    }
++                    #[cfg(unix)]
++                    if let Some(path) = lease::unreachable_slot_path(&effective_repo, &raw_target) {
++                        bail!(
++                            "no active slot found for `{raw_target}`. The previous Slot at {} may contain unsaved edits. Inspect and copy out any edits before creating a replacement.",
++                            path.display()
++                        );
++                    }
++                    bail!("no active slot found for `{raw_target}`");
++                };
+                 let (delta_name, slot_dir, resp) =
+                     if !raw_target.contains('/') && !raw_target.starts_with('.') {
+                         match lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id)) {
+@@ -4669,10 +4683,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                             Err(e) if !lease::is_lease_socket_unusable(&e) => return Err(e),
+                             Err(_) => {
+                             let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
+-                                if from_hook {
+-                                    return Ok(());
+-                                }
+-                                bail!("no active slot found for `{raw_target}`");
++                                return unavailable();
+                             };
+                             let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
+                             (meta.delta, meta.slot_dir, r)
+@@ -4680,10 +4691,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                         }
+                     } else {
+                         let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
+-                            if from_hook {
+-                                return Ok(());
+-                            }
+-                            bail!("no active slot found for `{raw_target}`");
++                            return unavailable();
+                         };
+                         let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
+                         (meta.delta, meta.slot_dir, r)
+@@ -4816,6 +4824,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                             serde_json::json!({
+                                 "delta": m.delta,
+                                 "delta_id": m.delta_id,
++                                "projected_delta_id": m.projected_delta_id,
+                                 "base_oid": m.base_oid,
+                                 "slot_index": m.slot_index,
+                                 "path": m.slot_dir,
+diff --git a/crates/vepo-cli/tests/check_script.rs b/crates/vepo-cli/tests/check_script.rs
+index 51674c0..a45035c 100644
+--- a/crates/vepo-cli/tests/check_script.rs
++++ b/crates/vepo-cli/tests/check_script.rs
+@@ -119,3 +119,80 @@ fn script_run_by_cli_tests_selects_vepo_cli() {
+     assert_eq!(code, 0, "{out}");
+     assert!(out.contains("scripts/vepo-wt -> vepo-cli"), "{out}");
+ }
++
++#[cfg(unix)]
++#[test]
++fn test_children_use_a_private_metrics_directory() {
++    check_test_metrics_cleanup(false);
++}
++
++#[cfg(unix)]
++#[test]
++fn test_metrics_cleanup_failure_preserves_test_exit() {
++    check_test_metrics_cleanup(true);
++}
++
++#[cfg(unix)]
++fn check_test_metrics_cleanup(cleanup_fails: bool) {
++    use std::fs;
++    use std::os::unix::fs::PermissionsExt;
++
++    let fixture = tempfile::tempdir().unwrap();
++    let bin = fixture.path().join("bin");
++    let original = fixture.path().join("original");
++    let record = fixture.path().join("test-data-path");
++    fs::create_dir(&bin).unwrap();
++    fs::create_dir(&original).unwrap();
++    let cargo = bin.join("cargo");
++    fs::write(
++        &cargo,
++        r#"#!/bin/sh
++case "$1" in
++    metadata) exec "$REAL_CARGO" "$@" ;;
++    test)
++        printf '%s\n' "$VEPO_DATA_DIR" > "$TEST_DATA_PATH"
++        touch "$VEPO_DATA_DIR/test-event" || exit 97
++        exit 23 ;;
++esac
++"#,
++    )
++    .unwrap();
++    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
++    if cleanup_fails {
++        let rm = bin.join("rm");
++        fs::write(&rm, "#!/bin/sh\nexit 24\n").unwrap();
++        fs::set_permissions(&rm, fs::Permissions::from_mode(0o755)).unwrap();
++    }
++    let paths = std::env::join_paths(
++        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
++    )
++    .unwrap();
++    let out = Command::new("bash")
++        .arg(repo_root().join("scripts/check.sh"))
++        .env("PATH", paths)
++        .env("REAL_CARGO", env!("CARGO"))
++        .env("CHECK_CHANGED_FILES", "crates/vepo-cli/src/main.rs")
++        .env("TEST_DATA_PATH", &record)
++        .env("TMPDIR", fixture.path())
++        .env("VEPO_DATA_DIR", &original)
++        .env_remove("CHECK_DRY_RUN")
++        .env_remove("CHECK_ALL")
++        .output()
++        .unwrap();
++    assert_eq!(
++        out.status.code(),
++        Some(23),
++        "{}\n{}",
++        String::from_utf8_lossy(&out.stdout),
++        String::from_utf8_lossy(&out.stderr),
++    );
++    let private = PathBuf::from(fs::read_to_string(record).unwrap().trim());
++    assert_ne!(private, original);
++    assert!(!original.join("test-event").exists());
++    assert_eq!(private.exists(), cleanup_fails);
++    assert_eq!(
++        String::from_utf8_lossy(&out.stderr).contains("Could not remove test metrics directory"),
++        cleanup_fails
++    );
++    assert!(String::from_utf8_lossy(&out.stdout).contains("check FAILED (exit 23)"));
++}
+diff --git a/crates/vepo-cli/tests/lifecycle_chaos.rs b/crates/vepo-cli/tests/lifecycle_chaos.rs
+index 2c70a29..61f89c3 100644
+--- a/crates/vepo-cli/tests/lifecycle_chaos.rs
++++ b/crates/vepo-cli/tests/lifecycle_chaos.rs
+@@ -511,6 +511,96 @@ fn a04_capture_overlap_retains_slot_and_allows_retry() {
+     clean_guard.disarm();
+ }
+ 
++#[test]
++fn slot_create_and_list_distinguish_checkpoint_from_projection() {
++    let tmp = TempDir::new().unwrap();
++    let repo = tmp.path();
++    fs::write(repo.join("tracked.txt"), "initial\n").unwrap();
++    fs::write(repo.join("outside.txt"), "old outside\n").unwrap();
++    init_git_repo(repo);
++    let vepo = vepo_bin();
++    run_ok(repo, &vepo, &["init"]);
++
++    let create = || -> serde_json::Value {
++        serde_json::from_str(&run_ok_env(
++            repo,
++            &vepo,
++            &["slot", "create", "work", "--json"],
++            &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
++        ))
++        .unwrap()
++    };
++    let list = || -> serde_json::Value {
++        let listed: Vec<serde_json::Value> =
++            serde_json::from_str(&run_ok(repo, &vepo, &["slot", "ls", "--json"])).unwrap();
++        listed
++            .into_iter()
++            .find(|slot| slot["delta"] == "work")
++            .unwrap()
++    };
++
++    let initial = create();
++    let _guard = SlotGuard::new(repo.to_path_buf(), "work");
++    assert_eq!(initial["projected_delta_id"], initial["delta_id"]);
++    let slot = Path::new(initial["path"].as_str().unwrap());
++
++    run_ok(
++        repo,
++        &vepo,
++        &[
++            "edit",
++            "work",
++            "outside.txt",
++            "--replace",
++            "old outside",
++            "--with",
++            "new outside",
++        ],
++    );
++    fs::write(slot.join("tracked.txt"), "checkpointed\n").unwrap();
++    run_ok(repo, &vepo, &["lease", "checkpoint", "work"]);
++    let saved: serde_json::Value = serde_json::from_str(&run_ok(
++        repo,
++        &vepo,
++        &["read", "work", "tracked.txt", "--json"],
++    ))
++    .unwrap();
++    assert_eq!(saved["content"], "checkpointed\n");
++    assert_ne!(saved["delta_id"], initial["delta_id"]);
++
++    let reused = create();
++    assert_eq!(reused["reused"], true);
++    for report in [reused, list()] {
++        assert_eq!(report["pid"], initial["pid"]);
++        assert_eq!(report["delta_id"], saved["delta_id"]);
++        assert!(report.get("projected_delta_id").unwrap().is_null());
++    }
++    assert_eq!(
++        fs::read_to_string(slot.join("outside.txt")).unwrap(),
++        "old outside\n"
++    );
++
++    run_ok(repo, &vepo, &["slot", "sync", "work"]);
++    assert_eq!(
++        fs::read_to_string(slot.join("outside.txt")).unwrap(),
++        "new outside\n"
++    );
++    for report in [create(), list()] {
++        assert_eq!(report["delta_id"], saved["delta_id"]);
++        assert_eq!(report["projected_delta_id"], saved["delta_id"]);
++    }
++
++    // An unreadable pending transition must not advertise a projected revision
++    // or allow a reuse request to silently proceed.
++    let transition = vepo_project::lease_client::transition_path(repo, "work");
++    fs::write(&transition, "incomplete transition").unwrap();
++    assert!(list().get("projected_delta_id").unwrap().is_null());
++    let reopen = run_cmd(repo, &vepo, &["slot", "create", "work", "--json"], &[]);
++    assert!(!reopen.status.success());
++    fs::remove_file(transition).unwrap();
++    assert_eq!(list()["projected_delta_id"], saved["delta_id"]);
++}
++
+ #[test]
+ fn chaos_sigkill_lease_daemon_recovers_cleanly() {
+     let tmp = TempDir::new().unwrap();
+@@ -629,6 +719,82 @@ fn chaos_sigkill_lease_daemon_recovers_cleanly() {
+     );
+ }
+ 
++#[test]
++fn explicit_sync_identifies_an_unreachable_slot_before_replacement() {
++    for target in ["work", "team/work"] {
++        assert_unreachable_slot_hint(target);
++    }
++}
++
++fn assert_unreachable_slot_hint(target: &str) {
++    let tmp = TempDir::new().unwrap();
++    let repo = tmp.path();
++    fs::write(repo.join("tracked.txt"), "saved\n").unwrap();
++    init_git_repo(repo);
++    let vepo = vepo_bin();
++    let created: serde_json::Value = serde_json::from_str(&run_ok_env(
++        repo,
++        &vepo,
++        &["slot", "create", target, "--json"],
++        &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
++    ))
++    .unwrap();
++    let slot = fs::canonicalize(created["path"].as_str().unwrap()).unwrap();
++    let pid = libc::pid_t::try_from(created["pid"].as_u64().unwrap()).unwrap();
++    fs::write(slot.join("tracked.txt"), "unsaved\n").unwrap();
++    // This PID belongs to the private fixture lease returned by create.
++    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
++    let socket = created["env"]["VEPO_LEASE_SOCK"].as_str().unwrap();
++    let deadline = Instant::now() + Duration::from_secs(3);
++    loop {
++        match UnixStream::connect(socket) {
++            Err(e)
++                if matches!(
++                    e.kind(),
++                    std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::NotFound
++                ) =>
++            {
++                break
++            }
++            Err(e) => panic!("checking stopped lease: {e}"),
++            Ok(_) => {
++                assert!(
++                    Instant::now() < deadline,
++                    "killed lease still accepts connections"
++                );
++                std::thread::sleep(Duration::from_millis(20));
++            }
++        }
++    }
++
++    let hint = run_cmd(repo, &vepo, &["slot", "sync", target], &[]);
++    assert!(!hint.status.success());
++    let stderr = String::from_utf8_lossy(&hint.stderr);
++    assert!(stderr.contains(slot.to_str().unwrap()), "{stderr}");
++    assert!(stderr.contains("before creating a replacement"), "{stderr}");
++    assert_eq!(
++        fs::read_to_string(slot.join("tracked.txt")).unwrap(),
++        "unsaved\n"
++    );
++    assert_eq!(
++        run_ok(repo, &vepo, &["read", target, "tracked.txt"]),
++        "saved\n"
++    );
++
++    let marker_path = slot.join(vepo_project::lease_client::SLOT_META_FILE);
++    let mut marker: serde_json::Value =
++        serde_json::from_slice(&fs::read(&marker_path).unwrap()).unwrap();
++    marker["delta"] = serde_json::json!("replacement");
++    fs::write(&marker_path, serde_json::to_vec(&marker).unwrap()).unwrap();
++    for target in [target, "unknown"] {
++        let response = run_cmd(repo, &vepo, &["slot", "sync", target], &[]);
++        assert!(!response.status.success());
++        let stderr = String::from_utf8_lossy(&response.stderr);
++        assert!(stderr.contains("no active slot found"), "{stderr}");
++        assert!(!stderr.contains(slot.to_str().unwrap()), "{stderr}");
++    }
++}
++
+ #[test]
+ fn chaos_host_git_advances_while_slot_warm() {
+     let tmp = TempDir::new().unwrap();
+diff --git a/crates/vepo-cli/tests/metrics.rs b/crates/vepo-cli/tests/metrics.rs
+index c76adf0..818cd26 100644
+--- a/crates/vepo-cli/tests/metrics.rs
++++ b/crates/vepo-cli/tests/metrics.rs
+@@ -1091,6 +1091,85 @@ fn vepo_stats_writes_nothing_and_reports_summary_json_and_compare() {
+     assert_eq!(fs::read(&ev_file).unwrap(), before_bytes);
+ }
+ 
++#[test]
++fn named_mcp_read_attributes_its_checkpoint_to_the_tool_operation() {
++    let repo = setup_git_repo();
++    let data = TempDir::new().unwrap();
++    let (rc, stdout, stderr) = run_vepo(
++        repo.path(),
++        data.path(),
++        &["slot", "create", "read-capture", "--json"],
++        &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
++        None,
++    );
++    assert_eq!(rc, 0, "{stderr}");
++    let created: serde_json::Value = serde_json::from_str(&stdout).unwrap();
++    let slot = Path::new(created["path"].as_str().unwrap());
++    let previous = created["delta_id"].as_str().unwrap();
++    fs::write(slot.join("read-fixture.txt"), "pending\n").unwrap();
++
++    let read = |target: &str| {
++        let request = serde_json::json!({
++            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
++            "params": {
++                "name": "vepo_read",
++                "arguments": {"delta": target, "path": "read-fixture.txt"}
++            }
++        });
++        let (rc, stdout, stderr) = run_vepo(
++            repo.path(),
++            data.path(),
++            &["mcp"],
++            &[],
++            Some(&format!("{request}\n")),
++        );
++        assert_eq!(rc, 0, "{stderr}");
++        let reply: serde_json::Value = serde_json::from_str(&stdout).unwrap();
++        assert!(reply["result"]["structuredContent"].is_object(), "{reply}");
++        reply["result"]["structuredContent"].clone()
++    };
++
++    assert_eq!(read(previous)["exists"], false);
++    assert!(!read_all_events(data.path())
++        .iter()
++        .any(|e| matches!(e.kind, EventKind::Save { .. })));
++    let saved = read("read-capture");
++    assert_ne!(saved["delta_id"], previous);
++    assert_eq!(saved["content"], "pending\n");
++    let events = read_all_events(data.path());
++
++    let (rc, _, stderr) = run_vepo(
++        repo.path(),
++        data.path(),
++        &["slot", "remove", "read-capture"],
++        &[],
++        None,
++    );
++    assert_eq!(rc, 0, "{stderr}");
++    let saves: Vec<_> = events
++        .iter()
++        .filter(|e| {
++            matches!(
++                e.kind,
++                EventKind::Save {
++                    origin: SaveOrigin::LeaseCheckpoint,
++                    ..
++                }
++            )
++        })
++        .collect();
++    assert_eq!(saves.len(), 1);
++    let read_event = events
++        .iter()
++        .rev()
++        .find(|e| matches!(e.kind, EventKind::McpTool { .. }))
++        .unwrap();
++    assert_eq!(
++        saves[0].parent_op_id.as_deref(),
++        Some(read_event.op_id.as_str())
++    );
++}
++
+ #[test]
+ fn untrusted_lease_run_id_is_sanitized_and_head_moved_records_head_moved_outcome() {
+     use std::io::{BufRead, BufReader};
+diff --git a/crates/vepo-mcp/src/lib.rs b/crates/vepo-mcp/src/lib.rs
+index d0a34e3..244c74f 100644
+--- a/crates/vepo-mcp/src/lib.rs
++++ b/crates/vepo-mcp/src/lib.rs
+@@ -1215,7 +1215,7 @@ fn dispatch_tool<'a>(
+             let dref = resolve_default_delta(repo_root, args);
+             let path = args["path"].as_str().ok_or("missing `path`")?;
+             let store_opt = maybe_open_existing_store(repo_root, store);
+-            let cv = get_or_load_cached(repo_root, store_opt, cas, cached_view, &dref)?;
++            let cv = get_or_load_cached(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
+             if args["outline"].as_bool().unwrap_or(false) {
+                 let syms = cv.view.read_outline(path).map_err(|e| e.to_string())?;
+                 return Ok(json!({
+@@ -1353,7 +1353,7 @@ fn dispatch_tool<'a>(
+                 paths.push(pref.to_string());
+             }
+             let store_opt = maybe_open_existing_store(repo_root, store);
+-            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
++            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
+             if args["def_only"].as_bool().unwrap_or(false) {
+                 let mut hits = view.find_symbols(pat, &paths).map_err(|e| e.to_string())?;
+                 if max > 0 && hits.len() > max {
+@@ -1411,7 +1411,7 @@ fn dispatch_tool<'a>(
+             let path_prefix = args["path_prefix"].as_str();
+             let max_results = args["max_results"].as_u64().unwrap_or(100) as usize;
+             let store_opt = maybe_open_existing_store(repo_root, store);
+-            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
++            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
+             let res = view
+                 .find_files(glob, query, path_prefix, max_results)
+                 .map_err(|e| e.to_string())?;
+@@ -1442,7 +1442,7 @@ fn dispatch_tool<'a>(
+             let max_refs = args["max_refs"].as_u64().unwrap_or(30) as usize;
+ 
+             let store_opt = maybe_open_existing_store(repo_root, store);
+-            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
++            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
+             let defs = view
+                 .find_symbols(sym, &path_filter)
+                 .map_err(|e| e.to_string())?;
+@@ -1526,7 +1526,7 @@ fn dispatch_tool<'a>(
+                 })
+                 .unwrap_or_default();
+             let store_opt = maybe_open_existing_store(repo_root, store);
+-            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
++            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
+             let hits = view
+                 .find_symbols(query, &paths)
+                 .map_err(|e| e.to_string())?;
+@@ -1536,7 +1536,7 @@ fn dispatch_tool<'a>(
+             let dref = resolve_default_delta(repo_root, args);
+             let path = args["path"].as_str().ok_or("missing `path`")?;
+             let store_opt = maybe_open_existing_store(repo_root, store);
+-            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref)?;
++            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
+             let syms = view.symbols(path).map_err(|e| e.to_string())?;
+             Ok(json!({ "symbols": syms }))
+         }
+@@ -2357,16 +2357,18 @@ fn get_or_load_cached<'a, 'b>(
+     cas: &'a CasStore,
+     cache: &'b mut Option<CachedView<'a>>,
+     dref: &str,
++    op_id: &str,
+ ) -> Result<&'b mut CachedView<'a>, String> {
+     let is_born_git_head =
+         dref == "HEAD" && matches!(current_head(repo_root), Ok(ref oid) if oid != "UNBORN");
+ 
+     // Sync any dirty shell edits from an active leased slot before resolving non-Git-HEAD targets.
+     if !is_born_git_head {
+-        match vepo_project::lease_client::checkpoint_active_lease(
++        match vepo_project::lease_client::checkpoint_active_lease_with_parent(
+             repo_root,
+             dref,
+             std::time::Duration::from_millis(2000),
++            Some(op_id),
+         ) {
+             vepo_project::lease_client::LeaseCheckpointOutcome::NoActiveLease
+             | vepo_project::lease_client::LeaseCheckpointOutcome::Ok { .. } => {}
+@@ -2439,8 +2441,9 @@ fn get_or_load_view<'a, 'b>(
+     cas: &'a CasStore,
+     cache: &'b mut Option<CachedView<'a>>,
+     dref: &str,
++    op_id: &str,
+ ) -> Result<&'b VirtualView<'a>, String> {
+-    Ok(&get_or_load_cached(repo_root, store, cas, cache, dref)?.view)
++    Ok(&get_or_load_cached(repo_root, store, cas, cache, dref, op_id)?.view)
+ }
+ 
+ struct RpcCall<'a> {
+diff --git a/crates/vepo-project/src/lease_client.rs b/crates/vepo-project/src/lease_client.rs
+index 7f2b27d..b89c098 100644
+--- a/crates/vepo-project/src/lease_client.rs
++++ b/crates/vepo-project/src/lease_client.rs
+@@ -103,9 +103,19 @@ pub fn checkpoint_active_lease(
+     repo_root: &Path,
+     target: &str,
+     read_timeout: Duration,
++) -> LeaseCheckpointOutcome {
++    checkpoint_active_lease_with_parent(repo_root, target, read_timeout, None)
++}
++
++/// Checkpoint pending writes and attribute a resulting save to the caller's operation.
++pub fn checkpoint_active_lease_with_parent(
++    repo_root: &Path,
++    target: &str,
++    read_timeout: Duration,
++    parent_op_id: Option<&str>,
+ ) -> LeaseCheckpointOutcome {
+     let sock = lease_sock_path(repo_root, target);
+-    let result = checkpoint_active_lease_at_sock(&sock, read_timeout);
++    let result = checkpoint_at_sock(&sock, read_timeout, parent_op_id);
+     if result == LeaseCheckpointOutcome::NoActiveLease {
+         if let Err(detail) = require_no_transition(repo_root, target) {
+             return LeaseCheckpointOutcome::Failed(detail);
+@@ -115,10 +125,18 @@ pub fn checkpoint_active_lease(
+ }
+ 
+ /// Request a live lease daemon listening at `sock` to checkpoint any pending writes.
+-#[cfg(unix)]
+ pub fn checkpoint_active_lease_at_sock(
+     sock: &Path,
+     read_timeout: Duration,
++) -> LeaseCheckpointOutcome {
++    checkpoint_at_sock(sock, read_timeout, None)
++}
++
++#[cfg(unix)]
++fn checkpoint_at_sock(
++    sock: &Path,
++    read_timeout: Duration,
++    parent_op_id: Option<&str>,
+ ) -> LeaseCheckpointOutcome {
+     use std::io::{self, BufRead, BufReader, Write};
+     use std::os::unix::net::UnixStream;
+@@ -147,12 +165,17 @@ pub fn checkpoint_active_lease_at_sock(
+     let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
+     let _ = stream.set_read_timeout(Some(read_timeout));
+ 
+-    let payload: &[u8] = if vepo_core::events::events_enabled() {
+-        b"{\"op\":\"checkpoint\",\"capture\":true}\n"
+-    } else {
+-        b"{\"op\":\"checkpoint\",\"capture\":true,\"events_off\":true}\n"
+-    };
+-    if let Err(e) = stream.write_all(payload).and_then(|()| stream.flush()) {
++    let mut request = serde_json::json!({"op": "checkpoint", "capture": true});
++    if !vepo_core::events::events_enabled() {
++        request["events_off"] = true.into();
++    } else if let Some(id) = parent_op_id {
++        request["run_id"] = id.into();
++    }
++    let payload = format!("{request}\n");
++    if let Err(e) = stream
++        .write_all(payload.as_bytes())
++        .and_then(|()| stream.flush())
++    {
+         if matches!(
+             e.kind(),
+             io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+@@ -206,9 +229,10 @@ pub fn checkpoint_active_lease_at_sock(
+ }
+ 
+ #[cfg(not(unix))]
+-pub fn checkpoint_active_lease_at_sock(
++fn checkpoint_at_sock(
+     _sock: &Path,
+     _read_timeout: Duration,
++    _parent_op_id: Option<&str>,
+ ) -> LeaseCheckpointOutcome {
+     LeaseCheckpointOutcome::NoActiveLease
+ }
+diff --git a/docs/CODEX.md b/docs/CODEX.md
+index 124c83d..65e6bc3 100644
+--- a/docs/CODEX.md
++++ b/docs/CODEX.md
+@@ -142,6 +142,8 @@ How `--from-hook` works:
+ | `vepo slot path <name>` | Print the active slot directory path for `<name>` |
+ | `vepo slot ls [--json]` | List all active warm slots |
+ 
++In the JSON from `vepo slot create` and `vepo slot ls`, `delta_id` is the last revision the lease acknowledged and `base_oid` identifies its Git base. `projected_delta_id` reports that saved revision when the lease confirms it is the Slot's baseline. A merged checkpoint awaiting projection, a pending transition or an older daemon yields `null`. Unsaved disk edits can still coexist with a projected baseline. Use `vepo slot sync` to reconcile the Slot before a handoff.
++
+ *(Note: The exact same `vepo slot create` / `vepo slot remove --from-hook` contract also works as a Claude Code `WorktreeCreate` / `WorktreeRemove` hook.)*
+ 
+ ## 5. Session Resume, Ref Resolution, and Projector Notes
+diff --git a/scripts/check.sh b/scripts/check.sh
+index 503b9ac..2901ccc 100755
+--- a/scripts/check.sh
++++ b/scripts/check.sh
+@@ -14,6 +14,8 @@
+ #   CHECK_ALL=1              check the whole workspace regardless of what changed
+ #   CHECK_DRY_RUN=1          print the commands that would run, run nothing
+ #   CHECK_CHANGED_FILES=...  newline-separated changed paths; skips git (used by the tests)
++# Cargo test children use scratch metrics. The EXIT trap attempts cleanup after
++# Cargo returns. A child that outlives Cargo or an abrupt kill may leave scratch data.
+ #
+ # Changed paths: everything that differs from the base (committed, staged, unstaged) plus
+ # untracked files. Mapping (see scripts/check-select.py):
+@@ -31,6 +33,7 @@ cd "$ROOT"
+ 
+ DRY="${CHECK_DRY_RUN:-}"
+ SUMMARY=""
++TEST_DATA_DIR=""
+ 
+ now() { python3 -c 'import time; print(time.time())'; }
+ elapsed() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", b - a }'; }
+@@ -39,6 +42,9 @@ START="$(now)"
+ 
+ print_summary() {
+   local rc=$?
++  if [ -n "$TEST_DATA_DIR" ] && ! rm -rf -- "$TEST_DATA_DIR"; then
++    printf 'Could not remove test metrics directory %s\n' "$TEST_DATA_DIR" >&2
++  fi
+   local end
+   end="$(now)"
+   echo
+@@ -138,6 +144,12 @@ if [ -n "$CLIPPY_CRATES" ]; then
+ fi
+ 
+ if [ -n "$TEST_CRATES" ]; then
++  if [ -z "$DRY" ]; then
++    # Test fixtures can spawn their own Vepo binaries. Keep their events out
++    # of the caller's live session or host metrics.
++    TEST_DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vepo-check-events.XXXXXXXX")"
++    export VEPO_DATA_DIR="$TEST_DATA_DIR"
++  fi
+   TEST_ARGS=()
+   for c in $TEST_CRATES; do TEST_ARGS+=(-p "$c"); done
+   if [ "$#" -gt 0 ]; then

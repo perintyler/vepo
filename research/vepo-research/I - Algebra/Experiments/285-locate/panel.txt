@@ -1,0 +1,10 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 469 575 [(1, 9), (2, 76), (3, 44), (4, 200), (5, 100), (6, 2), (7, 1)]
+rounds empty_first worst empty 1 False 1612 1612
+rounds empty_first worst empty 2 False 1306 1160
+rounds empty_first worst empty 2 True 2035 432
+rounds empty_first worst empty 3 False 1305 1056
+rounds empty_first worst empty 3 True 1729 432
+rounds empty_first worst empty 4 False 1305 1056
+rounds empty_first worst empty 4 True 1728 432
+rounds empty_first worst empty 6 False 1305 1056
+rounds empty_first worst empty 6 True 1728 432

@@ -1,0 +1,1 @@
+Sol edit_index suggested triggering an error after the first observation in a same-round update, checking every prefix after failure, retry and restoration. Adapted to disagreement counts on two distinct replacement IDs so that the second observation cannot coalesce with the first. Corrected counts at each stage appear in test_summaries.py. No tools. Inference unknown.

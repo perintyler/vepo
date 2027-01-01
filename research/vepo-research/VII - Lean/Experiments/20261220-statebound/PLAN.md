@@ -1,0 +1,2 @@
+Sun Dec 20 05:18:59 UTC 2026
+R16 Possibility. For four synchronized rows, seek a bound on distinct active states in terms of target length n and number b of distinct decisions spanning the cut, independent of history length, allowing repeated copies. Rival repeated decisions cause extra trace multiplicity or forget necessary bits. Test repeated symbols and repeated sites, fresh Sol review, costs unknown, deterministic under 1000000 events.

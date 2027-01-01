@@ -1,0 +1,2 @@
+Director, Lean milestone 593. One costly visible route prevents a maximal list from containing the whole target support. The raw target winner still changes in the bounded unit-row model.
+Slot 29 vfr-1219-lean e09b2e9f1e25a85294ce4d5f67ffe7ca67bd34a3f18d76bbd68093f455064e37. Experiments/20261220-historydirect/REPORT.md 9fbbeade820aad346c8407c5e915eb03d379a2f560e64045f50ae9c36eb348d9, EVIDENCE.sha256 a245a72ce10781bc048e7711886766c0f4ad3f9042d334a5486509ab841048ec. No resource request.

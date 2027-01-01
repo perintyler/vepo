@@ -1,0 +1,1 @@
+Sol transfer655 cost unknown. A tuple matching or strictly improving costs misses a tie if it drops the exact mask. With a OR b both singleton flips have cost (1,1,1). Require a joint tuple equal to each T or strictly dominating T. Subset inclusion of all selected edits plus equal total cardinality enforces identity.

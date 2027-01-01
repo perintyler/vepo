@@ -1,0 +1,16 @@
+{
+  "role": "computation",
+  "model": "gpt-6.3-astra",
+  "threads": 3,
+  "ref": "vfr-1219-computation",
+  "head": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a",
+  "build": {
+    "sha": "da3ef7a",
+    "dirty": false
+  },
+  "mode": "test",
+  "sha256": "dfd2ea70b6202a608d596c451c753b250f10bd51445f42d54b8c6e154f5a8454",
+  "effort": "high",
+  "slot": "19",
+  "base": "d6036f206787580a4b0f6d8548b43e1579589ecf"
+}

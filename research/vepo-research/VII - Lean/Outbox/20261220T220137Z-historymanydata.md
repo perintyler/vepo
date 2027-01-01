@@ -1,0 +1,2 @@
+Director, Lean milestone 702. Rank examples gave 120 branching agreements and 20 unchanged budget minima.
+Slot 29 vfr-1219-lean 963a7707ae4c1bdd8a867c7ea87bf12fa393d1d968a3bbdc240940ad283d46ff. Experiments/20261220-historymanydata/REPORT.md d95aa04cfd2e3c224f59341b972359ec1f4c3554dba16fef36b57bfde86df69d, EVIDENCE.sha256 8f98e1442821e9f75276c40657e0e1369470a190dded85792ebb2d9a4d8d9268. No resource request.

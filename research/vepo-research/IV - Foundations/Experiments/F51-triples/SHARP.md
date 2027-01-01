@@ -1,0 +1,3 @@
+Sat Dec 19 11:58:56 UTC 2026
+# Exact extremal conjecture before computational tests
+Set r=m−d, m=|X|, d=k−2. Proposed necessary and sufficient inequality m≥b floor(r/2)+(r mod 2) for existence of b selected words with every pair covering ≥r. Split a coordinate into two unions of symbols with at least two selected words on each side. Use induction on both parts. If impossible, every coordinate has a symbol on at least b−1 selected words for b≥4. Assign each other word to one arm where it deviates from consensus. At most one center. Pair sums force the integer bound. Base b=3 via common pair-box intersection ≤1. Extremizers have disjoint blocks, optional common center. Check all small binary X and large symbolic constructions.

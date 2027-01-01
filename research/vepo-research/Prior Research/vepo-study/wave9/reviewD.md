@@ -1,0 +1,12 @@
+# Unit D static review
+
+| ID | Decision | Findings |
+| --- | --- | --- |
+| D00 | Reject | Writes rule deltas at rank indices 0–2 but reads pairs at indices 0–5, so a replaced F can incorrectly stay F. Computes the same after-counts twice. The first test also has an invalid expected signal impact for removing bit 1. The shared row remains active, so the expected entry is `("U", 2, 8)`. |
+| D01 | Reject | Charges removal for every selected member of an active signal, including shared signals that survive. Rebuilds the rule table index from the entire scope per selected member, which takes quadratic work for a fully selected rule scope. Both assertions in the first test have incorrect expected results. At mask 1, removing bit 0 saves 7 and loses −3. At mask 3, neither removal changes the signal totals, and removing bit 0 leaves verdict P. |
+| D04 | Accept | Tracks sole selected signal members and applies per-bit rule-count deltas with direct table lookups. Linear work and valid tests cover scope order, duplicates, signed marginals, constant rules, transitions in both directions, and a wide signal. |
+| D06 | Accept | Caches selections and tracks per-bit changes to F and U counts. Linear work and valid tests cover empty and constant scopes, arbitrary scope order, shared signals, signed marginals, both verdict directions, and duplicate wide rows. |
+| D13 | Reject pair | Implementation is correct and linear. The first test incorrectly expects the shared signal to disappear when removing bit 1. That entry should be `("U", 0, 0)`. The second test uses a one-character table for singleton scope `(2,)`, which requires two characters. |
+| D15 | Accept | Tracks sole selected signal members and per-bit F/U deltas in linear work. Valid tests check hand-derived transitions, duplicate and empty scopes, an independent exhaustive oracle on a small fixture, and wide signals with large signed values. |
+| D17 | Accept | Correctly processes each selected incidence with linear work and storage proportional to all stored incidences. The per-bit dictionary is redundant because scopes have distinct members and each rule has its own row index. Tests are valid but sparse, with no F-to-U or wide-signal case. |
+| D18 | Accept | Tracks affected original F/U rows and the worst replacement verdict per bit, then combines with unaffected rows. Linear work and valid tests cover repairs and worsening, signed marginals, scope order, constant rules, and a wide signal. |

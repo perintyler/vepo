@@ -1,0 +1,1 @@
+Sol queue623 cost unknown. Rows 1 through k−1 followed by k+i share a long prefix and no nonempty suffix, producing mk links. Fixing the last and varying the penultimate saves only m−1 links. Replay identical traces under fixed tie order and compare exact pop sequences.

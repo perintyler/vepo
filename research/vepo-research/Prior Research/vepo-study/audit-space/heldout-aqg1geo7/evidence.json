@@ -1,0 +1,40 @@
+{
+  "runner": {
+    "version": "vepo 0.1.0 (5a6883f, dirty)",
+    "sha256": "0b71cf9abaa2d0dea863d96c516d82ea679f6bc2b49ac43b7f97e9d6b1cab5fb"
+  },
+  "old_base": "e39722ecaf7744d02525d6eeb0ab2d27688043d7",
+  "new_base": "73eefcc55b330a8049121d346eb719ea4bcd1c7d",
+  "scope_counterexample": {
+    "mask": 181,
+    "prior": {
+      "adapter_requirement": "pass",
+      "telemetry_feed": "unknown",
+      "wire_compatibility": "pass"
+    },
+    "fresh": {
+      "adapter_requirement": "pass",
+      "telemetry_feed": "unknown",
+      "wire_compatibility": "fail"
+    },
+    "old_candidate": "e558f2a719bea8625eb388d2ba629a258a1ea32303b894bff844d361d669dbb6",
+    "fresh_candidate": "0555338f65fcd867ae0de4c7e1fb6cd179be36a0b1997942c0b0dd24c5502566",
+    "matched_canonical_factor_rows": 34,
+    "heldout_facts": {
+      "adapter": "off",
+      "consumer": "on",
+      "producer": "on",
+      "repair": "on",
+      "telemetry": "on",
+      "wire": "v2"
+    }
+  },
+  "alias_counterexample": {
+    "old_alias_head": "f7209a782a059a59309e6536cfa23e800681ababd640ac82541769d2f647bcfb",
+    "new_alias_head": "552965ee004d0b5c377e3b74251bd1f45208234a2f62b1684f1d51e65509470b",
+    "pair": "911714e621ced599a059858083328c253901ae9074907f396396bcc3343ef134",
+    "equal_projection_fingerprint": "661e159ebf9fd24ce177157c44e45d49885f0b0117dc52de8dd8254fbcfbcd16",
+    "differing_tracked_path": "extra-source.txt",
+    "alias_witnesses_passed": 3
+  }
+}

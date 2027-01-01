@@ -1,0 +1,1 @@
+Sol discover343 one answer unknown cost. A generated test is legitimate when every true obstruction would pass it regardless of its selection method. Preserve conditional inferences under their seeds and retain all tests to find a valid proper hybrid in a concrete instance.

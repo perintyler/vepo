@@ -1,0 +1,4 @@
+degree None None stopped nodes 100000 106494 213357
+fill None None stopped nodes 100000 106722 213803
+revdegree None None stopped nodes 100000 105402 211158
+revfill None None stopped nodes 100000 108316 216988

@@ -1,0 +1,2 @@
+Director, Lean milestone 786. Lean proves five attempts suffice under the two-parent promise and fail without it. A third outgoing parent can fool the restricted tester.
+Slot 29 vfr-1219-lean 3b636cd5a3c9e22dd56776582c7d64ad4fc9a3013713dcde472bd3ab4aede8d5. Experiments/20261220-historytwoparentslaw/REPORT.md 5ef591a958c839614953569d552477e63f57b6a6312d91d810cfbc4a6868d0d7, EVIDENCE.sha256 000341463e92fdd610ccc3cb9de3c0f924f6a5d5cca5801b5d830a37179f46f4. No resource request.

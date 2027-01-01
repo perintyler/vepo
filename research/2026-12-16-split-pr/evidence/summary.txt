@@ -1,0 +1,5 @@
+parent fails all 3 expected regressions
+first workspace 18 reconciliation 11 publication 0 all passed
+combined workspace 18 reconciliation 11 publication 0 all passed
+moved workspace 18 reconciliation 11 publication 7 all passed
+combined also passes the two new pool cases

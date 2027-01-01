@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What if you only split the review?</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#142b37;background:#e2e8ec;font:20px/1.3 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+main{max-width:1120px;margin:auto}#card{background:#f8f9f6;padding:38px 46px 32px}
+header,.line,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+label,.over{font:650 15px/1.2 ui-monospace,monospace;letter-spacing:1.4px;text-transform:uppercase}
+.over{color:#06675f}.tag{color:#516473;font:500 16px ui-monospace,monospace}
+h1{font-size:50px;letter-spacing:-1.95px;line-height:1.12;margin:18px 0 10px}p,h2,h3{margin:0}
+p{color:#465e6e;font-size:22px;letter-spacing:-.35px}
+.layout{display:grid;grid-template-columns:42% 15% 43%;margin:34px 0 26px;align-items:center}
+.source{border-radius:20px;overflow:hidden;background:#163542;color:white}
+.top{padding:23px 24px 18px}.top label{color:#abcecf}.top h2{font-size:28px;margin:8px 0 1px;letter-spacing:-.55px}
+.changes{padding:0 14px;display:grid;gap:4px}
+.change{display:flex;align-items:center;gap:13px;padding:12px 11px;color:#ecf4f5;font-size:20px;letter-spacing:-.3px}
+.change b{color:#a7c2ca;font:400 21px monospace}
+.change.hot{background:#aaf0cf;color:#003f35;font-weight:650;border-radius:9px}.hot b{color:#006554}
+.build{margin-top:14px;border-top:1px solid #41606b;padding:18px 24px;font-size:18px;display:flex;align-items:center;gap:12px}.build svg{color:#b5f5d6}
+#views{display:grid;gap:13px}.view{padding:18px 21px;border-radius:15px;background:white;border:1.5px solid #cad7dc}
+.view.link{border-color:#52aa8e;box-shadow:0 2px 0 #d4e8dc}
+h3{font-size:24px;letter-spacing:-.55px}.name{display:flex;justify-content:space-between;align-items:center;gap:7px;flex-wrap:wrap}
+.state{font-size:15px;font-weight:600;color:#5a6974}.link .state{color:#007059}
+.desc{font-size:18px;color:#4e6270;margin-top:5px}
+.match{font-weight:600;font-size:17px;color:#035947;background:#d9f8e9;display:inline-block;padding:5px 10px;margin-top:10px;border-radius:6px}
+#wires{width:100%;align-self:stretch;position:relative}
+#wires svg{width:100%;height:100%;position:absolute;overflow:visible}
+footer{border-top:1px solid #cbd6d6;padding-top:21px;font-weight:550;letter-spacing:-.2px;justify-content:flex-start;font-size:20px}
+footer svg{color:#09715c;flex:none}
+nav{padding:18px;justify-content:center;flex-wrap:wrap}
+button{font:600 16px system-ui;cursor:pointer;border:1px solid #b8c8ce;border-radius:9px;color:#203744;background:white;padding:12px 18px}
+button[aria-pressed=true]{background:#163542;color:white}button:focus-visible{outline:3px solid #07826b}
+@media(max-width:1000px){#card{padding:25px}.layout{grid-template-columns:45% 9% 46%}.state{font-size:14px}.change,.desc{font-size:17px}h3{font-size:20px}.top h2{font-size:23px}}
+@media(max-width:760px){.layout{display:block;margin:20px 0}.source{margin-bottom:20px}#wires{display:none}#card{padding:19px}h1{font-size:34px}p,footer{font-size:18px}.over,.tag{font-size:12px}.top{padding:19px}.build{font-size:16px;padding:15px}.view{padding:16px}nav{gap:6px}button{font-size:14px;padding:10px}}
+</style></head><body><main>
+<section id="card">
+<header><div class="over">Vepo &nbsp; / &nbsp; Review concept</div><div class="tag">Core #26126</div></header>
+<h1>What if you only split the review?</h1>
+<p>Keep one branch for #26126. A single fix shows up in both reviews that need it.</p>
+<div class="layout">
+<div class="source">
+<div class="top"><label>One GitHub PR &nbsp;·&nbsp; 176 files</label><h2>Regional data exports</h2></div>
+<div class="changes">
+<div class="change"><b>+</b> Regional provisioning</div>
+<div class="change hot" id="edit"><b>↻</b> Region claim fix + test</div>
+<div class="change"><b>+</b> Retry handling</div>
+<div class="change"><b>+</b> Table exports</div>
+</div>
+<div class="build"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="m10 8 6 4-6 4Z"/></svg>CI tests the whole PR together</div>
+</div>
+<div id="wires" aria-hidden="true"><svg id="edges"></svg></div>
+<div id="views" aria-live="polite"></div>
+</div>
+<footer><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="5" r="3"/><circle cx="18" cy="17" r="3"/><circle cx="6" cy="19" r="3"/><path d="M6 8v8M6 8c0 6 6 9 9 9"/></svg>Regroup the reviews at any time. The branch, CI and merge stay on GitHub.</footer>
+</section>
+<nav aria-label="Explore the concept"><button>1 &nbsp; Before the fix</button><button>2 &nbsp; Apply fix once</button><button>3 &nbsp; Regroup reviews</button></nav>
+</main>
+<script>
+const get=id=>document.getElementById(id);
+function draw(){
+ const box=get('wires').getBoundingClientRect(),x=box.width,y=get('edit').getBoundingClientRect();
+ const sy=y.top+y.height/2-box.top;
+ get('edges').innerHTML=Array.from(document.querySelectorAll('.link')).map(el=>{
+ const b=el.getBoundingClientRect(),ty=b.top+b.height/2-box.top;
+ return '<path d="M 0 '+sy+' H '+x*.25+' C '+x*.63+' '+sy+' '+x*.4+' '+ty+' '+(x-12)+' '+ty+'" stroke="#08745d" fill="none" stroke-width="3"/><path d="M '+(x-15)+' '+(ty-6)+' l 12 6 -12 6Z" fill="#08745d"/><circle r="5" cx="0" cy="'+sy+'" fill="#08745d"/>'
+ }).join('');
+}
+function show(i){
+ document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+ get('edit').classList.toggle('hot',i>0);
+ get('edit').innerHTML=i?'<b>↻</b> Region claim fix + test':'<b>+</b> Region claims';
+ const rows=i===2?[['Region ownership','Provisioning, retries and claim handling',true],['Regression tests','Two workers claim the same region',true],['Table exports','Which tables should be shared?',false]]:[['Provisioning','Who owns a new region?',true],['Recovery','What happens if two workers race?',true],['Table exports','Which tables should be shared?',false]];
+ get('views').innerHTML=rows.map(([name,question,uses])=>'<article class="view '+(i&&uses?'link':'')+'"><div class="name"><h3>'+name+'</h3><span class="state">'+(!i?'Review view':uses?'Updated':'Unchanged')+'</span></div><div class="desc">'+question+'</div>'+(uses&&i?'<div class="match">↻ &nbsp;Region claim fix + test</div>':'')+'</article>').join('');
+ draw()
+}
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>show(i));show(1);window.onresize=draw;
+</script></body></html>

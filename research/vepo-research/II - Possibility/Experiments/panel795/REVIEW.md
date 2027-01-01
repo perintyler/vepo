@@ -1,0 +1,1 @@
+Sol panel795 cost unknown. Pair identical cases and controls, include discovery, no inference from correlated fixtures or censored runs. A smaller DAG can widen degree supports, increasing product and reverse costs.

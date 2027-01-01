@@ -1,0 +1,1 @@
+Sol chain261 derived density constraints for transposing consecutive A or B at fixed neighboring opposite-group prefixes. Missed columns are independent sets in J(n,i). A weighted vertex cover on the rank path, minimized by odd ranks via geometric means and the Catalan count, gives sharp leading asymptotics. Independent challenge agrees with the swap argument. Inference unknown.

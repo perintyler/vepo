@@ -1,0 +1,1 @@
+Sol antichain_review confirmed witness completeness and equal-frontier dominance, and gave two votes (a,a),(b,ab) admitting the unmodified poset with two groups but requiring b<a if grouped maximally. Cost unknown.

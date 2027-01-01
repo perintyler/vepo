@@ -1,0 +1,1 @@
+Sol frontier621 cost unknown. Preserve multiplicities. Residual copies (f,f,g) and (f,g,g) for f=x,g=1-x have opposite unique maximizers despite equal node sets. At an adaptive stop residual sum plus offset must equal the exact max-marginal pointwise. Charge every transition by its loss in maximum including edge weight.

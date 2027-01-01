@@ -1,0 +1,1 @@
+Sol stair415 independent once cost unknown. Any true path projects to count grid above relaxed optimum. Fixed child schedules give feasible grid path. Child errors e1 and e2 add at most e1+e2 above relaxed peak but may accumulate over hierarchy.

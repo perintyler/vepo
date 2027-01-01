@@ -1,0 +1,2 @@
+Sat Dec 19 08:08:14 UTC 2026
+Before evaluation add adaptive Db upper for positive repetition via greedy feasible digit maximization. Compare to exact decision trees for k=1 and all small input families, only when number of distinct columns ≤8. Above 8 test via forced witnesses and direct enumeration of answers. For m=3 use abstract lengths only. Charge generated truth table cells and count search states separately.

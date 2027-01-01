@@ -1,0 +1,11 @@
+# A 37844-byte independently verifiable lower envelope
+
+Private 8c6dbf61bb3cd21ffcffc7c5aefe7182faad5efc5613627f55314cdcc2ebd8ee. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay.
+
+All 100 entry floors for the budget466 resident menu model verified independently. In particular at 99 probes at least 6076 entries are necessary. Native467 verifies a matching witness. Use upper certificates separately. This argument does not certify minimum byte storage or the secondary position count.
+
+For each length and selected right endpoint, branch on paying for a position or excluding it. At a leaf use prices from dual468. A new checker derives the near-optimal clause of each named mask from the full dictionary tables, rejects already hit clauses, removes denied positions, and tests nonnegative cumulative capacity remaining on every available position. A priced empty residual is allowed because it rules out every completion of that branch. A priced clause must come from a nonempty valid mask. Every feasible completion costs at least the sum of prices plus paid positions. Both children are mandatory and must partition one undecided position as Sol requested. This is a small [primal-dual](https://people.orie.cornell.edu/shmoys/pdf/dimacs.pdf) certificate augmented by binary decisions. A floor holds for smaller budgets too. Extend it and convolve floors as in budget466. Checker inputs omit the original branch search, solver and target values apart from the claimed local floors themselves.
+
+Binary proof tree generation from dual468 observations required 1336 nodes including leaves and 762421 price charges. 322 point proofs. Checked 1781 price rows including infeasibility prices on 862 distinct local dictionaries, 386969 class terms, 404000 min-plus pairs. Tiny 200 random weighted families checked at optimum and optimum plus one, corrupt proofs rejected including joint overdraw. Next integrate the proof with the attainable table frontier and compiler.
+
+Evidence c82d54be42a92f0932426e9737306ca408e261958781126caec97819046d73ce.

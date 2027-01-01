@@ -1,0 +1,1 @@
+Sol directed_rank requested independent parity checks on every exceptional affine space and rank interval, especially missing unit vector groups. Tests partition all intervals, check each surviving pivot tuple against all 16 syndromes with labels independently generated, and exercise free-coordinate bases. No tools. Inference unknown.

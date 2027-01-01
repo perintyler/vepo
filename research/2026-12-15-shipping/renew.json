@@ -1,0 +1,42 @@
+{
+  "harness": "private-dependency-refresh",
+  "cpus": 8,
+  "start": {
+    "time": "2026-12-15T22:16:51+0000",
+    "loadavg": [
+      1.45,
+      1.77,
+      1.02
+    ],
+    "swap_used_mb": 0.0,
+    "disk_free_gb": {
+      "~/.cache/vepo-bench": 39.87,
+      "/tmp": 39.87
+    }
+  },
+  "end": {
+    "time": "2026-12-15T22:17:04+0000",
+    "loadavg": [
+      1.35,
+      1.73,
+      1.02
+    ],
+    "swap_used_mb": 0.0,
+    "disk_free_gb": {
+      "~/.cache/vepo-bench": 39.87,
+      "/tmp": 39.87
+    }
+  },
+  "lock": {
+    "path": "~/.cache/vepo-bench/lock",
+    "waited_s": 0.1,
+    "inherited": false
+  },
+  "noisy_threshold": {
+    "load_per_cpu": 0.5,
+    "own_load": 1.0
+  },
+  "noisy": false,
+  "noisy_reasons": [],
+  "exit": 0
+}

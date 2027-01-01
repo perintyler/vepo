@@ -1,0 +1,1 @@
+Fresh independent Sol interval862, reasoning only, cost unknown. Set literals made true by target in reverse topological order. Either implication direction is available by contraposition. Units are fixed. Equality of two bits has a cycle and disconnected endpoints.

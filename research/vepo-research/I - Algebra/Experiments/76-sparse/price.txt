@@ -1,0 +1,2 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'assignments': 4588932, 'certified_assignments': 4588932, 'bytes': 1999775, 'visits': 1104275, 'nodes': 986697, 'rectangles': 944604, 'cells': 399992, 'upper': 299476, 'full': 299476, 'best': 299476, 'half': 298230, 'lower': 296937, 'matches': 127663, 'cases': 71, 'exact_any': 71, 'exact_41': 71, 'exact_20': 52, 'proved': 52})

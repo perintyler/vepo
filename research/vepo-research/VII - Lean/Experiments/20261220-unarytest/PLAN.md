@@ -1,0 +1,4 @@
+Sun Dec 20 05:34:40 UTC 2026
+Find a finite decision criterion for unary expressivity. For integer f on a finite cube, any nonzero second mixed difference forces the offset by some choice of four signs on that face, unless those signed constants cancel. Rival balanced signs give a free offset and obstruct bounded enumeration. Prediction an offset making all distances nonnegative at most a fixed multiple of maximum absolute input always suffices, by bounding the case of unbalanced signs. Seek proof both ways, exhaustive tiny sign controls under 1000000. Fresh Sol review, costs unknown.
+Sun Dec 20 05:35:45 UTC 2026
+Tighten target to the sharp bound 2M per the Sol challenge. Test corners −M,−M,−M,M. Normalize any larger offset by preserving signs across every square and use singleton queries for candidate affine interpolation.

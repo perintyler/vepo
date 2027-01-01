@@ -1,0 +1,4 @@
+(1,) Answer(heads=(2, 3), planner=1, raw=1) Counter({'bfs': 13, 'm': 13, 'reverse': 13, 'sort': 13, 'maxpass': 13, 'n': 12, 'suffix': 9, 'propagate': 5, 'requests': 3, 'requested': 2, 'width': 1, 'discarded': 1, 'kept': 1})
+initial and after attack Answer(heads=(2, 3), planner=1, raw=1) Answer(heads=(2, 3), planner=1, raw=1)
+() None Counter({'bfs': 12, 'n': 12, 'm': 12, 'reverse': 12, 'sort': 12, 'maxpass': 12, 'suffix': 5, 'requests': 3, 'requested': 3, 'width': 1, 'kept': 1, 'attack': 1, 'propagate': 0})
+initial and after attack Answer(heads=(2, 3), planner=1, raw=1) Answer(heads=(2, 3), planner=0, raw=0)

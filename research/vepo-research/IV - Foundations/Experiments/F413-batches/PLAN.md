@@ -1,0 +1,4 @@
+Sun Dec 20 08:27:54 UTC 2026
+# Sharp sample price of feedback latency
+
+F412 Gaussian score oracle, fixed R rounds, fixed p∈(0,1) worst-case success with randomized policies, fixed total cap T. Predict T∼2pN log iterated R times of N divided by (h/2)². Rival growing constants or mixtures beating coordinate probes. Prove direct likelihood bound and constructive schedule. Python3.13.12 -B ≤1000000 operations incl replay, deterministic analytic checks. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved 0000cc309fc0b4066a59bdc600cb4dbef0c5507a765eb16ff2ee6dee57d84bae, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

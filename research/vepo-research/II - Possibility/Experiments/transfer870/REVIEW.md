@@ -1,0 +1,1 @@
+Sol transfer870 fresh reasoning only, unknown cost. At most within-history interpolation. The 40-step intervals combine two familiar 16-step intervals and the gap between. For stronger transfer freeze before a buffered snapshot-disjoint panel and compare at matched budget. These methods fit no learned weights.

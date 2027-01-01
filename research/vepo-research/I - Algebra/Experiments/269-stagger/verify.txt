@@ -1,0 +1,4 @@
+verified research/delta-algebra/STAGGER.md
+verified research/delta-algebra/stagger.py
+verified research/delta-algebra/test_stagger.py
+730 733 6e78d1b8dc21671d3dfc95d87379a723c082c368ddf043ebcdda344d4f189d7f

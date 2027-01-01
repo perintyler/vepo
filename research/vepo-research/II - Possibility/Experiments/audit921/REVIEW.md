@@ -1,0 +1,1 @@
+Fresh gpt-6.2-sol proof challenge, cost unknown. Named-edge intersection can identify different import occurrences. Require occurrence IDs for every declaration, request and import, all in the same donor. Use Grounded complete file correspondence with byte offsets and multiplicity, then backward search with this ID set.

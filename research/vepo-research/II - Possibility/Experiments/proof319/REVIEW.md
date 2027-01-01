@@ -1,0 +1,1 @@
+Sol proof319. One answer, cost unknown. A partial obstruction family is sound if each member set, tied within each file, exceeds the width and counts distinct path touches. Exhaust all its minimum hitting sets and verify actual attainment, or conditional bounds might be vacuous. Added unsupported core rejection.

@@ -1,0 +1,6 @@
+verified research/delta-algebra/OPTIMA.md
+verified research/delta-algebra/all3.json
+verified research/delta-algebra/optima.py
+verified research/delta-algebra/test_optima.py
+verified research/delta-algebra/verify_optima.py
+305 310 55c7bd8b67687736439b5a403c075c59046e0b1f3a5141f54a48cab6745e6f97

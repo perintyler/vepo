@@ -1,0 +1,23 @@
+direct 15 suites [191, 1, 2, 0, 0] (passed failed ignored measured filtered)
+capture_on_leased_runs_still_save ['ok']
+lease_capture_preserves_nonzero_exit_and_saves_writes ['ok']
+lease_capture_requires_the_same_slot_at_both_boundaries ['ok']
+cli_mcp_stdio_roundtrip ['FAILED']
+test cli_mcp_stdio_roundtrip ... FAILED
+test lazy_slot_pins_untouched_trees_and_checkpoints_writes ... ignored, needs enabled VepoFS extension or /dev/fuse and fusermount3
+test virtual_lease_save_policy ... ignored, needs enabled VepoFS extension or /dev/fuse and fusermount3
+focus 1 suites [1, 0, 0, 0, 49] (passed failed ignored measured filtered)
+cli_mcp_stdio_roundtrip ['ok']
+workspace 55 suites [954, 1, 5, 0, 0] (passed failed ignored measured filtered)
+capture_on_leased_runs_still_save ['ok']
+lease_capture_preserves_nonzero_exit_and_saves_writes ['ok']
+lease_capture_requires_the_same_slot_at_both_boundaries ['ok']
+cli_mcp_stdio_roundtrip ['ok']
+test lazy_slot_pins_untouched_trees_and_checkpoints_writes ... ignored, needs enabled VepoFS extension or /dev/fuse and fusermount3
+test virtual_lease_save_policy ... ignored, needs enabled VepoFS extension or /dev/fuse and fusermount3
+test append_worker_helper ... ignored
+test review_3ce2b2f_release_blockers_and_wave_b_regressions ... FAILED
+test virtual_source_python_cli_and_mcp ... ignored, requires Linux, FUSE, bubblewrap, user namespaces and /usr/bin/python3
+test mac_skeleton::tests::writable_reuse_bench ... ignored
+qa 1 suites [1, 0, 0, 0, 21] (passed failed ignored measured filtered)
+qa-all 1 suites [22, 0, 0, 0, 0] (passed failed ignored measured filtered)

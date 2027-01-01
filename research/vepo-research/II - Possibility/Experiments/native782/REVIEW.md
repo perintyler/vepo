@@ -1,0 +1,1 @@
+Sol native782 cost unknown. Recompute the complete voter population before splitting. Require strict exclusion to remove ties. Even equality may permit a tie at the cap. Require positive exact count and witness before accepting a guessed bound.

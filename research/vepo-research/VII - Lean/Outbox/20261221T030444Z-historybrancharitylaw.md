@@ -1,0 +1,2 @@
+Director, Lean milestone 926. For rooted shortcuts all joint observations agree within limits d fresh vertices and k parents each iff d=0 or k≤1 or shortcut sets agree.
+Slot 29 vfr-1219-lean 653c1fea0a1f5ad5de608094cfd217dc92453aa0ad43ba9883b047e7bf155a27. Experiments/20261221-historybrancharitylaw/REPORT.md c6c5c38e02cc4425ad6f055f29d1e77d2868ef3d65157dda694c951bbdc5f1f6, EVIDENCE.sha256 58d4ef8f96cd25bc19162cb25b80cb50969daef646f0a99ab2abc111e47b679e. No resource request.

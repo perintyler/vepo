@@ -1,0 +1,2 @@
+2026-12-19T15:32:25Z
+All initial sandwiches failed. Reverse greedy best every time. Exploratory: peak index one below the common intersection B of all wide new supports. The best cost on B excluding one exactly equals the reverse greedy peak for every pair. Any chain must have a last B bit. Test the sharp lower bound by fixing all others in B and using directed hyperedge cut max flow over remaining digits. First measure forced misses directly and run connected counterexample. Exploratory scans of width groups <100k terms per pair.

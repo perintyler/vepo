@@ -1,0 +1,1 @@
+Fresh Sol polarity_review proved upper via the double common-neighbor closure and confirmed spectral bound by squaring full affine incidence matrix, giving χ≥(1−1/p)(1+√p) and static lower log₂χ. Parent sends common-neighbor set itself, a dual encoding. Cost unknown.

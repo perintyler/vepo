@@ -1,0 +1,1 @@
+Counter({'labels': 935362, 'closures': 7108, 'visits': 4676, 'prunes': 2209, 'problems': 1400, 'strict': 564})

@@ -1,0 +1,39 @@
+abstract states/packets/caps 2628 completions 60840
+input 9b3f35860bf585a9e6cf04366e18cced989275fc598143ba5725c95f368b1909
+full broken 26 1 0 26 49 81
+full broken 26 4 1 15 38 49
+full broken 26 4 3 12 39 51
+full broken 26 4 None 7 38 46
+full duplicates 2 1 0 2 3 3
+full duplicates 2 4 1 2 3 3
+full duplicates 2 4 3 2 3 3
+full duplicates 2 4 None 1 2 2
+full mixed 26 1 0 26 49 81
+full mixed 26 4 1 18 41 78
+full mixed 26 4 3 11 37 45
+full mixed 26 4 None 8 38 46
+full negative 1 1 0 1 1 1
+full negative 1 4 1 1 1 1
+full negative 1 4 3 1 1 1
+full negative 1 4 None 1 1 1
+full one 2 1 0 2 3 3
+full one 2 4 1 1 2 2
+full one 2 4 3 1 2 2
+full one 2 4 None 1 2 2
+full opposite 2 1 0 2 3 3
+full opposite 2 4 1 1 2 2
+full opposite 2 4 3 1 2 2
+full opposite 2 4 None 1 2 2
+full two 8 1 0 8 14 18
+full two 8 4 1 5 11 12
+full two 8 4 3 4 11 13
+full two 8 4 None 2 10 10
+full wide 0 1 0 0 0 0
+full wide 0 4 1 0 0 0
+full wide 0 4 3 0 0 0
+full wide 0 4 None 0 0 0
+calls including bases 64524
+mode (1, 0) {'maxbuffer': 1, 'maxwaste': 0, 'waste': 0, 'over': 0, 'cases': 1571, 'scan': 26510, 'rounds': 13370, 'attempts': 13370, 'rebuild': 53636}
+mode (4, 1) {'maxbuffer': 2, 'maxwaste': 1, 'waste': 360, 'over': 0, 'cases': 1571, 'scan': 21674, 'rounds': 8196, 'attempts': 13730, 'rebuild': 39294}
+mode (4, 3) {'maxbuffer': 4, 'maxwaste': 3, 'waste': 776, 'over': 0, 'cases': 1571, 'scan': 21501, 'rounds': 5812, 'attempts': 14146, 'rebuild': 31406}
+mode (4, None) {'maxbuffer': 8, 'maxwaste': 7, 'waste': 3624, 'over': 818, 'cases': 1571, 'scan': 24410, 'rounds': 4554, 'attempts': 16994, 'rebuild': 30920}

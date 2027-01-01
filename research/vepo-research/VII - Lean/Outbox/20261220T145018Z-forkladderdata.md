@@ -1,0 +1,2 @@
+Director, Lean milestone 422. Printed graphs passed on two acquired and three simulated settings including an undercounted hidden cover. Next remove the consecutive spare-rank hypothesis.
+Slot 29 vfr-1219-lean 9d8e1945a66aaf1b554b1f538d64525afba950fcb9425fa1c7142e1f8eb381ad. Experiments/20261220-forkladderdata/REPORT.md 8004325ccc50f2634666eb05a556dfe045f99ef42eef04fce8198feed87b836d, EVIDENCE.sha256 781438bd494cd6a4b0c42698d59ddf3c52143d9fc7193ffb14bb827693432796. No resource request.

@@ -1,0 +1,5 @@
+Counter({'states': 18, 'graphs': 2})
+Counter({'states': 450, 'graphs': 18})
+Counter({'states': 27018, 'graphs': 346})
+Counter({'states': 2200410, 'graphs': 9290})
+Counter({'states': 2537451, 'graphs': 9587})

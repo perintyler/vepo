@@ -1,0 +1,23 @@
+rank 1 [2] concave True
+U violations []
+rank 2 [3, 1] concave True
+U violations []
+rank 3 [4, 3, 1] concave True
+U violations []
+rank 4 [5, 4, 4, 2, 1] concave True
+U violations []
+rank 5 [6, 5, 5, 5, 4, 4, 2, 1] concave True
+U violations []
+rank 6 [7, 6, 6, 6, 6, 5, 5, 5, 5, 5, 4, 3, 1] concave True
+U violations []
+rank 7 [8, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 4, 2] concave True
+U violations []
+rank 8 [9, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 2] concave True
+U violations []
+rank 9 [10, 9, 9, 9, 9, 9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 3, 2] concave True
+U violations []
+passed 1 Counter({'rank': 2389, 'U': 63, 'branch': 2, 'split': 2, 'test': 1}) 2457
+passed 2 Counter({'rank': 2389, 'U': 63, 'split': 9, 'branch': 6, 'test': 4}) 2471
+passed 3 Counter({'rank': 2389, 'U': 63, 'split': 54, 'branch': 20, 'test': 18}) 2544
+passed 4 Counter({'rank': 2389, 'split': 567, 'test': 118, 'branch': 109, 'U': 63}) 3246
+failure 5 (5, 5, 5, 5, 5) Counter({'split': 4481, 'rank': 2389, 'test': 686, 'branch': 611, 'U': 63}) 8230

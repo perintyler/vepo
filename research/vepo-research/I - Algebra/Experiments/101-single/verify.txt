@@ -1,0 +1,4 @@
+verified research/delta-algebra/SINGLE.md
+verified research/delta-algebra/single.py
+verified research/delta-algebra/test_single.py
+221 224 1cb3c185c73c671b8eb9546208b842784cdafc6c32a0b2ed4baec7b3d917fd4b

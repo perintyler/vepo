@@ -1,0 +1,1 @@
+Sol range_audit independently derived the planar division, telescoping along restricted paths and density greedy relative to a witness costing up to (1+δ)k. A feasible prefix before first overrun gives the factor directly. Small k solved exactly. No support construction needed. No tools or edits. Cost unknown.

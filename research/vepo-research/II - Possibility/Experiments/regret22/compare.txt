@@ -1,0 +1,11 @@
+-65 63 mapped 8873 recompile 92606 pin 53042 both traversals 14006
+-63 65 mapped 8027 recompile 84303 pin 64321 both traversals 11458
+-59 57 mapped 8034 recompile 84519 pin 97968 both traversals 39524
+-57 59 mapped 8022 recompile 84157 pin 97976 both traversals 39524
+-19 17 mapped 8028 recompile 84290 pin 48027 both traversals 16010
+-17 19 mapped 8030 recompile 92565 pin 48028 both traversals 16012
+-46 7 mapped 1567 recompile 8447 pin 7056 both traversals 146388
+-54 46 mapped 8030 recompile 84285 pin 195227 both traversals 7672
+-58 7 mapped 22257 recompile 244894 pin 140502 both traversals 497998
+0 0 mapped 8634 recompile 90669 pin 1270966 both traversals 104958
+inc base 1035020 2107398 each plus 893550

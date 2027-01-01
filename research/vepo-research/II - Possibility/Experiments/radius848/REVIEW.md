@@ -1,0 +1,1 @@
+Independent Sol radius848, reasoning only, cost unknown. Shared radius exceeds visible by at most the distance between the two final witnesses chosen for the visible optimum, by using one of them for both sides. The gap reaches n−1 with starts 00 and 01, final class {10,11} and equality-expanded last bit.

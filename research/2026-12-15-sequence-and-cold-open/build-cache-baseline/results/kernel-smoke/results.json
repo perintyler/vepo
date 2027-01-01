@@ -1,0 +1,395 @@
+{
+  "fixture": "kernel",
+  "machine": {
+    "platform": "Linux-7.0.0-1021-gcp-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "cpus": 8,
+    "loadavg_start": [
+      1.26318359375,
+      1.35302734375,
+      1.4462890625
+    ]
+  },
+  "tools": {
+    "vepo": "vepo 0.1.0 (da5f17b, clean)",
+    "git": "git version 2.43.0",
+    "jj": null,
+    "worktrunk": null,
+    "clove": null,
+    "ripgrep": "ripgrep 14.1.0",
+    "mergiraf": null
+  },
+  "revision": "1c3e48b740e10ab22faeec6f1382cd2187963daf",
+  "vepo_sha256": "e7ed87d9ba6c7383cee8b383d2629bece6088ab9149cff3a33e07d0573e4e62b",
+  "harness_sha256": "ef675e84d58949c18cdc7f40af108cf71d75c32735bd3280ed095d77c06d24bf",
+  "base": "003da90eef17475f6814e1914a6820a5f431bc56",
+  "commits": {
+    "base": "003da90eef17475f6814e1914a6820a5f431bc56",
+    "a": "8db25ddccaa6c2033dc253ef59a559b9565156d3",
+    "b1": "34847421850f3a3da9e2267bb52967501b07beec",
+    "b2": "bef0c7455bcec2a2d6c757fe092caa0b8bc27ec3",
+    "c": "a608dc769f9192d99fc6cd4f131bb89901536e13",
+    "a2": "d346dc0c914a6355c20b6c8718bf36e2c09e63b0",
+    "d": "8c9e0ce4850528e7cdca65f0cf0844c061b7705e"
+  },
+  "sequence": [
+    "b1",
+    "b2",
+    "c",
+    "a",
+    "a2",
+    "a",
+    "d",
+    "b1",
+    "c",
+    "a"
+  ],
+  "rounds": 1,
+  "warmup": 0,
+  "methods": [
+    "plain-tuned",
+    "worktree-tuned",
+    "live"
+  ],
+  "settle_s": 15,
+  "target_dir": "per directory unless the method says otherwise; see prep and slot_target",
+  "vepo_home": null,
+  "prep": {},
+  "expected": {
+    "a": "c1b56508c2fa96945b6a8edfd50528cc48704ce24e38fd0310bee79cd0188cea",
+    "b1": "354756bf45f8ef34b9e85923f7ff27dc3fd103bd1dd3380ee8963fd1b73d5072",
+    "b2": "6e8933b54a85e024528799df04fb1a7d962d7b2288991f9f7fb92443f7275f2a",
+    "c": "bc81a59e715e05f30f0c7e99f764a12a72d9d946a9332c05a9ed3322ecbd6e95",
+    "a2": "e526ab8ad724c19f66242f58b0f57b0539f5ea4114e4cb6b1be6f8e2a9974145",
+    "d": "91e8ac83613efd18499e992ac4ca72d52c35352ae4331455917a0666870b16eb"
+  },
+  "stale_trap": null,
+  "reference_setup_ms": 1341.967,
+  "runs": [
+    {
+      "method": "plain-tuned",
+      "round": 0,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 474.374,
+          "rewritten": 1,
+          "build_ms": 47.178,
+          "probe_ms": 0.846,
+          "pass_ms": 522.398
+        },
+        {
+          "state": "b2",
+          "ready_ms": 79.576,
+          "rewritten": 2,
+          "build_ms": 46.525,
+          "probe_ms": 0.78,
+          "pass_ms": 126.881
+        },
+        {
+          "state": "c",
+          "ready_ms": 78.101,
+          "rewritten": 1,
+          "build_ms": 45.559,
+          "probe_ms": 0.838,
+          "pass_ms": 124.498
+        },
+        {
+          "state": "a",
+          "ready_ms": 77.836,
+          "rewritten": 2,
+          "build_ms": 45.501,
+          "probe_ms": 0.742,
+          "pass_ms": 124.079
+        },
+        {
+          "state": "a2",
+          "ready_ms": 78.844,
+          "rewritten": 1,
+          "build_ms": 45.432,
+          "probe_ms": 0.776,
+          "pass_ms": 125.052
+        },
+        {
+          "state": "a",
+          "ready_ms": 79.632,
+          "rewritten": 1,
+          "build_ms": 45.705,
+          "probe_ms": 0.756,
+          "pass_ms": 126.093
+        },
+        {
+          "state": "d",
+          "ready_ms": 79.627,
+          "rewritten": 2,
+          "build_ms": 45.564,
+          "probe_ms": 0.758,
+          "pass_ms": 125.949
+        },
+        {
+          "state": "b1",
+          "ready_ms": 82.421,
+          "rewritten": 2,
+          "build_ms": 45.724,
+          "probe_ms": 0.784,
+          "pass_ms": 128.929
+        },
+        {
+          "state": "c",
+          "ready_ms": 78.933,
+          "rewritten": 1,
+          "build_ms": 45.442,
+          "probe_ms": 0.753,
+          "pass_ms": 125.128
+        },
+        {
+          "state": "a",
+          "ready_ms": 77.662,
+          "rewritten": 2,
+          "build_ms": 45.648,
+          "probe_ms": 0.749,
+          "pass_ms": 124.059
+        }
+      ],
+      "alloc_ms": 8239.015,
+      "cold_build_ms": 45.991,
+      "first_ms": 8285.006,
+      "sequence_ms": 1653.066,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 126.871,
+        "clean_ms": 94.909,
+        "after_clean": false
+      },
+      "disk_mb": 992.509952,
+      "teardown_ms": 2002.08,
+      "total_ms": 11940.152
+    },
+    {
+      "method": "worktree-tuned",
+      "round": 0,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 38.158,
+          "rewritten": 1,
+          "build_ms": 45.806,
+          "probe_ms": 0.817,
+          "pass_ms": 84.781
+        },
+        {
+          "state": "b2",
+          "ready_ms": 38.154,
+          "rewritten": 2,
+          "build_ms": 45.281,
+          "probe_ms": 0.733,
+          "pass_ms": 84.168
+        },
+        {
+          "state": "c",
+          "ready_ms": 38.041,
+          "rewritten": 1,
+          "build_ms": 45.446,
+          "probe_ms": 0.79,
+          "pass_ms": 84.277
+        },
+        {
+          "state": "a",
+          "ready_ms": 38.037,
+          "rewritten": 2,
+          "build_ms": 45.786,
+          "probe_ms": 0.751,
+          "pass_ms": 84.574
+        },
+        {
+          "state": "a2",
+          "ready_ms": 38.145,
+          "rewritten": 1,
+          "build_ms": 45.857,
+          "probe_ms": 0.791,
+          "pass_ms": 84.793
+        },
+        {
+          "state": "a",
+          "ready_ms": 37.946,
+          "rewritten": 1,
+          "build_ms": 45.497,
+          "probe_ms": 0.742,
+          "pass_ms": 84.185
+        },
+        {
+          "state": "d",
+          "ready_ms": 37.924,
+          "rewritten": 2,
+          "build_ms": 45.536,
+          "probe_ms": 0.713,
+          "pass_ms": 84.173
+        },
+        {
+          "state": "b1",
+          "ready_ms": 37.883,
+          "rewritten": 2,
+          "build_ms": 45.233,
+          "probe_ms": 0.713,
+          "pass_ms": 83.829
+        },
+        {
+          "state": "c",
+          "ready_ms": 38.293,
+          "rewritten": 1,
+          "build_ms": 45.694,
+          "probe_ms": 0.777,
+          "pass_ms": 84.764
+        },
+        {
+          "state": "a",
+          "ready_ms": 4.52,
+          "rewritten": 2,
+          "build_ms": 45.086,
+          "probe_ms": 0.757,
+          "pass_ms": 50.363
+        }
+      ],
+      "alloc_ms": 72.99,
+      "cold_build_ms": 46.014,
+      "first_ms": 119.004,
+      "sequence_ms": 809.907,
+      "dirty": {
+        "leaked": true,
+        "passed": true,
+        "pass_ms": 51.47,
+        "clean_ms": 2.383,
+        "after_clean": false
+      },
+      "disk_mb": -71.389184,
+      "teardown_ms": 19.627,
+      "total_ms": 948.538
+    },
+    {
+      "method": "live",
+      "round": 0,
+      "warmup": false,
+      "transitions": [
+        {
+          "state": "b1",
+          "ready_ms": 8.189,
+          "rewritten": 1,
+          "build_ms": 45.708,
+          "probe_ms": 0.864,
+          "pass_ms": 54.761,
+          "same_pid": true,
+          "lease_rss_mb": 1082.105856
+        },
+        {
+          "state": "b2",
+          "ready_ms": 7.977,
+          "rewritten": 2,
+          "build_ms": 45.215,
+          "probe_ms": 0.758,
+          "pass_ms": 53.95,
+          "same_pid": true,
+          "lease_rss_mb": 1082.105856
+        },
+        {
+          "state": "c",
+          "ready_ms": 7.6,
+          "rewritten": 1,
+          "build_ms": 44.985,
+          "probe_ms": 0.754,
+          "pass_ms": 53.339,
+          "same_pid": true,
+          "lease_rss_mb": 1082.105856
+        },
+        {
+          "state": "a",
+          "ready_ms": 8.04,
+          "rewritten": 2,
+          "build_ms": 45.594,
+          "probe_ms": 0.81,
+          "pass_ms": 54.444,
+          "same_pid": true,
+          "lease_rss_mb": 1082.105856
+        },
+        {
+          "state": "a2",
+          "ready_ms": 7.855,
+          "rewritten": 1,
+          "build_ms": 45.495,
+          "probe_ms": 0.831,
+          "pass_ms": 54.181,
+          "same_pid": true,
+          "lease_rss_mb": 1082.105856
+        },
+        {
+          "state": "a",
+          "ready_ms": 8.06,
+          "rewritten": 1,
+          "build_ms": 45.966,
+          "probe_ms": 0.782,
+          "pass_ms": 54.808,
+          "same_pid": true,
+          "lease_rss_mb": 1082.105856
+        },
+        {
+          "state": "d",
+          "ready_ms": 8.176,
+          "rewritten": 2,
+          "build_ms": 45.75,
+          "probe_ms": 0.816,
+          "pass_ms": 54.742,
+          "same_pid": true,
+          "lease_rss_mb": 1082.105856
+        },
+        {
+          "state": "b1",
+          "ready_ms": 8.253,
+          "rewritten": 2,
+          "build_ms": 45.705,
+          "probe_ms": 0.789,
+          "pass_ms": 54.747,
+          "same_pid": true,
+          "lease_rss_mb": 1082.105856
+        },
+        {
+          "state": "c",
+          "ready_ms": 7.801,
+          "rewritten": 1,
+          "build_ms": 45.229,
+          "probe_ms": 0.75,
+          "pass_ms": 53.78,
+          "same_pid": true,
+          "lease_rss_mb": 1082.105856
+        },
+        {
+          "state": "a",
+          "ready_ms": 8.046,
+          "rewritten": 2,
+          "build_ms": 45.336,
+          "probe_ms": 0.779,
+          "pass_ms": 54.161,
+          "same_pid": true,
+          "lease_rss_mb": 1082.105856
+        }
+      ],
+      "alloc_ms": 2272.273,
+      "cold_build_ms": 46.458,
+      "first_ms": 2318.731,
+      "idle_rss_mb": 1081.974784,
+      "sequence_ms": 542.913,
+      "dirty": {
+        "leaked": false,
+        "passed": true,
+        "pass_ms": 55.97,
+        "in_delta": false
+      },
+      "disk_mb": -824.967168,
+      "teardown_ms": 1761.483,
+      "total_ms": 4623.127,
+      "peak_rss_mb": 2637.164544
+    }
+  ],
+  "work_fs": "btrfs"
+}

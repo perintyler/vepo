@@ -1,0 +1,1 @@
+Sol faces344 verified shared leaf necessity by induction on the zero path and its complement. On four bits a specified lower tree can be realized with any desired all-ones omission, so both branches can be joined at any common leaf. Inference unknown.

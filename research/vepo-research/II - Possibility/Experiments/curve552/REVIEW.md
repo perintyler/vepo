@@ -1,0 +1,1 @@
+Sol curve552 unknown cost. Require valid consequences only and an original feasible affine optimum over each advertised interval. Final ray needs minimum slope. Optimal value cannot prove nestedness across tied models.

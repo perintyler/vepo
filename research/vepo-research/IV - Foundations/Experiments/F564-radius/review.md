@@ -1,0 +1,1 @@
+Sol radius564 interpreted opening as shared pair only. Supplied ten forced reads under zero replies for that opening, not a counterexample to the specified eight-page round. Verified in control.py. Flips outside A2,A4,B0,B3 and middle A2,A4. Inference unknown.

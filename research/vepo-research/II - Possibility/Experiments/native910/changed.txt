@@ -1,0 +1,6 @@
+research/possibility/route_priced.py
+research/possibility/route_winners.py
+research/possibility/source_optimum.py
+research/possibility/test_source_optimum.py
+research/possibility/SOURCE_OPTIMUM.md
+research/possibility/source_route.py

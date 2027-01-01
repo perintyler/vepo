@@ -1,0 +1,1 @@
+Fresh independent Sol ladder853, cost unknown reasoning only. Seven-state example in test853 has all static levels and shortest route length 5. Cut {0000,1000} has sole exit 1000 to 1001, which still needs three flips. A cut crossing costs distance from initial fiber to tail plus one plus distance from head to goal fiber.

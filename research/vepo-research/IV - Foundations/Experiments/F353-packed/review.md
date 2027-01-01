@@ -1,0 +1,1 @@
+Sol tight353 verified a sufficient partition strategy on a path by cyclic deals of components of size ≤b, then ordering each component within its allotted slots. Also noted that partitioning entirely into small components fails for double stars, where deletion of a root still leaves at least one hub with too many attached leaves. Inference unknown.

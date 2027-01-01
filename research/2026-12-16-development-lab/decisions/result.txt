@@ -1,0 +1,26 @@
+Constructed cases for the native Slot staged-index gate
+rename           block     -> pass    {'ready': True, 'discard': False, 'stage': 'matches', 'capture': 'verified'}
+ignored          block     -> block   {'ready': True, 'discard': False, 'stage': 'matches', 'capture': 'omitted'}
+off              block     -> block   {'ready': True, 'discard': False, 'stage': 'matches', 'capture': 'off'}
+partial          block     -> block   {'ready': True, 'discard': False, 'stage': 'different', 'capture': 'on'}
+partial-off      block     -> block   {'ready': True, 'discard': False, 'stage': 'different', 'capture': 'off'}
+locked           block     -> block   {'ready': False, 'discard': False, 'stage': 'unknown', 'capture': 'off'}
+explicit         new flag  -> pass    {'ready': True, 'discard': True, 'stage': 'different', 'capture': 'on'}
+locked-explicit  new flag  -> block   {'ready': False, 'discard': True, 'stage': 'unknown', 'capture': 'on'}
+
+README.md:29  Any staged changes stop release
+  keep     ignored, off, partial, partial-off, locked
+  replace  rename
+
+crates/vepo-cli/tests/slot_index.rs:161  Refuse after git mv
+  replace  rename
+
+crates/vepo-cli/tests/slot_index.rs:106  Protect partial staging
+  keep     partial, partial-off
+
+crates/vepo-cli/tests/slot_index.rs:149  Block on index lock
+  keep     locked
+
+docs/INTERFACE_SPEC.md:685  Refuse or quarantine loss of staged-only bytes
+  keep     partial, partial-off
+  ask      explicit

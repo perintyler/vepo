@@ -1,0 +1,1 @@
+Sol orient688 cost unknown. For fixed old activity all directions follow. Candidate physical orientations can be checked using disjoint copies and signed activities, with parity linking if support known. 2-SAT applies only to binary hard constraints, longer clauses here. Individual extendibility does not establish joint feasibility.

@@ -1,0 +1,65 @@
+{
+ "luna1": {
+  "nested": [
+   [
+    2,
+    3
+   ]
+  ],
+  "malformed": "TypeError",
+  "valid": [
+   [
+    0,
+    2
+   ]
+  ]
+ },
+ "luna4": {
+  "nested": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ]
+  ],
+  "malformed": "ValueError",
+  "valid": "ValueError"
+ },
+ "sol1": {
+  "nested": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ]
+  ],
+  "malformed": "ValueError",
+  "valid": [
+   [
+    0,
+    2
+   ]
+  ]
+ },
+ "sol4": {
+  "nested": [
+   [
+    2,
+    3
+   ]
+  ],
+  "malformed": "ValueError",
+  "valid": [
+   [
+    0,
+    2
+   ]
+  ]
+ }
+}

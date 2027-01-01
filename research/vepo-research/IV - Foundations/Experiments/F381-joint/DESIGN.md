@@ -1,0 +1,2 @@
+Sun Dec 20 07:19:10 UTC 2026
+Use exact integer failure counts for certainty-only execution, n divisible by 6, sorted diagnostic histograms and sorted allocations by rearrangement. Compare all allocations to choosing any number of posterior leaders equally. Cases at y=.6. Predict strict loss for any equal-list rule in the region of a two-way minimizing type. Use 80 bisections with floating logs for displaying limiting rates only.

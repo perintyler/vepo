@@ -1,0 +1,2 @@
+scored pairs per 98-case replay 439976 plus at most 523776 in verify
+upper total including repeat 1403728

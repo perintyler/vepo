@@ -1,0 +1,47 @@
+{
+ "packet": {
+  "pin": "966e1445d9c4d8b04c274e336e229844968ea514935758e53483af9b26c73fa0",
+  "targets": {
+   "scripts/test_queue_bench.py": [
+    "Search"
+   ]
+  },
+  "overhead": null,
+  "guards": {
+   "scripts/test_queue_bench.py": "f75a96106a3d35f71ae910a40855272f956680cd7c0e14ef6a45e2a53aa66f3d"
+  },
+  "windows": {
+   "scripts/test_queue_bench.py": [
+    [
+     0,
+     5066,
+     "\"\"\"Tests of the queue benchmark's selection, isolation and accounting rules.\"\"\"\n\nimport copy\nimport json\nimport tempfile\nimport unittest\nfrom pathlib import Path\nfrom unittest.mock import patch\n\nimport queue_bench as bench\nimport queue_report as report\nimport queue_verify as verifier\n\n\nclass Search(unittest.TestCase):\n    def test_budget_and_immutable_order(self):\n        source = \"PCXYAB\"\n        trials = list(bench.candidates(source, \"AB\", 21))\n        self.assertEqual(len(trials), 21)\n        self.assertEqual(trials.index(\"PCAB\") + 1, 16)\n        self.assertTrue(all(len(x) > 2 for x in trials))\n        self.assertEqual(list(bench.candidates(source, \"PCXYA\", 21)), [])\n        self.assertEqual(list(bench.candidates(source, \"\", 1)), [\"CXYAB\"])\n\n    def test_confirm_and_replay_are_charged(self):\n        b = bench.Batch.__new__(bench.Batch)\n        b.labels = \"PXCa\"\n        b.command = [\"test\"]\n        b.ids = {k: \"id-\" + k for k in b.labels}\n        output = json.dumps({\"accepted\": [\"id-a\"], \"landed_oid\": None, \"solo_failures\": {}})\n        with (\n            patch.object(b, \"vepo\", return_value=(3, output)) as queue,\n            patch.object(b, \"verify\", side_effect=[False, False, True, True]) as checks,\n        ):\n            self.assertEqual(b.queue(True), \"PCa\")\n            self.assertEqual(b.authoritative, \"a\")\n            self.assertEqual(\n                [c.args[0] for c in checks.call_args_list], [\"PXCa\", \"XCa\", \"PCa\", \"PCa\"]\n            )\n            self.assertNotIn(\"--land\", queue.call_args.args)\n        with (\n            patch.object(b, \"vepo\", return_value=(3, output)),\n            patch.object(b, \"verify\", return_value=True),\n            self.assertRaisesRegex(RuntimeError, \"did not reproduce\"),\n        ):\n            b.queue(True)\n\n    def test_flake_votes_and_audit(self):\n        with tempfile.TemporaryDirectory() as d:\n            spec = Path(d) / \"trial.json\"\n            spec.write_text(json.dumps({\"case\": \"flake4\", \"labels\": \"abcd\", \"round\": 0}))\n            with (\n                patch.object(verifier, \"identify\", return_value=\"abcd\"),\n                patch.object(\n                    verifier, \"execute\", side_effect=lambda _, inject: (not inject, \"example\")\n                ),\n            ):\n                self.assertEqual(verifier.main(spec), 0)\n                self.assertEqual(verifier.main(spec), 0)\n            events = [json.loads(r) for r in spec.with_suffix(\".jsonl\").read_text().splitlines()]\n            self.assertEqual([e[\"pass\"] for e in events], [False, True, True, True, True, False])\n            record = {\n                \"case\": \"flake4\",\n                \"method\": \"bisect\",\n                \"labels\": \"abcd\",\n                \"selected\": \"abcd\",\n                \"checks\": 3,\n                \"total\": 6,\n                \"runs\": events,\n                \"trial\": 0,\n                \"ok\": True,\n                \"select_s\": 1,\n                \"wall_s\": 2,\n            }\n            report.validate(record)\n            events[0][\"pass\"] = True\n            with self.assertRaises(ValueError):\n                report.validate(record)\n\n    def test_unexpected_tree(self):\n        with tempfile.TemporaryDirectory() as directory:\n            root = Path(directory)\n            (root / \"a\").write_text(\"0\")\n            spec = {\n                \"base\": verifier.manifest(root, True),\n                \"edits\": {\"A\": [\"a\", verifier.digest(b\"1\")]},\n                \"case\": \"fixture6\",\n            }\n            with patch.object(Path, \"cwd\", return_value=root):\n                self.assertEqual(verifier.identify(spec), \"\")\n                (root / \"a\").write_text(\"1\")\n                self.assertEqual(verifier.identify(spec), \"A\")\n                (root / \"a\").write_text(\"2\")\n                with self.assertRaises(ValueError):\n                    verifier.identify(spec)\n\n    def test_missing_audit_and_failed_audit(self):\n        row = {\n            \"case\": \"single4\",\n            \"method\": \"queue\",\n            \"labels\": \"abXc\",\n            \"selected\": \"abc\",\n            \"accepted\": \"abc\",\n            \"runs\": [\n                {\"set\": s, \"pass\": ok, \"seconds\": 1}\n                for s, ok in [(\"abXc\", False), (\"abc\", True), (\"abc\", True)]\n            ],\n            \"checks\": 2,\n            \"total\": 3,\n            \"ok\": True,\n            \"select_s\": 2,\n            \"wall_s\": 3,\n        }\n        report.validate(row)\n        row[\"runs\"][-1][\"pass\"] = False\n        with self.assertRaises(ValueError):\n            report.validate(row)\n        row[\"ok\"] = False\n        report.validate(row)\n        row[\"runs\"].pop()\n        with self.assertRaises(ValueError):\n            report.validate(row)\n\n    def test_refuse_noise_and_partial_matrix(self):\n        with tempfile.TemporaryDirectory() as directory:\n            root = Path(directory)\n            (root / \"runs.jsonl\").write_text(\"\")\n            for noisy in (True, False):\n                (root / \"load.json\").write_text(json.dumps({\"noisy\": noisy}))\n                with self.assertRaises(ValueError):\n                    report.load(root)\n"
+    ]
+   ]
+  }
+ },
+ "requests": [
+  [
+   "scripts/test_queue_bench.py",
+   "                patch.object(verifier, \"identify\", return_value=\"abcd\"),",
+   "                patch.object(verifier, \"time\") as clock,\n                patch.object(verifier, \"identify\", return_value=\"abcd\"),"
+  ],
+  [
+   "scripts/test_queue_bench.py",
+   "                self.assertEqual(verifier.main(spec), 0)\n                self.assertEqual(verifier.main(spec), 0)",
+   "                # Give the ledger both zero and fractional durations on every platform.\n                clock.monotonic.side_effect = [0, 0, 1, 1.25, 2, 2, 3, 3.25, 4, 4, 5, 5.25]\n                self.assertEqual(verifier.main(spec), 0)\n                self.assertEqual(verifier.main(spec), 0)"
+  ],
+  [
+   "scripts/test_queue_bench.py",
+   "            self.assertEqual([e[\"pass\"] for e in events], [False, True, True, True, True, False])",
+   "            self.assertEqual([e[\"pass\"] for e in events], [False, True, True, True, True, False])\n            self.assertEqual([e[\"seconds\"] for e in events], [0, 0.25] * 3)"
+  ]
+ ],
+ "pin": "be6aa8d4fa57f512f1346daf85c582932f7c7e1dd4f5ce40ef239e0202cb5ee6",
+ "files": {
+  "scripts/test_queue_bench.py": {
+   "sha": "ab9790fda5aa4236eccc734cc116d224c134f80785c21d9ac3fc8f370a20ed77",
+   "size": 11007
+  }
+ }
+}

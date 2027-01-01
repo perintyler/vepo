@@ -1,0 +1,1 @@
+Sol frontier534 proposed a five-element total chain as counterexample claiming cost eight. The proof counted both endpoints of residual edges even when one endpoint is already mandatory. In that case the other can be irrelevant. Exact replay gives seven with first batch A5,B1,B2. The actual obstruction is a six-element fork. Inference unknown.

@@ -1,0 +1,2 @@
+Sat Dec 19 22:21:57 UTC 2026
+Use explicit dyadic subsets of blocks. For L=log K between sqrt(b) and b, threshold s, q=floor(L/(C log(eM/s))), prelist all q-subsets within about s/q equal blocks with padding, or all globally if s<2q. Expect grouping cost O(1+v log(eM/v)/L) for any v survivors. Verify via scaled integer menu estimates, tiny full subsets, and stopped likelihood products on adaptive choices. Lower via conditional independence within each panel. Try replacing log K with null panel entropy. Same guard.

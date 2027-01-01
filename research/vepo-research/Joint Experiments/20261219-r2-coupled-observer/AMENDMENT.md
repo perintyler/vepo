@@ -1,0 +1,3 @@
+# Required-input control extended after round-two challenge
+
+Computation challenged the missing-guard fixture at the readable false cell (x,u,y,v)=(1,1,1,1). Run the native requests in order success, false, success. Withhold the same required object, then replay the same ordered targets and restore. Predict all three withheld results are unavailable, including the coupled-in false. This tests a declared request for guard acquisition, where a false conjunct cannot license short-circuiting the observation. The base 16-cell and coupled eight-cell rank comparisons remain the registered ones. The original single-cell output is retained.

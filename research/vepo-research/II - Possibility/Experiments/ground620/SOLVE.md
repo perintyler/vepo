@@ -1,0 +1,1 @@
+2026-12-20T15:50:53Z. Extra 1016 clauses including proof for literal 1242 through 1201 and 1096 to 1139. Compare exact locked and free signed, median and all-newer. Try split on 1135 for unknown, up to eight mixed616 solves. Recompute paths from complete selected files as inert input, and audit against graph reachability. Maintain controls.

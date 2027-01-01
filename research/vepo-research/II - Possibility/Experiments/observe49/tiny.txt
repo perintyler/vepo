@@ -1,0 +1,4 @@
+Counter({'masks': 7124, 'ops': 4149, 'visited': 3674, 'node_sum': 1264, 'adds': 850, 'reachable': 508, 'peak': 80, 'cache_peak': 80})
+False 9 512 1040 Counter({'ops': 2060, 'adds': 1533, 'reachable': 1023})
+True 9 512 44 Counter({'ops': 68, 'adds': 27, 'reachable': 19})
+False 12 4096 8214 Counter({'ops': 16402, 'adds': 12285, 'reachable': 8191})

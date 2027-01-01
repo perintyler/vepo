@@ -1,0 +1,1 @@
+First extraction raised NameError on math.prod, math import absent. Repeated within fourth preparation pass.

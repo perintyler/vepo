@@ -1,0 +1,41 @@
+Chronology
+2022-07-11T14:01:04Z Concern about a competing pattern syntax
+2022-07-13T04:52:47Z Macro concern marked resolved
+2022-07-13T04:52:51Z Final comment period opened
+2022-07-13T04:53:57Z Reviewer argues against waiting ten more days
+2022-07-16T21:40:35Z Reviewer allows for reversal and requests merge
+2022-07-16T21:40:36Z Approved joshtriplett b46a57912c7059ae63ad4c60d4b2f02cd8d4a56b
+2022-07-16T23:24:10Z Author reports rebase after conflict
+2022-07-17T02:28:28Z Reviewer requests merge again
+---- final approval ----
+2022-07-17T02:28:29Z Approved joshtriplett 326646074940222d602f3683d0559088690830f4
+2022-07-17T06:37:37Z Stabilization merged into master 326646074940222d602f3683d0559088690830f4
+2022-08-13T21:54:34Z Issue filed. Current report compares drop order for two booleans and a failing let with nested conditions on beta 1.64.0-beta.1 56714e5332f5f21c39d7
+2022-08-18T21:12:05Z Revert merged into beta. Current description gives target and reason 326646074940222d602f3683d0559088690830f4 https://github.com/rust-lang/rust/issues/100513
+2022-08-19T04:00:04Z Thread points readers to the beta revert
+Source at 326646074940222d602f3683d0559088690830f4 Drop-order test contains four pairs of let conditions and three assertions
+
+Chronology with one SHA hidden
+2022-07-11T14:01:04Z Concern about a competing pattern syntax
+2022-07-13T04:52:47Z Macro concern marked resolved
+2022-07-13T04:52:51Z Final comment period opened
+2022-07-13T04:53:57Z Reviewer argues against waiting ten more days
+2022-07-16T21:40:35Z Reviewer allows for reversal and requests merge
+2022-07-16T21:40:36Z Approved joshtriplett b46a57912c7059ae63ad4c60d4b2f02cd8d4a56b
+2022-07-16T23:24:10Z Author reports rebase after conflict
+2022-07-17T02:28:28Z Reviewer requests merge again
+---- final approval ----
+2022-07-17T02:28:29Z Approved joshtriplett
+2022-07-17T06:37:37Z Stabilization merged into master 326646074940222d602f3683d0559088690830f4
+2022-08-13T21:54:34Z Issue filed. Current report compares drop order for two booleans and a failing let with nested conditions on beta 1.64.0-beta.1 56714e5332f5f21c39d7
+2022-08-18T21:12:05Z Revert merged into beta. Current description gives target and reason 326646074940222d602f3683d0559088690830f4 https://github.com/rust-lang/rust/issues/100513
+2022-08-19T04:00:04Z Thread points readers to the beta revert
+Source at 326646074940222d602f3683d0559088690830f4 Drop-order test contains four pairs of let conditions and three assertions
+
+A = approval SHA, S = test revision, H = merged PR head, R = revert target
+Final column compares revert citation with issue URL
+Evidence             A=S         A=H         A=R         H=R         cites issue
+First                different   different   different   yes         yes
+Final                yes         yes         yes         yes         yes
+Final, hidden        unknown     unknown     unknown     yes         yes
+Checks passed, including cutoff and constructed SHA mismatch

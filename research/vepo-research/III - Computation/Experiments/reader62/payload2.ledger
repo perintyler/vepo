@@ -1,0 +1,1641 @@
+[
+ {
+  "request": {
+   "id": 1,
+   "jsonrpc": "2.0",
+   "method": "initialize",
+   "params": {
+    "capabilities": {},
+    "clientInfo": {
+     "name": "fixture",
+     "version": "1"
+    },
+    "protocolVersion": "2024-11-05"
+   }
+  },
+  "response": {
+   "id": 1,
+   "jsonrpc": "2.0",
+   "result": {
+    "capabilities": {
+     "tools": {}
+    },
+    "protocolVersion": "2024-11-05",
+    "serverInfo": {
+     "name": "vepo",
+     "version": "0.1.0"
+    }
+   }
+  },
+  "rx": 142,
+  "tx": 153
+ },
+ {
+  "request": {
+   "id": 2,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 2,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c\",\"digest\":\"723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "digest": "723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 653,
+  "tx": 183
+ },
+ {
+  "request": {
+   "id": 3,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 3,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b\",\"digest\":\"5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "digest": "5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 647,
+  "tx": 183
+ },
+ {
+  "request": {
+   "id": 4,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "dfa5060d12b2a4fb9bb4270dabe9c72b30151e14a7e745bd4abc28f8694a7c48",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 4,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"dfa5060d12b2a4fb9bb4270dabe9c72b30151e14a7e745bd4abc28f8694a7c48\",\"digest\":\"af2205dfa0681de9cf92251eeada63ae663f230dc25b96de3304417a7c68b80d\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "dfa5060d12b2a4fb9bb4270dabe9c72b30151e14a7e745bd4abc28f8694a7c48",
+     "digest": "af2205dfa0681de9cf92251eeada63ae663f230dc25b96de3304417a7c68b80d",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 650,
+  "tx": 183
+ },
+ {
+  "request": {
+   "id": 5,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "2115665c31ee25d465a4a18a7af27510acaad4e1175c9d700c21d29048dd90c2",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 5,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"2115665c31ee25d465a4a18a7af27510acaad4e1175c9d700c21d29048dd90c2\",\"digest\":\"581bd85bff11c60f86d92b2b44778ee4051693b18d04a15fe36623270aee6678\",\"content\":\"package p\\n/* \\n\\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/* \n\n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "2115665c31ee25d465a4a18a7af27510acaad4e1175c9d700c21d29048dd90c2",
+     "digest": "581bd85bff11c60f86d92b2b44778ee4051693b18d04a15fe36623270aee6678",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 650,
+  "tx": 183
+ },
+ {
+  "request": {
+   "id": 6,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 6,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d\",\"digest\":\"2b504614837560e26fe4358f3dadc1c2567c4afadb89077aa9b0e1dafa8b5f50\",\"content\":\"package p\\n/*\\n\\n\\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n\n\n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d",
+     "digest": "2b504614837560e26fe4358f3dadc1c2567c4afadb89077aa9b0e1dafa8b5f50",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 653,
+  "tx": 183
+ },
+ {
+  "request": {
+   "id": 7,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "72b83d6c19417b8571abaaa9d6ba7697b05332d65cead665145c64bffa7a8a23",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 7,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"72b83d6c19417b8571abaaa9d6ba7697b05332d65cead665145c64bffa7a8a23\",\"digest\":\"e21e51ebb57aece1a75781d9574394a1fb96e3faf0ef818ed55260175ee1d843\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "72b83d6c19417b8571abaaa9d6ba7697b05332d65cead665145c64bffa7a8a23",
+     "digest": "e21e51ebb57aece1a75781d9574394a1fb96e3faf0ef818ed55260175ee1d843",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 650,
+  "tx": 183
+ },
+ {
+  "request": {
+   "id": 8,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 8,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c\",\"digest\":\"723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "digest": "723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 653,
+  "tx": 183
+ },
+ {
+  "request": {
+   "id": 9,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "ecc173c3ffce4987c46d9bdfae573e85aedde841bdc49b91c0aef9eb1743ed5a",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 9,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"ecc173c3ffce4987c46d9bdfae573e85aedde841bdc49b91c0aef9eb1743ed5a\",\"digest\":\"01fcf3664f4c57f47283254a92f7ad0b2ccea4bf1e6eeef5e5b6d46ae0f100f3\",\"content\":\"package p\\n/* \\n\\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/* \n\n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "ecc173c3ffce4987c46d9bdfae573e85aedde841bdc49b91c0aef9eb1743ed5a",
+     "digest": "01fcf3664f4c57f47283254a92f7ad0b2ccea4bf1e6eeef5e5b6d46ae0f100f3",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 653,
+  "tx": 183
+ },
+ {
+  "request": {
+   "id": 10,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "711e53e2da9ee59cb2c8f526771359c7bdd1cfb51d7f501cc988c0994394b04b",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 10,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"711e53e2da9ee59cb2c8f526771359c7bdd1cfb51d7f501cc988c0994394b04b\",\"digest\":\"d443d13d6ee887c5ff40e4a59b8f8acc50a36f23909dce928ae5165302931f73\",\"content\":\"package p\\n/*\\n\\n\\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n\n\n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "711e53e2da9ee59cb2c8f526771359c7bdd1cfb51d7f501cc988c0994394b04b",
+     "digest": "d443d13d6ee887c5ff40e4a59b8f8acc50a36f23909dce928ae5165302931f73",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 657,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 11,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "9ee58cc06086d50468d62f0533b1e442c1afa11a325d7df7d9d1508e169c84e6",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 11,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"9ee58cc06086d50468d62f0533b1e442c1afa11a325d7df7d9d1508e169c84e6\",\"digest\":\"fe1a6f5953465df34558520bb416c31617bd567946227a5b279da474b7cbdcd9\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/* \\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/* \n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "9ee58cc06086d50468d62f0533b1e442c1afa11a325d7df7d9d1508e169c84e6",
+     "digest": "fe1a6f5953465df34558520bb416c31617bd567946227a5b279da474b7cbdcd9",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 651,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 12,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "eef33f1c27ad2b8980e0d3be3a0e295d7677fe2669a5e6823c28cda2246b0f07",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 12,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"eef33f1c27ad2b8980e0d3be3a0e295d7677fe2669a5e6823c28cda2246b0f07\",\"digest\":\"2f3ce00db5d08b5a0ff2b17134e68e566ee3b7593214e08fa048508c8462041c\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/* \\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/* \n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "eef33f1c27ad2b8980e0d3be3a0e295d7677fe2669a5e6823c28cda2246b0f07",
+     "digest": "2f3ce00db5d08b5a0ff2b17134e68e566ee3b7593214e08fa048508c8462041c",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 13,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "72e681ba93c5efae4ab4046829256ab2a2d3fcac7c7101952ac205a2ed50b037",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 13,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"72e681ba93c5efae4ab4046829256ab2a2d3fcac7c7101952ac205a2ed50b037\",\"digest\":\"0a2c43f0716d14120e8f7bbb282f951078e17c1bdc43cc4cb18199af280a016b\",\"content\":\"package p\\n/* \\n\\n*/\\nvar a int\\n/* \\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/* \n\n*/\nvar a int\n/* \n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "72e681ba93c5efae4ab4046829256ab2a2d3fcac7c7101952ac205a2ed50b037",
+     "digest": "0a2c43f0716d14120e8f7bbb282f951078e17c1bdc43cc4cb18199af280a016b",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 14,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "80cce107574284e5595ecdbc8bcb7e76047315416871f40696c05adf478f4e69",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 14,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"80cce107574284e5595ecdbc8bcb7e76047315416871f40696c05adf478f4e69\",\"digest\":\"080de631d01caf55003b7b94fda5c74319b667fd334033253a50009fd834e44a\",\"content\":\"package p\\n/*\\n\\n\\n*/\\nvar a int\\n/* \\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n\n\n*/\nvar a int\n/* \n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "80cce107574284e5595ecdbc8bcb7e76047315416871f40696c05adf478f4e69",
+     "digest": "080de631d01caf55003b7b94fda5c74319b667fd334033253a50009fd834e44a",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 657,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 15,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "810e0f596eb75b07d59dff9137049797a5c9609e5b6a7174aa1ca7d15a227720",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 15,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"810e0f596eb75b07d59dff9137049797a5c9609e5b6a7174aa1ca7d15a227720\",\"digest\":\"7393582e3f70648e3c7ede97cad2109e6284515f678f5453a9552189cef4e8e0\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/*\\n\\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/*\n\n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "810e0f596eb75b07d59dff9137049797a5c9609e5b6a7174aa1ca7d15a227720",
+     "digest": "7393582e3f70648e3c7ede97cad2109e6284515f678f5453a9552189cef4e8e0",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 16,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "29c9812d94a4c8f2095a09d33e52a1121515f230d1a642d7b5d1d036e2403c49",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 16,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"29c9812d94a4c8f2095a09d33e52a1121515f230d1a642d7b5d1d036e2403c49\",\"digest\":\"b7c7f40ca9dc2ea606a574c84658f83331ad5908164f2cca6cea8a4736008126\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/*\\n\\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/*\n\n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "29c9812d94a4c8f2095a09d33e52a1121515f230d1a642d7b5d1d036e2403c49",
+     "digest": "b7c7f40ca9dc2ea606a574c84658f83331ad5908164f2cca6cea8a4736008126",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 657,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 17,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "47eb4e0b7f10026f1f2b0382bf8c350cd4a18c28ea3556be24ad01051a829544",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 17,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"47eb4e0b7f10026f1f2b0382bf8c350cd4a18c28ea3556be24ad01051a829544\",\"digest\":\"23c7b9c8f3ea5fab4ac6dfc21459349cc360d48731b4d67ac6d842fd7d05f21e\",\"content\":\"package p\\n/* \\n\\n*/\\nvar a int\\n/*\\n\\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/* \n\n*/\nvar a int\n/*\n\n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "47eb4e0b7f10026f1f2b0382bf8c350cd4a18c28ea3556be24ad01051a829544",
+     "digest": "23c7b9c8f3ea5fab4ac6dfc21459349cc360d48731b4d67ac6d842fd7d05f21e",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 657,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 18,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "e9f135da10f48a5ad648879a1d6aa2072a050e532a1f63b6eb43951fe2f1aa0a",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 18,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"e9f135da10f48a5ad648879a1d6aa2072a050e532a1f63b6eb43951fe2f1aa0a\",\"digest\":\"4a9cd9887786e37be716d13640d590b212025636cd35b8bd2ab39690d96f154f\",\"content\":\"package p\\n/*\\n\\n\\n*/\\nvar a int\\n/*\\n\\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n\n\n*/\nvar a int\n/*\n\n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "e9f135da10f48a5ad648879a1d6aa2072a050e532a1f63b6eb43951fe2f1aa0a",
+     "digest": "4a9cd9887786e37be716d13640d590b212025636cd35b8bd2ab39690d96f154f",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 660,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 19,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 19,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c\",\"digest\":\"723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "digest": "723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 20,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 20,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c\",\"digest\":\"723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "digest": "723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 21,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 21,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b\",\"digest\":\"5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "digest": "5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 648,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 22,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "dfa5060d12b2a4fb9bb4270dabe9c72b30151e14a7e745bd4abc28f8694a7c48",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 22,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"dfa5060d12b2a4fb9bb4270dabe9c72b30151e14a7e745bd4abc28f8694a7c48\",\"digest\":\"af2205dfa0681de9cf92251eeada63ae663f230dc25b96de3304417a7c68b80d\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "dfa5060d12b2a4fb9bb4270dabe9c72b30151e14a7e745bd4abc28f8694a7c48",
+     "digest": "af2205dfa0681de9cf92251eeada63ae663f230dc25b96de3304417a7c68b80d",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 651,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 23,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "2115665c31ee25d465a4a18a7af27510acaad4e1175c9d700c21d29048dd90c2",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 23,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"2115665c31ee25d465a4a18a7af27510acaad4e1175c9d700c21d29048dd90c2\",\"digest\":\"581bd85bff11c60f86d92b2b44778ee4051693b18d04a15fe36623270aee6678\",\"content\":\"package p\\n/* \\n\\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/* \n\n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "2115665c31ee25d465a4a18a7af27510acaad4e1175c9d700c21d29048dd90c2",
+     "digest": "581bd85bff11c60f86d92b2b44778ee4051693b18d04a15fe36623270aee6678",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 651,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 24,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 24,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d\",\"digest\":\"2b504614837560e26fe4358f3dadc1c2567c4afadb89077aa9b0e1dafa8b5f50\",\"content\":\"package p\\n/*\\n\\n\\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n\n\n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d",
+     "digest": "2b504614837560e26fe4358f3dadc1c2567c4afadb89077aa9b0e1dafa8b5f50",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 25,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "72b83d6c19417b8571abaaa9d6ba7697b05332d65cead665145c64bffa7a8a23",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 25,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"72b83d6c19417b8571abaaa9d6ba7697b05332d65cead665145c64bffa7a8a23\",\"digest\":\"e21e51ebb57aece1a75781d9574394a1fb96e3faf0ef818ed55260175ee1d843\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "72b83d6c19417b8571abaaa9d6ba7697b05332d65cead665145c64bffa7a8a23",
+     "digest": "e21e51ebb57aece1a75781d9574394a1fb96e3faf0ef818ed55260175ee1d843",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 651,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 26,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 26,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c\",\"digest\":\"723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "digest": "723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 27,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "ecc173c3ffce4987c46d9bdfae573e85aedde841bdc49b91c0aef9eb1743ed5a",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 27,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"ecc173c3ffce4987c46d9bdfae573e85aedde841bdc49b91c0aef9eb1743ed5a\",\"digest\":\"01fcf3664f4c57f47283254a92f7ad0b2ccea4bf1e6eeef5e5b6d46ae0f100f3\",\"content\":\"package p\\n/* \\n\\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/* \n\n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "ecc173c3ffce4987c46d9bdfae573e85aedde841bdc49b91c0aef9eb1743ed5a",
+     "digest": "01fcf3664f4c57f47283254a92f7ad0b2ccea4bf1e6eeef5e5b6d46ae0f100f3",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 28,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "711e53e2da9ee59cb2c8f526771359c7bdd1cfb51d7f501cc988c0994394b04b",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 28,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"711e53e2da9ee59cb2c8f526771359c7bdd1cfb51d7f501cc988c0994394b04b\",\"digest\":\"d443d13d6ee887c5ff40e4a59b8f8acc50a36f23909dce928ae5165302931f73\",\"content\":\"package p\\n/*\\n\\n\\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n\n\n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "711e53e2da9ee59cb2c8f526771359c7bdd1cfb51d7f501cc988c0994394b04b",
+     "digest": "d443d13d6ee887c5ff40e4a59b8f8acc50a36f23909dce928ae5165302931f73",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 657,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 29,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "9ee58cc06086d50468d62f0533b1e442c1afa11a325d7df7d9d1508e169c84e6",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 29,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"9ee58cc06086d50468d62f0533b1e442c1afa11a325d7df7d9d1508e169c84e6\",\"digest\":\"fe1a6f5953465df34558520bb416c31617bd567946227a5b279da474b7cbdcd9\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/* \\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/* \n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "9ee58cc06086d50468d62f0533b1e442c1afa11a325d7df7d9d1508e169c84e6",
+     "digest": "fe1a6f5953465df34558520bb416c31617bd567946227a5b279da474b7cbdcd9",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 651,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 30,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "eef33f1c27ad2b8980e0d3be3a0e295d7677fe2669a5e6823c28cda2246b0f07",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 30,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"eef33f1c27ad2b8980e0d3be3a0e295d7677fe2669a5e6823c28cda2246b0f07\",\"digest\":\"2f3ce00db5d08b5a0ff2b17134e68e566ee3b7593214e08fa048508c8462041c\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/* \\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/* \n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "eef33f1c27ad2b8980e0d3be3a0e295d7677fe2669a5e6823c28cda2246b0f07",
+     "digest": "2f3ce00db5d08b5a0ff2b17134e68e566ee3b7593214e08fa048508c8462041c",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 31,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "72e681ba93c5efae4ab4046829256ab2a2d3fcac7c7101952ac205a2ed50b037",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 31,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"72e681ba93c5efae4ab4046829256ab2a2d3fcac7c7101952ac205a2ed50b037\",\"digest\":\"0a2c43f0716d14120e8f7bbb282f951078e17c1bdc43cc4cb18199af280a016b\",\"content\":\"package p\\n/* \\n\\n*/\\nvar a int\\n/* \\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/* \n\n*/\nvar a int\n/* \n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "72e681ba93c5efae4ab4046829256ab2a2d3fcac7c7101952ac205a2ed50b037",
+     "digest": "0a2c43f0716d14120e8f7bbb282f951078e17c1bdc43cc4cb18199af280a016b",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 32,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "80cce107574284e5595ecdbc8bcb7e76047315416871f40696c05adf478f4e69",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 32,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"80cce107574284e5595ecdbc8bcb7e76047315416871f40696c05adf478f4e69\",\"digest\":\"080de631d01caf55003b7b94fda5c74319b667fd334033253a50009fd834e44a\",\"content\":\"package p\\n/*\\n\\n\\n*/\\nvar a int\\n/* \\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n\n\n*/\nvar a int\n/* \n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "80cce107574284e5595ecdbc8bcb7e76047315416871f40696c05adf478f4e69",
+     "digest": "080de631d01caf55003b7b94fda5c74319b667fd334033253a50009fd834e44a",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 657,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 33,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "810e0f596eb75b07d59dff9137049797a5c9609e5b6a7174aa1ca7d15a227720",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 33,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"810e0f596eb75b07d59dff9137049797a5c9609e5b6a7174aa1ca7d15a227720\",\"digest\":\"7393582e3f70648e3c7ede97cad2109e6284515f678f5453a9552189cef4e8e0\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/*\\n\\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/*\n\n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "810e0f596eb75b07d59dff9137049797a5c9609e5b6a7174aa1ca7d15a227720",
+     "digest": "7393582e3f70648e3c7ede97cad2109e6284515f678f5453a9552189cef4e8e0",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 34,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "29c9812d94a4c8f2095a09d33e52a1121515f230d1a642d7b5d1d036e2403c49",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 34,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"29c9812d94a4c8f2095a09d33e52a1121515f230d1a642d7b5d1d036e2403c49\",\"digest\":\"b7c7f40ca9dc2ea606a574c84658f83331ad5908164f2cca6cea8a4736008126\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/*\\n\\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/*\n\n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "29c9812d94a4c8f2095a09d33e52a1121515f230d1a642d7b5d1d036e2403c49",
+     "digest": "b7c7f40ca9dc2ea606a574c84658f83331ad5908164f2cca6cea8a4736008126",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 657,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 35,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "47eb4e0b7f10026f1f2b0382bf8c350cd4a18c28ea3556be24ad01051a829544",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 35,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"47eb4e0b7f10026f1f2b0382bf8c350cd4a18c28ea3556be24ad01051a829544\",\"digest\":\"23c7b9c8f3ea5fab4ac6dfc21459349cc360d48731b4d67ac6d842fd7d05f21e\",\"content\":\"package p\\n/* \\n\\n*/\\nvar a int\\n/*\\n\\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/* \n\n*/\nvar a int\n/*\n\n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "47eb4e0b7f10026f1f2b0382bf8c350cd4a18c28ea3556be24ad01051a829544",
+     "digest": "23c7b9c8f3ea5fab4ac6dfc21459349cc360d48731b4d67ac6d842fd7d05f21e",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 657,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 36,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "e9f135da10f48a5ad648879a1d6aa2072a050e532a1f63b6eb43951fe2f1aa0a",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 36,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"e9f135da10f48a5ad648879a1d6aa2072a050e532a1f63b6eb43951fe2f1aa0a\",\"digest\":\"4a9cd9887786e37be716d13640d590b212025636cd35b8bd2ab39690d96f154f\",\"content\":\"package p\\n/*\\n\\n\\n*/\\nvar a int\\n/*\\n\\n\\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n\n\n*/\nvar a int\n/*\n\n\n*/\nvar a int\nvar x = )\n",
+     "delta_id": "e9f135da10f48a5ad648879a1d6aa2072a050e532a1f63b6eb43951fe2f1aa0a",
+     "digest": "4a9cd9887786e37be716d13640d590b212025636cd35b8bd2ab39690d96f154f",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 660,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 37,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 37,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c\",\"digest\":\"723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d\",\"content\":\"package p\\n/*\\n \\n*/\\nvar a int\\n/*\\n \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n \n*/\nvar a int\n/*\n \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "f888bcafe7a4a7f07790bcfd6d73b7003460756c74eab3f14266d38cba28d15c",
+     "digest": "723190985b31897bcc583d1fce54f5b4476c41cd9ea9e3ad656c8beb6f13d56d",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 38,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 38,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b\",\"digest\":\"5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "digest": "5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 648,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 39,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 39,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "lift error: CAS error: blob not found: 2b504614837560e26fe4358f3dadc1c2567c4afadb89077aa9b0e1dafa8b5f50",
+      "type": "text"
+     }
+    ],
+    "isError": true,
+    "structuredContent": {
+     "code": "TOOL_ERROR",
+     "message": "lift error: CAS error: blob not found: 2b504614837560e26fe4358f3dadc1c2567c4afadb89077aa9b0e1dafa8b5f50"
+    }
+   }
+  },
+  "rx": 351,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 40,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 40,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b\",\"digest\":\"5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "digest": "5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 648,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 41,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 41,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b\",\"digest\":\"5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "digest": "5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 648,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 42,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 42,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d\",\"digest\":\"2b504614837560e26fe4358f3dadc1c2567c4afadb89077aa9b0e1dafa8b5f50\",\"content\":\"package p\\n/*\\n\\n\\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n\n\n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d",
+     "digest": "2b504614837560e26fe4358f3dadc1c2567c4afadb89077aa9b0e1dafa8b5f50",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 43,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 43,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b\",\"digest\":\"5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9\",\"content\":\"package p\\n/*  \\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*  \n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "ad6e311b9a9aa9ee4c28f5ebdfc8fbde6de5dcf71fffb84f55be74744a4fd03b",
+     "digest": "5c2cbb5fd1b77ec689c689da5e0624aff9eba9558ea3e01a1426b35d2055fac9",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 648,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 44,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "e36ad16d4163d7aab515e0f2b6bac22b1c65912156f4c955f930c7be8361eeb7",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 44,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"e36ad16d4163d7aab515e0f2b6bac22b1c65912156f4c955f930c7be8361eeb7\",\"digest\":\"4abf3b3a091c0b2d58613ace0740913f0f653ff35b34824aee13a0d8830bda50\",\"content\":\"package p\\nvar a int\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\nvar a int\n",
+     "delta_id": "e36ad16d4163d7aab515e0f2b6bac22b1c65912156f4c955f930c7be8361eeb7",
+     "digest": "4abf3b3a091c0b2d58613ace0740913f0f653ff35b34824aee13a0d8830bda50",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 558,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 45,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 45,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d\",\"digest\":\"2b504614837560e26fe4358f3dadc1c2567c4afadb89077aa9b0e1dafa8b5f50\",\"content\":\"package p\\n/*\\n\\n\\n*/\\nvar a int\\n/*  \\n*/\\nvar a int\\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n/*\n\n\n*/\nvar a int\n/*  \n*/\nvar a int\nvar x = )\n",
+     "delta_id": "cf82c31d26878314b2c3230ad7d3c6866d5f519dc187676b594d2a91084edc9d",
+     "digest": "2b504614837560e26fe4358f3dadc1c2567c4afadb89077aa9b0e1dafa8b5f50",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 654,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 46,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "e36ad16d4163d7aab515e0f2b6bac22b1c65912156f4c955f930c7be8361eeb7",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 46,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"e36ad16d4163d7aab515e0f2b6bac22b1c65912156f4c955f930c7be8361eeb7\",\"digest\":\"4abf3b3a091c0b2d58613ace0740913f0f653ff35b34824aee13a0d8830bda50\",\"content\":\"package p\\nvar a int\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\nvar a int\n",
+     "delta_id": "e36ad16d4163d7aab515e0f2b6bac22b1c65912156f4c955f930c7be8361eeb7",
+     "digest": "4abf3b3a091c0b2d58613ace0740913f0f653ff35b34824aee13a0d8830bda50",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 558,
+  "tx": 184
+ },
+ {
+  "request": {
+   "id": 47,
+   "jsonrpc": "2.0",
+   "method": "tools/call",
+   "params": {
+    "arguments": {
+     "delta": "17594a434afea309cadd54e54d4a8265ca767ca3ac4a0810671014a4ed2ad2bb",
+     "path": "case.go"
+    },
+    "name": "vepo_read"
+   }
+  },
+  "response": {
+   "id": 47,
+   "jsonrpc": "2.0",
+   "result": {
+    "content": [
+     {
+      "text": "{\"path\":\"case.go\",\"exists\":true,\"delta_id\":\"17594a434afea309cadd54e54d4a8265ca767ca3ac4a0810671014a4ed2ad2bb\",\"digest\":\"4556b9b5b532399fdaef96b10c932db7f75bad6d7c0eb8c7f4f9cb8a50d339e5\",\"content\":\"package p\\n//\\n \\nvar x = )\\n\"}",
+      "type": "text"
+     }
+    ],
+    "structuredContent": {
+     "content": "package p\n//\n \nvar x = )\n",
+     "delta_id": "17594a434afea309cadd54e54d4a8265ca767ca3ac4a0810671014a4ed2ad2bb",
+     "digest": "4556b9b5b532399fdaef96b10c932db7f75bad6d7c0eb8c7f4f9cb8a50d339e5",
+     "exists": true,
+     "path": "case.go"
+    }
+   }
+  },
+  "rx": 574,
+  "tx": 184
+ }
+]

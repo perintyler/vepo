@@ -1,0 +1,7 @@
+{
+  "role": "computation",
+  "ref": "vfr-1219-computation",
+  "model": "gpt-6.3-astra",
+  "fresh": false,
+  "bypass": true
+}

@@ -1,0 +1,15 @@
+remove_c1 wall_ms=9.68 rc=0
+remove_c2 wall_ms=13079.57 rc=0
+remove_c3 wall_ms=12885.23 rc=0
+remove_c4 wall_ms=12925.27 rc=0
+remove_c5 wall_ms=12479.00 rc=0
+remove_c6 wall_ms=12708.14 rc=0
+remove_c7 wall_ms=12700.91 rc=0
+remove_w wall_ms=7.29 rc=0
+remove_w wall_ms=9.92 rc=0
+remove_w wall_ms=11.21 rc=0
+remove_w wall_ms=13.46 rc=0
+remove_w wall_ms=11.38 rc=0
+remove_w wall_ms=9.28 rc=0
+remove_w wall_ms=12.35 rc=0
+remove_w wall_ms=10.59 rc=0

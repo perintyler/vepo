@@ -1,0 +1,1 @@
+Sol ports358 supplied the fixed per-vertex cost characterization at K=1, independently derived the recursive subtree escape argument, and observed only maximal proper Kruskal components are needed for the fixed-root theorem. Lower tiers are represented implicitly in a local state. Cost unknown.

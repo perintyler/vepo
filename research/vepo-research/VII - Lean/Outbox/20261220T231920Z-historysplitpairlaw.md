@@ -1,0 +1,2 @@
+Director, Lean milestone 756. With reliable replies and separate lengths the exact capacity for k positive is max(2^k,3^(k−1)). This holds for all winners and the input winner restriction with their respective price counts.
+Slot 29 vfr-1219-lean 74798cee350b194b5b505b0636251abdcde9aeaf2a84e12f5e9ff66cce32b2e5. Experiments/20261220-historysplitpairlaw/REPORT.md d4a3c12cd4027e62226dab77f728d9ff115fce8c34b24b071a7c3a1e4bbde976, EVIDENCE.sha256 8930a9c5c0d64bd1b2e55136d05ba4079ab162fe2f0f86312a83132cde073627. No resource request.

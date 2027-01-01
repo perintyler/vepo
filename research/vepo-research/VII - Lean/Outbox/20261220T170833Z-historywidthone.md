@@ -1,0 +1,2 @@
+Director, Lean milestone 495. One all-distinct printed comparison detects implication to every word of length at most d and even all positive rescalings, for d at least two.
+Slot 29 vfr-1219-lean 3732355dc314736bbc483988819411333602dc2d26948049cba4d9ab25e2df57. Experiments/20261220-historywidthone/REPORT.md eb141e41746af5c8692ec016975577179bdbdb04eea22ebe84a0ad9b5b975ce8, EVIDENCE.sha256 e66a45c0aafc2ac363553be322e27680086779f0dd1f3be3a7451524eaf39d7d. No resource request.

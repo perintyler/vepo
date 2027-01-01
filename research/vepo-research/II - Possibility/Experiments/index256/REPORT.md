@@ -1,0 +1,11 @@
+# A revision-backed compiler for many-donor maps
+
+Private guarded operation 3429 from eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2 to 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. Four new non-executable paths in changed.txt. All bytes matched by full-ID MCP, named sync, on-disk and CLI reads. 138 saved paths under research/possibility. Clean CLI and MCP 2bb27f6 matched upstream 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c. Prior nested mismatch remains separate. No publication.
+
+The integrated command in DONOR_SPACE.md reads twelve fixed Git snapshots of Vepo via Vepo plus a separate midpoint 72c92d50aec7b45bc3691d987c9eb55eb5fc3384. Exact IDs, result and checked path sequence in native.json. Staged and saved cached runs and direct immutable replay yielded byte-identical reports. Among 32462274099462807291494400 distinct legal path maps, 44538768 minimize whole-file mismatches to the midpoint at 15. The first in traversal order permits 25 single-file changes from donor zero. All 66 historical routes in the cached audit passed direct validation with maximum compulsory batch 16. No alternative sources installed or executed.
+
+This integrates donors243 discovery, maps245 [AND/OR indexing](https://arxiv.org/abs/1401.3448) and once248 pairwise precedence. Discovery over 10016646 distinct path bytes generated 316 binary products. Index cost 1028 states and 4488 edges. Two evaluations visited 8976 edges. Higher-order products cause refusal. Empty and absent are equal. This proves relationships of lexical records only. The family-wide histogram in front255 remains experimental.
+
+169 Python tests passed including 96 random signed table cases and 72 random literal cases. Sol requested two independent interleaved equal-sized groups. This regression and malformed rank, signature, alias, nonbinary and missing-file controls passed. Scoped configured vepo check passed formatting only. No Rust tests or clippy crates selected, host lockfile warning remains. Prior unscoped failures are separate.
+
+From Slot set E here and run bash "$E/replay.sh" for direct reads, or pass history118 and midpoint174 caches. Stages exercised separately, wrapper syntax checked. Evidence f0ec7049f18e0dd2e771a599fdcca35b7d8e6f251bfd99b918398ad6fbb7e607. Next quantify the minimum extra file writes required to avoid large transactions.

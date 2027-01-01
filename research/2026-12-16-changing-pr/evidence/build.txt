@@ -1,0 +1,16 @@
+      80 verify.txt
+ProductName:		macOS
+ProductVersion:		27.0
+BuildVersion:		26A425
+rustc 1.100.1 (20ddd0171 2026-11-25)
+warning: unused field `authors` in `workspace.package`
+  --> Cargo.toml:67:1
+   |
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+vepo 0.1.0 (unknown)
+89a6268344bed2f4c2130ed9875ba1d575698a16c51ebba83d21797ecd67121f  target/debug/vepo
+0
+6e7706bc43c27200ed0b28f182b3e361439aa524
+e3196d90a522ab77c74e06fd34f3d5d92a8514ff
+no executable in study path

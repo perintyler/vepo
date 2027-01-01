@@ -1,0 +1,17 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 432 82 499 18 [('mixed', 15), ('share', 15), ('star', 49), ('terminal', 432), ('unary', 3)]
+success 0 18 949 {'shape': 18, 'write': 425, 'count_update': 506}
+success 164 499 1430 {'shape': 450, 'value': 49, 'write': 425, 'count_update': 506}
+success 1 146 1077 {'shape': 133, 'value': 13, 'write': 425, 'count_update': 506}
+success 1 79 1010 {'shape': 77, 'value': 2, 'write': 425, 'count_update': 506}
+failure 946 11 75
+rows [('mixed', 7, 1), ('terminal', 1, 1), ('terminal', 1, 1), ('terminal', 1, 1), ('terminal', 1, 1), ('terminal', 1, 1), ('terminal', 1, 1), ('terminal', 1, 1), ('terminal', 1, 1), ('share', 231, 13), ('share', 90, 31), ('mixed', 17, 1), ('share', 16, 2), ('share', 54, 19), ('star', 7, 7), ('unary', 3, 2), ('share', 65, 57), ('terminal', 1, 1)]
+budget 0 batch sizes [11, 7] dense 499
+budget 1 batch sizes [12, 6] dense 500
+budget 2 batch sizes [13, 5] dense 501
+budget 3 batch sizes [14, 4] dense 502
+budget 4 batch sizes [15, 3] dense 503
+budget 5 batch sizes [16, 2] dense 504
+budget 6 batch sizes [17, 1] dense 505
+budget 7 batch sizes [18] dense 506
+budget 8 batch sizes [18] dense 506
+budget 9 batch sizes [18] dense 506

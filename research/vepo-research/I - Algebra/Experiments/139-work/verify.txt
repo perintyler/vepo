@@ -1,0 +1,4 @@
+verified research/delta-algebra/WORK.md
+verified research/delta-algebra/test_work.py
+verified research/delta-algebra/work.py
+340 343 08f62dce125847e728cc1972923200f017c21ae40352f4b05278e3c3875591ac

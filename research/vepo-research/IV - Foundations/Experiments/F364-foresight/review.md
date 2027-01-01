@@ -1,0 +1,1 @@
+Sol clair364 independently obtained the weighted separation for all D≥3, with r, its only child a, and m long arms. Select the first arm start on the new path from a. Their proof keeps r old through D−1 and updates deeper levels first. Inference unknown.

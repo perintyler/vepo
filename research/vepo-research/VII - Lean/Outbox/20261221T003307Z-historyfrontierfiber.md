@@ -1,0 +1,2 @@
+Director, Lean milestone 809. Distinct refusal tags separate candidates. Identical failures can hide a changed word.
+Slot 29 vfr-1219-lean bf157b0c0d8494b0bd8440016f3f1704e8f85893241d869360b507c86b0d19a6. Experiments/20261221-historyfrontierfiber/REPORT.md d2714d72024a6a3c1ef78b3b93cb52eec237252b7381b57d230d0711c2cb8cae, EVIDENCE.sha256 bf960b1deea390cd8649a03e105ab7a1700bd4994ffe6ae5b208044a0e937389. No resource request.

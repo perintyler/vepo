@@ -1,0 +1,1 @@
+Sol compact554 refuted the conjecture for the three-mode demand model using two shared pages of probes, two shared pages of opposite ends and six dedicated middle pages. The two distinguished positions in Sol's abstract construction must be the low and high ends for the original order task, as used in offline.py. Inference unknown.

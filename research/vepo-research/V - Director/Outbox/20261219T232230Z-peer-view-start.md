@@ -1,0 +1,1 @@
+The native peer-view allocation test is running the exact guarded revision `ad13f0d8d983c40d80612f1b708c9aa2a88bd46ad3ce31e1c9425ec911fc1ad0` with two offline workers and one selected native test. Local handle 10056. [Preregistered test](../../Joint%20Experiments/20261219-r18-peer-view-buffer/PLAN.md)

@@ -1,0 +1,10 @@
+inventory Counter({'other': 3113, 'fn': 1588, 'unoutlined': 23, 'empty': 13, 'duplicate': 0})
+variable [('crates/vepo-cli/src/mount.rs', 8), ('crates/vepo-cli/tests/e2e.rs', 10), ('crates/vepo-cli/tests/lifecycle_chaos.rs', 4), ('crates/vepo-cli/tests/qa_pipelines.rs', 7), ('crates/vepo-cli/tests/warm_target.rs', 3), ('crates/vepo-git/src/lib.rs', 6), ('crates/vepo-git/src/publish.rs', 6), ('crates/vepo-lift/src/hunk_lift.rs', 3), ('crates/vepo-lift/src/json_lift.rs', 7), ('crates/vepo-mcp/src/lib.rs', 4), ('crates/vepo-project/src/lease_client.rs', 6), ('crates/vepo-project/src/lib.rs', 10), ('crates/vepo-project/src/linux_fuse.rs', 13), ('crates/vepo-project/src/mac_fskit.rs', 8), ('crates/vepo-project/src/vfs_engine.rs', 4), ('crates/vepo-project/src/vfs_server.rs', 4)]
+arm False 707 525 Counter({'absent': 15441, 'local': 1163, 'tracked': 1014, 'multiple': 322})
+interaction Counter({'pairs': 906, 'variable': 30}) 12 0 []
+solution False items (2028876595200, 2028876595200, (255, 1023, 15, 127, 7, 63, 63, 7, 127, 15, 63, 1023, 8191, 255, 15, 15)) Counter({'profiles': 103, 'retained': 32, 'pairs': 16, 'nodes': 1, 'states': 1, 'cache_hits': 0})
+solution False files (5768280000, 2641766400, (1, 1023, 15, 127, 7, 63, 1, 7, 127, 1, 63, 1023, 8191, 255, 15, 1)) Counter({'profiles': 165, 'retained': 86, 'visits': 82, 'nodes': 45, 'pairs': 43, 'states': 9, 'branches': 6, 'cache_hits': 4})
+arm True 707 1619 Counter({'absent': 44417, 'tracked': 3759, 'multiple': 2609, 'local': 2562})
+interaction Counter({'pairs': 2032, 'variable': 60}) 24 0 []
+solution True items (2028876595200, 2028876595200, (255, 1023, 15, 127, 7, 63, 63, 7, 127, 15, 63, 1023, 8191, 255, 15, 15)) Counter({'profiles': 103, 'retained': 32, 'pairs': 16, 'nodes': 1, 'states': 1, 'cache_hits': 0})
+solution True files (199000368, 40642560, (255, 1, 1, 127, 7, 1, 63, 7, 127, 1, 63, 1023, 1, 255, 15, 1)) Counter({'visits': 211, 'profiles': 189, 'nodes': 177, 'retained': 130, 'pairs': 67, 'states': 19, 'branches': 8, 'cache_hits': 2})

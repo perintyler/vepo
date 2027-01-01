@@ -1,0 +1,3 @@
+Mon Dec 21 05:27:31 UTC 2026
+If an old observer uses a bounded encoded preview, keep every previously observed view label. Assign every unseen view one old initial label. Predict that every feasible policy survives arbitrary added traces with no hits, no new observable labels and no extra lookahead. Challenge using divergent and reconvergent paths.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

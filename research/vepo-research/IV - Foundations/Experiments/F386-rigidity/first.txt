@@ -1,0 +1,5 @@
+dimension, positions, geometric rows, line rows 2 7 12 9
+dimension, positions, geometric rows, line rows 3 15 64 28
+dimension, positions, geometric rows, line rows 4 31 240 75
+dimension, positions, geometric rows, line rows 5 63 768 186
+units including replay 568476

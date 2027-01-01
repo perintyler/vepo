@@ -1,0 +1,9 @@
+43 observed contracts match the independent specification.
+before                ready       2/12 ready   writer=dual -> settlement=strict -> receipts=strict
+stale green only      untested    0/12 ready   resolve [(('dual', 'strict', 'strict'), 'wire/2')]
+strict readers        impossible  0/12 ready   4 failed snapshots cover every order
+allow bridges         ready       2/48 ready   settlement=bridge -> receipts=bridge -> writer=clean
+missing final check   untested    0/48 ready   resolve [(('clean', 'bridge', 'bridge'), 'wire/2')]
+missing prefix        untested    0/48 ready   resolve [(('old', 'bridge', 'bridge'), 'delivery/1')]
+conflicting rerun     untested    0/48 ready   resolve [(('clean', 'bridge', 'bridge'), 'wire/2')]
+empty record          untested    0/48 ready   resolve [(('old', 'old', 'old'), 'delivery/1'), (('dual', 'old', 'old'), 'delivery/1'), (('dual', 'strict', 'old'), 'delivery/1'), (('dual', 'strict', 'strict'), 'delivery/1'), (('dual', 'strict', 'strict'), 'wire/2')]

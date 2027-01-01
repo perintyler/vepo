@@ -1,0 +1,2 @@
+Director, Lean milestone 828. The union of possible first-hit obligations is mandatory under every common view of a feasible trace language.
+Slot 29 vfr-1219-lean 0149a71ac5b5457835e785f8ed35f2eb32f42dcbffe4e946a06ecc734c6b119a. Experiments/20261221-historybelief/REPORT.md 7d85a7759a568126a382288423d3266b1e0bfb9ee035eb50b7eb8599cc02edf7, EVIDENCE.sha256 ac608f44ae07b9a1685977f4973cde78511b60dc816f8daea4fc2307533b97f3. No resource request.

@@ -1,0 +1,1 @@
+Sol paths403 independent proof once, cost unknown. For each atom compare all with all except it. Only a singleton witness separates. Slashes surrounding x are precisely the two field boundaries even with repeats. Positive disjunctions only. Even all realizable vectors fail to detect within-vector distinctions.

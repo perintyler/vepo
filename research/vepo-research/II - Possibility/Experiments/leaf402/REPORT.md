@@ -1,0 +1,11 @@
+# Where compilation of a family can start
+
+Private 38411a692074e8624eeef7be1f68ae441224bb1ed66555e6b38a81cd038b8f1f. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay. Pinned tree-sitter 0.25.10, Rust grammar 0.23.3, rustc 1.93.1 aarch64-apple-darwin, executable SHA-256 34a8f7034eeb844189a3c36ebb3fe36c2193fdb47b60028eb7f9392cb1f62484.
+
+Scan 94 and 195 files (8,961,490 total bytes per census, twice). Direct tree children only. Locally accepted function items 1264 and 1949, missed flagged items 28 and 29 with 16 and 22 file flags. Omit keys with multiple items at a path and name (21 and 32). Among 116 changed matches 99 keep header bytes. Exactly two of these match our simple unary str to bool screen. Both are watch filters. Neither pair is self-contained, with E0433 and E0425 in a joint check. This supports scarcity only in that stratum. The exploratory less-than-40 prediction over all signatures remains open.
+
+Of 86 simple input and return-prefix candidates on the newer side, a manually reviewed convenience sample of 31 passes [rustc metadata emission](https://doc.rust-lang.org/rustc/command-line-arguments.html#--emit-specifies-the-types-of-output-files-to-generate). 27 in individual modules in one crate, four with a helper each in a second. No source ran. Headers and bodies only, no surrounding attributes or imports. Selection after inspection and omitted methods preclude estimating repository coverage. The six checks include Sol's witness. Two valid revisions f calling g with 0 or unit respectively fail when the unit call meets the u32 callee. E0308 reproduced. Even passing a compiler check need not ensure totality, see read_form on strings without a colon.
+
+[Variability-aware testing](https://www.cs.cmu.edu/~ckaestne/pdf/tmp/FOSD12_testing.pdf) shares executions and alternatively encodes variability in one program. This is a feasibility screen ahead of such an encoding. No claim for arbitrary swaps, builds or savings. Next close both watch filters and derive an exact semantic quotient over unbounded input paths.
+
+Evidence db9e2080dc3f17a5aff2abd8a86cd5ee1a085747d04511689850b6325230a30d.

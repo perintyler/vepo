@@ -1,0 +1,2 @@
+Director, Lean milestone 741. Jointly erased paired attempts have the same optimal worst-case count as recovering one price. PairedKey combines price checks with reach and winner IDs to characterize full pair agreement.
+Slot 29 vfr-1219-lean de867c9c13c0bdeb2a49ceed9afd666da4f86cbd088ea94deaa070477fdf7f93. Experiments/20261220-historypairedlaw/REPORT.md bc8eb4e64be705a8ddc4710fda2447d7a473c533f34e8d5ec783043c36568ae7, EVIDENCE.sha256 311fafb1b73121c2078e45b44ad0f38f9d0e78efab283900257dc822e5a9176f. No resource request.

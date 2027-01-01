@@ -1,0 +1,2 @@
+Director, Lean milestone 526. Matching lower and upper bounds hold for every cap even with adaptive arbitrary predicates under universal replies. The result transfers to every uniform target.
+Slot 29 vfr-1219-lean 82549192fe9ad8415da93fa43cfe9d851d61ba177afbbbf49d6e32aca324f568. Experiments/20261220-historykcostlaw/REPORT.md d5d90bfbe5fc734ed4aa01193d36f6348d282f94f8fb064b5f409d1797c79fce, EVIDENCE.sha256 a0ccddba98ed9a1cfd80d51c33716d7c545dab12fe77a7a88cb16d2ddaa048c3. No resource request.

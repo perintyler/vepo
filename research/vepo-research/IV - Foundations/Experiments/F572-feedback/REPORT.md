@@ -1,0 +1,17 @@
+# Censored logs train competing readers
+
+Saved e2d7977a77ed11ee43c97a58c8a50834fbd2963cfeedb1abbe1f79fc0f609379, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence c4e779efc05af1f52af93e914cf5df8fd22c2cc0df44a8d1f7bfb494af6101c6.
+
+Fix any known Boolean function on arbitrary bits. A two-wave log records first set F and replies, then the values of every coordinate relevant on the residual subcube. Every exact two-wave decision procedure must buy at least these. This transcript determines the pointwise optimal cost for every opening G containing F. Indeed after fixing F the function is independent of all variables outside the residual support, simultaneously by successive single-coordinate changes. Further conditioning cannot restore dependence. Substitute observed values into G and fill its unseen bits arbitrarily. The resulting residual support and thus |G| plus its size are exact. This induces [feedback graph](https://arxiv.org/pdf/1502.07617) edges by inclusion even when output alone says almost nothing. Sol identified the known-function qualification. If the function could be AND or OR, empty opening on two zero bits reveals both values and the same output but does not determine cost after buying the first bit.
+
+## Training the F571 class
+
+The s+1 pure openings buy a B prefix of q−u and A suffix of q−s+u for u from zero through s. Every valid opening contains at least one by F571. Cycle these loggers on independent repetitions, assigning each candidate to one contained logger. Its empirical loss is unbiased and based on at least floor(m/(s+1)) examples. The F571 concentration bound loses only a constant, and the lower bound carries over by simulation from full tapes. This argument requires assignment before seeing the tape. It charges the logging actions themselves their full inspection costs.
+
+## One fixed minimal-continuation logger can be insufficient
+
+For s=1,q≥3 any valid opening contains the full length q A suffix or the reflected B prefix. Suppose the former. It cannot buy any other A. Use zero-based indices. Define two priors, each uniform over a common state and one hidden state. The common state marks A at q and q+1 and B at q−1. The hidden state marks A at n−q and at j, and B at 0. Here j is q in the first prior and q+1 in the second. All other sites clear. On hidden inputs the logger sees an immediate witness, with identical acquired data. Thus the priors are indistinguishable even with unlimited repetitions if it stops on a witness.
+
+Each prior has its own unique winning opening, q prefix B, q−1 suffix A, and A at j, costing 2q in each state. To stop immediately on the common state one needs a middle A at q or q+1, forcing that exact opening shape. Only j gives an immediate hit on both. A nonconflicting opening reply costs at least n overall since it extends to a safe tape and every diagonal must be touched. Every opening costs at least 2q−1. Thus other policies cost at least (5q−2)/2 on average, strictly worse. Reflect for the other case. This concerns fixed loggers that stop early, leaving the option to spend spare reads deliberately.
+
+Python3.13.12 -B offline.py verifies transcript grouping on all n=5 inputs and both indistinguishable-prior constructions for the A-suffix case at n=8,11. 923226 inclusive units. Inference unknown. Next build a two-wave learner with validated censored logs, hard budget and explicit tie handling.

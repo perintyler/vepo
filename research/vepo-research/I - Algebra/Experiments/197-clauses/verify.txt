@@ -1,0 +1,4 @@
+verified research/delta-algebra/CLAUSES.md
+verified research/delta-algebra/clauses.py
+verified research/delta-algebra/test_clauses.py
+514 517 972f44f55caaa3b1bb865e2604289f9ce28ba185931cbd611c068bb78e1446c0

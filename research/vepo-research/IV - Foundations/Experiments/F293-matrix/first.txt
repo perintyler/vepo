@@ -1,0 +1,10 @@
+1 2 11
+2 5 102
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F293-matrix/verify.py", line 51, in <module>
+    r,p,q,c=inspect(n,F);count+=1
+            ~~~~~~~^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F293-matrix/verify.py", line 39, in inspect
+    else:assert c<=2**(r//2)
+                ^^^^^^^^^^^^
+AssertionError

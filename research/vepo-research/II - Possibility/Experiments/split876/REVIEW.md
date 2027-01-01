@@ -1,0 +1,1 @@
+Fresh Sol split876 unknown cost reasoning only. Disjoint variables and additive costs after conditioning justify multiplication. A hidden pivot calls for pointwise minimum over branch totals. High degree alone leaves possible connections among all neighbors.

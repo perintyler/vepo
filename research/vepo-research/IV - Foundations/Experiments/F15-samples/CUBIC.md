@@ -1,0 +1,2 @@
+Sat Dec 19 09:21:34 UTC 2026
+Sharp candidate before evaluation. For d≥2 use h(j)=1−3(j/d)^2+2(j/d)^3 except h(1)=1−2/(4d−1), h(2)=1. Score 1−(−1)^j h(j). Endpoint derivatives vanish, so unspecialized residual O(1/d²) for 3≤t≤2d. Adjustments cost ≤P(Y=1)·2/(4d−1)+12/d². P(Y=1)≤.4 for d≥8, t≥3. Predict minimax bias 1/(4d−1) for sufficiently large d, test through 512. Preserve small failures and fallback affine taper.

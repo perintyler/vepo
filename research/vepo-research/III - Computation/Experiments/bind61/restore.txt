@@ -1,0 +1,4 @@
+9b3d5493b7862cc53c4bd4f6e7ea62e73d35703f
+Initialized vepo store at /private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/computation.9pkGI1/base61/.vepo
+Created delta `left` (58b072283773) anchored at 9b3d5493b786
+{"delta_id":"58b0722837737cc31d442f71a28feaf8c99f29526fdecc6a10d3cc518ca052cf","path":"a.rs","content":"fn broken(\n","executable":false}

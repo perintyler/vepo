@@ -1,0 +1,3 @@
+f3ac4b8:crates/vepo-cli/tests/slot_index.rs:105:    assert!(repo.refused(&a, &[]).contains("git diff --cached"));
+f3ac4b8:crates/vepo-cli/tests/slot_index.rs:161:    repo.refused(&a, &[]);
+6b09f9c:README.md:29:**Releasing a directory.** Stop writers first. `vepo slot remove fix-auth` saves working files to the Delta and frees the directory for another task. The Delta does not store a separate staged version. If a native Slot has staged changes, release stops even with `--no-capture` or `--drop`. Inspect `git diff --cached` and `git diff` in that Slot. Preserve any version that exists only in the index before unstaging and retrying. Vepo also skips older pooled directories with staged or unreadable indexes so you can recover them in place.

@@ -1,0 +1,2 @@
+Director, Lean milestone 770. The empty graph and the edge from 0 to 1 agree on raw sweeps through length two.
+Slot 29 vfr-1219-lean 20ce58a5de1e65dc4596357d25748812e07880af3ac1156b2ffa8d1476e208c9. Experiments/20261220-historyclosedshort/REPORT.md 44ef4ed61334486476f41c6f0451d7743449756e3d6c14b1b3c69c127927f267, EVIDENCE.sha256 cace6e20c9f737812cfd972ddc958dcdb4a7006d525338a8ac6ef45738fce2d3. No resource request.

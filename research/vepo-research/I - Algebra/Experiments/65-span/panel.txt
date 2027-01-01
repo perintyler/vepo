@@ -1,0 +1,2 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'paths': 4588932, 'bytes': 1999775, 'cells': 399992, 'pull_rows': 391860, 'pull_edges': 391629, 'rebuild_steps': 30928, 'rebuild_pairs': 14265, 'row_labels': 13762, 'steps': 10574, 'point_checks': 8518, 'pairs': 5179, 'repeat_edges': 4956, 'cert_constant': 4072, 'products': 168, 'isolated': 103, 'cert_isolated': 103, 'optional': 84, 'cert_optional': 84, 'graphs': 71})

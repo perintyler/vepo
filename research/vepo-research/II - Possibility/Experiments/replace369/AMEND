@@ -1,0 +1,2 @@
+Sun Dec 20 02:39:48 UTC 2026
+First replay matched main, then diff referenced nonexistent tiny.log for upper run. Preserve first script and digest. Recheck both with the actual upper.log.

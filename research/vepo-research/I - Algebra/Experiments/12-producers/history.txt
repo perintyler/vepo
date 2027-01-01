@@ -1,0 +1,15 @@
+source 249 419 13 {'blob_reads': 1591, 'records': 6, 'lifecycle': 7, 'unique_bytes': 48886358}
+context 1 {'versions': 281244, 'reads': 116955, 'recurrent': 4, 'uncertain': 4} 2232 edges
+augmented False root {'closures': 2, 'candidate_checks': 8} forced 4 unknown 0 product_bits 1 distribution {}
+solutions 1 matched True unexplored nodes 0 {'states': 1}
+verified one blind schedule, different assignments 0
+augmented True root {'closures': 2, 'candidate_checks': 8} forced 4 unknown 0 product_bits 1 distribution {}
+solutions 1 matched True unexplored nodes 0 {'states': 1}
+verified one blind schedule, different assignments 0
+context 3 {'versions': 281244, 'reads': 167147, 'recurrent': 4, 'uncertain': 8} 2510 edges
+augmented False root {'closures': 2, 'candidate_checks': 16} forced 8 unknown 0 product_bits 1 distribution {}
+solutions 1 matched True unexplored nodes 0 {'states': 1}
+verified one blind schedule, different assignments 0
+augmented True root {'closures': 2, 'candidate_checks': 16} forced 8 unknown 0 product_bits 1 distribution {}
+solutions 1 matched True unexplored nodes 0 {'states': 1}
+verified one blind schedule, different assignments 0

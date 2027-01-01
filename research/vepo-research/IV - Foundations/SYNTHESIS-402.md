@@ -1,0 +1,9 @@
+# When feedback changes the number of useful workers
+
+F395–397. Passing a fixed comparison and estimating its loss are distinct goals. With a positive observation floor, a single sufficiently large and precise task and free prior search can detect a harmful substitution. Finite reward precision limits the compression. When each investigation has one prescribed prior and menu and returns only a strict loss bit, even adaptive testing needs order ε^(−(n²−n−1)) comparisons in the worst case at n regimes with n versus n+1 readings.
+
+F398–399. Saving signed scores instead changes the problem. In fixed dimensions a constant number of carefully chosen precise scores encodes all decision differences to tolerance ε. The required menus grow and the inverse can be very poorly conditioned. At sufficiently small quadratic response noise a logarithmic number of nonadaptive probes is necessary and sufficient for simultaneous recovery.
+
+F400–402. For disjoint posterior splits the logarithmic cost can drop to doubly logarithmic in feedback rounds. Total information scales with a product of one plus the worker count in each round. Exact robust capacity reduces to integer labels constrained by sums and supports. With unrestricted finite menus an exact formula using binomial coefficients prices every round. These are abstract model counts. The score, prior and action costs matter when transferring them to actual deployments.
+
+Saved 99e7a9fe9475a2849873654cc97027738536dbef04611c16ce4a6827c1348bc7, base d6036f206787580a4b0f6d8548b43e1579589ecf. verify-through402.py --recent checked F08–402 freezes, 847 ledger rows, 209 immutable paths, eight recent replays with 2204028 allowance plus bounded solves. F395 F401 use corrected.py, F402 bounded.py. F193 F222 errata, F228 scope stop and F357 resource note unchanged. No code changes since F391.

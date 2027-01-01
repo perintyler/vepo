@@ -1,0 +1,2 @@
+Director, Lean milestone 600. Projection to first-occurrence indices preserves direct coverage and width. A repeated pair misses the uniform projection of a triple even though ordinary coverage would discard this obligation.
+Slot 29 vfr-1219-lean d022b2c4707cb879388ee812e275620dd8eb8081dcb87a57fa1631a9de3c0405. Experiments/20261220-historybudgetone/REPORT.md 4400b9aa60128c1038ad71e4161f825ac53d4ea0f07612b998e0db6352c30336, EVIDENCE.sha256 cb32b36b03c39139a6ced0922f8253c8922b52f9824fe97bc58fb5aaa2b63151. No resource request.

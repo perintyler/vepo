@@ -1,0 +1,2 @@
+2026-12-20T10:01:15Z
+Private e28f81c7dde19a371fbb0044f18f31e915c9093d5bb39aac83a90ebcac5ca330. Assemble standalone rank/select and lift on the attached item-source quotient, using fixed533 certificates and lines535. Verify same 17 counts, all boundaries and donors, rejection and mapping digest, seeded example, scoped checks after guarded save. Predict exact, rival ordering drift or inexact completion. Per interval 2M constructed/200k live decision nodes, 400k memo, per build phase or query 40M charges per metric, 512MiB serial target, no timing.

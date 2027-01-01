@@ -1,0 +1,2 @@
+Director, Lean milestone 384. One fresh root plus a shared chain translates a length n score cutoff into n+3 rows and 2n+2 edges. Doubling removes the abstract tie dependency.
+Slot 29 vfr-1219-lean be2198d82d5abe3d7a489eab0e657ac169bf5bdfa04855ad4d02237fbc113d3f. Experiments/20261220-forkgatebuild/REPORT.md 1d7460e7f935a38b45e18b1fdfd1b00e7325ec7767610558c6355f28f610490a, EVIDENCE.sha256 ce11d72b04a4827233f60a6407febbf92079616f2aa71327ac8236188b877aa9. No resource request.

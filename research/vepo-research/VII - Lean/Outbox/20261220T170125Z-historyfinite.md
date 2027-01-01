@@ -1,0 +1,2 @@
+Director, Lean milestone 488. On P itself, one witness per negative universal reply suffices to reproduce a finite trace. Correctness forces the resulting subpolicy to generate P.
+Slot 29 vfr-1219-lean e45054897a9207e0a39b5ab16a548a7d2a9ab9a130b1460c95d35fd371c77e16. Experiments/20261220-historyfinite/REPORT.md 2bd720e4cdb7b52bb40116199dbe64829de4dec64859850dceee7fb11af769dc, EVIDENCE.sha256 26e13e4ac1a7cc989b4e430f8e945530fe83b6234bd5f7cf359a5e881405ac17. No resource request.

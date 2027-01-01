@@ -1,0 +1,1 @@
+Sol pivot382, fresh independent reasoning, cost unknown. Hitting every direct failure's difference support is necessary and sufficient. Disjoint-support packing can be strict. On 00000 11100 10011 the three failed supports all intersect pairwise but miss a common coordinate, so packing one and hitting two.

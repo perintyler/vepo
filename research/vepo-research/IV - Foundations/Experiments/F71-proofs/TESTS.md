@@ -1,0 +1,3 @@
+Sat Dec 19 13:17:25 UTC 2026
+# Graph realization and finite design
+If every variable appears as one + and one − in a connected set of defects, querying variables deletes edges in a graph of equations. A forced total residual then needs exactly the minimax cost of reducing the worst surviving edge component to a singleton by batch edge deletions. Test exact rational span recursion against that graph game on path, star, cycle and F70's 13-set obstruction with singleton costs zero and grand term known. Compare over F2 with exhaustive adversarial replies on 12 random tiny systems. Pre-reserve ≤105000 subspaces, projections, graph or Boolean states and edges plus 65000 retry. No timing.

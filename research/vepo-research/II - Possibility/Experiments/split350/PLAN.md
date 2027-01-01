@@ -1,0 +1,2 @@
+2026-12-20T01:56:41Z
+Private eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. Resolve width348 at 16→8. At each unresolved cap 4,3,2 split surviving candidates recursively at single-clause separators, repeat unit discovery on each remaining large region, and use lazy witness-component cuts for witnesses when necessary. Predict exact optimum at 4. Preserve original verification for candidate endpoints. ≤40M per work class per cap/phase, ≤8M pinned solver resources, ≤8MiB and 320MiB solver per cap, ≤40 rounds, ≤512MiB per attempt, one pass and replay. Sol.

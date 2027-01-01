@@ -1,0 +1,2 @@
+2026-12-21T01:58:54Z
+Private bb959f2628803b4ea3576d14e16ea6e559599aa4ac9513f6b3da28fc5e85dbd4. Same design and limits as stream780 (40M/key, 250k records and 2M products per run, 80k heap, 8192 bits, periodic 360 MiB). Now discard equal H across unequal bills to preserve lexicographic minima only. If cheapest minimum H bill hits cap, predict full multiplicity two, check both directly including native image audits as in certify778. Try delay eight, then two if guarded. 400 tiny grids plus degenerate no-change. Failure if lex minimum or lex multiplicity differs.

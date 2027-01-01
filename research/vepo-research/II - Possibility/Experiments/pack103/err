@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/pack103/bounds.py", line 55, in <module>
+    Path(sys.argv[1],tag+'.json').write_text(json.dumps(rows))
+         ^^^
+NameError: name 'sys' is not defined. Did you forget to import 'sys'?

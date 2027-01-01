@@ -1,0 +1,1 @@
+Fresh Sol branches453 isolated the hard same-bit collision. Two arms meeting with opposite incidence bits concatenate, saving one length factor. With equal bits a freely chosen defect costs another factor L and the proof must force an independent continuation. The report uses this to count successively shorter lists of required starts. Inference unknown. No tools.

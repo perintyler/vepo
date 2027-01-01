@@ -1,0 +1,3 @@
+Sat Dec 19 18:17:58 UTC 2026
+# Commitments for offline check and adapter
+256 deterministic random four-input panels with four trees depth ≤4, including repeated and independent scopes. Exact enumeration at unequal Bernoulli rates. Check all flags and upper bounds, circle up to 64. Charge ≤256*(16*4*4 + 2*60² + 2*60*4 + 256) + 2*(64³+64³+4096*4) <3500000 for path steps, grouped query pairs, fit loops, entropy-free rational comparisons and circle. Reserve 1 million for two new-test runs + docs, 0.1 million for native. Native fixture reads saved IDs on a shared root then unmarked branch, third target visited only on marked branch. Forecasts synthetic. No claims about hidden empirical laws.

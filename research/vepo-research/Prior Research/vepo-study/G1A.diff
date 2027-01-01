@@ -1,0 +1,501 @@
+Delta 0eb0a0acdee0 (28 ops, 0 conflicts):
+  [T1] crates/vepo-direct/src/source.rs :: decl:read_pinned_leaf#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:read_leaf_with_origin#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:read_leaf#body
+  [T1] crates/vepo-project/src/syntax.rs :: import:98a248ef8293:98a248ef8293
+  [T1] crates/vepo-project/src/syntax.rs :: import:5592ed3e0a58:5592ed3e0a58
+  [T1] crates/vepo-project/src/syntax.rs :: import:a7e3a9153e7d:a7e3a9153e7d
+  [T1] crates/vepo-project/src/syntax.rs :: import:a2690fc00e8b:a2690fc00e8b
+  [T1] crates/vepo-project/src/syntax.rs :: import:051a96ac89d7:051a96ac89d7
+  [T1] crates/vepo-project/src/syntax.rs :: import:907ac748c9d6:907ac748c9d6
+  [T1] crates/vepo-project/src/syntax.rs :: import:c18e2f7c8d48:c18e2f7c8d48
+  [T1] crates/vepo-project/src/syntax.rs :: import:dbd6b96882d6:dbd6b96882d6
+  [T1] crates/vepo-project/src/syntax.rs :: decl:LeafReads#body
+  [T1] crates/vepo-project/src/syntax.rs :: decl:LeafCache#body
+  [T1] crates/vepo-project/src/syntax.rs :: decl:freeze#body
+  [T1] crates/vepo-project/src/syntax.rs :: decl:Session#doc
+  [T1] crates/vepo-project/src/syntax.rs :: decl:Session#body
+  [T1] crates/vepo-project/src/syntax.rs :: decl:bind#body
+  [T1] crates/vepo-project/src/syntax.rs :: decl:bind_request#body
+  [T1] crates/vepo-project/src/syntax.rs :: decl:check_batch#body
+  [T1] crates/vepo-project/src/syntax.rs :: decl:impl:Session::leaf_reads#body
+  [T1] crates/vepo-project/src/syntax.rs :: decl:impl:Session::run#body
+  [T1] crates/vepo-project/src/syntax.rs :: decl:run#body
+  [T2] crates/vepo-project/src/syntax.rs :: hunk:338..338
+  [T2] crates/vepo-project/src/syntax.rs :: hunk:385..390
+  [T1] crates/vepo-project/src/syntax/tests.rs :: decl:shared_git_files_preserve_admission_edits_mode_rename_and_base#body
+  [T1] crates/vepo-project/src/syntax/tests.rs :: decl:shared_git_files_respect_draft_ownership_and_exact_tokens#body
+  [T1] crates/vepo-project/src/syntax/tests.rs :: decl:git_submodule_discovery_is_not_shared#body
+  [T1] crates/vepo-project/src/syntax/tests.rs :: decl:bound_files_survive_both_collectors_and_ref_replacement#body
+
+--- a/crates/vepo-direct/src/source.rs
++++ b/crates/vepo-direct/src/source.rs
+@@ -235,6 +235,16 @@
+ /// A directory has no leaf bytes. Callers constructing source trees must
+ /// validate the complete namespace before displacing any directory.
+ pub fn read_leaf(root: &gix::Tree<'_>, path: &str) -> Result<Leaf> {
++    Ok(read_leaf_with_origin(root, path)?.0)
++}
++
++/// The flag identifies a leaf from the main repository. A path that
++/// traverses a submodule requires repository discovery on every read.
++pub fn read_pinned_leaf(root: &Path, oid: &str, path: &str) -> Result<(Leaf, bool)> {
++    read_leaf_with_origin(&open_tree(&repo(root)?, oid)?, path)
++}
++
++fn read_leaf_with_origin(root: &gix::Tree<'_>, path: &str) -> Result<(Leaf, bool)> {
+     lookup(root, path, |repo, kind, id| {
+         let bytes = || {
+             let blob = object(repo, id.ok_or_else(|| refuse("missing Git blob ID"))?)?
+@@ -242,12 +252,13 @@
+                 .map_err(|_| refuse(format!("expected Git blob at {path}")))?;
+             Ok::<_, DirectError>(blob.data.to_vec())
+         };
+-        match kind {
+-            Kind::Absent | Kind::Directory => Ok(Leaf::Absent),
+-            Kind::Submodule => Err(refuse(format!("unsupported Git entry at {path}"))),
+-            Kind::Link => Leaf::link(bytes()?, path),
+-            Kind::File(exec) => Ok(Leaf::File(bytes()?, exec)),
+-        }
++        let leaf = match kind {
++            Kind::Absent | Kind::Directory => Leaf::Absent,
++            Kind::Submodule => return Err(refuse(format!("unsupported Git entry at {path}"))),
++            Kind::Link => Leaf::link(bytes()?, path)?,
++            Kind::File(exec) => Leaf::File(bytes()?, exec),
++        };
++        Ok((leaf, std::ptr::eq(root.repo, repo)))
+     })
+ }
+ 
+
+--- a/crates/vepo-project/src/syntax.rs
++++ b/crates/vepo-project/src/syntax.rs
+@@ -3,13 +3,13 @@
+ use crate::ProjectError;
+ use rayon::prelude::*;
+ use serde::{Deserialize, Serialize};
+-use std::collections::{HashMap, VecDeque};
++use std::collections::{HashMap, HashSet, VecDeque};
+ use std::path::Path;
+ use std::sync::atomic::{AtomicUsize, Ordering};
+ use std::sync::{Arc, OnceLock};
+-use vepo_core::store::drafts::FrozenText;
+-use vepo_core::{HashId, VepoStore};
+-use vepo_direct::{drafts::document, VirtualView};
++use vepo_core::store::drafts::{Document, FrozenText};
++use vepo_core::{HashId, OpKind, VepoStore};
++use vepo_direct::{drafts::document, source, VirtualView};
+ use vepo_lift::ts_lift::{syntax_issue, LangKind, SyntaxIssue};
+ 
+ #[derive(Clone, Debug, Deserialize, Serialize)]
+@@ -139,12 +139,36 @@
+     Draft(Draft),
+ }
+ 
++/// Virtual leaf reads attempted and skipped during one syntax request.
++#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
++pub struct LeafReads {
++    pub performed: usize,
++    pub skipped: usize,
++}
++
++// Only successful frozen files from the main Git repository populate
++// this map. Each target still resolves its Delta and validates its
++// namespace and draft before consulting any entry.
++#[derive(Default)]
++struct LeafCache {
++    by_base: HashMap<String, HashMap<String, Arc<Parse>>>,
++    reads: LeafReads,
++}
++
++fn freeze(doc: Document<'_>) -> Result<FrozenText, ProjectError> {
++    if doc.size() > u32::MAX as usize {
++        return Err(refuse("file exceeds Tree-sitter byte range"));
++    }
++    Ok(doc.freeze()?)
++}
++
+ fn bind(
+     root: &Path,
+     store: &VepoStore,
+     repo: &gix::Repository,
+     paths: &[(String, LangKind)],
+     target: &Target,
++    cache: &mut LeafCache,
+ ) -> Result<Input, ProjectError> {
+     let (id, draft, reader) = match target {
+         Target::Saved(id) => (HashId(id.clone()), None, None),
+@@ -163,16 +187,57 @@
+     if delta.has_conflicts() {
+         return Err(refuse("unresolved conflicts"));
+     }
+-    vepo_direct::source::open_tree(repo, &delta.base.git_oid)?;
++    let oid = &delta.base.git_oid;
++    source::open_tree(repo, oid)?;
+     vepo_direct::validate_namespace(root, &delta)?;
+     let view = VirtualView::for_delta(root, &delta, store.cas());
++    let mut touched = HashSet::new();
++    for op in &delta.ops {
++        touched.insert(op.path.as_str());
++        if let OpKind::RenameFile { from } = &op.op {
++            touched.insert(from.as_str());
++        }
++    }
+     let mut files = Vec::with_capacity(paths.len());
+     for (path, lang) in paths {
+-        let doc = document(path, reader.as_ref(), || view.leaf(path))?;
+-        if doc.size() > u32::MAX as usize {
+-            return Err(refuse("file exceeds Tree-sitter byte range"));
++        if let Some(reader) = &reader {
++            if let Some(doc) = reader.file(path)? {
++                files.push(File::new(path.clone(), *lang, freeze(doc)?));
++                continue;
++            }
++        }
++        let untouched = !touched.contains(path.as_str());
++        if untouched {
++            if let Some(parse) = cache.by_base.get(oid).and_then(|leaves| leaves.get(path)) {
++                cache.reads.skipped += 1;
++                files.push(File {
++                    path: path.clone(),
++                    executable: parse.text.executable,
++                    parse: Arc::clone(parse),
++                });
++                continue;
++            }
++        }
++        let mut from_main = false;
++        let doc = document(path, None, || {
++            cache.reads.performed += 1;
++            if untouched {
++                let (leaf, main) = source::read_pinned_leaf(root, oid, path)?;
++                from_main = main;
++                Ok(leaf)
++            } else {
++                view.leaf(path)
++            }
++        })?;
++        let file = File::new(path.clone(), *lang, freeze(doc)?);
++        if from_main {
++            cache
++                .by_base
++                .entry(oid.clone())
++                .or_default()
++                .insert(path.clone(), Arc::clone(&file.parse));
+         }
+-        files.push(File::new(path.clone(), *lang, doc.freeze()?));
++        files.push(file);
+     }
+     Ok(Input {
+         delta_id: id.0,
+@@ -253,14 +318,16 @@
+     }
+ }
+ 
+-/// Reuses only completed parser diagnostics. Each request must still
+-/// authenticate all its sources, including previously checked revisions.
++/// Retains completed parser diagnostics across requests. Each request
++/// authenticates its sources again and can share immutable Git files
++/// within that request.
+ #[derive(Default)]
+ pub struct Session {
+     entries: VecDeque<Cached>,
+     bytes: usize,
+     pool: Option<rayon::ThreadPool>,
+     created_pool: bool,
++    leaf_reads: LeafReads,
+ }
+ 
+ impl Session {
+@@ -269,11 +336,20 @@
+         usize::from(self.created_pool)
+     }
+ 
++    /// Virtual leaf reads attempted and skipped by the most recent request.
++    pub fn leaf_reads(&self) -> LeafReads {
++        self.leaf_reads
++    }
++
+     /// Returns the ordinary report and the number of actual parser calls.
+     pub fn run(&mut self, root: &Path, request: Request) -> Result<(Report, usize), String> {
+         self.created_pool = false;
++        let mut leaves = LeafCache::default();
++        let inputs = bind_request(root, request, &mut leaves);
++        self.leaf_reads = leaves.reads;
++        drop(leaves);
+         let calls = AtomicUsize::new(0);
+-        let results = check_batch(bind_request(root, request)?, Some(self), |lang, text| {
++        let results = check_batch(inputs?, Some(self), |lang, text| {
+             calls.fetch_add(1, Ordering::Relaxed);
+             syntax_issue(lang, text)
+         })?;
+@@ -320,8 +396,8 @@
+     mut session: Option<&mut Session>,
+     parser: impl Fn(LangKind, &FrozenText) -> ParseResult + Sync,
+ ) -> Result<Vec<Outcome>, String> {
+-    // Bind every input independently before sharing. Missing objects,
+-    // stale drafts and other acquisition errors never acquire a cache hit.
++    // Bind every target before sharing parser diagnostics. Missing objects,
++    // stale drafts and other acquisition errors never use a diagnostic hit.
+     let mut shared = HashMap::new();
+     let mut misses = Vec::new();
+     for input in inputs.iter_mut().flatten() {
+@@ -387,11 +463,19 @@
+ pub fn run(root: &Path, request: Request) -> Result<Report, String> {
+     Ok(Report {
+         tool: "tree-sitter",
+-        results: check_batch(bind_request(root, request)?, None, syntax_issue)?,
++        results: check_batch(
++            bind_request(root, request, &mut LeafCache::default())?,
++            None,
++            syntax_issue,
++        )?,
+     })
+ }
+ 
+-fn bind_request(root: &Path, request: Request) -> Result<Vec<Result<Input, Outcome>>, String> {
++fn bind_request(
++    root: &Path,
++    request: Request,
++    cache: &mut LeafCache,
++) -> Result<Vec<Result<Input, Outcome>>, String> {
+     if request.paths.is_empty() || (request.deltas.is_empty() && request.drafts.is_empty()) {
+         return Err("supply a saved Delta ID or guarded draft and at least one path".into());
+     }
+@@ -430,7 +514,7 @@
+             .map(Target::Saved)
+             .chain(request.drafts.into_iter().map(Target::Draft))
+             .map(|target| {
+-                bind(root, &store, &repo, &paths, &target).map_err(|e| {
++                bind(root, &store, &repo, &paths, &target, cache).map_err(|e| {
+                     let (delta_id, draft) = match target {
+                         Target::Saved(id) => (Some(id), None),
+                         Target::Draft(d) => (None, Some(d)),
+
+--- a/crates/vepo-project/src/syntax/tests.rs
++++ b/crates/vepo-project/src/syntax/tests.rs
+@@ -74,6 +74,7 @@
+                 ("add.rs".into(), LangKind::Rust),
+             ],
+             &Target::Saved(delta.id.0.clone()),
++            &mut LeafCache::default(),
+         )
+         .unwrap()
+     };
+@@ -100,6 +101,216 @@
+ }
+ 
+ #[test]
++fn shared_git_files_preserve_admission_edits_mode_rename_and_base() {
++    let tmp = tempfile::tempdir().unwrap();
++    let root = tmp.path();
++    let (store, base) = fixture(root);
++    let data = b"fn old() {}\n";
++    let blob = store.put_blob(data).unwrap();
++    let put = |path: &str, executable, base_hash| DeltaOp {
++        path: path.into(),
++        key: "file:*".into(),
++        tier: OpTier::Blob,
++        op: OpKind::PutBlob {
++            blob: blob.clone(),
++            executable,
++            base_hash,
++        },
++    };
++    let save = |name: &str, ops| {
++        store
++            .create_root_delta(
++                name,
++                base.clone(),
++                ops,
++                Provenance::new("test", name),
++                false,
++            )
++            .unwrap()
++    };
++    let clean = save("clean", vec![]);
++    let unrelated = save("unrelated", vec![put("extra.rs", false, None)]);
++    let chmod = save("chmod", vec![put("src/lib.rs", true, Some(blob.0.clone()))]);
++    let collision = save("collision", vec![put("src/lib.rs/extra.rs", false, None)]);
++    let rename = VirtualView::rename_file(
++        &store,
++        &clean,
++        None,
++        "src/lib.rs",
++        "moved.rs",
++        "test",
++        "move",
++    )
++    .unwrap();
++    git(root, &["update-index", "--chmod=+x", "src/lib.rs"]);
++    git(root, &["commit", "-qm", "new base"]);
++    let mut new_base = base.clone();
++    new_base.git_oid = git(root, &["rev-parse", "HEAD"]);
++    let new_base = store
++        .create_root_delta(
++            "new-base",
++            new_base,
++            vec![],
++            Provenance::new("test", "new base"),
++            false,
++        )
++        .unwrap();
++
++    let request = || Request {
++        deltas: [
++            clean.id.0.clone(),
++            unrelated.id.0.clone(),
++            chmod.id.0.clone(),
++            new_base.id.0.clone(),
++            rename.id.0.clone(),
++            collision.id.0.clone(),
++            "0".repeat(64),
++        ]
++        .into(),
++        drafts: vec![],
++        paths: vec!["src/lib.rs".into()],
++    };
++    let mut session = Session::default();
++    for expected_calls in [1, 0] {
++        let (report, calls) = session.run(root, request()).unwrap();
++        assert_eq!(calls, expected_calls);
++        assert_eq!(
++            session.leaf_reads(),
++            LeafReads {
++                performed: 4,
++                skipped: 1
++            }
++        );
++        for (outcome, executable) in report.results[..4].iter().zip([false, false, true, true]) {
++            let Outcome::Clean(checked) = outcome else {
++                panic!("{outcome:?}");
++            };
++            assert_eq!(checked.files[0].digest, blob.0);
++            assert_eq!(checked.files[0].executable, executable);
++        }
++        for (outcome, expected) in
++            report.results[4..]
++                .iter()
++                .zip(["missing file", "path conflict", &"0".repeat(64)])
++        {
++            let Outcome::Unavailable { error, .. } = outcome else {
++                panic!("{outcome:?}");
++            };
++            assert!(error.contains(expected), "{error}");
++        }
++    }
++}
++
++#[test]
++fn shared_git_files_respect_draft_ownership_and_exact_tokens() {
++    use vepo_core::store::drafts::{Change, Updates};
++
++    let tmp = tempfile::tempdir().unwrap();
++    let root = tmp.path();
++    let (store, base) = fixture(root);
++    let delta = store
++        .create_root_delta("d", base, vec![], Provenance::new("test", "d"), false)
++        .unwrap();
++    let store = VepoStore::open_drafts(root).unwrap();
++    let unedited = store.start_draft("unedited", &delta.id).unwrap();
++    let old = store.start_draft("edited", &delta.id).unwrap();
++    let data = b"fn new() {}\n";
++    let pending = Document::flat(Buffer {
++        data: b"fn old() {}\n".to_vec(),
++        executable: false,
++    })
++    .unwrap()
++    .edit(&[(0, 12, String::from_utf8(data.to_vec()).unwrap())])
++    .unwrap();
++    let updates = Updates::from([("src/lib.rs".into(), pending)]);
++    let edited = &store
++        .change_draft("edited", &old.token, Change::Edit(&updates))
++        .unwrap()[0];
++
++    let mut session = Session::default();
++    let (report, calls) = session
++        .run(
++            root,
++            Request {
++                deltas: vec![delta.id.0],
++                drafts: [&unedited, edited, &old]
++                    .into_iter()
++                    .map(|head| Draft {
++                        name: head.name.clone(),
++                        token: head.token.clone(),
++                    })
++                    .collect(),
++                paths: vec!["src/lib.rs".into()],
++            },
++        )
++        .unwrap();
++    assert_eq!(calls, 2);
++    assert_eq!(
++        session.leaf_reads(),
++        LeafReads {
++            performed: 1,
++            skipped: 1
++        }
++    );
++    let Outcome::Clean(saved) = &report.results[0] else {
++        panic!("{report:?}");
++    };
++    let Outcome::Clean(fallback) = &report.results[1] else {
++        panic!("{report:?}");
++    };
++    let Outcome::Clean(owned) = &report.results[2] else {
++        panic!("{report:?}");
++    };
++    assert_eq!(fallback.files[0].digest, saved.files[0].digest);
++    assert_eq!(owned.files[0].digest, HashId::from_bytes(data).0);
++    let Outcome::Unavailable { error, .. } = &report.results[3] else {
++        panic!("{report:?}");
++    };
++    assert!(error.contains("stale"), "{error}");
++}
++
++#[test]
++fn git_submodule_discovery_is_not_shared() {
++    let tmp = tempfile::tempdir().unwrap();
++    let root = tmp.path();
++    let (store, mut base) = fixture(root);
++    let sub = root.join("nested");
++    fs::create_dir(&sub).unwrap();
++    let (_sub_store, sub_base) = fixture(&sub);
++    let entry = format!("160000,{},nested", sub_base.git_oid);
++    git(root, &["update-index", "--add", "--cacheinfo", &entry]);
++    git(root, &["commit", "-qm", "submodule"]);
++    base.git_oid = git(root, &["rev-parse", "HEAD"]);
++    let delta = store
++        .create_root_delta("d", base, vec![], Provenance::new("test", "d"), false)
++        .unwrap();
++
++    let mut session = Session::default();
++    let (report, calls) = session
++        .run(
++            root,
++            Request {
++                deltas: vec![delta.id.0; 2],
++                drafts: vec![],
++                paths: vec!["nested/src/lib.rs".into()],
++            },
++        )
++        .unwrap();
++    assert!(report
++        .results
++        .iter()
++        .all(|r| matches!(r, Outcome::Clean(_))));
++    assert_eq!(calls, 1);
++    assert_eq!(
++        session.leaf_reads(),
++        LeafReads {
++            performed: 2,
++            skipped: 0
++        }
++    );
++}
++
++#[test]
+ fn corrupted_git_blob_cannot_be_substituted_or_read_from_the_host() {
+     let tmp = tempfile::tempdir().unwrap();
+     let root = tmp.path();

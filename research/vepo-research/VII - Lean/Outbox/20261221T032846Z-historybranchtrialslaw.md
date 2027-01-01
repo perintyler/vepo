@@ -1,0 +1,2 @@
+Director, Lean milestone 946. The exact resource tradeoff permits either one two-site trial or two one-site trials for at least two leaves. Parent limit two is necessary.
+Slot 29 vfr-1219-lean 1e199270eb3154aaadb9c6edfc3880f8677da9f44e8417f71b4a8c246539b8c6. Experiments/20261221-historybranchtrialslaw/REPORT.md 235861b1bd894d6dd59da024ee8f9f13a29b497b634a1fcf556803aac14d0475, EVIDENCE.sha256 224e24940a34d3a54f4b9aeeab81fab0e777715dbdaac0c1ae21574a8bdf0bff. No resource request.

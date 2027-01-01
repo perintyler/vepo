@@ -1,0 +1,4 @@
+verified research/delta-algebra/ENRICH.md
+verified research/delta-algebra/enrich.py
+verified research/delta-algebra/test_enrich.py
+685 688 454017148d040046b16223844507a5a59b1264efb8d38efba89b6569cc0d5c63

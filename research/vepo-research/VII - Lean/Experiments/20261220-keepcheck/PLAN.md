@@ -1,0 +1,3 @@
+Sun Dec 20 12:05:48 UTC 2026
+Build a checked executable front end for the equivalence-class promise on finite old graphs. Automatically choose a safe starting offset above the relevant graph support. Separate validation cost from identification, false positives of a plan trace, and lower bounds on broader history classes.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

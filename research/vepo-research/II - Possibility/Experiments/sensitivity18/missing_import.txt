@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/sensitivity18/test_pair.py", line 29, in <module>
+    assert truth==Paired(n).compute(r,e),(r,e)
+                  ~~~~~~~~~~~~~~~~~^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/sensitivity18/paired.py", line 30, in compute
+    out=self.reduce(prior,old,new)
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/sensitivity18/paired.py", line 73, in reduce
+    groups=defaultdict(dict)
+           ^^^^^^^^^^^
+NameError: name 'defaultdict' is not defined

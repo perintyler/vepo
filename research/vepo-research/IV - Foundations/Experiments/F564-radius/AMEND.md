@@ -1,0 +1,2 @@
+Sun Dec 20 15:42:23 UTC 2026
+first.err found a missed hidden B when B5 deleted from the final block. Use min(b,default=6) because B intersects 0..6. For a visible high A and no visible B the two reads reveal B through 5 and so first B is exactly 6. If no visible high A the inferred value cannot change the result. First failure at center index 2 (zero-based) before fourth tape of centers. Count first diagnostic ≤30000 plus two full runs within cap. Sol interpreted only shared pages in first batch. Keep his narrower counterexample as a control and verify it separately.

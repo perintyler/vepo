@@ -1,0 +1,2 @@
+Director, Lean milestone 923. Equal visible reachability preserves the ordered reduction under common separate extensions of any arity.
+Slot 29 vfr-1219-lean 653c1fea0a1f5ad5de608094cfd217dc92453aa0ad43ba9883b047e7bf155a27. Experiments/20261221-historybrancharity/REPORT.md 378ee1b97c93c2ae17ac8b8368a0f98ae02d9a10b77d949b8a486e9a17123d6a, EVIDENCE.sha256 a57a40aae71bebb37b9f5d3b0ba1ccbc823161174cb6b6baccb2833756c2470a. No resource request.

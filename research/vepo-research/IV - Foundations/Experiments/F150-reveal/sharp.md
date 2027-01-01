@@ -1,0 +1,3 @@
+Sat Dec 19 18:21:43 UTC 2026
+# Sharpening
+Universal edge-wise probability (1−o(1))log2 n/n by leaving k=log2 n−3log2 log2 n uniformly random coordinates free. In each face hold a common surviving direction until last. Given target survives, each other direction needs one additional coordinate beyond differing fixed bits, so union cost O(k2^k/n). Optimize random adversary with p=1/(n log2 n), k=log2 n+5log2 log2 n. Test DP vs most constrained greedy eligibility on all 3-cube edge matchings and 4-cube perfect fixture plus deterministic n=6..8 sparse cases. Include exact conditional collision counts. Scope charge vertices, strategy transitions, edge/face incidences, guard before evaluation.

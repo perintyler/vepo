@@ -1,0 +1,5 @@
+tiny 717 20076 {2: 19, None: 9}
+covers 5632 {None: 169, 2: 169, 3: 168, 4: 6}
+recurrence 2 3 4
+recurrence 3 3 11
+extra controls passed

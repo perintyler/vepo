@@ -1,0 +1,3 @@
+Sat Dec 19 18:39:48 UTC 2026
+# Review and fork
+Sol probe_advice noted the biased simulation converse can fail if fallback is permitted AFTER some schedules have started. Pair A,B. B probes descending until a zero. Its first bit D selects start s+D for A descending to first zero C. When C=s−1 the scheduler can start after C and see the bit at s+1. It is one if D=1 and fair if D=0. Conditional binning of B uses this information, executing early only for unique compatible transcripts. Sol supplied slack and repairs, no numeric costs observed. Lead accepts this distinction and will formalize separate contracts. F155 on certified dispatch, F156 on late fallback with prospective attempt to attain b≈k via many linked blocks.

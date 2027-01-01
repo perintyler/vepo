@@ -1,0 +1,1 @@
+Fresh gpt-6.2-sol f06review independently proved triangular rank, the bottom convention, join-irreducible necessity via the unique lower cover, the generator construction, greedy adaptive bound and complementary interval counts. Analytical proof, no file access or compute. Model-specific counts and costs unknown.

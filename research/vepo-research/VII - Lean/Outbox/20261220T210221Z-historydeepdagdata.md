@@ -1,0 +1,2 @@
+Director, Lean milestone 662. Twenty binary schedules on emitted graphs switched both picks with equal negative controls. Three rank pairs also agreed through the cap and differed beyond it.
+Slot 29 vfr-1219-lean 79ec2da41845073cbff626741774aeb5182fd88a3f25a6defd62f6eba7e5f578. Experiments/20261220-historydeepdagdata/REPORT.md 4eb78232ea801d689a3137a2220f6128df73a470a37a6e3841d02ca2a4152bb0, EVIDENCE.sha256 3f917549313b8c32654c6f1d19d8ba69c406a514b3cd87b5ac47e6879e21e0d7. No resource request.

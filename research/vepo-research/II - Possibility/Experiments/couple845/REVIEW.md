@@ -1,0 +1,1 @@
+Independent Sol couple845, reasoning only, cost unknown. For any pair a,b of known start realizations, d_A + d_B <= 2n - Hamming(a,b). Compare to a common endpoint witness. A distance gap bounded by Hamming(a,b) fails on A={zero,ones}, B={zero}, y=ones. Transport over allowed cells gives valid status change lower bounds.

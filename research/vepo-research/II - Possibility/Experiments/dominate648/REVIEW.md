@@ -1,0 +1,1 @@
+Sol dominate648 cost unknown. Old x=y=0, new guard x, chunk x AND NOT y. Mandatory x alone feasible costs (1,1,1), adding y costs (2,0,0). Check all new activations persist under extension. Deactivations persist since every toggled factor has fixed final value.

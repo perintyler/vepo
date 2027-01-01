@@ -1,0 +1,514 @@
+{
+  "meta": {
+    "machine": {
+      "platform": "Linux-7.0.0-1021-gcp-x86_64-with-glibc2.39",
+      "machine": "x86_64",
+      "cpus": 8,
+      "loadavg_start": [
+        0.35302734375,
+        4.61572265625,
+        9.73876953125
+      ]
+    },
+    "tools": {
+      "vepo": "vepo 0.1.0 (da5f17b, clean)",
+      "git": "git version 2.43.0",
+      "jj": null,
+      "worktrunk": null,
+      "clove": null,
+      "ripgrep": "ripgrep 14.1.0",
+      "mergiraf": null
+    },
+    "started": "2026-12-15T10:04:23+0000",
+    "iterations": 3,
+    "warmup": 0,
+    "slot_focus": false,
+    "tier": "explore",
+    "measured_tools": [
+      "vepo"
+    ],
+    "harness_version": "6810ecc255bf",
+    "binary": {
+      "path": "/work/vepo-main/target/release/vepo",
+      "sha256": "e7ed87d9ba6c7383cee8b383d2629bece6088ab9149cff3a33e07d0573e4e62b",
+      "size_bytes": 31395592,
+      "version": "vepo 0.1.0 (da5f17b, clean)",
+      "revision": "da5f17b",
+      "dirty": false
+    },
+    "filesystems": {
+      "work": {
+        "path": "/work/pr4-work",
+        "type": "btrfs"
+      },
+      "fixtures": {
+        "path": "/work/fixtures",
+        "type": "btrfs"
+      },
+      "tmp": {
+        "path": "/tmp",
+        "type": "ext2/ext3"
+      },
+      "vepo_home_cache": {
+        "path": "~/.cache/vepo",
+        "type": "ext2/ext3"
+      },
+      "mixed": true
+    },
+    "run_conditions": {
+      "order": "round 1 runs the tools in the scenario's order; later rounds follow a Williams design (every tool in every position, a different tool before it each round); see tool_order",
+      "page_cache": "not dropped between iterations or tools",
+      "sampling": "process table every 0.1 s while a case runs and until it is quiet",
+      "quiet_before_next_tool": "the harness waits (untimed, at most 30 s) for what a tool left running to go quiet"
+    },
+    "tool_order": {
+      "linux/open1": [
+        {
+          "warmup": false,
+          "order": [
+            "vepo slot (cold pool)",
+            "vepo slot (warm pool)",
+            "vepo new (no directory)",
+            "vepo slot (cold pool) [noise control]"
+          ]
+        },
+        {
+          "warmup": false,
+          "order": [
+            "vepo slot (warm pool)",
+            "vepo new (no directory)",
+            "vepo slot (cold pool)",
+            "vepo slot (cold pool) [noise control]"
+          ]
+        },
+        {
+          "warmup": false,
+          "order": [
+            "vepo new (no directory)",
+            "vepo slot (cold pool) [noise control]",
+            "vepo slot (warm pool)",
+            "vepo slot (cold pool)"
+          ]
+        }
+      ],
+      "linux/search": [
+        {
+          "warmup": false,
+          "order": [
+            "vepo grep (cold index)",
+            "vepo grep (warm index)",
+            "vepo grep (cold index)",
+            "vepo grep (warm index)",
+            "vepo grep (cold index) [noise control]",
+            "vepo grep (cold index) [noise control]"
+          ]
+        },
+        {
+          "warmup": false,
+          "order": [
+            "vepo grep (warm index)",
+            "vepo grep (cold index)",
+            "vepo grep (cold index)",
+            "vepo grep (warm index)",
+            "vepo grep (cold index) [noise control]",
+            "vepo grep (cold index) [noise control]"
+          ]
+        },
+        {
+          "warmup": false,
+          "order": [
+            "vepo grep (cold index)",
+            "vepo grep (warm index)",
+            "vepo grep (warm index)",
+            "vepo grep (cold index) [noise control]",
+            "vepo grep (cold index)",
+            "vepo grep (cold index) [noise control]"
+          ]
+        }
+      ]
+    },
+    "noise_floor": {
+      "linux/open 1": {
+        "control": "vepo slot (cold pool)",
+        "median_ms": [
+          2238.73,
+          2249.08
+        ],
+        "n": [
+          3,
+          3
+        ],
+        "spread_pct": 0.46
+      },
+      "linux/search literal": {
+        "control": "vepo grep (cold index)",
+        "median_ms": [
+          434.82,
+          436.15
+        ],
+        "n": [
+          3,
+          3
+        ],
+        "spread_pct": 0.31
+      },
+      "linux/search regex": {
+        "control": "vepo grep (cold index)",
+        "median_ms": [
+          437.04,
+          438.36
+        ],
+        "n": [
+          3,
+          3
+        ],
+        "spread_pct": 0.3
+      }
+    },
+    "metrics": {
+      "max_ms / p95_ms": "worst and 95th-percentile wall time; nearest rank, so p95 is the maximum when n < 20 (p95_is_max)",
+      "cpu_ms": "cpu_waited_ms + cpu_detached_ms: user + system CPU of the tool's whole process tree, median per iteration",
+      "cpu_waited_ms": "CPU of every child the harness waited for during the timed steps, from wait4",
+      "cpu_detached_ms": "CPU used, until quiet, by processes the tool left running (sampled)",
+      "quiet_ms": "from the last timed command returning until those processes used under 5% of a core over 0.5 s, or were gone; 0 when nothing was left running",
+      "peak_rss_mb": "peak of the summed resident memory of the tool's process tree, sampled; never below the largest single child",
+      "idle_rss_mb": "summed resident memory of what the tool left running, once quiet; 0 when nothing was",
+      "quiet_timeouts": "iterations in which the tree was still busy at the timeout; they have no quiet_ms or idle_rss_mb",
+      "noise_floor_pct": "difference between the medians of one tool run twice in the same loop; differences under it, or under 5%, are ties",
+      "cache_state": "warm = at least one untimed round ran first and nothing is dropped; no warm-up; cold tool cache = the case deletes the tool's cache before every iteration",
+      "absent": "a metric this run could not measure is absent, never zero"
+    },
+    "fixtures": {
+      "linux": {
+        "url": "https://github.com/torvalds/linux",
+        "head": "c7e6e95444f8ce006354c276220cbcf1948d086a",
+        "tracked_files": 97402
+      }
+    },
+    "load": {
+      "harness": "git_workflow_bench",
+      "cpus": 8,
+      "start": {
+        "time": "2026-12-15T10:04:23+0000",
+        "loadavg": [
+          0.35,
+          4.62,
+          9.74
+        ],
+        "swap_used_mb": 0.0,
+        "disk_free_gb": {
+          "~/.cache/vepo-bench": 45.35,
+          "/tmp": 45.35,
+          "/work/pr4-work": 390.51
+        }
+      },
+      "end": {
+        "time": "2026-12-15T10:07:37+0000",
+        "loadavg": [
+          5.2,
+          4.64,
+          8.74
+        ],
+        "swap_used_mb": 0.0,
+        "disk_free_gb": {
+          "~/.cache/vepo-bench": 45.35,
+          "/tmp": 45.35,
+          "/work/pr4-work": 390.5
+        }
+      },
+      "lock": {
+        "path": "~/.cache/vepo-bench/lock",
+        "waited_s": 0.0,
+        "inherited": false
+      },
+      "noisy_threshold": {
+        "load_per_cpu": 0.5,
+        "own_load": 1.0
+      },
+      "noisy": true,
+      "noisy_reasons": [
+        "load 5.20 at end is above 5.0 (0.5 x 8 cores + 1 for the harness itself)"
+      ]
+    },
+    "loadavg_end": [
+      5.19921875,
+      4.640625,
+      8.73583984375
+    ]
+  },
+  "results": [
+    {
+      "scenario": "open 1",
+      "tool": "vepo slot (cold pool)",
+      "note": "sequential; pool deleted before each iteration",
+      "n": 3,
+      "failures": [],
+      "median_ms": 2238.73,
+      "p25_ms": 2209.04,
+      "p75_ms": 2524.87,
+      "min_ms": 2209.04,
+      "max_ms": 2524.87,
+      "p95_ms": 2524.87,
+      "p95_is_max": true,
+      "breakdown_median_ms": {
+        "slot create": 2238.73
+      },
+      "cache_state": "cold tool cache",
+      "cpu_waited_ms": 6.29,
+      "cpu_detached_ms": 6240.0,
+      "cpu_ms": 6246.29,
+      "peak_rss_mb": 42.68,
+      "quiet_ms": 0.0,
+      "idle_rss_mb": 33.57,
+      "disk_growth_mb_median": 60.6,
+      "repo": "linux",
+      "noise_floor_pct": 0.46
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo slot (warm pool)",
+      "note": "sequential; slots released by the previous iteration are reused",
+      "n": 3,
+      "failures": [],
+      "median_ms": 316.33,
+      "p25_ms": 315.47,
+      "p75_ms": 316.78,
+      "min_ms": 315.47,
+      "max_ms": 316.78,
+      "p95_ms": 316.78,
+      "p95_is_max": true,
+      "breakdown_median_ms": {
+        "slot create": 316.33
+      },
+      "cache_state": "no warm-up",
+      "cpu_waited_ms": 3.53,
+      "cpu_detached_ms": 310.0,
+      "cpu_ms": 313.53,
+      "peak_rss_mb": 41.5,
+      "quiet_ms": 0.0,
+      "idle_rss_mb": 19.29,
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux",
+      "noise_floor_pct": 0.46
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo new (no directory)",
+      "note": "lines of work that are edited without a checkout",
+      "n": 3,
+      "failures": [],
+      "median_ms": 2.68,
+      "p25_ms": 2.64,
+      "p75_ms": 2.74,
+      "min_ms": 2.64,
+      "max_ms": 2.74,
+      "p95_ms": 2.74,
+      "p95_is_max": true,
+      "breakdown_median_ms": {
+        "new": 2.68
+      },
+      "cache_state": "no warm-up",
+      "cpu_waited_ms": 2.51,
+      "cpu_detached_ms": 0,
+      "cpu_ms": 2.51,
+      "peak_rss_mb": 41.5,
+      "quiet_ms": 0.0,
+      "idle_rss_mb": 0.0,
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux",
+      "noise_floor_pct": 0.46
+    },
+    {
+      "scenario": "open 1",
+      "tool": "vepo slot (cold pool) [noise control]",
+      "note": "same case as `vepo slot (cold pool)`, run a second time to measure noise",
+      "n": 3,
+      "failures": [],
+      "median_ms": 2249.08,
+      "p25_ms": 2232.66,
+      "p75_ms": 2297.21,
+      "min_ms": 2232.66,
+      "max_ms": 2297.21,
+      "p95_ms": 2297.21,
+      "p95_is_max": true,
+      "breakdown_median_ms": {
+        "slot create": 2249.08
+      },
+      "cache_state": "cold tool cache",
+      "cpu_waited_ms": 6.3,
+      "cpu_detached_ms": 6260.0,
+      "cpu_ms": 6266.26,
+      "peak_rss_mb": 42.0,
+      "quiet_ms": 0.0,
+      "idle_rss_mb": 33.55,
+      "noise_control_of": "vepo slot (cold pool)",
+      "disk_growth_mb_median": 59.9,
+      "repo": "linux",
+      "noise_floor_pct": 0.46
+    },
+    {
+      "scenario": "search literal",
+      "tool": "vepo grep (cold index)",
+      "note": "index directory deleted before each iteration",
+      "n": 3,
+      "failures": [],
+      "median_ms": 434.82,
+      "p25_ms": 434.68,
+      "p75_ms": 440.55,
+      "min_ms": 434.68,
+      "max_ms": 440.55,
+      "p95_ms": 440.55,
+      "p95_is_max": true,
+      "breakdown_median_ms": {
+        "vepo grep": 434.82
+      },
+      "cache_state": "cold tool cache",
+      "cpu_waited_ms": 1928.99,
+      "cpu_detached_ms": 47860.0,
+      "cpu_ms": 49788.99,
+      "peak_rss_mb": 2587.3,
+      "quiet_ms": 8193.77,
+      "idle_rss_mb": 0.0,
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux",
+      "noise_floor_pct": 0.31
+    },
+    {
+      "scenario": "search literal",
+      "tool": "vepo grep (warm index)",
+      "note": "index built before timing",
+      "n": 3,
+      "failures": [],
+      "median_ms": 87.77,
+      "p25_ms": 86.83,
+      "p75_ms": 88.14,
+      "min_ms": 86.83,
+      "max_ms": 88.14,
+      "p95_ms": 88.14,
+      "p95_is_max": true,
+      "breakdown_median_ms": {
+        "vepo grep": 87.77
+      },
+      "cache_state": "no warm-up",
+      "cpu_waited_ms": 105.29,
+      "cpu_detached_ms": 0,
+      "cpu_ms": 105.29,
+      "peak_rss_mb": 103.01,
+      "quiet_ms": 0.0,
+      "idle_rss_mb": 0.0,
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux",
+      "noise_floor_pct": 0.31
+    },
+    {
+      "scenario": "search regex",
+      "tool": "vepo grep (cold index)",
+      "note": "index directory deleted before each iteration",
+      "n": 3,
+      "failures": [],
+      "median_ms": 437.04,
+      "p25_ms": 433.43,
+      "p75_ms": 437.31,
+      "min_ms": 433.43,
+      "max_ms": 437.31,
+      "p95_ms": 437.31,
+      "p95_is_max": true,
+      "breakdown_median_ms": {
+        "vepo grep": 437.04
+      },
+      "cache_state": "cold tool cache",
+      "cpu_waited_ms": 1936.95,
+      "cpu_detached_ms": 47990.0,
+      "cpu_ms": 49916.74,
+      "peak_rss_mb": 2581.77,
+      "quiet_ms": 8236.56,
+      "idle_rss_mb": 0.0,
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux",
+      "noise_floor_pct": 0.3
+    },
+    {
+      "scenario": "search regex",
+      "tool": "vepo grep (warm index)",
+      "note": "index built before timing",
+      "n": 3,
+      "failures": [],
+      "median_ms": 135.36,
+      "p25_ms": 135.34,
+      "p75_ms": 136.45,
+      "min_ms": 135.34,
+      "max_ms": 136.45,
+      "p95_ms": 136.45,
+      "p95_is_max": true,
+      "breakdown_median_ms": {
+        "vepo grep": 135.36
+      },
+      "cache_state": "no warm-up",
+      "cpu_waited_ms": 425.28,
+      "cpu_detached_ms": 0,
+      "cpu_ms": 425.28,
+      "peak_rss_mb": 119.33,
+      "quiet_ms": 0.0,
+      "idle_rss_mb": 0.0,
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux",
+      "noise_floor_pct": 0.3
+    },
+    {
+      "scenario": "search literal",
+      "tool": "vepo grep (cold index) [noise control]",
+      "note": "same case as `vepo grep (cold index)`, run a second time to measure noise",
+      "n": 3,
+      "failures": [],
+      "median_ms": 436.15,
+      "p25_ms": 432.67,
+      "p75_ms": 440.61,
+      "min_ms": 432.67,
+      "max_ms": 440.61,
+      "p95_ms": 440.61,
+      "p95_is_max": true,
+      "breakdown_median_ms": {
+        "vepo grep": 436.15
+      },
+      "cache_state": "cold tool cache",
+      "cpu_waited_ms": 1923.57,
+      "cpu_detached_ms": 47990.0,
+      "cpu_ms": 49932.44,
+      "peak_rss_mb": 2559.84,
+      "quiet_ms": 8241.7,
+      "idle_rss_mb": 0.0,
+      "noise_control_of": "vepo grep (cold index)",
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux",
+      "noise_floor_pct": 0.31
+    },
+    {
+      "scenario": "search regex",
+      "tool": "vepo grep (cold index) [noise control]",
+      "note": "same case as `vepo grep (cold index)`, run a second time to measure noise",
+      "n": 3,
+      "failures": [],
+      "median_ms": 438.36,
+      "p25_ms": 438.14,
+      "p75_ms": 440.02,
+      "min_ms": 438.14,
+      "max_ms": 440.02,
+      "p95_ms": 440.02,
+      "p95_is_max": true,
+      "breakdown_median_ms": {
+        "vepo grep": 438.36
+      },
+      "cache_state": "cold tool cache",
+      "cpu_waited_ms": 1936.06,
+      "cpu_detached_ms": 47960.0,
+      "cpu_ms": 49896.06,
+      "peak_rss_mb": 2597.82,
+      "quiet_ms": 8183.82,
+      "idle_rss_mb": 0.0,
+      "noise_control_of": "vepo grep (cold index)",
+      "disk_growth_mb_median": 0.0,
+      "repo": "linux",
+      "noise_floor_pct": 0.3
+    }
+  ]
+}

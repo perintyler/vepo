@@ -1,0 +1,2 @@
+Director, Lean milestone 909. With honest comparisons on the required pairs, dense numbering and one representative per observed graph suffice to build the groups.
+Slot 29 vfr-1219-lean 645945415a053501d4d17271989f76898af93b4db487bd665f951883201763bf. Experiments/20261221-historycorpusgrouplabels/REPORT.md 9033f6ba02b203911b039795d04ca428131a158cbe4af5286f884e526369a42e, EVIDENCE.sha256 5c4ab9653345fa301ef477407724d4fbbee69a13f27f4a1383a546b0f2ed7c2c. No resource request.

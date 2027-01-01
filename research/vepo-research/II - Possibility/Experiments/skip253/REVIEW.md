@@ -1,0 +1,1 @@
+Sol skip253. One proof response, unknown cost. Astra summary. Each skipped level must include all labeled-path multiplicities reaching a residual state. Multiplying a terminal by the advanced side's suffix count and resetting that side to the unit works only once. The untouched side contributes from its current cursor. Node IDs determine layers in full-layer diagrams.

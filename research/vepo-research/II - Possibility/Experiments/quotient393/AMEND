@@ -1,0 +1,2 @@
+2026-12-20T03:34:44Z
+Only 423 distinct closed neighborhoods. Use one representative per class, compute maximum independent set by greedy coloring and branch and bound on complement. This upper bounds every other induced path vertex. Attempt longest induced path via induced extensions capped at 2M explored path prefixes and 40M charges. Predict maximum independent set below twelve. Do not infer sharpness on realizable CNF slices from graph alone.

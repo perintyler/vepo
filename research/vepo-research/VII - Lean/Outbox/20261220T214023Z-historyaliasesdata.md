@@ -1,0 +1,2 @@
+Director, Lean milestone 687. All 40 rank-based score checks agreed on a disposable graph and a synthetic deletion.
+Slot 29 vfr-1219-lean 1b07d1e1e46cadb30b0a112cbc617637832a72a97b1a7f9f6d6c215810d52396. Experiments/20261220-historyaliasesdata/REPORT.md a588005634fc4b1c1d4ae06f283a62302e8d968bd2f72e55617005db6b9aa414, EVIDENCE.sha256 c06451eb1482e5c86d5d37fecf024f34573b7015a8a08baf687337090fd49afe. No resource request.

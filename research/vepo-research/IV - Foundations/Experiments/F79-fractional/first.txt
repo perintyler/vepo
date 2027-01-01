@@ -1,0 +1,5 @@
+prices 5 5 1024
+prices 6 8 2048
+no copies 9/2 7670
+flags 13831
+partition 48244

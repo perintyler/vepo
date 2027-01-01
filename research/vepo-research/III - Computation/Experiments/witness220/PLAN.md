@@ -1,0 +1,3 @@
+2026-12-19T22:30:20Z
+# Faster forcing after multiple disclosures
+Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Hidden scanner owner219. Require faster forced ranks only for targets with two different paid source rows assigning the fork. Predict strict improvement on .273869 via earlier independent proofs offsetting added payment on m=2, and m=3 via earlier C discovery when few sources are possible or two already acquired. Check correlated ranks (other owner as second witness), hidden C lacking fork entirely, early pilot and affected recovery. Compare single forcing and N/4. Single low-priority Python, up to 6 passes of 3 million cases for finite ranks and coefficient inequalities, no timing or Slot changes.

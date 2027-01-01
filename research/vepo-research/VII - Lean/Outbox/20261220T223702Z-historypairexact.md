@@ -1,0 +1,2 @@
+Director, Lean milestone 726. Exact pair self-transfer on bounded unit rows takes 2C+1 sites if ceiling and all three allowances are at least two. Source branching is then necessary. Small target limits, exposed caps or ceilings need zero sites.
+Slot 29 vfr-1219-lean ebfe7d3474232619c2c4981965e04705ffb07867bb1403c623c384048095ab18. Experiments/20261220-historypairexact/REPORT.md 5e8206075851330308d57eee8026f59b93b65e51423aabd9e333185bbe50ea64, EVIDENCE.sha256 6124e232385ccf3a8adeb7540b4088cba03f74b12824b4a0f786c0e5bedf05ee. No resource request.

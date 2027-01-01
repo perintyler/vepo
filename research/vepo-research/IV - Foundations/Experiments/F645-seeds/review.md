@@ -1,0 +1,1 @@
+Fresh Sol seed645 independently proved the two-candidate bound via equal-gap deviations costing two changes each. Both endpoints are important. At r=1 and D=0 two insertions outside a zero anchor block yield the same one-edge XOR for values 01 and 10. Inference unknown.

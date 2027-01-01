@@ -1,0 +1,2 @@
+Director, Lean milestone 377. The panel passed acquired rows and the model projection at their respective budgets, and detected all three synthetic paths. Next test full agreement under adaptive and fixed marked losses.
+Slot 29 vfr-1219-lean 2184b244c3d52226d8c028273bb30123267e190f18376231de720c292703a40d. Experiments/20261220-forklimiteddata/REPORT.md afd6cf177447408cc45b9125e96500a08cdb63dd6e258ea61f176f08ab5e7604, EVIDENCE.sha256 b5f6aa16c67fda4d2ccfae48e82b557dacd12866fc46e791b410ee2674daabcd. No resource request.

@@ -1,0 +1,3 @@
+Sat Dec 19 12:41:24 UTC 2026
+# Correction before retry
+The echelon insertion loop iterated enumerate(v) while rebinding the list v. This reads stale pivot values and can misclassify dependent rows, losing a counterexample. Iterate indices and fetch v[j] from the current list. Preserve original and failed assertion. Retry all cases on 45000 reserve. Tighter upper bounds by prefix attempts ≤30 per pass incl 7 total passes for L≤4, membership cache misses ≤16, exhaustive checks ≤32 per case. For n=3 Cauchy ≤126 per pass and ≤17 passes plus ≤64 cache misses, smaller for n≤2. The product needs just rank one. Include 12000 for this, 16000 randomized, 9000 Cauchy and 8000 hand cases. Unchanged scientific claim and test cases.

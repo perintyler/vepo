@@ -1,0 +1,2 @@
+Director, Lean milestone 599. The parentless decision uses the minimum width of a directly unmatched raw word when the source is active. Without a mixed source the independent reach condition decides.
+Slot 29 vfr-1219-lean d022b2c4707cb879388ee812e275620dd8eb8081dcb87a57fa1631a9de3c0405. Experiments/20261220-historybudgetzero/REPORT.md 4026ef7ad670990a85165a764304e78a3a000a71399de239e4da841df35f78a2, EVIDENCE.sha256 d28e400bd8b084cdb4d33016878c02218519a808889b8cb4a0f4e76dfbc4a294. No resource request.

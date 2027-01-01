@@ -1,0 +1,24 @@
+{
+  "utc": "2026-12-19T09:11:00.520726+00:00",
+  "path": "/Users/tyler/.vepo/slots.noindex/vepo/slot-19",
+  "platform": "darwin",
+  "unavailable": {},
+  "advisories": [
+    "Five-minute load is high. Defer CPU-heavy local work.",
+    "Keep local work bounded. Route heavy work through the Director under the existing RentAMac and Google Cloud gates."
+  ],
+  "disk": {
+    "total_bytes": 994662584320,
+    "free_bytes": 43852353536
+  },
+  "cpu": {
+    "logical_cpus": 10,
+    "load_averages_1_5_15_min": [
+      12.8544921875,
+      10.95263671875,
+      8.77392578125
+    ]
+  },
+  "memory_pressure_level": 1,
+  "swap_usage": "total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)"
+}

@@ -1,0 +1,32 @@
+Decision 66 tracker delta 10 P4-02 P4-11 P4-14 P4-15 P4-16 P4-30 P4-34 P4-37 P4-38 P4-39
+Baseline fails. Editing only the gate leaves old instructions in P4-14/15/37.
+Later imports still collide on P5-17.4 reboot order and P4-15.6 release timing.
+P4-39 needs P4-26 P4-35 P4-38 owner clauses 0
+P7-32 needs P0-01 P0-04 P0-19 P1-06 P4-11 P4-37 P4-39 P5-72 P7-13 P8-06 P8-09 P8-14 P8-15 P8-17 P9-02 P9-06 P9-11 P9-13 P9-16 owner clauses 4
+P4-37 needs P4-23 P4-24 P4-34 owner clauses 0
+P4-35 needs P4-33 owner clauses 0
+P4-26 needs P0-04 P0-07 P4-12 P4-19 P4-30 owner clauses 0
+Release closure including release 229 tickets. Inherited dependencies covered.
+P1-11 #1490 cc720cce773d00b1968f3f29c66ee04e99c205c5 merged evidence only
+P4-02 #1310 e4ac42d96f630b0ead74e139db0c78084bc35a55 merged evidence only
+P4-11 #1321 1dbe62f69c1de25697bcfcdf42ed73211c01d7ab merged evidence only
+P4-16 #1487 a928431e78713fbd0111cb1d0dcd444b80832606 merged evidence only
+P4-19 #1512 284c22f72a204053d93a1821c29f1be98098813c merged evidence only
+P4-20 #1534 728e481bd7830ed975bfb32a4250e5e1ebb7ec2e merged evidence only
+P4-30 #1523 04469dae1b728aa1ccfefd5de556ae1b8806be9c merged evidence only
+P4-38 #1513 4490fed868a930516ace5c438a7ce07f24d0416e merged evidence only
+Test source only, line 507 two usable on one device + one pending
+Test source only, line 551 both usable at once for B3
+Test source only, line 668 enforces 24h wait
+Test source only, line 792 removes a pending credential at once
+No named paired setup API or delay flag in two CLI setup files. No execution inferred.
+PASS 20 assignments and 24 retired acceptance items covered once
+REJECT count all devices regardless of readiness — wrong outcome pending
+REJECT drop Linux evidence — retired checks missing Counter({('P4-14', 2): 1}), repeated Counter()
+REJECT extra owner run — duplicate stage-pair
+REJECT restore separate live build — stale instruction approved preparatory build
+REJECT mark merged work confirmed — wrong assignment or state pair
+REJECT remove owner yes — missing condition approval
+REJECT restart before enrollment — missing condition reboot
+REJECT route to retired action — inactive P4-14
+PASS records only. Release held.

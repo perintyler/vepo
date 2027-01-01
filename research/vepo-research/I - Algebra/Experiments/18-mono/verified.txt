@@ -1,0 +1,4 @@
+verified research/delta-algebra/COLOR.md
+verified research/delta-algebra/ancestor_color.py
+verified research/delta-algebra/test_ancestor_color.py
+95 98 542fca463b9fe40c92a2d7f0f9f4f707bb017582c3ae32e097edaa7830dca55c

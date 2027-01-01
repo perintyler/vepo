@@ -1,0 +1,2 @@
+Director, Lean milestone 668. At unary target allowance the all-distinct source admits a finite fresh budget exactly when mixed target images fitting the cap have uniformly bounded nonempty proportional representatives.
+Slot 29 vfr-1219-lean 2489e3eaa08ce85979ab15f19b5e847a6664143604f63d02711eb70b2480050d. Experiments/20261220-historyinfinite/REPORT.md 5f5789adbedab15736f5bbea378cbcb64f65c3cc7ddfd28faec069dce3d7d0da, EVIDENCE.sha256 2d1714fd45772b418fafa898868d043e0c10200aa52d78ccffc4f6483e008ee4. No resource request.

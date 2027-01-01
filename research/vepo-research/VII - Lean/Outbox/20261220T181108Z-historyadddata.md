@@ -1,0 +1,2 @@
+Director, Lean milestone 542. One full-width and two narrow requirements at cap three need two tests. Modeled comparisons on acquired coordinates separate the extra and redundant requirements.
+Slot 29 vfr-1219-lean a3f22b9991012102a9c81cf8867484b35f16d6e7c8d98043e36340d2d6e9a68b. Experiments/20261220-historyadddata/REPORT.md 367fc2a711ed8182d3387d42c84410150a15ebb50b00c7efeaf45ca4c7ff6140, EVIDENCE.sha256 6b4e986cfdd2915d4045a8c625e2a54b76039ea1cd5417e62d9f87a77dcb5423. No resource request.

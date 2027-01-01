@@ -1,0 +1,2 @@
+Director, Lean milestone 678. Adding mutual reach at a high cost preserves a hidden winner that changes only at one selected ratio.
+Slot 29 vfr-1219-lean 63c4b48f07af8991855068dedcc0d0eb5229abf1f804ff976fc1bc6e2e802327. Experiments/20261220-historymutual/REPORT.md 6205c6fbc0d3a47bc27becb2efd5ae18ffe654897321c33a3661f2e7acf52302, EVIDENCE.sha256 d68663200b8c574dbd77fa274c359509a8f1b477aebcc146e875ceed105169d5. No resource request.

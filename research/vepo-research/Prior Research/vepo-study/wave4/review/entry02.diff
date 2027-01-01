@@ -1,0 +1,103 @@
+--- replay_trace.py
++++ replay_trace.py
+@@ -30,6 +30,7 @@
+ import argparse
+ import difflib
+ import json
++import math
+ import os
+ import selectors
+ import shutil
+@@ -139,7 +140,7 @@
+                 continue
+             try:
+                 obj = json.loads(s)
+-            except json.JSONDecodeError:
++            except (json.JSONDecodeError, ValueError, RecursionError):
+                 malformed += 1
+                 continue
+             if not isinstance(obj, dict):
+@@ -147,17 +148,33 @@
+                 continue
+             # Support legacy VEPO_RG_SHIM_LOG format ({mode, reason, ms, args}).
+             if "surface" not in obj and "mode" in obj and "args" in obj:
++                raw_ms = obj.get("ms", 0.0)
+                 try:
+-                    ms_val = float(obj.get("ms", 0.0))
++                    ms_val = float(raw_ms)
+                 except (TypeError, ValueError):
+                     ms_val = 0.0
++                except OverflowError:
++                    malformed += 1
++                    continue
++                # Legacy logs used float milliseconds. Invalid numeric values
++                # cannot safely become an integer duration; skip those lines.
++                if raw_ms is not None and not isinstance(raw_ms, bool):
++                    if ms_val < 0 or not math.isfinite(ms_val):
++                        malformed += 1
++                        continue
++                    scaled_ms = ms_val * 1000
++                    if not math.isfinite(scaled_ms):
++                        malformed += 1
++                        continue
++                else:
++                    scaled_ms = ms_val * 1000
+                 obj = {
+                     "schema": 0,
+                     "surface": "rg_shim",
+                     "args": obj.get("args", []),
+                     "mode": obj.get("mode", "unknown"),
+                     "reason": obj.get("reason", "unknown"),
+-                    "duration_us": int(ms_val * 1000),
++                    "duration_us": int(scaled_ms),
+                     "env": {},
+                     "_line": line_no,
+                 }
+--- test_evidence_R.py
++++ test_evidence_R.py
+@@ -0,0 +1,45 @@
++"""Focused evidence for malformed and overflowing legacy trace timings."""
++
++import json
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++import replay_trace
++
++
++class LegacyTimingTests(unittest.TestCase):
++    def test_invalid_legacy_timing_is_skipped_and_line_numbers_are_physical(self):
++        rows = [
++            json.dumps({"mode": "fast", "args": [], "ms": -1}),
++            json.dumps({"mode": "fast", "args": [], "ms": "nan"}),
++            json.dumps({"mode": "fast", "args": [], "ms": "inf"}),
++            json.dumps({"mode": "fast", "args": [], "ms": 1e308}),
++            json.dumps({"mode": "fast", "args": [], "ms": "not-a-number"}),
++            json.dumps({"mode": "fast", "args": [], "ms": None}),
++            json.dumps({"surface": "cli", "duration_us": 7}),
++        ]
++        with tempfile.TemporaryDirectory() as td:
++            path = Path(td) / "trace.jsonl"
++            path.write_text("\n".join(rows) + "\n", encoding="utf-8")
++            records, malformed = replay_trace.parse_trace_file_with_stats(path)
++
++        self.assertEqual(malformed, 4)
++        self.assertEqual([r["_line"] for r in records], [5, 6, 7])
++        self.assertEqual([r["duration_us"] for r in records[:2]], [0, 0])
++
++    def test_json_integer_digit_limit_and_nesting_count_as_malformed(self):
++        huge_int = "9" * (sys.get_int_max_str_digits() + 1)
++        nested = "[" * 2000 + "0" + "]" * 2000
++        with tempfile.TemporaryDirectory() as td:
++            path = Path(td) / "trace.jsonl"
++            path.write_text(huge_int + "\n" + nested + "\n{}\n", encoding="utf-8")
++            records, malformed = replay_trace.parse_trace_file_with_stats(path)
++
++        self.assertEqual(malformed, 2)
++        self.assertEqual(records[0]["_line"], 3)
++
++
++if __name__ == "__main__":
++    unittest.main()

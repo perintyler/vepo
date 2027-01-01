@@ -1,0 +1,2 @@
+Director, Lean milestone 562. Both 13-row schedules on acquired ranks passed in emitted order. Numeric sorting broke one and preserved the other.
+Slot 29 vfr-1219-lean 4cd5c2006a45e5733e24347b8ffd8769dafd0a66748b487b276013e4d73a5559. Experiments/20261220-historyscheduledata/REPORT.md f882b728e7ba146b4afb4c0148cf8b8d45404f07c6079d8ff45d8bc72671d248, EVIDENCE.sha256 c68113349e5914a92cb198461670d3d0c7fb8f1c83097233c5d09431009763c4. No resource request.

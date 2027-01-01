@@ -1,0 +1,5 @@
+Counter({'input_tokens': 91331, 'runs': 12033, 'slides': 5239, 'rotations': 4678, 'fallbacks': 3950, 'swaps': 644})
+8 Counter({'slides': 64, 'input_tokens': 16, 'rotations': 8, 'runs': 1})
+32 Counter({'slides': 1024, 'input_tokens': 64, 'rotations': 32, 'runs': 1})
+128 Counter({'slides': 16384, 'input_tokens': 256, 'rotations': 128, 'runs': 1})
+512 Counter({'slides': 262144, 'input_tokens': 1024, 'rotations': 512, 'runs': 1})

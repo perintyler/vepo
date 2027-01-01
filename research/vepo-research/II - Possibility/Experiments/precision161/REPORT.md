@@ -1,0 +1,19 @@
+# A quadratic minimum menu on a star with a polynomial-bit query algorithm
+
+For two integer demand profiles with prefix costs from zero through M, at most O(M²) orders are needed to cover all mixtures exactly. Each distinct nonconstant comparison changes sign at most once. Its difference vector lies in the integer box [−M,M]². On each open interval all order comparisons are fixed, and continuity covers the endpoints. This applies to any finite family regardless of its width.
+
+A matching example is a star with two groups of k leaves, M=2^k−1. Each edge is an endpoint term A=B={center,leaf}. In the first profile the first group's edges have weights 1,2,4,…,2^(k−1), the others zero. Exchange groups for the second profile. As in the [weighted cutwidth partition example](https://felix-zhou.com/notes/cs762.pdf#page=111), the two sides of the center determine peak. Powers of two give every subset sum in [0,M]. At mixture proportions A,B the normalized peak is
+
+    M/2 + |A x + B y| / (2(A+B))
+
+for arbitrary independent odd signed imbalances x,y between −M and M. Same signs are weakly dominated by (1,−1). Opposite signs reduce by their common factor and simultaneous reversal. Thus one order for each ordered coprime positive odd pair x,y≤M with signs +,− suffices. It is necessary because each has zero discrepancy at proportions y,x and no fixed order can vanish at two different proportions. Sol precision161 independently confirmed. With N=2^(k−1), the number of noncoprime pairs is at most the sum over odd d≥3 of (2N/d)². The coefficient is strictly below one by comparison of 4/(2i+1)² with 1/(i(i+1)) for i≥1, whose sum telescopes to one. Thus Θ(4^k) orders over 2k+1 vertices. Binary weight descriptions here use O(k²) bits if written individually. Expanding weights to root copies loses exponential separation from input size.
+
+For rational queries swap sides to assume 0<A≤B, handling the endpoint separately. A target discrepancy t need only range from zero through B−A by (1,−1). Count odd pairs satisfying |A x−B y|≤t for x=2i+1, 0≤i<n≤N. The number for fixed i is
+
+    floor((2Ai+A+B+t)/(2B)) − floor((2Ai+A+B−t−1)/(2B)).
+
+Both cumulative counts already lie in [0,N] by the bound on t. Use the [Euclidean floor-sum recurrence](https://atcoder.jp/contests/practice2/editorial/579/print) for both sums. Binary search the first feasible t then the first x with a feasible y, taking the largest allowed y there. Any nonprimitive solution would improve discrepancy upon division or give a smaller x at zero. Recover leaf masks by binary expansion. For h input weight bits this requires O((k+h)h) integer operations on O(k+h) bits and linear output. No menu construction.
+
+On k=1…8 the exact sizes are 1,3,13,49,213,825,3327,13231. All signed center cuts checked at primitive probes through k=5 and signed grid on 6…8. Seeded absolute imbalances checked on all eight. The general compiler reproduced cardinalities and 81 queried values each through k=4, at k=4 using 38480 cell probes. The direct k=1024 stress returned discrepancy one with 1209 count queries and 19158 Euclidean iterations, verified on the actual order. These are bounded operation counters. No timing or general graph speed claim.
+
+First equal-weight disjoint control expectation failed on k=3. Equal disjoint unit leaves allow all imbalances of parity k between −k and k. Even k admits one universal order, odd k needs the same coprime formula with bound k. Corrected and checked through k=4. Private 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. CPython 3.13.12 from Slot bash "$E/replay.sh" pointing at precision161. Stages exercised separately and syntax checked. Evidence 01e685ba374f917bfa591e6d6d1c78ae4ba1ec71196c68dc575751af7342f958. Next determine sharp dependence for a fixed number d of profiles on forests.

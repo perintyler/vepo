@@ -1,0 +1,127 @@
+{
+ "packet": {
+  "pin": "41241376319e2a8ab7fd8d499c0388ef15b57a2505b27a6cab7dc2ae2338f00e",
+  "targets": {
+   "scripts/test_proc_sampler.py": [
+    "TreeTrackerTests"
+   ],
+   "scripts/test_queue_bench.py": [
+    "QueueReportTests"
+   ],
+   "scripts/test_bench_guard.py": [
+    "BenchGuardTests"
+   ],
+   "scripts/test_replay_trace.py": [
+    "TraceTimingTests"
+   ]
+  },
+  "overhead": null,
+  "guards": {
+   "scripts/test_proc_sampler.py": "b839012dc6dcaa60405ee4a9897817c23f03fcdffdf64d9f5be1be8f6eac6384",
+   "scripts/test_queue_bench.py": "63c288cd826729d4ba5971f996f5d6c615b6017a2bf38414121178941df2b3d0",
+   "scripts/test_bench_guard.py": "029108a561aea0ae90d3f167767b62202a892daa6c49e0d341f4b26e5b81be76",
+   "scripts/test_replay_trace.py": "b0e7714911e89924456e2b1b39c43286d67845bcf1962e9f6ad2cd11742b642e"
+  },
+  "windows": {
+   "scripts/test_proc_sampler.py": [
+    [
+     23,
+     257,
+     "\"\"\"Tests for proc_sampler.py. Run: python3 scripts/test_proc_sampler.py\"\"\"\n\nfrom __future__ import annotations\n\nimport os\nimport signal\nimport subprocess\nimport sys\nimport tempfile\nimport time\nimport unittest\nfrom pathlib import Path\n"
+    ],
+    [
+     327,
+     411,
+     "import proc_sampler as ps  # noqa: E402\nfrom proc_sampler import Proc  # noqa: E402\n"
+    ],
+    [
+     10234,
+     11903,
+     "def proc(parent, cpu=0, rss=10):\n    return Proc(parent, rss, cpu, \"\")\n\n\nclass TreeTrackerTests(unittest.TestCase):\n    def test_cycles_exclude_root_and_ancestors(self):\n        tracker = ps.TreeTracker(1, match=lambda pid, process: pid in (1, 2))\n        tracker.observe({1: proc(2, 100, 100), 2: proc(1, 100, 100), 3: proc(1), 4: proc(3)}, 0)\n        self.assertEqual(tracker.seen, {3, 4})\n        self.assertEqual(tracker.peak_rss_kb, 20)\n        tracker.observe({1: proc(1, 100, 100), 3: proc(1), 4: proc(3)}, 1)\n        self.assertEqual(tracker.seen, {3, 4})\n        self.assertEqual(tracker.peak_rss_kb, 20)\n        self.assertEqual(tracker.detached_cpu_s(), 0)\n\n    def test_cycle_cannot_claim_an_ancestors_other_children(self):\n        tracker = ps.TreeTracker(1)\n        tracker.observe({1: proc(2), 2: proc(1), 3: proc(1), 4: proc(2)}, 0)\n        self.assertEqual(tracker.seen, {3})\n        tracker.observe({1: proc(2), 2: proc(0), 3: proc(1), 4: proc(2, 30)}, 1)\n        self.assertEqual(tracker.detached_cpu_s(), 0)\n\n    def test_detached_charges_survive_counter_drops(self):\n        tracker = ps.TreeTracker(1, baseline={2: proc(1, 10), 3: proc(1, 10)})\n        tracker.observe({1: proc(0), 2: proc(1, 11), 3: proc(1, 11)}, 0)\n        tracker.observe({1: proc(0), 2: proc(0, 12), 3: proc(0, 1)}, 1)\n        tracker.observe({1: proc(0), 3: proc(0, 2)}, 2)\n        tracker.observe({1: proc(0), 2: proc(0, 1), 3: proc(0, 2)}, 3)\n        tracker.observe({1: proc(0), 2: proc(0, 0), 3: proc(0, 2)}, 4)\n        tracker.observe({1: proc(0), 2: proc(0, 2), 3: proc(0, 3)}, 5)\n        self.assertEqual([sample[1] for sample in tracker.history], [0, 3, 4, 5, 5, 8])\n"
+    ]
+   ],
+   "scripts/test_queue_bench.py": [
+    [
+     0,
+     285,
+     "\"\"\"Tests of the queue benchmark's selection, isolation and accounting rules.\"\"\"\n\nimport copy\nimport json\nimport tempfile\nimport unittest\nfrom pathlib import Path\nfrom unittest.mock import patch\n\nimport queue_bench as bench\nimport queue_report as report\nimport queue_verify as verifier\n"
+    ],
+    [
+     5068,
+     9557,
+     "def clean_row():\n    labels = report.CASES[\"clean4\"]\n    return {\n        \"case\": \"clean4\",\n        \"selected\": labels,\n        \"labels\": labels,\n        \"method\": \"queue\",\n        \"accepted\": labels,\n        \"checks\": 1,\n        \"total\": 2,\n        \"select_s\": 1,\n        \"wall_s\": 2,\n        \"ok\": True,\n        \"runs\": [{\"set\": labels, \"pass\": True, \"seconds\": 1} for _ in range(2)],\n    }\n\n\nclass QueueReportTests(unittest.TestCase):\n    def test_legacy_row_and_large_json_integers(self):\n        row = clean_row()\n        report.validate(row)\n        row.update(select_s=10**500, wall_s=10**500 + 1)\n        row[\"runs\"][0][\"seconds\"] = 10**500\n        report.validate(row)\n\n    def test_timing_fields_require_finite_numbers(self):\n        for key in (\"select_s\", \"wall_s\", \"seconds\"):\n            for value in (True, \"1\", None, float(\"nan\"), float(\"inf\"), float(\"-inf\")):\n                with self.subTest(key=key, value=value):\n                    row = clean_row()\n                    target = row[\"runs\"][0] if key == \"seconds\" else row\n                    target[key] = value\n                    with self.assertRaises(ValueError):\n                        report.validate(row)\n\n    def test_missing_required_fields(self):\n        for key in clean_row():\n            with self.subTest(key=key):\n                row = clean_row()\n                del row[key]\n                with self.assertRaises(ValueError):\n                    report.validate(row)\n        for key in (\"set\", \"pass\", \"seconds\"):\n            with self.subTest(key=key):\n                row = clean_row()\n                del row[\"runs\"][0][key]\n                with self.assertRaises(ValueError):\n                    report.validate(row)\n\n    def test_invalid_runs(self):\n        for runs in (None, 2, [None, None], [{\"set\": 0}, {}]):\n            with self.subTest(runs=runs), self.assertRaises(ValueError):\n                report.validate(dict(clean_row(), runs=runs))\n\n    def test_typed_fields(self):\n        for key, value in (\n            (\"checks\", True), (\"checks\", 1.0), (\"total\", 2.0), (\"ok\", 1),\n            (\"trial\", -1), (\"trial\", True), (\"trial\", 0.0),\n        ):\n            with self.subTest(key=key, value=value):\n                row = clean_row()\n                row[key] = value\n                with self.assertRaises(ValueError):\n                    report.validate(row)\n        row = clean_row()\n        row[\"runs\"][0][\"injected\"] = 0\n        with self.assertRaises(ValueError):\n            report.validate(row)\n\n    def test_flake_requires_injected_and_trial(self):\n        labels = report.CASES[\"flake4\"]\n        row = clean_row()\n        row.update(case=\"flake4\", selected=labels, labels=labels, accepted=labels, trial=0, checks=3, total=6)\n        row[\"runs\"] = [\n            {\"set\": labels, \"pass\": i % 5 != 0, \"injected\": i % 5 == 0, \"seconds\": 1}\n            for i in range(6)\n        ]\n        report.validate(row)\n        for key in (\"trial\", \"injected\"):\n            with self.subTest(key=key):\n                malformed = copy.deepcopy(row)\n                del (malformed if key == \"trial\" else malformed[\"runs\"][0])[key]\n                with self.assertRaises(ValueError):\n                    report.validate(malformed)\n\n    def test_load_requires_queue_metadata(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            path = Path(tmp)\n            (path / \"load.json\").write_text(json.dumps({\"noisy\": False}))\n            for method, missing in ((\"queue\", \"strict_exit\"), (\"rescue\", \"strict_exit\"),\n                                    (\"rescue\", \"accepted\"), ([], None)):\n                row = dict(clean_row(), trial=0, method=method, strict_exit=0)\n                if missing:\n                    del row[missing]\n                (path / \"runs.jsonl\").write_text(json.dumps(row))\n                with self.subTest(method=method, missing=missing):\n                    with self.assertRaisesRegex(ValueError, \"metadata\" if missing else \"method\"):\n                        report.load(path)\n\n    def test_load_requires_trial_on_every_row(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            path = Path(tmp)\n            (path / \"load.json\").write_text(json.dumps({\"noisy\": False}))\n            for item in (clean_row(), None, 5, False, [], \"trial\"):\n                (path / \"runs.jsonl\").write_text(json.dumps(item) + \"\\n\")\n                with self.subTest(item=item), self.assertRaisesRegex(ValueError, \"trial\"):\n                    report.load(path)\n"
+    ]
+   ],
+   "scripts/test_bench_guard.py": [
+    [
+     23,
+     322,
+     "\"\"\"Tests for bench_guard.py. Run: python3 scripts/test_bench_guard.py\"\"\"\n\nfrom __future__ import annotations\n\nimport json\nimport os\nimport subprocess\nimport sys\nimport tempfile\nimport textwrap\nimport time\nimport unittest\nfrom decimal import Decimal\nfrom enum import IntEnum\nfrom pathlib import Path\n"
+    ],
+    [
+     392,
+     425,
+     "import bench_guard  # noqa: E402\n"
+    ],
+    [
+     16203,
+     18908,
+     "class BenchGuardTests(unittest.TestCase):\n    def test_supplied_snapshots_require_a_valid_first_load(self):\n        valid = {\"loadavg\": [0]}\n        invalid = [\n            {}, {\"loadavg\": None}, {\"loadavg\": []}, {\"loadavg\": \"0\"}, {\"loadavg\": {0: 0}},\n            {\"loadavg\": [\"0\"]}, {\"loadavg\": [False]}, {\"loadavg\": [-1]},\n            {\"loadavg\": [float(\"nan\")]}, {\"loadavg\": [float(\"inf\")]},\n        ]\n        self.assertEqual(len(bench_guard.judge(None, None, 4, 1, 0.5)), 1)\n        for snapshot in invalid:\n            with self.subTest(snapshot=snapshot):\n                self.assertIn(\"at start\", bench_guard.judge(snapshot, valid, 4, 1, 0.5)[0])\n                self.assertIn(\"at end\", bench_guard.judge(valid, snapshot, 4, 1, 0.5)[0])\n        self.assertEqual(len(bench_guard.judge({}, {}, 4, 1, 0.5)), 2)\n        self.assertEqual(bench_guard.judge(valid, None, 4, 1, 0.5), [])\n\n    def test_thresholds_and_reasons(self):\n        self.assertEqual(bench_guard.judge({\"loadavg\": (2, None)}, {\"loadavg\": [3, False]}, 4, 1, 0.5), [])\n        self.assertEqual(\n            bench_guard.judge({\"loadavg\": [2.01]}, {\"loadavg\": [3.01]}, 4, 1, 0.5),\n            [\"load 2.01 at start is above 2.0 (0.5 x 4 cores)\",\n             \"load 3.01 at end is above 3.0 (0.5 x 4 cores + 1 for the harness itself)\"],\n        )\n\n    def test_invalid_parameters_and_overflowed_limits(self):\n        low = {\"loadavg\": [0]}\n        for args in (\n            (False, 1, 0.5), (0, 1, 0.5), (4.0, 1, 0.5),\n            (4, float(\"nan\"), 0.5), (4, False, 0.5), (4, -1, 0.5),\n            (4, 1, float(\"inf\")), (4, 1, True), (4, 1, -0.5), (4, 1, \"0.5\"),\n        ):\n            with self.subTest(args=args):\n                self.assertTrue(bench_guard.judge(low, None, *args))\n        self.assertIn(\"at start\", bench_guard.judge(low, None, 4, 0, 1e308)[0])\n        self.assertIn(\"at end\", bench_guard.judge(low, low, 1, 1e308, 1e308)[0])\n\n    def test_integer_subclasses_are_valid_core_counts(self):\n        class Cores(IntEnum):\n            FOUR = 4\n\n        self.assertEqual(bench_guard.judge({\"loadavg\": [1]}, None, Cores.FOUR, 1, 0.5), [])\n\n    def test_decimal_load_and_limit(self):\n        above = {\"loadavg\": [Decimal(\"3\")]}\n        self.assertEqual(bench_guard.judge(above, None, 4, 1, Decimal(\"0.5\")),\n                         [\"load 3.00 at start is above 2.0 (0.5 x 4 cores)\"])\n        self.assertTrue(bench_guard.judge({\"loadavg\": [Decimal(\"NaN\")]}, None, 4, 1, 0.5))\n\n    def test_only_compute_requested_limits(self):\n        quiet = {\"loadavg\": [0]}\n        self.assertEqual(bench_guard.judge(quiet, None, 1, 1e308, 1e308), [])\n        self.assertTrue(bench_guard.judge({\"loadavg\": [10**401]}, None, 1, 0, 10**400))\n"
+    ]
+   ],
+   "scripts/test_replay_trace.py": [
+    [
+     23,
+     225,
+     "\"\"\"Unit tests for scripts/replay_trace.py.\"\"\"\n\nimport json\nimport os\nimport stat\nimport sys\nimport tempfile\nimport unittest\nfrom pathlib import Path\nfrom unittest.mock import patch\n\nimport replay_trace\n"
+    ],
+    [
+     10344,
+     12263,
+     "class TraceTimingTests(unittest.TestCase):\n    def test_legacy_timing_and_physical_line_numbers(self):\n        def legacy(**fields):\n            return json.dumps({\"mode\": \"native\", \"args\": [], **fields})\n\n        rows = [\n            legacy(),\n            \"\",\n            legacy(ms=None),\n            legacy(ms=\"unconvertible\"),\n            legacy(ms=\"1.2349\"),\n            legacy(ms=-1),\n            legacy(ms=\"-1\"),\n            legacy(ms=float(\"nan\")),\n            legacy(ms=\"inf\"),\n            legacy(ms=\"-Infinity\"),\n            legacy(ms=\"1e309\"),\n            legacy(ms=10**400),\n            legacy(ms=1e308),\n            json.dumps({\"surface\": \"rg_shim\", \"mode\": \"modern\", \"args\": [], \"ms\": -1, \"duration_us\": 42}),\n        ]\n        records, malformed = self.parse(rows)\n        self.assertEqual(malformed, 8)\n        self.assertEqual([(r[\"_line\"], r[\"duration_us\"]) for r in records],\n                         [(1, 0), (3, 0), (4, 0), (5, 1234), (14, 42)])\n        self.assertEqual(records[-1][\"ms\"], -1)\n\n    def test_json_decoder_limits_count_as_malformed(self):\n        # The decoder's actual nesting and digit limits vary by interpreter.\n        decode = json.loads\n\n        def limited_decode(line):\n            if line == \"deep\":\n                raise RecursionError(\"nesting limit\")\n            if line == \"long\":\n                raise ValueError(\"digit limit\")\n            return decode(line)\n\n        with patch.object(json, \"loads\", side_effect=limited_decode):\n            records, malformed = self.parse([\"long\", \"deep\", '{\"surface\":\"modern\"}'])\n        self.assertEqual(malformed, 2)\n        self.assertEqual(records, [{\"surface\": \"modern\", \"_line\": 3}])\n\n    def parse(self, rows):\n        with tempfile.TemporaryDirectory() as tmp:\n            path = Path(tmp) / \"trace.jsonl\"\n            path.write_text(\"\\n\".join(rows) + \"\\n\")\n            return replay_trace.parse_trace_file_with_stats(path)\n"
+    ]
+   ]
+  }
+ },
+ "requests": [
+  [
+   "scripts/test_proc_sampler.py",
+   "class TreeTrackerTests(unittest.TestCase):\n",
+   "class TreeTrackerTests(unittest.TestCase):\n    def test_previous_child_becomes_an_ancestor(self):\n        tracker = ps.TreeTracker(1)\n        tracker.observe({1: proc(0), 2: proc(1, 1)}, 0)\n        tracker.observe({1: proc(2), 2: proc(0, 7, 80), 3: proc(1, 2, 20)}, 1)\n        self.assertEqual(tracker.peak_rss_kb, 20)\n        self.assertEqual(tracker.detached_cpu_s(), 0)\n\n    def test_daemon_returns_to_tree_after_unchanged_first_sample(self):\n        daemon = proc(0, 8)\n        tracker = ps.TreeTracker(1, match=lambda pid, p: pid == 2, baseline={2: daemon})\n        tracker.observe({1: proc(0), 2: daemon}, 0)\n        self.assertEqual(tracker.detached_cpu_s(), 0)\n        tracker.observe({1: proc(0), 2: proc(0, 10)}, 1)\n        tracker.observe({1: proc(0), 2: proc(1, 14)}, 2)\n        self.assertEqual(tracker.detached_cpu_s(), 2)\n        self.assertEqual(tracker.quiet_at(2), 2)\n\n    def test_exact_cpu_limit_is_quiet(self):\n        tracker = ps.TreeTracker(1, match=lambda pid, p: pid == 2)\n        tracker.observe({2: proc(0, 0)}, 0)\n        tracker.observe({2: proc(0, 0.125)}, 0.5)\n        self.assertEqual(tracker.quiet_at(0, window=0.5, fraction=0.25), 0)\n\n"
+  ],
+  [
+   "scripts/test_queue_bench.py",
+   "class QueueReportTests(unittest.TestCase):\n",
+   "class QueueReportTests(unittest.TestCase):\n    def test_wall_time_must_exceed_selection_time(self):\n        row = clean_row()\n        row[\"wall_s\"] = row[\"select_s\"]\n        with self.assertRaises(ValueError):\n            report.validate(row)\n\n    def test_audit_cannot_supply_the_only_success(self):\n        row = clean_row()\n        row[\"runs\"][0][\"pass\"] = False\n        with self.assertRaises(ValueError):\n            report.validate(row)\n\n    def test_flake_schedule_shifts_with_trial_and_requires_complete_batches(self):\n        labels = report.CASES[\"flake4\"]\n        row = dict(clean_row(), case=\"flake4\", selected=labels, labels=labels,\n                   accepted=labels, trial=1, checks=3, total=6)\n        row[\"runs\"] = [\n            {\"set\": labels, \"pass\": i != 4, \"injected\": i == 4, \"seconds\": 1}\n            for i in range(6)\n        ]\n        report.validate(row)\n        # The next observation is on schedule but cannot complete a batch of three.\n        row[\"runs\"].append(dict(row[\"runs\"][-1]))\n        row.update(checks=4, total=7)\n        with self.assertRaises(ValueError):\n            report.validate(row)\n\n"
+  ],
+  [
+   "scripts/test_bench_guard.py",
+   "class BenchGuardTests(unittest.TestCase):\n",
+   "class BenchGuardTests(unittest.TestCase):\n    def test_bad_harness_load_does_not_hide_busy_start(self):\n        reasons = bench_guard.judge({\"loadavg\": [2.25]}, {\"loadavg\": [0]}, 4, -1, 0.5)\n        self.assertEqual(len(reasons), 2)\n        self.assertIn(\"load 2.25 at start is above 2.0 (0.5 x 4 cores)\", reasons)\n\n    def test_end_limit_arithmetic_error_is_reported(self):\n        low = {\"loadavg\": [0]}\n        # Mixing a float and an integer too large to convert raises OverflowError.\n        self.assertEqual(bench_guard.judge(low, None, 1, 10**400, 0.5), [])\n        reasons = bench_guard.judge(low, low, 1, 10**400, 0.5)\n        self.assertEqual(len(reasons), 1)\n        self.assertIn(\"end\", reasons[0])\n\n    def test_overflow_and_missing_load_are_both_reported(self):\n        self.assertEqual(len(bench_guard.judge({}, None, 4, 0, 1e308)), 2)\n\n"
+  ],
+  [
+   "scripts/test_replay_trace.py",
+   "class TraceTimingTests(unittest.TestCase):\n",
+   "class TraceTimingTests(unittest.TestCase):\n    def test_legacy_conversion_boundaries(self):\n        values = [-0.0005, 0.00099, 10**16, {\"value\": 1}, \" NaN \", True]\n        rows = [json.dumps({\"mode\": \"native\", \"args\": [], \"ms\": ms}) for ms in values]\n        records, malformed = self.parse(rows)\n        self.assertEqual(malformed, 2)\n        self.assertEqual(\n            [(r[\"_line\"], r[\"duration_us\"]) for r in records],\n            [(2, 0), (3, 10**19), (4, 0), (6, 1000)],\n        )\n\n"
+  ]
+ ],
+ "pin": "966e1445d9c4d8b04c274e336e229844968ea514935758e53483af9b26c73fa0",
+ "files": {
+  "scripts/test_bench_guard.py": {
+   "sha": "a38823e1fa2b52790a57f5b5758d73b9fe6179b84382aeaf974913e66efabead",
+   "size": 19767
+  },
+  "scripts/test_proc_sampler.py": {
+   "sha": "8120282f7e581e8a9235c6351f0804c13c78c2dc3f59ca4979425b6536bc69de",
+   "size": 13079
+  },
+  "scripts/test_queue_bench.py": {
+   "sha": "43665f84655ccb3ffd649cc6276b6b551012ebf7b3eb1b85785df706ec8f9512",
+   "size": 10694
+  },
+  "scripts/test_replay_trace.py": {
+   "sha": "4d284d5beb7b7b1f4e9e44485ed9034efb8b04854bbc2bdc42adbe6d925972e1",
+   "size": 12760
+  }
+ }
+}

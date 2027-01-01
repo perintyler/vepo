@@ -1,0 +1,4 @@
+b'package p\ntype t struct { for var : , {  ' b'  ] y { := ) }\n\n' b'q' [2, 3] (34, 'unexpected syntax', '2:25:unexpected syntax') (30, 'unexpected syntax', '2:21:unexpected syntax') line 14
+b'package p\nfunc f() { return [  ' b'  * func var ) }\n\nfunc g() {}\n' b'q' [95, 96] (28, 'unexpected syntax', '2:19:unexpected syntax') (19, 'unexpected syntax', '2:10:unexpected syntax') line 16
+b'package p\nfunc f( ( return { =  ' b'  = )) {}\n\n' b'q' [5, 6] (27, 'unexpected syntax', '2:18:unexpected syntax') (20, 'unexpected syntax', '2:11:unexpected syntax') line 9
+Counter({'messages': 106178, 'input': 46000, 'starts': 5117, 'parses': 200})

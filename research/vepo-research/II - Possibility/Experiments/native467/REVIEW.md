@@ -1,0 +1,1 @@
+Sol native467 cost unknown. Verify max over challengers and masks of minimum score differences, backtrack actual simultaneous masks. Componentwise upper bounds may be incompatible and cannot witness loss. Use independent complete per-root ranges rather than assuming switches add separately across byte partitions.

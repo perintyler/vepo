@@ -1,0 +1,1 @@
+Sol layer331 noted that a tree whose unresolved lower endpoints have one parity minimizes cardinality by alternating sum and suggested optimizing the layer score over those trees. No general claim. Inference unknown.

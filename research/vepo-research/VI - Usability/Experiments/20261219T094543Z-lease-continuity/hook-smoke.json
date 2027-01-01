@@ -1,0 +1,1049 @@
+{
+  "platform": "Darwin",
+  "machine": "arm64",
+  "builds": {
+    "pin": {
+      "version": "vepo 0.1.0 (2bb27f6, clean)",
+      "sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6"
+    },
+    "candidate": {
+      "version": "vepo 0.1.0 (2bb27f6, dirty)",
+      "sha256": "1d2e4969eb5426a56501e8dfcda5ddb9f7770c75a9a99afaaeace5e79031bb0a"
+    }
+  },
+  "summary": {
+    "passed": 49,
+    "failed": 0
+  },
+  "results": [
+    {
+      "daemon": "pin",
+      "hook": "pin",
+      "reuse": "different",
+      "action": "sync",
+      "binding": "retired",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "pin",
+      "reuse": "different",
+      "action": "remove",
+      "binding": "retired",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "pin",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "missing_slot",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "pin",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "missing_socket",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "pin",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "retired",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "pin",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "missing_slot",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "pin",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "missing_socket",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "pin",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "retired",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "pin",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "missing_slot",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "pin",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "missing_socket",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "pin",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "retired",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "retired",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "missing_slot",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "missing_socket",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "current",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "current_without_slot",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "current_without_socket",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "session_only",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "path_only",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "retired",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "missing_slot",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "missing_socket",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "current",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "current_without_slot",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "current_without_socket",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "session_only",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "path_only",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "retired",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "missing_slot",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "missing_socket",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "current",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "current_without_slot",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "current_without_socket",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "session_only",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "path_only",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "retired",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "missing_slot",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "missing_socket",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "current",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "current_without_slot",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "current_without_socket",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "session_only",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "path_only",
+      "target_style": "named",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "candidate",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "retired",
+      "target_style": "explicit",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "candidate",
+      "reuse": "different",
+      "action": "remove",
+      "binding": "retired",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": false,
+        "lease_active": true,
+        "quiet": true
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "candidate",
+      "reuse": "different",
+      "action": "remove",
+      "binding": "current",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "pin",
+      "hook": "candidate",
+      "reuse": "different",
+      "action": "remove",
+      "binding": "path_only",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": false,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "pin",
+      "reuse": "same",
+      "action": "sync",
+      "binding": "retired",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": true,
+        "quiet": false
+      }
+    },
+    {
+      "daemon": "candidate",
+      "hook": "pin",
+      "reuse": "same",
+      "action": "remove",
+      "binding": "retired",
+      "target_style": "path",
+      "status": "passed",
+      "expected": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      },
+      "observed": {
+        "distinct_sessions": true,
+        "ref_advanced": true,
+        "lease_active": false,
+        "quiet": false
+      }
+    }
+  ]
+}

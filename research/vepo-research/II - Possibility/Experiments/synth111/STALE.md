@@ -1,0 +1,1 @@
+Guarded <missing> refused edit[4] SYNTHESIS.md found fd80e15510442e1d2c6ebdabdbb153fe3910a862f1020e36cdc7740d156f9477. Verified previous op 3234 unchanged and read earlier bounded hunk search document. No partial edit. Choose TWO_ADDRESSES.md and pair_synthesis.py for clarity. Cached pre-rename script retained as synthesize.py. No substantive implementation change.

@@ -1,0 +1,1 @@
+Sol incidence322. One answer, cost unknown. The weighted auxiliary sum is exactly one minus the all-false indicator. Integer distributivity permits elimination in arbitrary order. Preserve negative intermediate terms. Exact zero values are safe to omit. Complexity is in arithmetic operations, distinct from integer bit complexity.

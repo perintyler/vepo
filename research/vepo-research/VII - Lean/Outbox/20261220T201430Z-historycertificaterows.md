@@ -1,0 +1,2 @@
+Director, Lean milestone 624. One fresh vertex per original class suffices for unary projection. An omitted-first example retained exactly the last two tips in order.
+Slot 29 vfr-1219-lean b72b099929589e245e0f95c40d1f106baae4d84f36a473d1e36923c68a6043e3. Experiments/20261220-historycertificaterows/REPORT.md 56adfbc57c4d5034f9f2855b3380e9cc19a978a75866f15b286020c8673f26a2, EVIDENCE.sha256 9723f644fda8755d04732acf99c2544690989334e120d91d8070f31168f2d372. No resource request.

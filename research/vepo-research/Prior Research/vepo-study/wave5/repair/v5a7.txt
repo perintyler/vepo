@@ -1,0 +1,132 @@
+filename = "scripts/bench_guard.py"
+edit(filename, """   it ended. `render_bench.py` refuses noisy results, so they can't reach docs/ or the
+   README.""", """   it ended. A supplied snapshot with an unavailable or invalid 1-minute load, or
+   thresholds that cannot be calculated, also makes a run noisy. `render_bench.py`
+   refuses noisy results, so they can't reach docs/ or the README.""")
+edit(filename, "import json", "import json\nimport math")
+edit(filename, '''def judge(start: dict, end: dict | None, cpus: int, own_load: float, fraction: float) -> list[str]:
+    """Reasons this run is noisy; empty means quiet."""
+    reasons = []
+    limit = cpus * fraction
+    if start.get("loadavg") and start["loadavg"][0] > limit:
+        reasons.append(f"load {start['loadavg'][0]:.2f} at start is above {limit:.1f} ({fraction:g} x {cpus} cores)")
+    if end and end.get("loadavg") and end["loadavg"][0] > limit + own_load:
+        reasons.append(
+            f"load {end['loadavg'][0]:.2f} at end is above {limit + own_load:.1f} "
+            f"({fraction:g} x {cpus} cores + {own_load:g} for the harness itself)"
+        )
+    return reasons''', '''def _valid_load(value: object) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return value >= 0
+    return isinstance(value, float) and math.isfinite(value) and value >= 0
+
+
+def judge(start: dict, end: dict | None, cpus: int, own_load: float, fraction: float) -> list[str]:
+    """Return reasons this run is noisy. An empty list means quiet."""
+    reasons = []
+    if isinstance(cpus, bool) or not isinstance(cpus, int) or cpus <= 0:
+        reasons.append("invalid cpus for load threshold (expected a positive integer)")
+    if not _valid_load(fraction):
+        reasons.append("invalid fraction for load threshold (expected a finite nonnegative number)")
+    if not _valid_load(own_load):
+        reasons.append("invalid own_load for load threshold (expected a finite nonnegative number)")
+
+    start_limit = end_limit = None
+    if not reasons:
+        try:
+            limit = cpus * fraction
+            if math.isfinite(limit):
+                start_limit = limit
+        except OverflowError:
+            pass
+        if start_limit is None:
+            reasons.append("load threshold at start overflowed")
+        elif end is not None:
+            try:
+                limit = start_limit + own_load
+                if math.isfinite(limit):
+                    end_limit = limit
+            except OverflowError:
+                pass
+            if end_limit is None:
+                reasons.append("load threshold at end overflowed")
+
+    snapshots = [("start", start, start_limit)]
+    if end is not None:
+        snapshots.append(("end", end, end_limit))
+    for phase, snapshot, limit in snapshots:
+        loads = snapshot.get("loadavg") if isinstance(snapshot, dict) else None
+        if not isinstance(loads, (list, tuple)) or not loads or not _valid_load(loads[0]):
+            reasons.append(f"invalid 1-minute load at {phase} (expected a finite nonnegative number)")
+            continue
+        load = loads[0]
+        if limit is not None and load > limit:
+            details = f"{fraction:g} x {cpus} cores"
+            if phase == "end":
+                details += f" + {own_load:g} for the harness itself"
+            try:
+                display_load = f"{load:.2f}"
+            except OverflowError:
+                display_load = "outside the floating-point range"
+            reasons.append(f"load {display_load} at {phase} is above {limit:.1f} ({details})")
+    return reasons''')
+test('B', '''import unittest
+
+from bench_guard import judge
+
+
+class JudgeTests(unittest.TestCase):
+    def test_invalid_snapshots_each_report_a_reason(self):
+        invalid = (
+            None, {}, {"loadavg": []}, {"loadavg": ()}, {"loadavg": 1},
+            {"loadavg": "1"}, {"loadavg": {"0": 1}}, {"loadavg": [None]},
+            {"loadavg": ["1"]}, {"loadavg": [True]}, {"loadavg": [-1]},
+            {"loadavg": [float("nan")]}, {"loadavg": [float("inf")]},
+            {"loadavg": [float("-inf")]},
+        )
+        for snapshot in invalid:
+            with self.subTest(snapshot=snapshot):
+                reasons = judge(snapshot, {}, 4, 1, 0.5)
+                self.assertEqual(len(reasons), 2)
+                self.assertIn("at start", reasons[0])
+                self.assertIn("at end", reasons[1])
+                if snapshot is not None:
+                    reasons = judge({"loadavg": [0]}, snapshot, 4, 1, 0.5)
+                    self.assertEqual(len(reasons), 1)
+                    self.assertIn("at end", reasons[0])
+
+    def test_valid_thresholds_and_exact_reasons(self):
+        self.assertEqual(judge({"loadavg": (2, None)}, None, 4, 1, 0.5), [])
+        self.assertEqual(judge({"loadavg": [2]}, {"loadavg": [3]}, 4, 1, 0.5), [])
+        self.assertEqual(
+            judge({"loadavg": [2.25]}, {"loadavg": (3.25,)}, 4, 1, 0.5),
+            [
+                "load 2.25 at start is above 2.0 (0.5 x 4 cores)",
+                "load 3.25 at end is above 3.0 (0.5 x 4 cores + 1 for the harness itself)",
+            ],
+        )
+
+    def test_invalid_threshold_inputs(self):
+        snapshot = {"loadavg": [0]}
+        for cpus in (0, -1, True, 4.0, "4"):
+            with self.subTest(cpus=cpus):
+                self.assertIn("cpus", judge(snapshot, None, cpus, 1, 0.5)[0])
+        for value in (True, -1, "1", float("nan"), float("inf")):
+            with self.subTest(value=value):
+                self.assertIn("fraction", judge(snapshot, None, 4, 1, value)[0])
+                self.assertIn("own_load", judge(snapshot, None, 4, value, 0.5)[0])
+        self.assertEqual(len(judge({}, {}, 0, 1, 0.5)), 3)
+
+    def test_overflowed_thresholds(self):
+        snapshot = {"loadavg": [0]}
+        self.assertIn("threshold at start", judge(snapshot, None, 2, 0, 1e308)[0])
+        self.assertIn("threshold at start", judge(snapshot, None, 10**400, 0, 0.5)[0])
+        self.assertIn("threshold at end", judge(snapshot, snapshot, 1, 1e308, 1e308)[0])
+        self.assertEqual(judge(snapshot, None, 1, 1e308, 1e308), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
+''')

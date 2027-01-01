@@ -1,0 +1,1 @@
+Fresh Sol rounds_slack derived the entropy recurrence for the expected number of new pairs in the suffix, using the fresh independent fair orientation of each untouched pair, and the leading log divided by log-log lower bound. Noted that at most one probe per task improves this further but does not follow from one probe per pair. No tools. Inference unknown.

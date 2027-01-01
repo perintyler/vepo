@@ -1,0 +1,1 @@
+Sol median546 unknown cost. Bind rejection table to a fingerprint of whole family. Reject a changed member even if candidate IDs and counts match. Keep measured candidate constraint separate from marginal computation.

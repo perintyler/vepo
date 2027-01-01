@@ -1,0 +1,2 @@
+Sun Dec 20 03:09:08 UTC 2026
+Test disjoint composition on six variables and the directed incidence construction for t≥3 vertices. Predicate some vertex has all outgoing bits set and at least one incoming bit set. Predict maximum monomial frequency Θ(1/log r) matching the general covering lower bound. Test directly for t=3,4 then by term expansion through 12 and formula evaluation beyond. Reserve ≤1000000 remaining checks for structured controls.

@@ -1,0 +1,1 @@
+Sol contract325. One answer, cost unknown. Astra summary. Split only on an unassigned original. Count assigned and propagated values once, free variables twice, contradictions zero. At each leaf account separately for residual support. Verify signed auxiliaries integrate to the indicator and each is eliminated once.

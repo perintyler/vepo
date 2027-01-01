@@ -1,0 +1,1 @@
+Fresh Sol hidden377, pure reasoning, unknown cost. The three-bit relation admitting 000,011,101,110,111 realizes all pairs of values yet isolates zero under distinct singleton labels. Singleton propagation on the three ternary forbidden-pattern clauses finds no implication. Complement with a parity example where grouping enables nontrivial moves.

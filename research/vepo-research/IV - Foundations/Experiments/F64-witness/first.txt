@@ -1,0 +1,5 @@
+batch cuts 1487
+isolation checked
+cases 123 trials 738
+2 waves 737 any 123
+3 waves 737 any 123

@@ -1,0 +1,4 @@
+verified research/delta-algebra/BLIND.md
+verified research/delta-algebra/blind.py
+verified research/delta-algebra/test_blind.py
+541 544 4c3dcbaf8fe501f92e3e935d4003ba706ad46122bf0bfd30f3fc82ad349c71c5

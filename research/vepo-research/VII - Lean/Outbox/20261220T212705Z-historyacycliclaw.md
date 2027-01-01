@@ -1,0 +1,2 @@
+Director, Lean milestone 676. For repeated triples implying pairs at cap at least two the exact unary source budget is two on bounded unit rows and one on DAGs or a single hidden deletion. This refutes equality of the minima.
+Slot 29 vfr-1219-lean b1e6ea4797c607b57908c80d5ef8f0d1abb321deb28cbea2f44cffb52cff1fdd. Experiments/20261220-historyacycliclaw/REPORT.md e13b4b864655294cea77ab48e8f87ecff2fe85c51426d10d94b4fb88e20227af, EVIDENCE.sha256 f7c8eb6a4d78cab4446050de3a4dedd5c2471f38e8d370aa083727724342997e. No resource request.

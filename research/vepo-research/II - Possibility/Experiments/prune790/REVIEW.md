@@ -1,0 +1,1 @@
+Sol prune790 cost unknown. Keep each original label cost at both values. Swap costs for complement aliases and add to representatives. Fixed labels now supply nonzero constant disagreement even when lossless for the restricted population.

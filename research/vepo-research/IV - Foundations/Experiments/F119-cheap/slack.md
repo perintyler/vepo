@@ -1,0 +1,3 @@
+Sat Dec 19 16:12:02 UTC 2026
+# Slack invariant
+For any subtree define P probability of a successful descendant and S expected total length covered by successful root paths. Preserve S+dP≤ρ(C+d)exp(d) for every prepended stem d≥0. Single check is path bound, unary extension immediate. To combine two subtrees, take P₁≥P₂. Then P−P₁=P₂(1−P₁)≤P₂(−ln P₂)≤ρ(τ−ln P₂)≤ρ C₂, since P₂≥exp(−(C₂−τ)). Use S₂≤ρ C₂ and 1+d≤exp(d). Thus single-path optimum even for covered length; strict for branching with positive lengths or multiple fees. Consider extensions to risk-sensitive moment objectives via integral transformation.

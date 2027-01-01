@@ -1,0 +1,2 @@
+2026-12-20T03:04:24Z
+First method hit live cap after one retry on -900 2109 -1616. Second method takes the same contract325 tree plus adaptive pressure probes (branch379 criterion now including protected bits) at every failed node, depth 5, one phase under same caps including 30 attempts. Compare both runs separately. Predict complete cross-check within remaining caps unless repeatedly spilling on one side.

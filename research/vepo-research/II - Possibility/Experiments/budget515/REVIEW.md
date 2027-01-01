@@ -1,0 +1,1 @@
+Sol budget515 unknown cost. Exercise shared byte with different compatible sets and both context branches. In-scope flags restrict existing assignments. Outside flags add a new dimension. Query byte probes are the sole cost, and the constraint counts distinct planned context flags. Actual weights can be skewed though the file prior is uniform.

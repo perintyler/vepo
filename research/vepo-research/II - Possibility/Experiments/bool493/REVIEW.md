@@ -1,0 +1,1 @@
+Sol bool493, unknown cost. Chosen child true implies parent true. Force terminals and pay positive charges at true roots. Exact evaluation extends any origin. Verify fees independently. Reverse-only allows a predicate x to have false root even for forced x=true.

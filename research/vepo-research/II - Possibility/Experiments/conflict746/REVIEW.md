@@ -1,0 +1,1 @@
+Sol conflict746 cost unknown. A missing diagonal admits the case in which precisely the same singleton cofactor index fails on both sides. General factors need the diagonal. Each pair of distinct variable groups exposed by x can project to all binary cross clauses even though joint scope is 2m.

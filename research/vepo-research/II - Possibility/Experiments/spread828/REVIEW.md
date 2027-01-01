@@ -1,0 +1,1 @@
+Fresh Sol spread828. One proof. Unknown cost. For h≥2 strict vertices, two endpoint calls plus h−2 discoveries plus h−1 adjacent chord checks gives 2h−1. One vertex requires two endpoint calls. This omits flat interior and unsupported points, no runtime inference.

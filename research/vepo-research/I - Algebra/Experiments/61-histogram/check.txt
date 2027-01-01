@@ -1,0 +1,2 @@
+catalog 119 12619 19 Counter({'classes': 62100, 'products': 14161})
+Counter({'queries': 107859, 'classes': 62100, 'products': 14161, 'accepted': 14161}) Counter({'nodes': 1018261, 'splits': 254333, 'recovered_tokens': 139242})

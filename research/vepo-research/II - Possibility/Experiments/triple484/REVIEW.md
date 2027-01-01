@@ -1,0 +1,1 @@
+Sol triple484, unknown cost. Dropping menu realizability enlarges feasible set. Sol's x and not-x obstruction illustrates abstract clauses. For monotone clauses take two singleton exact clauses at one length on opposite masks, both near clauses {x,y}, so a menu cannot miss both.

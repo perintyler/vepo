@@ -1,0 +1,6 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71})
+1 Counter({'inspected': 18410, 'slots': 10574, 'aligned': 9302, 'replayed_pairs': 9302, 'components': 5287, 'cap': 632, 'full': 276, 'mask_bits': 234, 'before_prune': 142, 'queries': 136, 'searches': 71, 'identical': 71, 'cases': 71, 'equal': 71})
+3 Counter({'inspected': 15540, 'slots': 10574, 'replayed_pairs': 8203, 'aligned': 6038, 'components': 2858, 'terms': 1011, 'cap': 445, 'full': 276, 'mask_bits': 180, 'queries': 117, 'before_prune': 99, 'rows': 87, 'cases': 71, 'searches': 53, 'identical': 40, 'equal': 40})
+999 Counter({'full': 4588932, 'inspected': 18410, 'slots': 10574, 'aligned': 9302, 'replayed_pairs': 9302, 'components': 5287, 'cap': 632, 'mask_bits': 368, 'before_prune': 142, 'queries': 136, 'searches': 71, 'identical': 71, 'cases': 71, 'equal': 71})
+0 Counter({'full': 4588932, 'inspected': 919306, 'slots': 529045, 'aligned': 461502, 'replayed_pairs': 461502, 'components': 258290, 'cap': 445, 'mask_bits': 368, 'singles': 181, 'before_prune': 142, 'queries': 136, 'searches': 71, 'cases': 71, 'equal': 71, 'identical': 6})

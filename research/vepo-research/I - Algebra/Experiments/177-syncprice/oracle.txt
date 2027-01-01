@@ -1,0 +1,2 @@
+[((False, False), 486), ((True, False), 3660), ((True, True), 19)]
+seeded 2500

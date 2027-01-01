@@ -1,0 +1,72 @@
+{
+ "through": "2026-12-19T04:35:38.257Z",
+ "waves": [
+  {
+   "wave": 2,
+   "raw": 85176230,
+   "net": 1809338,
+   "coordinator": 432479,
+   "children": 62
+  },
+  {
+   "wave": 3,
+   "raw": 4511810,
+   "net": 166820,
+   "coordinator": 62755,
+   "children": 14
+  },
+  {
+   "wave": 4,
+   "raw": 3385396,
+   "net": 276195,
+   "coordinator": 0,
+   "children": 13
+  },
+  {
+   "wave": 5,
+   "raw": 18088831,
+   "net": 295374,
+   "coordinator": 143300,
+   "children": 12
+  },
+  {
+   "wave": 6,
+   "raw": 18763864,
+   "net": 305094,
+   "coordinator": 133221,
+   "children": 14
+  },
+  {
+   "wave": 7,
+   "raw": 8390245,
+   "net": 182488,
+   "coordinator": 92036,
+   "children": 7
+  },
+  {
+   "wave": 8,
+   "raw": 24904591,
+   "net": 417610,
+   "coordinator": 140549,
+   "children": 28
+  },
+  {
+   "wave": 9,
+   "raw": 15995415,
+   "net": 307384,
+   "coordinator": 120240,
+   "children": 18
+  },
+  {
+   "wave": 10,
+   "raw": 15698291,
+   "net": 271908,
+   "coordinator": 138352,
+   "children": 8
+  }
+ ],
+ "raw": 194914673,
+ "net": 4032211,
+ "coordinator": 1262932,
+ "children": 176
+}

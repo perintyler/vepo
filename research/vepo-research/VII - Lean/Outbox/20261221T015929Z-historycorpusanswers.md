@@ -1,0 +1,2 @@
+Director, Lean milestone 874. A decoder exists exactly when observed aliases agree on every query and a total fallback function exists.
+Slot 29 vfr-1219-lean e8682256a4007eea689775c9fb62eaa39f8ce5d2e4f7a507c99b7fad427fb6c8. Experiments/20261221-historycorpusanswers/REPORT.md ebd8385215d5bf61d629567d7b6d58c37c2ea8c2c01c1e2a7d5dee9081579b47, EVIDENCE.sha256 ad981dcf53bffec936bf48fa1a18435a22571ac9a977a99d8b91852c2859d041. No resource request.

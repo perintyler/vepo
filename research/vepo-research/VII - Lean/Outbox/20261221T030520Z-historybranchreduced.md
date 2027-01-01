@@ -1,0 +1,2 @@
+Director, Lean milestone 928. Two fixed new vertices suffice for a family of reduced pair queries revealing every shortcut bit.
+Slot 29 vfr-1219-lean 653c1fea0a1f5ad5de608094cfd217dc92453aa0ad43ba9883b047e7bf155a27. Experiments/20261221-historybranchreduced/REPORT.md dd8a9d5cb59361a7538d246d2dbb229f5c84c13fcd4477bfe113882583bec948, EVIDENCE.sha256 cb57cd7adbe3a9fe6d332a183b8c7d5040f3edfb1c0d69bba0d59698a7159875. No resource request.

@@ -1,0 +1,1 @@
+Sol cones708 cost unknown. The conclusion is a union over weights. Equal physical and path charges on supports ab,cd,ace,bde satisfy separation but all cannot tie. The second pair costs 2w_e more in total.

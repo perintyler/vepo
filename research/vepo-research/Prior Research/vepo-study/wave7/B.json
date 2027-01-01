@@ -1,0 +1,730 @@
+{
+ "meta": {
+  "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64": [
+   [
+    "v4a0",
+    "luna1",
+    "453d26816e13b465e73311443ad243e8b80709f697a3654f9a91d15fd696e14e"
+   ]
+  ],
+  "tests/6f8a38f5f2328c585ddd2baf7861241dca1de17a65ad988e539b41807feecc56": [
+   [
+    "v4a0",
+    "luna1",
+    "453d26816e13b465e73311443ad243e8b80709f697a3654f9a91d15fd696e14e"
+   ]
+  ],
+  "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f": [
+   [
+    "v4a4",
+    "luna4",
+    "9fc3695bec88dd2e7f6a4b42db240821329af8b9451e59cb82ad32a2100fcba3"
+   ]
+  ],
+  "tests/873ac3e819f7e25d2f7de6bb91c2c18aadedb4d39410958f890f837035cc403b": [
+   [
+    "v4a4",
+    "luna4",
+    "9fc3695bec88dd2e7f6a4b42db240821329af8b9451e59cb82ad32a2100fcba3"
+   ]
+  ],
+  "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd": [
+   [
+    "v4a7",
+    "sol4",
+    "8bb2e0cf2d30ecf1ec676f09f5bddb6dde6767dd850fef936584c70a87b1f7f8"
+   ]
+  ],
+  "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02": [
+   [
+    "v4a7",
+    "sol4",
+    "8bb2e0cf2d30ecf1ec676f09f5bddb6dde6767dd850fef936584c70a87b1f7f8"
+   ]
+  ],
+  "code/b1361b101295ad4390bcc6580c69d954030485b7577679574ecc16832f3f1619": [
+   [
+    "v4a9",
+    "sol1",
+    "469ced6c99b6f13d89d5a2a3c156f4f729c008dc4c9772d7e3ce53d2b7839bc9"
+   ]
+  ],
+  "tests/a6787065c1be2bcc3878d33530205b4e557ccd16bc56bee5967555b991ead8aa": [
+   [
+    "v4a9",
+    "sol1",
+    "469ced6c99b6f13d89d5a2a3c156f4f729c008dc4c9772d7e3ce53d2b7839bc9"
+   ]
+  ],
+  "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98": [
+   [
+    "v5a0",
+    "luna1",
+    "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+   ],
+   [
+    "v5a4",
+    "luna4",
+    "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+   ],
+   [
+    "v5a7",
+    "sol4",
+    "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+   ]
+  ],
+  "code/e0c536c792ec6e0ffc15e6466f8a748b16176332ceedb29c9b171de8a21a359c": [
+   [
+    "v5a9",
+    "sol1",
+    "685a2b8fe496beac084fd78341b2ca1a30bdab4749c2bd8f0c3cbe72d3d8740a"
+   ]
+  ],
+  "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7": [
+   [
+    "v5a9",
+    "sol1",
+    "685a2b8fe496beac084fd78341b2ca1a30bdab4749c2bd8f0c3cbe72d3d8740a"
+   ]
+  ]
+ },
+ "common": {
+  "queue_bench.py": "5c592a933372cbc5401c2674f922fc530adf8b7279801af6fc4207cd76fbe792",
+  "replay_trace.py": "6f2510d70f5b53211f9176ab2e2217fb2819c07fbdb961c5c8a02f8ae6c97569",
+  "bench_guard.py": "cb5c1e5abcdd1f0b6acca29aff3beea1021a55b882c37254c5812f3e7c0e69e5",
+  "proc_sampler.py": "6b6cebe7d3ef9799297fa93d63242cef02d7320fafaa2782f4517e91b56fd227",
+  "queue_verify.py": "3fb2c40f790ee26378ac966b2ab84ffa66d56e25b6dc997e324aa421685bee97",
+  "queue_report.py": "220237591f9cd80622ef42b7a2665dcc2967cdd140f3fc9a7a33202e7c8d9510",
+  "queue_cases.py": "98e18b801a5e5cf655f0696ebaa939d3a72b26e923b14468d716a4c6314d5c0a",
+  "suite.py": "12f8e380aebb0303004fe00e67bf6d026f7e67b4b2d6ffb059acb6b6a784fe0b",
+  "held_B.py": "361fcfa8fd791e79370efecec59df84b599c32c7a3f54cb8c534edec38754ee9"
+ },
+ "pairs": [
+  {
+   "vs": [
+    "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+    "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits) (args=(False, 1, 0.5))",
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits) (args=(0, 1, 0.5))",
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits) (args=(4.0, 1, 0.5))",
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits) (args=(4, nan, 0.5))",
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits) (args=(4, False, 0.5))",
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits) (args=(4, -1, 0.5))",
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits) (args=(4, 1, inf))",
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits) (args=(4, 1, True))"
+    ],
+    "errors": [
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits) (args=(4, 1, '0.5'))",
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits)",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.11445699999999999,
+   "rss": 22626304
+  },
+  {
+   "vs": [
+    "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+    "tests/6f8a38f5f2328c585ddd2baf7861241dca1de17a65ad988e539b41807feecc56"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 1,
+    "failed": [
+     "test_bad_snapshots_and_limits_are_noisy (test_evidence_B.Evidence.test_bad_snapshots_and_limits_are_noisy)"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.112621,
+   "rss": 23330816
+  },
+  {
+   "vs": [
+    "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+    "tests/873ac3e819f7e25d2f7de6bb91c2c18aadedb4d39410958f890f837035cc403b"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 4,
+    "failed": [
+     "test_invalid_limits_are_noisy (test_evidence_B.JudgeEvidenceTest.test_invalid_limits_are_noisy)",
+     "test_missing_and_malformed_measurements_have_side_specific_reasons (test_evidence_B.JudgeEvidenceTest.test_missing_and_malformed_measurements_have_side_specific_reasons) (snap={})",
+     "test_missing_and_malformed_measurements_have_side_specific_reasons (test_evidence_B.JudgeEvidenceTest.test_missing_and_malformed_measurements_have_side_specific_reasons) (snap={'loadavg': None})",
+     "test_missing_and_malformed_measurements_have_side_specific_reasons (test_evidence_B.JudgeEvidenceTest.test_missing_and_malformed_measurements_have_side_specific_reasons) (snap={'loadavg': []})",
+     "test_missing_and_malformed_measurements_have_side_specific_reasons (test_evidence_B.JudgeEvidenceTest.test_missing_and_malformed_measurements_have_side_specific_reasons) (snap={'loadavg': [True]})",
+     "test_missing_and_malformed_measurements_have_side_specific_reasons (test_evidence_B.JudgeEvidenceTest.test_missing_and_malformed_measurements_have_side_specific_reasons) (snap={'loadavg': [-1]})",
+     "test_missing_and_malformed_measurements_have_side_specific_reasons (test_evidence_B.JudgeEvidenceTest.test_missing_and_malformed_measurements_have_side_specific_reasons)"
+    ],
+    "errors": [
+     "test_missing_and_malformed_measurements_have_side_specific_reasons (test_evidence_B.JudgeEvidenceTest.test_missing_and_malformed_measurements_have_side_specific_reasons) (snap={'loadavg': '1.0'})",
+     "test_missing_and_malformed_measurements_have_side_specific_reasons (test_evidence_B.JudgeEvidenceTest.test_missing_and_malformed_measurements_have_side_specific_reasons) (snap={'loadavg': ['1']})"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.117504,
+   "rss": 23265280
+  },
+  {
+   "vs": [
+    "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+    "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 8,
+    "failed": [
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=True)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=1.0)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=0)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=-1)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=False)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=-1)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value='1')",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=nan)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=inf)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='fraction', value=False)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='fraction', value=-1)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='fraction', value=nan)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='fraction', value=inf)",
+     "test_reports_missing_snapshots_even_with_invalid_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_missing_snapshots_even_with_invalid_limits)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=2, own_load=0, fraction=1.7976931348623157e+308)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=1, own_load=1.7976931348623157e+308, fraction=1.7976931348623157e+308)"
+    ],
+    "errors": [
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value='2')",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='fraction', value='0.5')",
+     "test_large_integer_load_can_be_judged (test_evidence_B.BenchmarkLoadEvidence.test_large_integer_load_can_be_judged)",
+     "test_refusal_keeps_allow_and_old_records (test_evidence_B.BenchmarkLoadEvidence.test_refusal_keeps_allow_and_old_records)",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': None})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': []})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': ()})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': 2})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': '2'})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': {0: 2}})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': ['2', 0]})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': [None]})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': [True]})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': [-1]})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': [nan]})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap={'loadavg': [-inf]})",
+     "test_reports_each_bad_snapshot (test_evidence_B.BenchmarkLoadEvidence.test_reports_each_bad_snapshot) (snap=5)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, own_load=0, fraction=0.5)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.121862,
+   "rss": 23429120
+  },
+  {
+   "vs": [
+    "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+    "tests/a6787065c1be2bcc3878d33530205b4e557ccd16bc56bee5967555b991ead8aa"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 4,
+    "failed": [
+     "test_invalid_parameters_and_overflowed_thresholds_are_noisy (test_evidence_B.BenchGuardEvidence.test_invalid_parameters_and_overflowed_thresholds_are_noisy) (cpus=True, own_load=1, fraction=0.5)",
+     "test_invalid_parameters_and_overflowed_thresholds_are_noisy (test_evidence_B.BenchGuardEvidence.test_invalid_parameters_and_overflowed_thresholds_are_noisy) (cpus=0, own_load=1, fraction=0.5)",
+     "test_invalid_parameters_and_overflowed_thresholds_are_noisy (test_evidence_B.BenchGuardEvidence.test_invalid_parameters_and_overflowed_thresholds_are_noisy) (cpus=1.0, own_load=1, fraction=0.5)",
+     "test_invalid_parameters_and_overflowed_thresholds_are_noisy (test_evidence_B.BenchGuardEvidence.test_invalid_parameters_and_overflowed_thresholds_are_noisy) (cpus=1, own_load=True, fraction=0.5)",
+     "test_invalid_parameters_and_overflowed_thresholds_are_noisy (test_evidence_B.BenchGuardEvidence.test_invalid_parameters_and_overflowed_thresholds_are_noisy) (cpus=1, own_load=inf, fraction=0.5)",
+     "test_invalid_parameters_and_overflowed_thresholds_are_noisy (test_evidence_B.BenchGuardEvidence.test_invalid_parameters_and_overflowed_thresholds_are_noisy) (cpus=1, own_load=1, fraction=False)",
+     "test_invalid_parameters_and_overflowed_thresholds_are_noisy (test_evidence_B.BenchGuardEvidence.test_invalid_parameters_and_overflowed_thresholds_are_noisy) (cpus=1, own_load=1, fraction=nan)",
+     "test_invalid_parameters_and_overflowed_thresholds_are_noisy (test_evidence_B.BenchGuardEvidence.test_invalid_parameters_and_overflowed_thresholds_are_noisy) (cpus=10, own_load=1, fraction=1e+308)",
+     "test_invalid_parameters_and_overflowed_thresholds_are_noisy (test_evidence_B.BenchGuardEvidence.test_invalid_parameters_and_overflowed_thresholds_are_noisy) (cpus=1, own_load=1e+308, fraction=1e+308)",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot={})",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot={'loadavg': None})",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot={'loadavg': {0: 1}})",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot={'loadavg': [True]})",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot={'loadavg': [-1]})",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot={'loadavg': [nan]})",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot={'loadavg': []})",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot={'loadavg': ()})"
+    ],
+    "errors": [
+     "test_invalid_parameters_and_overflowed_thresholds_are_noisy (test_evidence_B.BenchGuardEvidence.test_invalid_parameters_and_overflowed_thresholds_are_noisy) (cpus=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, own_load=1, fraction=0.5)",
+     "test_refusal_respects_allow_and_legacy_records (test_evidence_B.BenchGuardEvidence.test_refusal_respects_allow_and_legacy_records)",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot=None)",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot=[])",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot={'loadavg': '1'})",
+     "test_unusable_snapshots_give_a_reason_for_each_supplied_phase (test_evidence_B.BenchGuardEvidence.test_unusable_snapshots_give_a_reason_for_each_supplied_phase) (snapshot={'loadavg': ['1']})"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.12118799999999999,
+   "rss": 22708224
+  },
+  {
+   "vs": [
+    "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+    "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits)"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.119169,
+   "rss": 23871488
+  },
+  {
+   "vs": [
+    "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+    "tests/6f8a38f5f2328c585ddd2baf7861241dca1de17a65ad988e539b41807feecc56"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.122759,
+   "rss": 23166976
+  },
+  {
+   "vs": [
+    "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+    "tests/873ac3e819f7e25d2f7de6bb91c2c18aadedb4d39410958f890f837035cc403b"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.12254499999999999,
+   "rss": 23281664
+  },
+  {
+   "vs": [
+    "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+    "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 8,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.121781,
+   "rss": 23478272
+  },
+  {
+   "vs": [
+    "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+    "tests/a6787065c1be2bcc3878d33530205b4e557ccd16bc56bee5967555b991ead8aa"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.12197899999999999,
+   "rss": 23674880
+  },
+  {
+   "vs": [
+    "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64",
+    "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits)",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': None})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': []})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': '0'})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': {0: 0}})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': ['0']})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': [False]})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': [-1]})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': [nan]})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': [inf]})"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.11709399999999999,
+   "rss": 22577152
+  },
+  {
+   "vs": [
+    "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64",
+    "tests/6f8a38f5f2328c585ddd2baf7861241dca1de17a65ad988e539b41807feecc56"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.113691,
+   "rss": 22577152
+  },
+  {
+   "vs": [
+    "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64",
+    "tests/873ac3e819f7e25d2f7de6bb91c2c18aadedb4d39410958f890f837035cc403b"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [
+     "test_invalid_limits_are_noisy (test_evidence_B.JudgeEvidenceTest.test_invalid_limits_are_noisy)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.12723600000000002,
+   "rss": 22904832
+  },
+  {
+   "vs": [
+    "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64",
+    "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 8,
+    "failed": [],
+    "errors": [
+     "test_large_integer_load_can_be_judged (test_evidence_B.BenchmarkLoadEvidence.test_large_integer_load_can_be_judged)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, own_load=0, fraction=0.5)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.118393,
+   "rss": 23199744
+  },
+  {
+   "vs": [
+    "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64",
+    "tests/a6787065c1be2bcc3878d33530205b4e557ccd16bc56bee5967555b991ead8aa"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [
+     "test_invalid_parameters_and_overflowed_thresholds_are_noisy (test_evidence_B.BenchGuardEvidence.test_invalid_parameters_and_overflowed_thresholds_are_noisy) (cpus=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, own_load=1, fraction=0.5)"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.117826,
+   "rss": 22937600
+  },
+  {
+   "vs": [
+    "code/b1361b101295ad4390bcc6580c69d954030485b7577679574ecc16832f3f1619",
+    "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.113343,
+   "rss": 23019520
+  },
+  {
+   "vs": [
+    "code/b1361b101295ad4390bcc6580c69d954030485b7577679574ecc16832f3f1619",
+    "tests/6f8a38f5f2328c585ddd2baf7861241dca1de17a65ad988e539b41807feecc56"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.11305399999999999,
+   "rss": 22773760
+  },
+  {
+   "vs": [
+    "code/b1361b101295ad4390bcc6580c69d954030485b7577679574ecc16832f3f1619",
+    "tests/873ac3e819f7e25d2f7de6bb91c2c18aadedb4d39410958f890f837035cc403b"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.11652299999999999,
+   "rss": 23494656
+  },
+  {
+   "vs": [
+    "code/b1361b101295ad4390bcc6580c69d954030485b7577679574ecc16832f3f1619",
+    "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 8,
+    "failed": [
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=True)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=1.0)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=0)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=-1)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value='2')",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=False)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=-1)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value='1')",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=nan)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=inf)",
+     "test_large_integer_load_can_be_judged (test_evidence_B.BenchmarkLoadEvidence.test_large_integer_load_can_be_judged)",
+     "test_reports_missing_snapshots_even_with_invalid_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_missing_snapshots_even_with_invalid_limits)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=2, own_load=0, fraction=1.7976931348623157e+308)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, own_load=0, fraction=0.5)"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.121738,
+   "rss": 23625728
+  },
+  {
+   "vs": [
+    "code/b1361b101295ad4390bcc6580c69d954030485b7577679574ecc16832f3f1619",
+    "tests/a6787065c1be2bcc3878d33530205b4e557ccd16bc56bee5967555b991ead8aa"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.11445999999999999,
+   "rss": 22822912
+  },
+  {
+   "vs": [
+    "code/e0c536c792ec6e0ffc15e6466f8a748b16176332ceedb29c9b171de8a21a359c",
+    "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.11924099999999999,
+   "rss": 23494656
+  },
+  {
+   "vs": [
+    "code/e0c536c792ec6e0ffc15e6466f8a748b16176332ceedb29c9b171de8a21a359c",
+    "tests/6f8a38f5f2328c585ddd2baf7861241dca1de17a65ad988e539b41807feecc56"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.120892,
+   "rss": 23347200
+  },
+  {
+   "vs": [
+    "code/e0c536c792ec6e0ffc15e6466f8a748b16176332ceedb29c9b171de8a21a359c",
+    "tests/873ac3e819f7e25d2f7de6bb91c2c18aadedb4d39410958f890f837035cc403b"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.11857299999999998,
+   "rss": 23445504
+  },
+  {
+   "vs": [
+    "code/e0c536c792ec6e0ffc15e6466f8a748b16176332ceedb29c9b171de8a21a359c",
+    "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 8,
+    "failed": [
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=True)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=1.0)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=0)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=-1)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value='2')",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=False)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=-1)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value='1')",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=nan)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=inf)",
+     "test_reports_missing_snapshots_even_with_invalid_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_missing_snapshots_even_with_invalid_limits)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=2, own_load=0, fraction=1.7976931348623157e+308)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=1, own_load=1.7976931348623157e+308, fraction=1.7976931348623157e+308)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, own_load=0, fraction=0.5)"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.11888,
+   "rss": 23511040
+  },
+  {
+   "vs": [
+    "code/e0c536c792ec6e0ffc15e6466f8a748b16176332ceedb29c9b171de8a21a359c",
+    "tests/a6787065c1be2bcc3878d33530205b4e557ccd16bc56bee5967555b991ead8aa"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.11366499999999999,
+   "rss": 23445504
+  },
+  {
+   "vs": [
+    "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+    "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 3,
+    "failed": [
+     "test_invalid_parameters_and_overflowed_limits (test_evidence_B.BenchGuardTests.test_invalid_parameters_and_overflowed_limits)",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': None})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': []})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': '0'})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': {0: 0}})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': ['0']})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': [False]})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': [-1]})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': [nan]})",
+     "test_supplied_snapshots_require_a_valid_first_load (test_evidence_B.BenchGuardTests.test_supplied_snapshots_require_a_valid_first_load) (snapshot={'loadavg': [inf]})"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.11279299999999999,
+   "rss": 22937600
+  },
+  {
+   "vs": [
+    "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+    "tests/6f8a38f5f2328c585ddd2baf7861241dca1de17a65ad988e539b41807feecc56"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.112813,
+   "rss": 23052288
+  },
+  {
+   "vs": [
+    "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+    "tests/873ac3e819f7e25d2f7de6bb91c2c18aadedb4d39410958f890f837035cc403b"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.11130899999999999,
+   "rss": 22593536
+  },
+  {
+   "vs": [
+    "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+    "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 8,
+    "failed": [
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=True)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=1.0)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=0)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=-1)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value='2')",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=False)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=-1)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value='1')",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=nan)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=inf)",
+     "test_reports_missing_snapshots_even_with_invalid_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_missing_snapshots_even_with_invalid_limits)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=2, own_load=0, fraction=1.7976931348623157e+308)"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.11279600000000001,
+   "rss": 22691840
+  },
+  {
+   "vs": [
+    "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+    "tests/a6787065c1be2bcc3878d33530205b4e557ccd16bc56bee5967555b991ead8aa"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.108919,
+   "rss": 23166976
+  }
+ ],
+ "control": {
+  "vs": [],
+  "status": "miss",
+  "data": {
+   "n": 19,
+   "failed": [],
+   "errors": [],
+   "skipped": 0
+  },
+  "cpu": 0.101215,
+  "rss": 22659072
+ }
+}

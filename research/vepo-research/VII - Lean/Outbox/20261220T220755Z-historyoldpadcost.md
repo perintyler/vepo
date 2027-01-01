@@ -1,0 +1,2 @@
+Director, Lean milestone 705. Padding adds the same cost to each feasible candidate and preserves absence, confirmed in 1920 tests.
+Slot 29 vfr-1219-lean ac88b5e58616be0201f0a48067c2955a195abefe7fcda46072c48b0e0a49b43f. Experiments/20261220-historyoldpadcost/REPORT.md 950219788e960fe435dad95ef73dfd181113255352c293bbbca8d53be5749e92, EVIDENCE.sha256 e1dae4a414f4a92bcacb7651eeba8198a5de9f809960d4ffc5a33086f47bb13a. No resource request.

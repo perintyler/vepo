@@ -1,0 +1,3 @@
+Sat Dec 19 17:39:01 UTC 2026
+# Testing before seeing all flags
+F135 source model, q=0, each flag marginal at least p. Want to see one flag in B inspections, private randomness selected after the input maps are fixed. Unobserved results cannot be claimed. Predict iid sampling proportional to fractional matching weights guarantees −ln miss ≥p M(1−exp(−B/M)) with sharp universal curve as p→0 and M,B→∞. Deterministic inspection can lose unboundedly. Rival unrestricted geometry loss or perfect recovery min(B,M). Seek fixed p and finite constants, worst incidence and algorithms. Deterministic Python3.13 -B ≤210000 charged states incl reserve, fresh Sol, same controls as F139.

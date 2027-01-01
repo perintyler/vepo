@@ -1,0 +1,2 @@
+2026-12-20T19:50:12Z
+Fresh solver scan may overstate work. Add eager queue propagation backed by literal incidence, one residual construction, same priority elimination after UP, start from all exact caller requirements. Compare only on 24 samples violating at least one optional clause, ordinary fast path on valid samples. Same bounds and fixed inputs. Track occurrence visits separately from subsumption, final independent audits, setup and selector charges.

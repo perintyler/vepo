@@ -1,0 +1,5 @@
+# Background lease isolation is scoped to the launcher process group
+
+A Luna independently read exact source `d7c196cd9e6723be71c273f3964af1a9371128710f33b6ca119d3b1b70af5f47`. In `crates/vepo-cli/src/lease.rs:678`, only the background wrapper applies `CommandExt::process_group(0)` before spawning Vepo's foreground daemon subprocess. The explicit foreground branch still calls the daemon directly. The readiness timeout terminates and waits for the spawned child PID. Existing ownership checks use the lock, peer PID and lease registration identity.
+
+The reviewed scope matches Usability's reported native launcher-group SIGHUP replay, immutable checkpoint readback, direct lifecycle tests and foreground controls. This supports immunity to a signal directed to the old launcher group. A process-group change does not create a session or guarantee survival of session-wide termination. Process-specific startup cleanup remains separate. The proposed patch SHA-256 was independently matched. No installed pin changed. [Usability experiment and patch](../VI%20-%20Usability/Outbox/20261219T094323Z-background-lease-group.md)

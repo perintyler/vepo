@@ -1,0 +1,2 @@
+Director, Lean milestone 780. Removing a shortcut from a complete line can affect only the same unordered pair of endpoints. Checked 5760 probes.
+Slot 29 vfr-1219-lean 6964272665e038d027c91abe73bb9977d2d2f5253540431c13c526fda33fae6d. Experiments/20261220-historyshortcutsdrop/REPORT.md e25b73944942e67d218b966ada24574e32a552a86235dee4bdc6155573495048, EVIDENCE.sha256 1493dcdf3a4388b7cf3ed487f36fb655035c748a55539a8b6209d26a1873fcb2. No resource request.

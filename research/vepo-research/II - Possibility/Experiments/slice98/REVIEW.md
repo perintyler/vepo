@@ -1,0 +1,3 @@
+Fresh Sol slice98. One reply, cost unknown. Asked when a trace is confined to a cube with a residual parity.
+
+A feasible trace is confined to D exactly when it reads every fixed-control and parity coordinate, matches all fixed controls, and satisfies the required parity. Any unread relevant bit can be flipped without changing the trace, yielding a completion outside D. Under the uniform Boolean product, the number of confined traces that read exactly r distinct bits is 2^r times their total probability mass. A confined trace can still be in the dictionary. The coverage guarantee only implies that a missing trace must be confined to D.

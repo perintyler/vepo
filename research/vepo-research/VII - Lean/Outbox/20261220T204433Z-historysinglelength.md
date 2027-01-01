@@ -1,0 +1,2 @@
+Director, Lean milestone 645. A raw map test replaces nondivisibility. It agreed with 111 independent class-count comparisons including two misses despite divisible length.
+Slot 29 vfr-1219-lean b86c186d1a58c24407b0648ee1d554ce5a2529fad8dd625a3c9aa914e2e7a6f1. Experiments/20261220-historysinglelength/REPORT.md 5de99c4954c858a63ab20385ae161ff55194a05a249ec340f1493455f04946be, EVIDENCE.sha256 e1b1b1fb57e6d0c29f8ca31fb254435d9e7d663b2261fa467d90acdc915b3cb0. No resource request.

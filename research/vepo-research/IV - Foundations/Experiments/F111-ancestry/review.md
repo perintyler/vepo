@@ -1,0 +1,1 @@
+Sol binding_audit proposed requiring distinct parent-bound receipts including unique saved child IDs and testing sibling replay before any terminal calls. Provenance never establishes independent outcomes. Unknown costs.

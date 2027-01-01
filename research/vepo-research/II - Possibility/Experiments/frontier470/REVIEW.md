@@ -1,0 +1,1 @@
+Sol frontier470 independent, cost unknown. Verify precise coverage of all budgets. Use envelope over every legal first probe or a proved substitute, check prices against all positions. Additivity of suprema requires independent switch product. Check emitted cost and actual lookup scores.

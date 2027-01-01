@@ -1,0 +1,3 @@
+Sat Dec 19 19:06:26 UTC 2026
+# Structural regimes
+Weakly increasing widths: maintain actual reachable sets at active layers, pre-replies injective on each. Within each run newly completing this wave choose output from a still-free entry to reach the next missing input while maintaining injection on the contracted set. Extra answered values outside that set need not remain distinct. Weakly decreasing from layer two onward: preserve surjections across completed layers until actual prefix reached. Also R≤3 by synchronizing ordinary prefix ranks after wave one with unqueried exception at each active layer. Test schedule optimum by interval recurrence and brute enumeration.

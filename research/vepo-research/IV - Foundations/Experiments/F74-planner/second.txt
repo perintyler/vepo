@@ -1,0 +1,7 @@
+(7,)
+(56, 24)
+Witness(left=24, right=32, effect=Band(lo=Fraction(1, 1), hi=Fraction(1, 1)))
+unit+doc 4146
+prefix 5718
+adaptive 10054
+menu 176 18869

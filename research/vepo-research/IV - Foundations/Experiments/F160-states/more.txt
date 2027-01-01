@@ -1,0 +1,1 @@
+4 6 False CacheInfo(hits=10876, misses=775, maxsize=None, currsize=775) 200369

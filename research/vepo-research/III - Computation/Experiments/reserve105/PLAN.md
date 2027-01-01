@@ -1,0 +1,4 @@
+2026-12-19T16:07:43Z
+# Eliminate replans even with many losses
+
+Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same repair103 contract. Predict O(n+K) total planning and routing operations in a dictionary model, including decisions after each failed assignment. Use backward reflected suffix reserves on raw requests and a constant number of candidate residents. Compare to greedy replanning and independent optimum on every healthy prefix. Preserve operation charges for reset separately. Falsifiers are an inadmissible route, positive coordinate excess at some prefix, missed forced eviction, or hidden linear scans per event. Test small exhaustive initial states, words, losses, large dense failures and wide reader alphabets, with two passes and one repair of ≤600000 small schedules and ≤200000 generated positions per pass. Count abstract operations only. Aim for a lower bound on required identity lookahead or storage.

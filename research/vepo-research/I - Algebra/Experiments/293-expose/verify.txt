@@ -1,0 +1,4 @@
+verified research/delta-algebra/EXPOSE.md
+verified research/delta-algebra/expose.py
+verified research/delta-algebra/test_expose.py
+802 805 d5a885a7fdde764e8417db4eb360743f7d1fcd0dc8acbd37df86259005ca99e1

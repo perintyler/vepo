@@ -1,0 +1,10 @@
+commits and parent degrees 469 Counter({1: 362, 2: 106, 0: 1})
+natural (1, 1) {'scans0': 11049, 'attempts0': 354, 'scans1': 10982, 'attempts1': 352, 'scans2': 10909, 'attempts2': 351, 'base': 7599, '0': 3338, '1': 3322, '2': 3306, 'gain0': 70, 'gain1': 70, 'gain2': 70}
+natural (7, 3) {'scans0': 12202, 'attempts0': 363, 'scans1': 11820, 'attempts1': 359, 'scans2': 11235, 'attempts2': 352, 'base': 7599, '0': 3593, '1': 3513, '2': 3370, 'gain0': 68, 'gain1': 68, 'gain2': 70}
+natural (257, 1) {'scans0': 18201, 'attempts0': 400, 'scans1': 18172, 'attempts1': 399, 'scans2': 11235, 'attempts2': 352, 'base': 7599, '0': 5755, '1': 5747, '2': 3370, 'gain0': 23, 'gain1': 23, 'gain2': 70}
+reverse (1, 1) {'scans0': 10943, 'attempts0': 354, 'scans1': 10784, 'attempts1': 348, 'scans2': 10448, 'attempts2': 339, 'base': 7508, '0': 3356, '1': 3324, '2': 3249, 'gain0': 68, 'gain1': 68, 'gain2': 69}
+reverse (7, 3) {'scans0': 13430, 'attempts0': 396, 'scans1': 13430, 'attempts1': 396, 'scans2': 10476, 'attempts2': 340, 'base': 7508, '0': 3904, '1': 3904, '2': 3257, 'gain0': 64, 'gain1': 64, 'gain2': 69}
+reverse (257, 1) {'scans0': 24465, 'attempts0': 471, 'scans1': 24465, 'attempts1': 471, 'scans2': 10543, 'attempts2': 341, 'base': 7508, '0': 7508, '1': 7508, '2': 3273, 'gain2': 69}
+sorted (1, 1) {'scans0': 10994, 'attempts0': 354, 'scans1': 10956, 'attempts1': 353, 'scans2': 10643, 'attempts2': 345, 'base': 7585, '0': 3325, '1': 3317, '2': 3246, 'gain0': 70, 'gain1': 70, 'gain2': 71}
+sorted (7, 3) {'scans0': 13464, 'attempts0': 385, 'scans1': 13254, 'attempts1': 383, 'scans2': 10997, 'attempts2': 347, 'base': 7585, '0': 3852, '1': 3812, '2': 3318, 'gain0': 67, 'gain1': 67, 'gain2': 71}
+sorted (257, 1) {'scans0': 22958, 'attempts0': 446, 'scans1': 22958, 'attempts1': 446, 'scans2': 11064, 'attempts2': 348, 'base': 7585, '0': 7029, '1': 7029, '2': 3334, 'gain2': 71, 'gain0': 9, 'gain1': 9}

@@ -1,0 +1,291 @@
+{
+ "P1": {
+  "groups": {
+   "P1": {
+    "n": 60,
+    "failures": [
+     "test_previous_child_becomes_an_ancestor (test_proc_sampler.TreeTrackerTests.test_previous_child_becomes_an_ancestor)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: 100 != 20"
+    ]
+   }
+  },
+  "cpu": 0.112882,
+  "rss": 35340288
+ },
+ "P2": {
+  "groups": {
+   "P2": {
+    "n": 60,
+    "failures": [
+     "test_daemon_returns_to_tree_after_unchanged_first_sample (test_proc_sampler.TreeTrackerTests.test_daemon_returns_to_tree_after_unchanged_first_sample)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: 8.0 != 0"
+    ]
+   }
+  },
+  "cpu": 0.114908,
+  "rss": 34177024
+ },
+ "P4": {
+  "groups": {
+   "P4": {
+    "n": 60,
+    "failures": [
+     "test_daemon_returns_to_tree_after_unchanged_first_sample (test_proc_sampler.TreeTrackerTests.test_daemon_returns_to_tree_after_unchanged_first_sample)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: 6.0 != 2"
+    ]
+   }
+  },
+  "cpu": 0.11091299999999998,
+  "rss": 34013184
+ },
+ "P5": {
+  "groups": {
+   "P5": {
+    "n": 60,
+    "failures": [
+     "test_exact_cpu_limit_is_quiet (test_proc_sampler.TreeTrackerTests.test_exact_cpu_limit_is_quiet)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: None != 0"
+    ]
+   }
+  },
+  "cpu": 0.122366,
+  "rss": 35176448
+ },
+ "Q2": {
+  "groups": {
+   "Q2": {
+    "n": 60,
+    "failures": [
+     "test_wall_time_must_exceed_selection_time (test_queue_bench.QueueReportTests.test_wall_time_must_exceed_selection_time)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: ValueError not raised"
+    ]
+   }
+  },
+  "cpu": 0.12370199999999999,
+  "rss": 35078144
+ },
+ "Q3": {
+  "groups": {
+   "Q3": {
+    "n": 60,
+    "failures": [],
+    "errors": [
+     "test_flake_schedule_shifts_with_trial_and_requires_complete_batches (test_queue_bench.QueueReportTests.test_flake_schedule_shifts_with_trial_and_requires_complete_batches)"
+    ],
+    "skips": 0,
+    "details": [
+     "ValueError: incorrect flaky schedule or decision"
+    ]
+   }
+  },
+  "cpu": 0.13283,
+  "rss": 35405824
+ },
+ "Q4": {
+  "groups": {
+   "Q4": {
+    "n": 60,
+    "failures": [
+     "test_audit_cannot_supply_the_only_success (test_queue_bench.QueueReportTests.test_audit_cannot_supply_the_only_success)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: ValueError not raised"
+    ]
+   }
+  },
+  "cpu": 0.10554799999999999,
+  "rss": 34619392
+ },
+ "Q5": {
+  "groups": {
+   "Q5": {
+    "n": 60,
+    "failures": [
+     "test_flake_schedule_shifts_with_trial_and_requires_complete_batches (test_queue_bench.QueueReportTests.test_flake_schedule_shifts_with_trial_and_requires_complete_batches)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: ValueError not raised"
+    ]
+   }
+  },
+  "cpu": 0.129221,
+  "rss": 35094528
+ },
+ "B1": {
+  "groups": {
+   "B1": {
+    "n": 60,
+    "failures": [
+     "test_bad_harness_load_does_not_hide_busy_start (test_bench_guard.BenchGuardTests.test_bad_harness_load_does_not_hide_busy_start)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: 1 != 2"
+    ]
+   }
+  },
+  "cpu": 0.116575,
+  "rss": 34324480
+ },
+ "B3": {
+  "groups": {
+   "B3": {
+    "n": 60,
+    "failures": [],
+    "errors": [
+     "test_end_limit_arithmetic_error_is_reported (test_bench_guard.BenchGuardTests.test_end_limit_arithmetic_error_is_reported)"
+    ],
+    "skips": 0,
+    "details": [
+     "OverflowError: int too large to convert to float"
+    ]
+   }
+  },
+  "cpu": 0.125427,
+  "rss": 35618816
+ },
+ "B4": {
+  "groups": {
+   "B4": {
+    "n": 60,
+    "failures": [
+     "test_overflow_and_missing_load_are_both_reported (test_bench_guard.BenchGuardTests.test_overflow_and_missing_load_are_both_reported)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: 1 != 2"
+    ]
+   }
+  },
+  "cpu": 0.110951,
+  "rss": 33898496
+ },
+ "R0": {
+  "groups": {
+   "R0": {
+    "n": 60,
+    "failures": [
+     "test_legacy_conversion_boundaries (test_replay_trace.TraceTimingTests.test_legacy_conversion_boundaries)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: 1 != 2"
+    ]
+   }
+  },
+  "cpu": 0.11710100000000001,
+  "rss": 34324480
+ },
+ "R1": {
+  "groups": {
+   "R1": {
+    "n": 60,
+    "failures": [
+     "test_legacy_conversion_boundaries (test_replay_trace.TraceTimingTests.test_legacy_conversion_boundaries)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     ""
+    ]
+   }
+  },
+  "cpu": 0.12362699999999999,
+  "rss": 34144256
+ },
+ "R2": {
+  "groups": {
+   "R2": {
+    "n": 60,
+    "failures": [
+     "test_legacy_conversion_boundaries (test_replay_trace.TraceTimingTests.test_legacy_conversion_boundaries)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: 3 != 2"
+    ]
+   }
+  },
+  "cpu": 0.11660099999999998,
+  "rss": 34275328
+ },
+ "R3": {
+  "groups": {
+   "R3": {
+    "n": 60,
+    "failures": [
+     "test_legacy_conversion_boundaries (test_replay_trace.TraceTimingTests.test_legacy_conversion_boundaries)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: 3 != 2"
+    ]
+   }
+  },
+  "cpu": 0.11442799999999999,
+  "rss": 33849344
+ },
+ "R4": {
+  "groups": {
+   "R4": {
+    "n": 60,
+    "failures": [
+     "test_legacy_conversion_boundaries (test_replay_trace.TraceTimingTests.test_legacy_conversion_boundaries)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     "AssertionError: 1 != 2"
+    ]
+   }
+  },
+  "cpu": 0.127133,
+  "rss": 34963456
+ },
+ "R5": {
+  "groups": {
+   "R5": {
+    "n": 60,
+    "failures": [
+     "test_legacy_conversion_boundaries (test_replay_trace.TraceTimingTests.test_legacy_conversion_boundaries)"
+    ],
+    "errors": [],
+    "skips": 0,
+    "details": [
+     ""
+    ]
+   }
+  },
+  "cpu": 0.133263,
+  "rss": 35012608
+ }
+}

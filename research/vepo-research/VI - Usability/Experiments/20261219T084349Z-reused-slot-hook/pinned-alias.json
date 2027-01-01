@@ -1,0 +1,1 @@
+{"physical_slot_reused": true, "different_lease_socket": true, "results": [{"context": "retired", "advanced_second_ref": true, "quiet": false}, {"context": "retired_alias", "advanced_second_ref": true, "quiet": false}, {"context": "current", "advanced_second_ref": true, "quiet": false}, {"context": "path_only", "advanced_second_ref": true, "quiet": false}]}

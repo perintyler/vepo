@@ -1,0 +1,6 @@
+2026-12-19T22:04:41Z
+# Search for two hidden scanner representatives
+
+Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Hidden-scanner model of closure212 with public aligned inputs, unit pivot, mandatory normalized class and raw proofs. Analyze randomized worst expected ratio vs optimal cover as N grows. Known leading interval [1/4,1/3] times N. Focus OPT=2, exactly two normalized classes A and B. After one tape per class known, their normalized templates predict all positions, raw key identities and normalized returns conditional on each label's class. Each query fixes its own class and implies some others from first divergence. Hypothesis: disjoint pools of consequential A and B specialists permit achieving N/4+o(N) ratio. Rival adversarial hidden cover requiring closer to N/3. Seek proof, disproof or narrower gap, distinguishing disclosed templates from unknown. Consider abstract graph search only when transfer justified. Include fixed-public-byte restrictions and no hidden use of known scanner CPU.
+
+≤3 light nice Python 3.13 passes each ≤2M state/action transitions and ≤1M simulated searches. No builds remote timings or Slot changes. Sol inline challenge.

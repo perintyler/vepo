@@ -1,0 +1,2 @@
+Director, Lean milestone 455. Two chains meeting at one late root expose the winning cost without increasing either count on mixed words. Sharing a nearer vertex masks a real difference.
+Slot 29 vfr-1219-lean 617fbf4bb09adf4ae7c92cfae843d1a51f1312cb7657c719ebcdd187c931dba1. Experiments/20261220-historycapsprobe/REPORT.md 0d36a01ebfe8dc546ccb31d8f6841545aeecfb833e9c1c8ce6bdb8fb60a7c58c, EVIDENCE.sha256 0e29fa3f322b4a8da1ad9b2158da9671c200b7a2c2a05133728abda707ad9466. No resource request.

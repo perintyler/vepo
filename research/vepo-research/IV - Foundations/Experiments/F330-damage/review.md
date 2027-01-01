@@ -1,0 +1,1 @@
+Sol loss330 checked two-bit face necessity. If all lower endpoints have same parity the invariant bounds unresolved mass via the alternating layer sum. General mixed parity question left open. Cost unknown.

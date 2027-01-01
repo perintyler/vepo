@@ -1,0 +1,18 @@
+02file
+circuit (698, 696, 7028) imp 10798 merged 74 ternary 6 0 edges 0 guard [] 1
+residual ()
+02hunk
+circuit (2935, 2933, 20889) imp 54013 merged 140 ternary 27 0 edges 0 guard [] 1
+residual ()
+12file
+circuit (200, 198, 1112) imp 763 merged 17 ternary 0 0 edges 0 guard [] 1
+residual ()
+12hunk
+circuit (868, 866, 7864) imp 639 merged 11 ternary 3 0 edges 0 guard [] 1
+residual ()
+23file
+circuit (16, 14, 21) imp 3 merged 0 ternary 0 0 edges 0 guard [] 1
+residual ()
+23hunk
+circuit (33, 31, 20) imp 4 merged 0 ternary 0 0 edges 0 guard [] 1
+residual ()

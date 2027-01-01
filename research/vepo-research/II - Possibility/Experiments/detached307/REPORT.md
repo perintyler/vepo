@@ -1,0 +1,9 @@
+# Reachable use records can point into detached files
+
+Private c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. For the 8231 eligible lexical use keys where both the use file and all acceptable declaration paths are inside conventional source trees, check whether a reachable active key has a reachable declaration file. Reachability uses the seven roots and module edges validated in roots306. Both endpoints pass. Four small controls checked reachable and detached use and declaration cases. The union graph is a forest of depth at most three with 128 nonroot nodes.
+
+The 21-batch witness has 229 distinct keys failing somewhere, peaking at 129 in batch ten including 61 within the same crate. The whole-file witness fails for 85 distinct keys. Those plans still satisfy their original whole-map observations. The additional criterion is sensitive to spelling accidents. For example, a derive attribute points to a function named derive, and an is_file call on a path is linked to a function inside a different crate. These witnesses cannot be treated as unresolved Rust bindings. The [Rust module system](https://doc.rust-lang.org/reference/items/modules.html) supplies file hierarchy, while actual resolution requires more information.
+
+Sol notes that if edge and provider selection conditions are conjunctions, a reachable use with the provider selected must imply each provider ancestor guard. Before adopting extra constraints, test a higher-specificity observation from explicit crate-rooted paths. Look for an actual path prefix with an absent module on a reachable use line.
+
+From Slot set E here and run bash "$E/replay.sh" with obligations11 cache. Stages executed individually. Evidence f5129d51094eba102a3568165275a8e067343616fb2fd94167690eea89b8a21b.

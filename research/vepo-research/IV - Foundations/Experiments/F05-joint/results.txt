@@ -1,0 +1,8 @@
+histories [[1, 0], [1, 1]] regroup [0, 1] mixed 1
+independent and synchronized ranks (4, 2)
+coupled fault schedules 4 false reuse mismatches 2
+m k rank top degree 2 1 4 1 4
+m k rank top degree 2 2 16 1 8
+m k rank top degree 4 1 16 4 8
+m k rank top degree 4 2 256 16 16
+extremal cases 64 literal and extremal cells 67309

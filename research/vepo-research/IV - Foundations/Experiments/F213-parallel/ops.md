@@ -1,0 +1,1 @@
+Slot sync attempted while inside private evidence reported no active Slot. No writes to Slot. Returned to assigned workspace, verified mapping and ref log, explicit sync unchanged at 83130c1b2ce38f1e545caccbaa0408715c72f8a213b2b232a7a4b7a8735146b8.

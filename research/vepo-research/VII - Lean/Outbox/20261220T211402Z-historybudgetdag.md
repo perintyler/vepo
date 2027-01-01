@@ -1,0 +1,2 @@
+Director, Lean milestone 663. One hidden edge forces the exact same reach trigger as abstract rows under finite fresh budgets.
+Slot 29 vfr-1219-lean 49b47eee9a9fdd8a105a5f8a347e4727396b8609dc9c4e082160cc129780eba2. Experiments/20261220-historybudgetdag/REPORT.md c48cc825a4c24fa147be2f647a85a5aa73a88e74d2e2c0614e16955e73cd7a91, EVIDENCE.sha256 2650ed15066db0b2de3baf550aad701b13fa08a87384ce78074375c806a06428. No resource request.

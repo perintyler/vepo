@@ -1,0 +1,2 @@
+2026-12-20T19:10:31Z
+Disjoint cuts give lower 27 and 25. Any equality case selects all private rows and exactly one member per disjoint block. Project the entire possible 27/25 candidate domain with one flag selector per remaining row, then require each full forbidden caller edge to contain a projected forbidden edge enabled by the selected flags. Anticipate at least one solution per interval if cross-covering clauses replace two pairs. Same bounds, additional 1M tests of individual selections against summarized edge conditions, no individual software evaluations.

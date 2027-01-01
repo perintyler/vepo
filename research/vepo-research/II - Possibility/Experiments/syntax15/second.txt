@@ -1,0 +1,9 @@
+fixture c6dcffb10fae93be2d4c72e59e2cc6a70625b3709e85924f6af4580779781971 calls 87
+round 0 151617024 5995 27 8
+round 1 17280 1137 18 5
+no surviving assignment
+lazy {'paths': 45, 'lazy requests': 2, 'lazy parses': 40, 'lazy paths': 45} {'calls': 3, 'slots': 1288, 'nodes': 302}
+eager 0 23 {'calls': 1, 'slots': 273, 'nodes': 27}
+eligible 19 excluded ['crates/vepo-cli/src/lease.rs', 'crates/vepo-cli/src/main.rs', 'crates/vepo-core/src/store.rs', 'crates/vepo-direct/src/lib.rs', 'crates/vepo-project/src/linux_overlay.rs', 'crates/vepo-project/src/mac_skeleton.rs', 'crates/vepo-project/src/python_venv.rs', 'crates/vepo-project/src/reconcile/native.rs'] bad 0 solution 151617024 5995 4391602872319
+winner unresolved syntax errors 8
+requests {'paths': 156, 'lazy requests': 2, 'lazy parses': 40, 'lazy paths': 45, 'eager requests': 6, 'eager parses': 79, 'eager paths': 84, 'verify requests': 1, 'verify parses': 27, 'verify paths': 27} calls 90

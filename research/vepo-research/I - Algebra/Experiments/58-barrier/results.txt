@@ -1,0 +1,3 @@
+2 Counter({'padding_words': 890793, 'marked_words': 155748, 'edges': 68263, 'cells': 33306, 'projections': 21717, 'tests': 3477, 'split': 1743, 'instances': 961})
+3 Counter({'padding_words': 1376821, 'marked_words': 252390, 'edges': 138110, 'cells': 78168, 'projections': 37520, 'tests': 11836, 'split': 7482, 'instances': 4336})
+all Counter({'padding_words': 1376821, 'edges': 327007, 'marked_words': 252390, 'cells': 145279, 'projections': 37520, 'tests': 13541, 'split': 8106, 'instances': 4636})

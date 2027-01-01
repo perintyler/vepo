@@ -1,0 +1,8 @@
+{"vertices": 5050, "attempt": 9273, "bytes": 8795, "arcs": 6101, "witness_choices": 1698, "calls": 445, "tests": 1691, "submitted": 2345, "direct_attempt": 6353, "direct_bytes": 6409, "all_vectors": 6902, "balanced": 1014, "empty": 176, "tiny": 480, "prefix_copy": 317}
+all 256 {"vertices": 2313, "attempt": 4112, "bytes": 4112, "arcs": 4112, "witness_choices": 2048, "calls": 256, "tests": 2048, "submitted": 2048, "prefix_copy": 1793}
+duplicates 1 {"vertices": 258, "attempt": 512, "bytes": 512, "arcs": 512, "witness_choices": 128, "calls": 1, "tests": 128, "submitted": 128}
+chain 65 {"vertices": 4290, "attempt": 8448, "bytes": 8448, "arcs": 8448, "witness_choices": 4160, "calls": 65, "tests": 2144, "submitted": 4160, "prefix_copy": 2080}
+plateau 1 {"vertices": 8450, "attempt": 16896, "bytes": 24960, "arcs": 16640, "witness_choices": 128, "calls": 1, "tests": 192, "submitted": 192}
+holes 0 {"vertices": 840, "attempt": 1678, "bytes": 1600, "arcs": 1598}
+shift 13 {"vertices": 2548, "attempt": 4886, "bytes": 2366, "arcs": 4550, "witness_choices": 325, "calls": 13, "tests": 91, "submitted": 169, "prefix_copy": 78}
+ov {"vertices": 1518503, "attempt": 1990835, "bytes": 3043684, "arcs": 1977447, "witness_choices": 24731, "direct_attempt": 724239, "direct_bytes": 1080224, "yes": 94, "no": 26}

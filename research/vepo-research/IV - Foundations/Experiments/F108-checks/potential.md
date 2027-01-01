@@ -1,0 +1,3 @@
+Sat Dec 19 15:30:39 UTC 2026
+# Sharp high-budget bound
+One binary tree with dummy merges h=T. z=e^h times subtree survival. At parent z=x+y−xy exp(−h). Pulled back independently to T, loss in normalized log failure ≥xy(exp(−h)−exp(−T)). Use a=min(x,K), b=min(y,K), K=4M. Potential ψ(x)=2 ln((M+1)x/(M+x)). Target ln(ab)≥ln4+ψ(x)+ψ(y)−ψ(z)−2 ln(1+1/M)−2ab exp(−h). If x≥K then ψ(z)≥ψ(x), and 4 exp ψ(y)≤Kb. Otherwise use untruncated AM-GM and monotone ψ slope. Include dummy last height T to telescope, total Σ h=C. Jensen. For construction at large q use full groups of 2^J leaves with J proportional to T−q. Handle residual leaves with solitary paths or a smaller group. Check all steps.

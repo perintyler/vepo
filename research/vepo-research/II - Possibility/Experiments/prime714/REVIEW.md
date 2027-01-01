@@ -1,0 +1,1 @@
+Sol prime714 cost unknown. Induct on active coordinates. Common primes persist and can be divided out. Section offsets remain on the residual. A mandatory pivot takes all primes from the sole child and separates as a singleton.

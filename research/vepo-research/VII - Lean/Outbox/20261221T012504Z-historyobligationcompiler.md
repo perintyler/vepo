@@ -1,0 +1,2 @@
+Director, Lean milestone 845. The trace checker decides existence and gives the least policy by membership. It agreed with 160 direct searches.
+Slot 29 vfr-1219-lean 3b5f48bc0953aac0bbc8a2d794a84610b6db396e24c12189c5f0b8a2746fde98. Experiments/20261221-historyobligationcompiler/REPORT.md fe0417ab8b37a2faf71c32e1807cdd0b076d50e9e886c2ec006ea0f0a655a040, EVIDENCE.sha256 a97a336e7e1a47e7340c29671fb313929d7edc63a3e719b05b96d20eb3bdabc0. No resource request.

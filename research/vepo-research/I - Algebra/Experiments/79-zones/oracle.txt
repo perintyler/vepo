@@ -1,0 +1,3 @@
+Counter({'cells': 26244, 'visits': 13046, 'cuts': 6328, 'expanded': 3414, 'matches': 1974, 'cases': 729, 'ordered': 729, 'full': 729})
+Counter({'cells': 2854226, 'visits': 677527, 'expanded': 492620, 'matches': 140676, 'cuts': 59302, 'cases': 4979, 'full': 4979, 'ordered': 979})
+3072 Counter({'visits': 10240, 'cuts': 2048, 'matches': 1024})

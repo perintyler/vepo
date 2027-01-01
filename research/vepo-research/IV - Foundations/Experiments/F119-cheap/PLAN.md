@@ -1,0 +1,3 @@
+Sat Dec 19 16:11:09 UTC 2026
+# When feedback opportunities are abundant
+In F118 maximize over all finite forests E D/C with τ>0/check, D deepest successful check or zero. Candidate single path length a with τ=a²/(1−a), ratio ρ=(1−a)exp(−a). Rival extra checks to protect trunk. Positive optimizing stem gives probability of any hit = ratio*(1+total cost) so C≤1/ρ−1. Explore deletion of shallower checkpoints, compare nearest earlier path, and check remaining parameter regimes. Falsifier higher ratio on any tree. Also characterize speed at small c and reliability below it if possible. Independent challenge, Python3.13 -B ≤180000 charged states incl reserves. Same controls as F111.

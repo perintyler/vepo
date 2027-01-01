@@ -1,0 +1,11 @@
+# Offline placement from partial transaction information
+
+Saved ed18fa0a1505264445eac3783d4698d18a47120b63fdae2e2b832645bc480744, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence 866a7ecd174e66519c86679042b9d0a1ceb1ef76006b2f99d4ff8468f3e996a7. Guarded parent e834a50666ba34435ccfd0cf2e4f54222eb27c30a38e85c01499c6e62a633c46. Three new research/foundations paths transaction_lanes.py, test_transaction_lanes.py and TRANSACTION_LANES.md. Named Slot sync and exact bytes and modes verified. No production hook.
+
+For stable disjoint transactions of size d from 2 to 12, split_lanes implements F428's opposite palette. Input uses direct divergence masks of ceil(log2 n) bits each. It omits asymptotic disjunct compression. The sentinel representation lists paths by depth, allowing a cached tuple lookup. For fixed d decoding takes O(n) word operations with machine words fitting IDs and masks. rank_lanes queries an earlier/later provider in floor(d/2) batches and returns exact ranks by removing pairs of extrema. A final pair uses one direction. At d=5 this uses two batches with five lanes versus one batch of masks with six lanes. Both methods require truthful stable observations. Unlike trying a sequence of [color-coding](https://csaws.cs.technion.ac.il/~hadas/Seminar/Papers/Color_coding.pdf) maps these assignments use partial information about the actual transactions.
+
+Two 12-site partitions in the tests yield identical masks while site 4 changes rank. Separately Sol planner429 gave individually feasible masks for triples with balanced split counts but no global partition. The decoder accepts them as documented. Next investigate full consistency and counting possible partitions.
+
+## Checks
+
+Python3.13.12 -B draft and saved guide examples and five new tests passed. Enumeration covered 31180 sites across all two-group partitions through d=7 and 4620 seeded sites through d=12 per pass, 71600 across both passes excluding fixed controls. Run python3.13 -B -m unittest discover -s research/foundations -v and execute the guide's Python block with that directory on PYTHONPATH. All 368 direct tests passed, all 148 Python files syntax clean. CHECK_CHANGED_FILES with the three paths and vepo check at the full saved ID ran only Rust formatting and passed with the recorded Cargo.lock environment warning. Inference unknown.

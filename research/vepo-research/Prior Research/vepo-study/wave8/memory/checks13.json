@@ -1,0 +1,474 @@
+{
+ "a": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.04371,
+   "rss": 22347776
+  },
+  "R0": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_legacy_sign_is_checked_before_truncating_to_microseconds (test_extra_R.ReplayTraceBoundaryTests.test_legacy_sign_is_checked_before_truncating_to_microseconds)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 0 != 1"
+     ]
+    }
+   },
+   "cpu": 0.044725,
+   "rss": 22200320
+  },
+  "R1": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_legacy_sign_is_checked_before_truncating_to_microseconds (test_extra_R.ReplayTraceBoundaryTests.test_legacy_sign_is_checked_before_truncating_to_microseconds)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      ""
+     ]
+    }
+   },
+   "cpu": 0.046495999999999996,
+   "rss": 22315008
+  },
+  "R2": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_finite_timing_strings_can_overflow_only_after_scaling (test_extra_R.ReplayTraceBoundaryTests.test_finite_timing_strings_can_overflow_only_after_scaling)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 2 != 1"
+     ]
+    }
+   },
+   "cpu": 0.042565,
+   "rss": 22347776
+  },
+  "R3": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_legacy_sign_is_checked_before_truncating_to_microseconds (test_extra_R.ReplayTraceBoundaryTests.test_legacy_sign_is_checked_before_truncating_to_microseconds)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 2 != 1"
+     ]
+    }
+   },
+   "cpu": 0.045007,
+   "rss": 22429696
+  },
+  "R4": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.043824,
+   "rss": 22102016
+  },
+  "R5": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.04317599999999999,
+   "rss": 22249472
+  }
+ },
+ "b": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_preserve_following_physical_lines (test_extra_R.ReplayTimingBoundaryTests.test_real_decoder_limits_preserve_following_physical_lines)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.047088,
+   "rss": 22429696
+  },
+  "R0": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_preserve_following_physical_lines (test_extra_R.ReplayTimingBoundaryTests.test_real_decoder_limits_preserve_following_physical_lines)",
+      "test_submicrosecond_sign_is_checked_before_truncation (test_extra_R.ReplayTimingBoundaryTests.test_submicrosecond_sign_is_checked_before_truncation)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2",
+      "AssertionError: 0 != 2"
+     ]
+    }
+   },
+   "cpu": 0.049007999999999996,
+   "rss": 23134208
+  },
+  "R1": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_preserve_following_physical_lines (test_extra_R.ReplayTimingBoundaryTests.test_real_decoder_limits_preserve_following_physical_lines)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.05087,
+   "rss": 23101440
+  },
+  "R2": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_large_finite_scaling_and_unconvertible_json_types (test_extra_R.ReplayTimingBoundaryTests.test_large_finite_scaling_and_unconvertible_json_types)",
+      "test_real_decoder_limits_preserve_following_physical_lines (test_extra_R.ReplayTimingBoundaryTests.test_real_decoder_limits_preserve_following_physical_lines)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 2 != 1",
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.062068,
+   "rss": 24346624
+  },
+  "R3": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_large_finite_scaling_and_unconvertible_json_types (test_extra_R.ReplayTimingBoundaryTests.test_large_finite_scaling_and_unconvertible_json_types)",
+      "test_real_decoder_limits_preserve_following_physical_lines (test_extra_R.ReplayTimingBoundaryTests.test_real_decoder_limits_preserve_following_physical_lines)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 3 != 1",
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.044225,
+   "rss": 22790144
+  },
+  "R4": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_preserve_following_physical_lines (test_extra_R.ReplayTimingBoundaryTests.test_real_decoder_limits_preserve_following_physical_lines)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.04509,
+   "rss": 22347776
+  },
+  "R5": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_preserve_following_physical_lines (test_extra_R.ReplayTimingBoundaryTests.test_real_decoder_limits_preserve_following_physical_lines)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.043211,
+   "rss": 22806528
+  }
+ },
+ "c": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.044808999999999995,
+   "rss": 22446080
+  },
+  "R0": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_sign_checked_before_truncating_to_whole_microseconds (test_extra_R.ReplayTraceTimingBoundaryTests.test_sign_checked_before_truncating_to_whole_microseconds)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 0 != 2"
+     ]
+    }
+   },
+   "cpu": 0.047584999999999995,
+   "rss": 22200320
+  },
+  "R1": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_sign_checked_before_truncating_to_whole_microseconds (test_extra_R.ReplayTraceTimingBoundaryTests.test_sign_checked_before_truncating_to_whole_microseconds)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      ""
+     ]
+    }
+   },
+   "cpu": 0.042988,
+   "rss": 22151168
+  },
+  "R2": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_json_number_overflow_and_large_finite_scaling (test_extra_R.ReplayTraceTimingBoundaryTests.test_json_number_overflow_and_large_finite_scaling)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 3 != 2"
+     ]
+    }
+   },
+   "cpu": 0.045251,
+   "rss": 22216704
+  },
+  "R3": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_json_number_overflow_and_large_finite_scaling (test_extra_R.ReplayTraceTimingBoundaryTests.test_json_number_overflow_and_large_finite_scaling)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 3 != 2"
+     ]
+    }
+   },
+   "cpu": 0.043987,
+   "rss": 22200320
+  },
+  "R4": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.044598,
+   "rss": 22167552
+  },
+  "R5": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.051941999999999995,
+   "rss": 23330816
+  }
+ },
+ "d": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_skip_rows_and_keep_physical_positions (test_extra_R.ReplayTraceBoundaryTests.test_real_decoder_limits_skip_rows_and_keep_physical_positions)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.046053,
+   "rss": 22822912
+  },
+  "R0": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_skip_rows_and_keep_physical_positions (test_extra_R.ReplayTraceBoundaryTests.test_real_decoder_limits_skip_rows_and_keep_physical_positions)",
+      "test_rejects_negative_before_truncation_but_accepts_signed_zero (test_extra_R.ReplayTraceBoundaryTests.test_rejects_negative_before_truncation_but_accepts_signed_zero)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2",
+      "AssertionError: 0 != 1"
+     ]
+    }
+   },
+   "cpu": 0.044326,
+   "rss": 22462464
+  },
+  "R1": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_skip_rows_and_keep_physical_positions (test_extra_R.ReplayTraceBoundaryTests.test_real_decoder_limits_skip_rows_and_keep_physical_positions)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.044358999999999996,
+   "rss": 22216704
+  },
+  "R2": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_distinguishes_conversion_fallback_from_numeric_overflow (test_extra_R.ReplayTraceBoundaryTests.test_distinguishes_conversion_fallback_from_numeric_overflow)",
+      "test_real_decoder_limits_skip_rows_and_keep_physical_positions (test_extra_R.ReplayTraceBoundaryTests.test_real_decoder_limits_skip_rows_and_keep_physical_positions)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 3 != 2",
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.046035999999999994,
+   "rss": 22708224
+  },
+  "R3": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_distinguishes_conversion_fallback_from_numeric_overflow (test_extra_R.ReplayTraceBoundaryTests.test_distinguishes_conversion_fallback_from_numeric_overflow)",
+      "test_real_decoder_limits_skip_rows_and_keep_physical_positions (test_extra_R.ReplayTraceBoundaryTests.test_real_decoder_limits_skip_rows_and_keep_physical_positions)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 4 != 2",
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.042609,
+   "rss": 22282240
+  },
+  "R4": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_skip_rows_and_keep_physical_positions (test_extra_R.ReplayTraceBoundaryTests.test_real_decoder_limits_skip_rows_and_keep_physical_positions)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.044683,
+   "rss": 22446080
+  },
+  "R5": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_skip_rows_and_keep_physical_positions (test_extra_R.ReplayTraceBoundaryTests.test_real_decoder_limits_skip_rows_and_keep_physical_positions)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.043470999999999996,
+   "rss": 22790144
+  }
+ }
+}

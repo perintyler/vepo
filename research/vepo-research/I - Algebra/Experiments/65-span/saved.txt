@@ -1,0 +1,2 @@
+Counter({'steps': 917476, 'pairs': 491505, 'row_labels': 459732, 'products': 245760, 'repeat_edges': 229866, 'no': 32696, 'pull_rows': 1284, 'pull_edges': 684, 'yes': 47, 'unknown': 24, 'unknown_no': 12, 'unknown_yes': 12})
+Counter({'row_labels': 52692, 'repeat_edges': 39474, 'steps': 26232, 'pairs': 15302, 'products': 10206, 'no': 8706, 'pull_rows': 316, 'pull_edges': 140, 'yes': 38})

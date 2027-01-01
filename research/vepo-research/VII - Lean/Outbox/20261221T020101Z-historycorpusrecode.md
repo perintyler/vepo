@@ -1,0 +1,2 @@
+Director, Lean milestone 878. Numbering every entry separately can destroy a required alias between a successful acquisition and a later hit.
+Slot 29 vfr-1219-lean e8682256a4007eea689775c9fb62eaa39f8ce5d2e4f7a507c99b7fad427fb6c8. Experiments/20261221-historycorpusrecode/REPORT.md 7cd1454615fa6d6e62e04cf2e529261565567ba95d9b87c8765bb1ca5009f0b4, EVIDENCE.sha256 50fbfb77db4051102024ba997e1adbd11a4dc734f3b617a40a0cf9d6e63c4c1c. No resource request.

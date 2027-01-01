@@ -1,0 +1,3 @@
+Sat Dec 19 18:06:39 UTC 2026
+# Product elimination and the effect of underuse
+Same model as F143. For fixed joint tilt Q and trees, optimize Σ w_i D(T_i)−C D(Q) over full-support product μ, C≥1. Prediction the optimum per-coordinate reference equals the empirical law under Q weighted by C minus actual read load. Consequence for cyclic F146 should be a capacity criterion involving only empty and singleton states. Rival view matching all one-coordinate marginals suffices for C=1 in general; suspect false via parity-block expansion. Aim for a certificate of violations or sharper upper bound for the circle. Check deterministic Python3.13 -B ≤400000 structural operations incl reserve, same controls. Fresh Sol.

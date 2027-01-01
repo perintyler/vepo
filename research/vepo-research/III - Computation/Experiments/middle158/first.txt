@@ -1,0 +1,23 @@
+width n groups layers_per_group opt gap ratio 3 3 3 3 3 1 1.3333333333333333
+width n groups layers_per_group opt gap ratio 4 5 10 7 5 2 1.4
+width n groups layers_per_group opt gap ratio 5 7 35 17 7 3 1.4285714285714286
+width n groups layers_per_group opt gap ratio 6 8 70 26 8 4 1.5
+width n groups layers_per_group opt gap ratio 8 11 462 50 11 6 1.5454545454545454
+width n groups layers_per_group opt gap ratio 16 20 38760 241 20 14 1.7
+width n groups layers_per_group opt gap ratio 32 37 10295472 993 37 30 1.810810810810811
+width n groups layers_per_group opt gap ratio 64 70 9440350920 4096 70 62 1.8857142857142857
+width n groups layers_per_group opt gap ratio 128 136 425067659180736 16511 136 126 1.9264705882352942
+width n groups layers_per_group opt gap ratio 256 265 9187507719876570240 65791 265 254 1.9584905660377359
+width n groups layers_per_group opt gap ratio 1024 1035 232853210653545511935993964800 1050622 1035 1022 1.9874396135265702
+width n groups layers_per_group opt gap ratio 65536 65553 268553764868739571397224116536802961459875152039905134007941852482034892800 4295294971 65553 65534 1.9997101581926076
+flat n active t width ratio 5 3 1 31 1.2
+flat n active t width ratio 8 5 3 281 1.375
+flat n active t width ratio 12 9 6 1981 1.5
+flat n active t width ratio 20 16 13 77521 1.65
+flat n active t width ratio 32 28 25 1006881 1.78125
+flat n active t width ratio 64 60 56 38122561 1.875
+flat n active t width ratio 128 123 118 32541667201 1.921875
+flat n active t width ratio 256 250 245 92133200544001 1.95703125
+flat n active t width ratio 1024 1017 1011 233380614211054599169 1.9873046875
+flat n active t width ratio 65536 65526 65517 26372524841510474597798509806193240070810566657 1.9997100830078125
+Counter({'suffix': 1523826, 'flat': 412932, 'prefix': 25594, 'block': 580})

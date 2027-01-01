@@ -1,0 +1,3 @@
+Sun Dec 20 13:29:22 UTC 2026
+Outside Space, can the score conditions for membership collapse into one legal continuation? Try combining singleton tips and all-but-one tips while letting every visible be a fallback for every singleton. Seek a failure on missing support, an earlier shared hidden rival, or an indirect crossing.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

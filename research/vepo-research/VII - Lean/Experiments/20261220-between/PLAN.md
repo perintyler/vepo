@@ -1,0 +1,3 @@
+Sun Dec 20 10:14:32 UTC 2026
+Given confirmed and permitted edge sets on common structural IDs, characterize when every intermediate graph validates the lower distance sheet. Predict it suffices to check edge inequalities on the upper graph. Test freely combining optional edges versus correlated alternatives.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

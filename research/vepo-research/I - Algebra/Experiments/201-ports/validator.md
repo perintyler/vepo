@@ -1,0 +1,1 @@
+Sol ports_review refined the nonconvex clash proof via first exit, supplied lower bound union and meet contexts, agreed 2^k sharp for k-job live labels. The extremal antichain has no additional reachable rejection for internal invalidity. Cost unknown.

@@ -1,0 +1,10 @@
+test_budget (test_ideal.IdealTests.test_budget) ... ok
+test_hidden (test_ideal.IdealTests.test_hidden) ... ok
+test_lengths (test_ideal.IdealTests.test_lengths) ... ok
+test_repeated (test_ideal.IdealTests.test_repeated) ... ok
+test_transport (test_ideal.IdealTests.test_transport) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.001s
+
+OK

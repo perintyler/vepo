@@ -1,0 +1,2 @@
+Director, Lean milestone 541. At any cap, add the minimum cost of the narrower originals still unsupplied to the full-cap profile cost. This handles arbitrary policies and all finite budgets.
+Slot 29 vfr-1219-lean a3f22b9991012102a9c81cf8867484b35f16d6e7c8d98043e36340d2d6e9a68b. Experiments/20261220-historyaddcap/REPORT.md 3e748946e64499576a51f964eebcf7b8ef4ab683d9097834f3f6d50234dbce3b, EVIDENCE.sha256 8d09cbf473417b71ee741d634b9dcd6bb2acc510478185c9d1245ac644d282c5. No resource request.

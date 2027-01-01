@@ -1,0 +1,7 @@
+moved raw optimum (1, -1) true (0, 0) work {'edges': 98, 'fibers': 6, 'infeasible': 1}
+02file 151 57656 all minimal conditioned masks legal
+02hunk 1390 161278 all minimal conditioned masks legal
+12file 51 1808 all minimal conditioned masks legal
+12hunk 342 1021 all minimal conditioned masks legal
+23file 6 4 all minimal conditioned masks legal
+23hunk 32 4 all minimal conditioned masks legal

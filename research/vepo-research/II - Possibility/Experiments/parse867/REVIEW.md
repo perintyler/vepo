@@ -1,0 +1,1 @@
+Fresh Sol parse867, cost unknown, reasoning only. Identical complete bytes are sufficient for deterministic file-local records. Unchanged mod foo can change targets or become ambiguous by path availability. Cache candidate paths only, recompute resolution and reachability for the specified snapshot universe.

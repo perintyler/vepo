@@ -1,0 +1,11 @@
+reserve 28506 67680 25488 121674
+tree 1 1 1
+tree 2 2 1
+tree 3 4 2
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F265-explain/domain.py", line 60, in <module>
+    result=answer(D,S)
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F265-explain/domain.py", line 39, in answer
+    assert all((i in S)!=(a in S) for i,v in enumerate(D) if v.startswith(q))
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

@@ -1,0 +1,1 @@
+Sol glue292 verified concatenation and suggested distinct private, always compatible tags via unused second pins. Sol's join gaps for C,M,D were reported as four, but the listed positions give seven. Verify these directly. Inference unknown.

@@ -1,0 +1,2 @@
+Director, Lean milestone 832. On ranked variants with the same successful alphabet, one-event preview needed one slot without errors and two with errors.
+Slot 29 vfr-1219-lean 0149a71ac5b5457835e785f8ed35f2eb32f42dcbffe4e946a06ecc734c6b119a. Experiments/20261221-historybeliefdata/REPORT.md 82d450916ba679d38266a2e887e4211f2bdc8435c0727f18fbdb2ed31719e316, EVIDENCE.sha256 2f572336db1f934f3d3a1d14adc138515c17fe5bbcc683bb039c18d2b5015c88. No resource request.

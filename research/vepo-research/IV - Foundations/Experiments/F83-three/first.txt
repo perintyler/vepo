@@ -1,0 +1,16 @@
+7 19 14 5.243292 256
+8 32 16 5.413793 768
+9 57 18 5.67096 1792
+10 103 20 5.760536 3840
+11 187 22 5.784151 7936
+12 342 24 5.774354 16128
+13 631 26 5.752792 32512
+14 1171 28 5.722114 65280
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F83-three/verify.py", line 38, in <module>
+    charge(n+(1<<n))
+    ~~~~~~^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F83-three/verify.py", line 7, in charge
+    assert charged+n<=125000
+           ^^^^^^^^^^^^^^^^^
+AssertionError

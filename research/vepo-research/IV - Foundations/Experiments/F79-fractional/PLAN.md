@@ -1,0 +1,4 @@
+Sat Dec 19 13:41:03 UTC 2026
+# Exact price of localizing the contrast space
+
+F78 menu restricted to fixed jobs S. Allowed small packages P with cost |P|, may replicate a counter with same incidence and arbitrary new rows. What is the sharp worst ratio between dimension on S and largest dimension per unit package cost? Predict the fractional price of ensuring every partition of each counter's reporters is bridged sufficiently. Proposed LP chooses weights x_P≥0 at minimum total cost, requiring Σ x_P max(0,#partition classes hit by P−1)≥#classes−1. Likely sharp by replacing arbitrary vector labels with colors induced by a flag of subspaces and by LP duality using repeated counters. Seek strict difference from integral supports, conditions for computing the price, limits without copies and quantitative consequences for dispatch. Fresh reviewer. Python3.13 -B deterministic ≤180000 structural units including reserve. No timing.

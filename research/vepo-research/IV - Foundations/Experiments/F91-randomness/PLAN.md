@@ -1,0 +1,3 @@
+Sat Dec 19 14:29:43 UTC 2026
+# How many private choices does a work-optimal audit require?
+n even paths, r=1, two unrestricted named calls, at peak double error ε=n/(2(n−1)) minimize singleton-summed work and require the same bound at all larger counts. Count support and Shannon entropy of the resulting distribution over deterministic policies. Predict support ≥n−1 and entropy ≥log2(n−1) with equality demanding a Hadamard matrix and extra orientation inequalities. Rival extra constraints force two directions per cut. Seek exact attainment for powers of two, orientation obstruction or general sufficiency, and robust support bounds at small optimality loss. Local Python3.13 -B deterministic ≤180000 charges including reserve, fresh proof challenge.

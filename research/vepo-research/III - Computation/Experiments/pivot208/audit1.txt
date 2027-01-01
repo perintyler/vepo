@@ -1,0 +1,27 @@
+edited Counter({'wire': 345125, 'positions': 949, 'parses': 66, 'calls': 22}) probes 0 full parses 66
+lanes memo [] 0
+eligible memo 0 64 64
+memo Counter({'wire': 379363, 'positions': 1006, 'replayed': 424, 'parses': 66, 'stored': 64, 'calls': 22}) probes 0 full parses 66
+lanes bin [1] 0
+eligible bin 1 48 49
+bin Counter({'wire': 373155, 'positions': 990, 'replayed': 316, 'derived': 124, 'error': 124, 'parses': 50, 'stored': 48, 'calls': 22}) probes 1 full parses 51
+lanes weak [1, 1, 1, 1] 0
+eligible weak 4 0 4
+weak Counter({'wire': 356386, 'positions': 942, 'derived': 488, 'error': 247, 'calls': 22, 'parses': 3}) probes 4 full parses 7
+lanes pivot [1, 2, 1] 0
+eligible pivot 4 0 4
+pivot Counter({'wire': 356386, 'positions': 942, 'derived': 488, 'error': 247, 'calls': 22, 'parses': 3}) probes 4 full parses 7
+lanes best [1, 2, 3, 0, 0] 2
+eligible best 6 0 6
+best Counter({'wire': 356386, 'positions': 942, 'derived': 488, 'error': 247, 'calls': 22, 'parses': 3}) probes 6 full parses 9
+lanes seq [1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] 0
+eligible seq 4 0 4
+seq Counter({'wire': 356386, 'positions': 942, 'derived': 488, 'error': 247, 'calls': 22, 'parses': 3}) probes 4 full parses 7
+lanes all [64] 60
+eligible all 64 0 64
+all Counter({'wire': 356386, 'positions': 942, 'derived': 488, 'error': 247, 'calls': 22, 'parses': 3}) probes 64 full parses 67
+lanes single [1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] 0
+eligible single 4 0 4
+single Counter({'wire': 356386, 'positions': 942, 'derived': 488, 'error': 247, 'calls': 22, 'parses': 3}) probes 4 full parses 7
+registration 33924
+single packet oracles 64

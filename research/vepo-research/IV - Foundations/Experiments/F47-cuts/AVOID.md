@@ -1,0 +1,3 @@
+Sat Dec 19 11:43:05 UTC 2026
+# Enforcing a true coexistence witness
+Augment every observation with anonymous negative conjunction on target P (avoid all P live). Predict strict comparison of minimum avoiding switches with prior upper bound B exactly identifies forced coexistence at a sample, assuming a compatible trace. If allowed atomic all-positive reads have set cover number τ for P, shortest all-success trace forcing coexistence is 1+(B+1)(τ−1) by concatenating minimum covers and reusing endpoints. Validate by enumerating tiny schedules and independent state DP. Neither atomicity nor B is inferred for ordinary Vepo. Limit unchanged.

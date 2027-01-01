@@ -1,0 +1,3 @@
+Sun Dec 20 11:42:15 UTC 2026
+Determine whether singleton tests can always be postponed until no visible cut remains without increasing worst-case depth. Group eligible world labels by equal answers to every visible comparison and order groups by rank. Predict exact reduction to alphabetic minimax tree with weight group size minus one. Seek counterexamples with singleton middle group, baseline, empty input and an unbalanced heavy group.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

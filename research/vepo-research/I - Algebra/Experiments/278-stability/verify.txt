@@ -1,0 +1,4 @@
+verified research/delta-algebra/STABILITY.md
+verified research/delta-algebra/stability.py
+verified research/delta-algebra/test_stability.py
+757 760 cb042f09dc88c6a4fe323df9eeec2ba60245a586f14f49fbf3796ae0c3cdfaf4

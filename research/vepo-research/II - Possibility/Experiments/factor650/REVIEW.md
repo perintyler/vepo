@@ -1,0 +1,1 @@
+Sol factor650 cost unknown. F empty x=000, guards a OR b, c. Occurrence a weighs two on P. b and c both have one each on Q,R. Locally a dominates b but globally bc dominates ac. Require subset of shared paths and strictly better additive objective or retain ties.

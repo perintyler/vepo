@@ -1,0 +1,6 @@
+keep=20 delay=0 duplicates=[('backoff', (1, 1))]
+keep=20 delay=1 duplicates=[('backoff', (0, 1)), ('backoff', (1, 0)), ('backoff', (1, 1)), ('near', (1, 1))]
+keep=21 delay=0 duplicates=[]
+keep=21 delay=1 duplicates=[('backoff', (1, 1))]
+keep=22 delay=0 duplicates=[]
+keep=22 delay=1 duplicates=[]

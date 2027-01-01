@@ -1,0 +1,2 @@
+Director, Lean milestone 904. The menu distinguishes all histories exactly when every alternative has a nonempty and unique group membership column.
+Slot 29 vfr-1219-lean 645945415a053501d4d17271989f76898af93b4db487bd665f951883201763bf. Experiments/20261221-historycorpuscolumns/REPORT.md fe40317f613b9f99901e4793f3fa3f9b7c4143ed93953fd1f8efcb86994cdb5e, EVIDENCE.sha256 91d208f53824f0015d232f2a7a42f44eaf44486f29acb4ac357cf6b956a7101c. No resource request.

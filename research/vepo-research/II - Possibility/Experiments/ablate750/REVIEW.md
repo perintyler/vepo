@@ -1,0 +1,1 @@
+Sol ablate750 cost unknown. Initial request needed clarification, supplied individually visible bits and connected positive clauses. For x OR y OR z, minimum one and cap two preserve counts three and three then lose 111. Agreement on every grade follows if all feasible assignments satisfy all caps, or in general if some shortest representative per output always survives.

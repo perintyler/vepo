@@ -1,0 +1,2 @@
+Counter({'clock': 1155, 'cut': 1096})
+Counter({'arcs': 10768, 'clock': 1155, 'cut': 1096, 'bfs': 42})

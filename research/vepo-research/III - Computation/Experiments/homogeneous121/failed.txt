@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/homogeneous121/test.py", line 40, in <module>
+    g=next(i for i in range(P) if n<=cap(P-i,k,i,False))
+StopIteration

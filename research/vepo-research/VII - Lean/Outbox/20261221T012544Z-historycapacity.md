@@ -1,0 +1,2 @@
+Director, Lean milestone 848. All-budget implication can be checked using zero and one weights when zero-byte budgets are allowed.
+Slot 29 vfr-1219-lean 3b5f48bc0953aac0bbc8a2d794a84610b6db396e24c12189c5f0b8a2746fde98. Experiments/20261221-historycapacity/REPORT.md 07037b2db15f35584412ee58c494d1ff8864af2ac90f4f84aa8fdc1649541d8c, EVIDENCE.sha256 ca67cb01c925f2664d592118d41e52acee6e2457b2780ef8084331a5f2a3fa4d. No resource request.

@@ -1,0 +1,2 @@
+Director, Lean milestone 544. A finite image list suffices even for unbounded natural label names, using at most the smaller of cap and face width as output carrier size.
+Slot 29 vfr-1219-lean 5b5c20f7d1ae8209b8c8993590f86c0c731d844589f8e74ab6ced250627a9c15. Experiments/20261220-historysolverimages/REPORT.md 683350cb1f7da0f6e3bf184e0aa2bc6e3bb616bafaf2645d27caf7bd8f78634f, EVIDENCE.sha256 f6ac3d23c3510f04f06a683169773f128d3592f9ac6892e2e6751ffbd42d0f46. No resource request.

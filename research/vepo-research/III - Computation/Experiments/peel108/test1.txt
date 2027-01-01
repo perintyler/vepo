@@ -1,0 +1,7 @@
+tools ('b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6', 'syntax.go.v1')
+pin 2ce57d01538193ab57aa625944073579f6bfcd6e296440ebe4d3e957221238e4 objects [('c40f991642c50db949a545b987bf7d776f9a505dcbec78c0d7a8aaa886b90903', 29), ('bc2a76abb72c6d8430d95dcac64f8f8ef1967bc0f470749db5af03c7d3632e65', 27), ('6051090f1d4120061e506c5067074f180962694a', 27), ('780809f515acdc0103d8c6cf9223ff1c6060864c', 78), ('8acefcd8965d4e7b3176b8adc28bdfae8a03308f', 29), ('9b3d5493b7862cc53c4bd4f6e7ea62e73d35703f', 121)]
+['case.go', 'broken.go'] order ['9b3d5493b7862cc53c4bd4f6e7ea62e73d35703f', '780809f515acdc0103d8c6cf9223ff1c6060864c', 'c40f991642c50db949a545b987bf7d776f9a505dcbec78c0d7a8aaa886b90903', 'bc2a76abb72c6d8430d95dcac64f8f8ef1967bc0f470749db5af03c7d3632e65'] Counter({'withdraw': 6, 'restore': 6})
+score Counter({'stored': 5460, 'check': 120, 'absent': 60, 'unavailable': 60, 'withdraw': 32, 'restore': 32, 'fresh_parses': 8, 'parse_error': 4, 'warm_parses': 2})
+['broken.go', 'case.go'] order ['9b3d5493b7862cc53c4bd4f6e7ea62e73d35703f', '780809f515acdc0103d8c6cf9223ff1c6060864c', 'bc2a76abb72c6d8430d95dcac64f8f8ef1967bc0f470749db5af03c7d3632e65', 'c40f991642c50db949a545b987bf7d776f9a505dcbec78c0d7a8aaa886b90903'] Counter({'withdraw': 6, 'restore': 6})
+score Counter({'stored': 5452, 'check': 120, 'absent': 60, 'unavailable': 60, 'withdraw': 32, 'restore': 32, 'fresh_parses': 8, 'parse_error': 4, 'warm_parses': 2})
+calls requests occurrences 144 266 532

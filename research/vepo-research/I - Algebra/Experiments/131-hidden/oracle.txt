@@ -1,0 +1,1 @@
+Counter({'rows_scanned': 21253, 'partitions': 6447, 'profiles': 6036, 'hidden': 2372, 'known': 1985, 'cases': 360})

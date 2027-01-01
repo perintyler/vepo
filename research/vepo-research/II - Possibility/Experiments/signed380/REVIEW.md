@@ -1,0 +1,1 @@
+Fresh Sol signed380, reasoning only. Cost unknown. Trimming the unary weight by its zero sum before other incident factors enter the bucket incorrectly eliminates x=1 from x or y or w at y=w=0. Only after full multiplication and elimination is zero a sound pruning criterion for a residual entry. No partial probability interpretation.

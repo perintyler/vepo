@@ -1,0 +1,12 @@
+columns 1425 95 1 5bb2f5eb3403b60e6a63213c94e1e17dbff797fae0aaffbaa23c7d366f764807
+[[33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43], [60, 61], [62, 63, 65], [68, 69, 70, 71], [72, 73, 75, 77], [74, 76], [86, 87, 90, 91, 92, 93], [88, 89]]
+diff [(1, 484), (85, 251), (86, 0), (87, 0), (88, 235), (89, 235), (90, 0)]
+2800 calls 1400 1400
+miss 0 b'package p\nfunc f(){* ( ) x :1234( ( 1234x :12341234} @ \n' (3791, 1, 43, 34, 0, 0, 0, 0, 3) 2:10:unexpected syntax 2:9:unexpected syntax
+miss 1 b'package p\ntype T [\n1234: ]1234. : func 1234( 1234[ { [ 1234+ "\n\n' (11983, 1, 42, 35, 0, 0, 0, 0, 7) 2:1:unexpected syntax 2:1:unexpected syntax
+miss 3 b'package p\nvar x = x + ; = func 1234} = ] 1234( @ , ]1234" } ;\n1234; { 1234@ " * func "\n\n' (11999, 1, 128, 112, 10, 0, 0, 0, 9) 2:13:unexpected syntax 2:13:unexpected syntax
+miss 4 b'package p\nfunc f(){} ( (\n1234\n1234[ * } *\n1234x x\n1234 1234,\n\n' (11999, 1, 55, 43, 4, 0, 0, 0, 9) 2:12:unexpected syntax 2:12:unexpected syntax
+miss 5 b'package p\nvar x = + ( ( if\n1234] + 1234@ , @\n12341234" )1234[ ,\n\n' (3807, 1, 51, 39, 0, 0, 0, 0, 4) 2:1:unexpected syntax 2:1:unexpected syntax
+miss 6 b'package p\nvar x = = = [ ] =1234= ; 1234= [1234. :\n' (3807, 1, 49, 42, 2, 0, 0, 0, 5) 2:7:unexpected syntax 2:7:unexpected syntax
+miss 7 b'package p\nfunc f(){) ( @1234, if " 1234"1234[ =1234( * : if 1234if {\n' (11999, 1, 63, 50, 0, 0, 0, 0, 8) 2:9:unexpected syntax 2:9:unexpected syntax
+Counter({'positions': 50009, 'states': 9670, 'query': 1130, 'nodes': 808, 'span': 22}) Counter({'hit': 372, 'changed_tape': 342, 'refusal': 179, 'pair': 37, 'differ': 26, 'hitpair': 17, 'ordering': 0}) Counter({'all': 154378, 'compile': 137866, 'keyword': 16512})

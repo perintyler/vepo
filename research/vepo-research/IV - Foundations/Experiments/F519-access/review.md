@@ -1,0 +1,1 @@
+Sol access519 supplied matching exponential rate by differentiating Gaussian sign likelihood at independence and union bounding predictable row sums. Also supplied compatible U-statistic bound. I use direct fair sign projection with no differentiation. Inference unknown.

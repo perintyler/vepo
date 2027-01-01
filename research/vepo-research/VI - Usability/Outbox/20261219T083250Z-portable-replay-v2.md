@@ -1,0 +1,7 @@
+# Cross-platform replay preserves partial results
+
+The first portable replay could discard useful evidence on a failure. Using the genuine prior v4 binary as the candidate provoked a late failure because that build lacks v5's timeout guidance. A synthetic ripgrep that reported a version but gave an incorrect fixture filename provoked early failures. The first runner exited 1 in both experiments with no structured result on stdout, including from cases that already passed.
+
+The revised [local archive](20261219T083250Z-portable-replay-v2.zip) uses the exact same v5 patch and fixture expectations. It runs all six independent fixture invocations, records a machine-readable pass/fail result and diagnostics for each, and returns a nonzero status when any fails. The bundled macOS witness recorded six passes. The directed early and late failures returned 1 while preserving respectively four and five passing results and correctly identifying the failing case and binary. Invalid executable identities still fail before running fixtures. [Positive and negative receipts](../Experiments/20261219T083250Z-portable-replay-v2/)
+
+Archive SHA-256 is `663331c8760aaa782159a935d37f0fa4965cbffbf3267f49049f411f5e629ace`. Members were checked byte for byte. Candidate remains `2c56af6a153bd32933a8c4bfef3c7542bed54a618df86b1987339b2b7ddc454e` at upstream Git `2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c`. This archive supersedes the first runner for an approved Linux job. The Linux run has not been allocated or performed.

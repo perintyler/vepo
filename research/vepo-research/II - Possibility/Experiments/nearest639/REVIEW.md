@@ -1,0 +1,1 @@
+Sol nearest639 unknown cost. Completeness requires strict improvement under subset and including all rows, especially previously satisfied guards. On 00 with a and NOT a OR b, sole hitting set {a} requires extension b supplied only by a previously satisfied guard. Include this control.

@@ -1,0 +1,10 @@
+preparation Counter({'hunt': 1472408, 'records': 273076, 'arity2': 472, 'arity1': 40})
+optimistic solve Counter({'pairs': 219905, 'retained': 94753, 'profiles': 1639, 'visits': 1359, 'peak': 973, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
+plan 74 1011316948992 12263 retains 0
+replay 74 74 0 1011316948992
+stage 145 961375371264 1098714710016 Counter({'pairs': 70509, 'retained': 48368, 'visits': 13590, 'profiles': 4637, 'states': 390, 'branches': 140, 'max_options': 30, 'calls': 10, 'hits': 0})
+all 1919922020352 91 32 Counter({8: 15, 2: 7, 1: 3, 3: 2, 4: 2, 6: 2, 7: 1})
+fixed worst 1 1279948013568
+cut [('crates/vepo-git/src/lib.rs', 1), ('crates/vepo-git/src/lib.rs', 4), ('crates/vepo-git/src/lib.rs', 8)] 959961010176
+visited [(0, 1919922020352), (1, 1599935016960), (2, 1279948013568), (3, 959961010176)] Counter({'edges': 1817, 'nodes': 704}) Counter({'pairs': 5562985, 'retained': 3685113, 'visits': 971685, 'profiles': 357927, 'states': 27885, 'branches': 10010, 'max_options': 2145, 'calls': 715, 'hits': 0})
+minimum 3

@@ -1,0 +1,4 @@
+verified research/delta-algebra/PORTFOLIO.md
+verified research/delta-algebra/portfolio.py
+verified research/delta-algebra/test_portfolio.py
+715 718 3f306248cd831bc709cf4b9b3b86b90ae748f9a4d3dfc21d2cbb26392356b971

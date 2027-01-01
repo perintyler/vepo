@@ -1,0 +1,5 @@
+# Independent review of test fixture Slot bindings
+
+The reviewer verified `e1297bf6bcf40101859521573ab63356b76f3275c475ff4fc1326862062a74e8` for the test-only patch and checked integrated revision `8c72fd105a0cb8f4ba769fcfb956a1ac94c4f3cee56aea1b8f5d35c1dd31fc91`. The shared helper clears five inherited Slot bindings on the standalone integration subprocess command. The metrics helper then applies its intentional fixture environment. The specific e2e Slot-guidance command also explicitly adds its fixture directory and Delta. The caller and production paths are outside this change.
+
+The dedicated e2e guidance helper predates this patch and clears only two variables in its host-side case. Applying the helper before explicit injection could isolate that case more completely. The reviewer found no evidence that the patch loses an intentional binding. The unfiltered direct run checked 501 tests across 43 binaries with four ignored. The configured run separately exercised workspace formatting, all-target Clippy and nine selected regressions. No builds were run by the reviewer. Inference cost is unknown.

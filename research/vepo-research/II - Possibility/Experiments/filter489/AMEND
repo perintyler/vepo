@@ -1,0 +1,2 @@
+Sun Dec 20 07:39:38 UTC 2026
+Tiny has no nondefault policy arcs. Explicitly emit empty nextid and literal arrays via existing sentinel mechanism. Preserve first outputs.

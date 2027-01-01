@@ -1,0 +1,1 @@
+Fresh independent Sol envelope428, one reasoning task, cost unknown. On intervals where selected cost f is affine regret f minus global concave cost g is convex. Check endpoints and breakpoints of f. For f=min(2t,2(1-t)), g=min(f,1/4), regret is zero at endpoints but 3/4 at half.

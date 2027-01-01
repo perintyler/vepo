@@ -1,0 +1,1 @@
+Fresh Sol budget439 confirmed that all but constantly many sites have at most one output available by depth one. Three sites omitting the same lane cannot form a rainbow triple. Optimize the number of distinct preferred lanes under uniform sampling by concavity. The main report sharpens the exceptional correction. No tools. Inference unknown.

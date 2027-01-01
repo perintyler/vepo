@@ -1,0 +1,2 @@
+Sat Dec 19 17:19:18 UTC 2026
+Probe 121806 charged state transitions. Added optimize for small cases precisely because partition missed minimum cap. Suite budget: ≤280 two-trial small design calls per suite, ≤240 histogram transitions, cost/threshold scans and receipt entries each, plus three 8-trial designs at ≤3000 each and ≤10000 other enumerated operations. Round to 100000 per suite, ≤4 runs including example. One extra charge of 122000 for possible probe replay. ≤2*3 native syntax dispatches. Aggregate ≤643806 structural updates within 3 million.

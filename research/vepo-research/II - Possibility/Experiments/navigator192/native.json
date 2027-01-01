@@ -1,0 +1,105 @@
+{
+  "021": {
+    "conditional_groups": 46,
+    "endpoint_maxima": [
+      241591910400,
+      1
+    ],
+    "future": 792150883172480,
+    "groups": 77,
+    "legal": 29201850157265588224,
+    "parser": {
+      "calls": 102408,
+      "functions": 5003,
+      "parse_flags": 32,
+      "parser": "nodes 1260029 missed 39 outside 47"
+    },
+    "refs": [
+      "6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b",
+      "d6036f206787580a4b0f6d8548b43e1579589ecf"
+    ],
+    "roots": 840,
+    "run": {
+      "future": 483183820832,
+      "path": [
+        {
+          "read": 133162117479636784102376,
+          "tag": 0,
+          "tag_bits": 1,
+          "tag_values": 2,
+          "values": 0
+        },
+        {
+          "action": 5,
+          "read": 144027564991025626479592,
+          "tag": 1,
+          "tag_bits": 1,
+          "tag_values": 2,
+          "values": 37779220093333313421696
+        },
+        {
+          "action": -5,
+          "read": 144027564991025626479592,
+          "tag": 0,
+          "tag_bits": 1,
+          "tag_values": 2,
+          "values": 37779220093333313421696
+        },
+        {
+          "action": 55,
+          "read": 144027564991025626479592,
+          "tag": 0,
+          "tag_bits": 1,
+          "tag_values": 2,
+          "values": 37779238107731822903680
+        },
+        {
+          "action": -55,
+          "read": 144027564991025626479592,
+          "tag": 0,
+          "tag_bits": 1,
+          "tag_values": 2,
+          "values": 37779220093333313421696
+        },
+        {
+          "action": 3,
+          "read": 144027564991025626479592,
+          "tag": 0,
+          "tag_bits": 1,
+          "tag_values": 2,
+          "values": 37779220093333313421696
+        },
+        {
+          "action": -1,
+          "read": 144027564991025626479592,
+          "tag": 0,
+          "tag_bits": 1,
+          "tag_values": 2,
+          "values": 37779220093333313421696
+        }
+      ],
+      "shared": false,
+      "source_rank": 0,
+      "workload_size": 1
+    },
+    "shared_values": 483183820832,
+    "work": {
+      "apply": 4089,
+      "avoid": 15266,
+      "conflicts": 31,
+      "endpoint": 174629,
+      "ideals": 319,
+      "nodes": 1522,
+      "reverse": 1408516,
+      "satisfiability": 6966,
+      "seed_tests": 230769,
+      "traversed": 528530,
+      "vertices": 6230,
+      "walk": 87781
+    },
+    "worst_range": [
+      241591910400,
+      241591910400
+    ]
+  }
+}

@@ -1,0 +1,1 @@
+Independent Sol grove296, no tools/files/agents, cost unknown. Confirmed W2 and triple rule conditional on all-zero requiring the parent and independent adverse inputs. Warned a fixed parent total correlates children and the same cost triple may not determine a conditional profile. Use CANOPY padding and separate singleton analysis only for worst over totals.

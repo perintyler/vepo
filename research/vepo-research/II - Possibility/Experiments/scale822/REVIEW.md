@@ -1,0 +1,1 @@
+Sol scale822. Independent proof only, cost unknown. Use primitive nonzero rows with minimum exponent zero, positive scales, symmetric multiset product signatures and relative shifts and relative scales in every sum. Sums may introduce extra common factors. Without relative shifts the sums 1+1 and 1+t collide. Retain labels separately for selection.

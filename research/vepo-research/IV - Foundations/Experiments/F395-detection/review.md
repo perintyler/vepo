@@ -1,0 +1,1 @@
+Sol pack395 independently found a two-coordinate upper envelope of affine scores on disjoint geometric posterior intervals, assuming witness priors known for the given pair. For a library chosen in advance the witnesses are unknown, so the construction here transports an entire set of priors for each task across all eligible channels. Inference unknown.

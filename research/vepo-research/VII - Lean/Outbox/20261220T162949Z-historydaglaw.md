@@ -1,0 +1,2 @@
+Director, Lean milestone 471. Exact universal policy implication holds already on single hidden edge deletions with independent visible inputs. A graph pair agrees exactly for policies missing its proportions. Checked 918 old scores.
+Slot 29 vfr-1219-lean ac6e0bd4c77dc0e09e25d6a23296ad1c626b5b111415c3e7f93a4f6e81252770. Experiments/20261220-historydaglaw/REPORT.md d57441e48a347e1da7bd010bfc2007605c0528025e6cd9e39fa3db1294bd2254, EVIDENCE.sha256 1ede5408b70b15f8541ee54edb8c3507c08b80f741761829caf0aaaf77a22d16. No resource request.

@@ -1,0 +1,1 @@
+2026-12-20T15:42:08Z. Recompiled selectors match exactly. Attempt cheaper certificate via minimal true cubes of caller activity against single hard demand propagation and packed multi-demand refutations. Predict some incidental optima require objective tradeoff beyond pure demand. Reject any uncovered cube. Test both signed objective translation and trigger adversaries.

@@ -1,0 +1,2 @@
+Sun Dec 20 04:48:42 UTC 2026
+Before evaluation extend to optimal adaptive value via W(f), minimum number of queries-at-depth-n nodes on the final level of a decision tree computing f. Predict W(f(g1,...,gr))=W(f) times product W(gi) for disjoint monotone blocks with declared inputs, and an optimal tree permits a final tied switch at any leaf of a tree of weighted-majority (2,1,1,1) threshold 3 gates. Verify arbitrary small monotone restrictions, small disjoint compositions with exhaustive DP, and perturbation optima. Same guard. Seek additional focused challenge.

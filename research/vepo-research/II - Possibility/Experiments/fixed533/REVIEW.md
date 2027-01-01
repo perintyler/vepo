@@ -1,0 +1,1 @@
+Sol fixed533 unknown cost. Existing legality forces t when any witness holds. One implication suffices for hidden t, but use full auxiliary equivalences. For t OR x at x=1, witness not x; witness -> w and t -> w improperly admit w=t=1.

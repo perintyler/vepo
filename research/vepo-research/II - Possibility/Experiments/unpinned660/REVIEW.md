@@ -1,0 +1,1 @@
+Sol unpinned660 cost unknown. Reinstating moved clauses preserves the original lower bounds, since projections only shrink towards the same target. Removing guards can enlarge both endpoints. With fixed g and optional (NOT g OR NOT r), r becomes feasible and the old lower bound of one disappears. Recheck conflicts and equality.

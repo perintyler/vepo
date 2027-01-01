@@ -1,0 +1,9 @@
+# Payload pressure depends on visit assignments
+
+Private c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf, forest309 model conditioned on attaining all four repair311 optima. Full post-write bytes charged on each switched path. Both surviving allocations require a third visit on 131. The strict conflict in layer310 arises from comparable pairs on 131 in the very first closure before any two-visit choices, with other revisited paths completely free. The pairs and their intervals persist when increasing any other revisit count alone.
+
+For an implied order from switch i to switch j, include a weak arc from the latest possible visit of i to the earliest possible visit of j. Sol checked this by transitivity through the two actual visit times. Add adjacent visit order. At each local visit, sum the lengths of constant fragments, additions whose latest visit has passed or arrived, and removals whose earliest visit is still ahead. This is a lower bound on that complete post-write buffer. Sum inside each forced [strong component](https://doi.org/10.1016/0020-0190(79)90002-4) and maximize. Every inferred arc and payload bound held on 510 feasible tiny plans.
+
+Both allocations have the same mandatory six-file group of at least 436364 bytes, below the predicted 500000. The particular switch assignments of repair311 force the final main.rs into that group, raising its minimum to 775814 bytes against observed 804259. Repacking that assignment alone cannot reach the smaller bound. Next exclude such co-location during visit selection and measure whether the lower bound is approachable.
+
+From Slot set E here and run bash "$E/replay.sh" with obligations11 cache. Stages executed separately. Evidence ec85183d6784748148bb515f712b9511d559cceb05aaddde0ca3b64e191d8945.

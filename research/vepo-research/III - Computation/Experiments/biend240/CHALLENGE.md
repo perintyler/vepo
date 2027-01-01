@@ -1,0 +1,2 @@
+2026-12-19T23:33:41Z
+Sol inline proof challenge, one inference unknown. Suppress unary chains in the split tree restricted to intervals of size at least t. Include dormant siblings. At most floor(k/t) disjoint terminal intervals imply at most floor(k/t)−1 genuine branches, giving a dyadic proof. Preprocessed distinct keys still require rank comparisons on fresh queries in separated blocks. The q term always applies to service time, not necessarily comparisons on empty intervals. Equality conventions matter.

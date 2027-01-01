@@ -1,0 +1,314 @@
+Delta f7a389310e76 (10 ops, 0 conflicts):
+  [T2] crates/vepo-direct/src/lib.rs :: hunk:2842..2842
+  [T1] crates/vepo-direct/src/namespace.rs :: decl:validate_from#body
+  [T1] crates/vepo-direct/src/namespace.rs :: decl:validate#body
+  [T1] crates/vepo-project/src/syntax.rs :: import:1126d51b1dd9:1126d51b1dd9
+  [T1] crates/vepo-project/src/syntax.rs :: import:051a96ac89d7:051a96ac89d7
+  [T1] crates/vepo-project/src/syntax.rs :: decl:bind#body
+  [T1] crates/vepo-project/src/syntax.rs :: decl:bind_request#body
+  [T1] crates/vepo-project/src/syntax/tests.rs :: import:c5ba545a4024:c5ba545a4024
+  [T1] crates/vepo-project/src/syntax/tests.rs :: decl:each_input_requires_its_own_commit_even_with_identical_trees#body
+  [T1] crates/vepo-project/src/syntax/tests.rs :: decl:bound_files_survive_both_collectors_and_ref_replacement#body
+
+--- a/crates/vepo-direct/src/lib.rs
++++ b/crates/vepo-direct/src/lib.rs
+@@ -2840,6 +2840,53 @@
+     Ok(source::read_base(repo_root, base_oid, &path)?.into_file())
+ }
+ 
++/// Bind the requested repository path and its isolated Git handle together.
++/// Git's configured work directory need not be the requested path.
++pub struct PinnedRepo<'a> {
++    root: &'a Path,
++    repo: gix::Repository,
++}
++
++/// A single Delta's checked namespace and authenticated Git root.
++pub struct PinnedView<'a> {
++    view: VirtualView<'a>,
++    tree: gix::Tree<'a>,
++}
++
++impl<'a> PinnedRepo<'a> {
++    pub fn open(root: &'a Path) -> Result<Self, gix::open::Error> {
++        let repo = gix::open_opts(root, gix::open::Options::isolated())?;
++        Ok(Self { root, repo })
++    }
++
++    /// Authenticate each input independently even when alternatives share a pin.
++    pub fn view<'b>(
++        &'b self,
++        delta: &Delta,
++        cas: &'b CasStore,
++    ) -> Result<PinnedView<'b>, DirectError> {
++        let tree = source::open_tree(&self.repo, &delta.base.git_oid)?;
++        namespace::validate_from(self.root, delta, Some(&tree))?;
++        Ok(PinnedView {
++            view: VirtualView::for_delta(self.root, delta, cas),
++            tree,
++        })
++    }
++}
++
++impl PinnedView<'_> {
++    /// Project through the same authenticated root, including rename sources.
++    pub fn leaf(&self, rel_path: &str) -> Result<source::Leaf, DirectError> {
++        let path = validate_rel_path(rel_path)?;
++        source::project_from(
++            &path,
++            self.view.operations(&path),
++            self.view.cas,
++            |source| source::read_leaf(&self.tree, source),
++        )
++    }
++}
++
+ /// Zero-checkout virtual view over `Base(git_oid) ⊕ Δ`.
+ /// Reads, greps, globs, and symbol-queries run directly in memory without touching or reading
+ /// uncommitted local edits in the host working tree.
+
+--- a/crates/vepo-direct/src/namespace.rs
++++ b/crates/vepo-direct/src/namespace.rs
+@@ -11,6 +11,15 @@
+ 
+ /// Reject an effective Git + Delta tree containing overlapping leaves.
+ pub fn validate(root: &Path, delta: &Delta) -> Result<(), DirectError> {
++    validate_from(root, delta, None)
++}
++
++// Only PinnedRepo may supply the already authenticated root for this Delta.
++pub(super) fn validate_from(
++    root: &Path,
++    delta: &Delta,
++    verified_tree: Option<&gix::Tree<'_>>,
++) -> Result<(), DirectError> {
+     // Semantic edits, blobs, links and rename destinations all require a
+     // leaf. A rename source is removed by its explicit DeleteFile operation.
+     let mut leaves = BTreeSet::new();
+@@ -48,14 +57,20 @@
+     let git = source::pinned(Some(oid))
+         .map(|_| source::repo(root))
+         .transpose()?;
+-    let first = git
+-        .as_ref()
+-        .map(|repo| source::open_tree(repo, oid).map(|tree| tree.id))
+-        .transpose()?;
++    let opened;
++    let base = if let Some(tree) = verified_tree {
++        Some(tree)
++    } else {
++        opened = git
++            .as_ref()
++            .map(|repo| source::open_tree(repo, oid))
++            .transpose()?;
++        opened.as_ref()
++    };
+     if leaves.is_empty() {
+         return Ok(());
+     }
+-    let mut todo = vec![(String::new(), first, None::<&str>)];
++    let mut todo = vec![(String::new(), None, None::<&str>)];
+     while let Some((dir, tree, displaced)) = todo.pop() {
+         let mut visit =
+             |name: &[u8], directory: bool, id: Option<gix::ObjectId>| -> Result<(), DirectError> {
+@@ -84,9 +99,15 @@
+                 }
+                 Ok(())
+             };
+-        if let (Some(repo), Some(tree)) = (&git, tree) {
+-            let tree = source::tree(repo, tree)
+-                .map_err(|_| invalid(format!("cannot read Git tree at {dir:?}")))?;
++        if let Some(base) = base {
++            let child;
++            let tree = if let Some(id) = tree {
++                child = source::tree(base.repo, id)
++                    .map_err(|_| invalid(format!("cannot read Git tree at {dir:?}")))?;
++                &child
++            } else {
++                base
++            };
+             for entry in tree.iter() {
+                 let entry = entry.map_err(|_| invalid("invalid Git tree entry"))?;
+                 visit(
+
+--- a/crates/vepo-project/src/syntax.rs
++++ b/crates/vepo-project/src/syntax.rs
+@@ -9,7 +9,7 @@
+ use std::sync::{Arc, OnceLock};
+ use vepo_core::store::drafts::FrozenText;
+ use vepo_core::{HashId, VepoStore};
+-use vepo_direct::{drafts::document, VirtualView};
++use vepo_direct::{drafts::document, PinnedRepo};
+ use vepo_lift::ts_lift::{syntax_issue, LangKind, SyntaxIssue};
+ 
+ #[derive(Clone, Debug, Deserialize, Serialize)]
+@@ -140,9 +140,8 @@
+ }
+ 
+ fn bind(
+-    root: &Path,
+     store: &VepoStore,
+-    repo: &gix::Repository,
++    repo: &PinnedRepo<'_>,
+     paths: &[(String, LangKind)],
+     target: &Target,
+ ) -> Result<Input, ProjectError> {
+@@ -163,9 +162,7 @@
+     if delta.has_conflicts() {
+         return Err(refuse("unresolved conflicts"));
+     }
+-    vepo_direct::source::open_tree(repo, &delta.base.git_oid)?;
+-    vepo_direct::validate_namespace(root, &delta)?;
+-    let view = VirtualView::for_delta(root, &delta, store.cas());
++    let view = repo.view(&delta, store.cas())?;
+     let mut files = Vec::with_capacity(paths.len());
+     for (path, lang) in paths {
+         let doc = document(path, reader.as_ref(), || view.leaf(path))?;
+@@ -422,15 +419,14 @@
+     let inputs = {
+         let store = VepoStore::open_readonly(root.join(".vepo")).map_err(|e| e.to_string())?;
+         let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
+-        let repo =
+-            gix::open_opts(root, gix::open::Options::isolated()).map_err(|e| e.to_string())?;
++        let repo = PinnedRepo::open(root).map_err(|e| e.to_string())?;
+         request
+             .deltas
+             .into_iter()
+             .map(Target::Saved)
+             .chain(request.drafts.into_iter().map(Target::Draft))
+             .map(|target| {
+-                bind(root, &store, &repo, &paths, &target).map_err(|e| {
++                bind(&store, &repo, &paths, &target).map_err(|e| {
+                     let (delta_id, draft) = match target {
+                         Target::Saved(id) => (Some(id), None),
+                         Target::Draft(d) => (None, Some(d)),
+
+--- a/crates/vepo-project/src/syntax/tests.rs
++++ b/crates/vepo-project/src/syntax/tests.rs
+@@ -3,6 +3,7 @@
+ use std::{fs, process::Command};
+ use vepo_core::store::drafts::{Buffer, Document};
+ use vepo_core::{BaseRef, DeltaOp, OpKind, OpTier, Provenance};
++use vepo_direct::VirtualView;
+ 
+ fn git(root: &Path, args: &[&str]) -> String {
+     let out = Command::new("git")
+@@ -65,10 +66,10 @@
+         .unwrap();
+     let input = {
+         let _guard = store.acquire_pub_lock().unwrap();
++        let repo = PinnedRepo::open(root).unwrap();
+         bind(
+-            root,
+             &store,
+-            &gix::open(root).unwrap(),
++            &repo,
+             &[
+                 ("src/lib.rs".into(), LangKind::Rust),
+                 ("add.rs".into(), LangKind::Rust),
+@@ -404,6 +405,105 @@
+ }
+ 
+ #[test]
++fn each_input_requires_its_own_commit_even_with_identical_trees() {
++    let tmp = tempfile::tempdir().unwrap();
++    let root = tmp.path();
++    let (store, base) = fixture(root);
++    let original = store
++        .create_root_delta(
++            "original",
++            base.clone(),
++            vec![],
++            Provenance::new("test", "original"),
++            false,
++        )
++        .unwrap();
++    let text = b"fn overlaid() {}\n";
++    let edited = VirtualView::edit_file(
++        &store,
++        root,
++        &original,
++        None,
++        "src/lib.rs",
++        Some(text),
++        Some(true),
++        "test",
++        "edit",
++    )
++    .unwrap();
++    git(
++        root,
++        &[
++            "commit",
++            "--allow-empty",
++            "-qm",
++            "same tree, different commit",
++        ],
++    );
++    let other = store
++        .create_root_delta(
++            "other",
++            BaseRef {
++                git_oid: git(root, &["rev-parse", "HEAD"]),
++                ..base.clone()
++            },
++            vec![],
++            Provenance::new("test", "other"),
++            false,
++        )
++        .unwrap();
++    // The explicit repository still owns the store and namespace.
++    fs::create_dir(root.join("elsewhere")).unwrap();
++    git(root, &["config", "core.worktree", "../elsewhere"]);
++    let mut session = Session::default();
++    let request = || Request {
++        deltas: vec![
++            original.id.0.clone(),
++            edited.id.0.clone(),
++            other.id.0.clone(),
++            edited.id.0.clone(),
++        ],
++        drafts: vec![],
++        paths: vec!["src/lib.rs".into(), "src/lib.rs".into()],
++    };
++
++    let (report, calls) = session.run(root, request()).unwrap();
++    assert_eq!(calls, 2);
++    assert_eq!(report.results.len(), 4);
++    for (row, overlaid) in report.results.iter().zip([false, true, false, true]) {
++        let Outcome::Clean(row) = row else {
++            panic!("expected clean result: {row:?}");
++        };
++        assert_eq!(row.files.len(), 2);
++        let expected = if overlaid {
++            text.as_slice()
++        } else {
++            b"fn old() {}\n"
++        };
++        for file in &row.files {
++            assert_eq!(file.digest, HashId::from_bytes(expected).0);
++            assert_eq!(file.executable, overlaid);
++        }
++    }
++
++    let oid = base.git_oid;
++    fs::remove_file(root.join(".git/objects").join(&oid[..2]).join(&oid[2..])).unwrap();
++    let (report, calls) = session.run(root, request()).unwrap();
++    assert_eq!(calls, 0);
++    assert_eq!(report.results.len(), 4);
++    for (row, available) in report.results.iter().zip([false, false, true, false]) {
++        if available {
++            assert!(matches!(row, Outcome::Clean(_)));
++        } else {
++            let Outcome::Unavailable { error, .. } = row else {
++                panic!("expected missing pinned commit: {row:?}");
++            };
++            assert!(error.contains("missing Git object"), "{error}");
++        }
++    }
++}
++
++#[test]
+ fn sessions_allocate_workers_only_on_the_first_multi_input_miss() {
+     let tmp = tempfile::tempdir().unwrap();
+     let root = tmp.path();

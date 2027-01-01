@@ -1,0 +1,1 @@
+Sol tolerance520 verified the predictable innovation martingale for each candidate row but identified the uncontrolled regression feedback term in a direct conditional-mean proof. Fixed-subset KL does not directly apply. I resolved this by canceling the full first derivative after taking expectation of the terminal density expansion. Inference unknown.

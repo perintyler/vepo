@@ -1,0 +1,2 @@
+2026-12-21T00:50:04Z
+Add proof control based on Sol's gate separation. Visible order s then raw x block then raw y block. At distance zero only all-off, at one activate 3^n outputs by an old invisible choice. Compare disjoint ORs across the cut with the same multiset of ORs internal to the x and y blocks, all terms satisfy no nontrivial signed equivalence. Predict both exactly 3^n at 2,4,8,16,32 pairs. Explicit reduced ordered residual widths through n<=8 and native inference on larger counts. 2M grid cells, other controls unchanged. Serial.

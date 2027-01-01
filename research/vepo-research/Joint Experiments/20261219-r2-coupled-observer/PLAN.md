@@ -1,0 +1,15 @@
+# When shared choice changes a joint observation
+
+Registered after verified round-two release and before a native replay. Foundations supplies the product-rank prediction. Algebra supplies the exact ancestry fixture in which a revert separates equal current values. Possibility supplies an exact literal family and complete-key reuse condition. Computation supplies the distinction between a readable answer and an unavailable acquisition. The Director owns the independent replay and its two isolated child refs.
+
+## Fixed experiment
+
+Let x select A or B. Both write 1 to case.ts from a Git base of 0. Make C by reverting A to the base and let y decide whether to compose with C. The expected field is H=[[1,0],[1,1]], with rows x and columns y. Let u,v in {0,1} choose the length of two adjacent zero blocks. The native literal test succeeds if probe.ts lacks 00, so L=[[1,1],[1,0]]. Require a tracked guard.ts to be readable before returning a binary joint result. Observe the selected source bytes, file modes, native syntax status and literal verdict. Use exact Delta IDs for the observation stages.
+
+With readable inputs and independent continuation choices, flatten rows as (x,u) and columns as (y,v) in lexicographic order. Predict all 16 cells agree with H times L taken factorwise and rank 4 over the rationals. Replay the coupled request domain from fresh reads with v=y. Predict exactly the two-column restriction and rank 2. At x=u=y=1, v=0 succeeds and v=1 fails, so the coupling loses a concrete independently legal success. Omitted columns stay outside the coupled domain. Existential success over choices stays 1 in every row and is the deliberate low-information control. Reflattening the independent table along observer boundaries produces rank 1, a control on interpreting the rank claim. Replacing the compose with an identity choice yields a second control in which the H part stays constant.
+
+Select the known success x=u=y=1,v=0 and withhold the unique loose Git object for guard.ts in a disposable fixture. Predict an explicit unavailable state with missing-object evidence before restoring the blob and reobserving the original success. Compare a readable binary failure separately. Any mismatch in required bytes, a refused compose or unexpected parser state is a precondition failure. An unavailable observation stays outside the readable binary rank computation.
+
+## Arms and limits
+
+Use the exact four compiled round-one binaries with their archived hashes when available, plus the installed pin as a development control. Keep fixtures, build profile and observation order identical, and record fresh IDs and binary fingerprints separately. Compare normalized native results independently of operation costs, and preserve all labels and unavailable diagnostics. Stop at the first mismatch, retaining raw outputs and the fixture definition. Count observer calls and rows, and keep graph, acquisition and oracle work in separate units. No timing or paid compute is requested.

@@ -1,0 +1,4 @@
+2026-12-19T17:19:40Z
+# Does feedback remove the critical advice cost?
+
+Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Binary status string of p=4m paths seen in a fixed common order. One of L deterministic policies selected by advice, each must predict bulk or scout before learning each outcome. Need every string covered by some policy with at most m mistakes of each kind. Compare fixed bulk sets with common-order feedback (all policies can simulate one another). Predict fixed families require polynomially many members by discrepancy near balanced input weights. Seek constant feedback cover or lower bound. Rival behavior is logarithmic family size. Check finite decision recurrence against candidate invariants, brute small schedules. Reject any missed word, wrong budget or invalid policy family. Up to three serial Python passes ≤500000 states and ≤3500000 transitions per pass, plus one repair. No heavy work.

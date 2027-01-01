@@ -1,0 +1,3 @@
+Sun Dec 20 00:03:35 UTC 2026
+# Two checkpoints, ternary exact count
+As F247, h=2 total pattern arity≤3, at most two free per pattern. Predict exact maximum over m actions is integer-break product of 2s and 3s (m=1 special). Lower pairs 2, triples 3 via b between a and checkpoint1 and between c and checkpoint2. Rival path or cycle of overlapping frozen SCCs reaches matching numbers above this. Aim prove via entropy or conflict graph. Refute with explicit small instance. Bounded Python3.13 -B ≤600000 structural cases. Base d6036f206787580a4b0f6d8548b43e1579589ecf saved 9b6c3baac2e460a02d13bd9c3533d00c343451a3186ad8fd18f4517f55c51414. Fresh challenge.

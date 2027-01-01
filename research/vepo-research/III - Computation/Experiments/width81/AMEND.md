@@ -1,0 +1,2 @@
+2026-12-19T14:57:33Z
+After first and second passes, use spare budget for a stricter paired control. Vary white space rather than identifier width and take compensation from later same-line horizontal space. Require identical source length, line starts and exact ordinary token kinds and spellings, report earlier differing anchors. Test q-width witness with the same compensation. No additional compilation. Cap 400 extra parses per pass within prior bounds.

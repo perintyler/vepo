@@ -1,0 +1,1 @@
+Sol residency725 cost unknown. A duplicate root cannot be tracked as one flag. Count live root occurrences plus incoming edges from reachable parents. Propagate precisely on crossing zero, once per child edge.

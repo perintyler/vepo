@@ -1,0 +1,7 @@
+verified research/delta-algebra/PRICES.md
+verified research/delta-algebra/cert3.json
+verified research/delta-algebra/cert4.json
+verified research/delta-algebra/prices.py
+verified research/delta-algebra/test_prices.py
+verified research/delta-algebra/verify_prices.py
+299 305 41fdc8ef955027e51263f33c85688786f5323589c33a43520b5472097811079f

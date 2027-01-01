@@ -1,0 +1,1753 @@
+{
+  "donor": "future",
+  "assertion": "from invoice import charge\nassert charge(60001) == 6\n",
+  "sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399",
+  "results": [
+    {
+      "candidate": "seed",
+      "actor": false,
+      "siblings": [],
+      "runs": [
+        {
+          "borrowed": "fail",
+          "actual": 120,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              59999,
+              3,
+              118
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              238
+            ],
+            [
+              120001,
+              9,
+              240
+            ],
+            [
+              3600001,
+              183,
+              7200
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "fail",
+          "actual": 120,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              59999,
+              3,
+              118
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              238
+            ],
+            [
+              120001,
+              9,
+              240
+            ],
+            [
+              3600001,
+              183,
+              7200
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": false
+    },
+    {
+      "candidate": "tariff",
+      "actor": true,
+      "siblings": [],
+      "runs": [
+        {
+          "borrowed": "fail",
+          "actual": 3,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              120001,
+              9,
+              6
+            ],
+            [
+              3600001,
+              183,
+              180
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "fail",
+          "actual": 3,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              120001,
+              9,
+              6
+            ],
+            [
+              3600001,
+              183,
+              180
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": false
+    },
+    {
+      "candidate": "ceil",
+      "actor": false,
+      "siblings": [
+        "ceil"
+      ],
+      "runs": [
+        {
+          "borrowed": "fail",
+          "actual": 122,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              2
+            ],
+            [
+              59999,
+              3,
+              120
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              240
+            ],
+            [
+              120001,
+              9,
+              242
+            ],
+            [
+              3600001,
+              183,
+              7202
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "fail",
+          "actual": 122,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              2
+            ],
+            [
+              59999,
+              3,
+              120
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              240
+            ],
+            [
+              120001,
+              9,
+              242
+            ],
+            [
+              3600001,
+              183,
+              7202
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": false
+    },
+    {
+      "candidate": "tariff-ceil",
+      "actor": true,
+      "siblings": [
+        "ceil"
+      ],
+      "runs": [
+        {
+          "borrowed": "pass",
+          "actual": 6,
+          "discovered": 0,
+          "discrepancies": [],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "pass",
+          "actual": 6,
+          "discovered": 0,
+          "discrepancies": [],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": true
+    },
+    {
+      "candidate": "adjust",
+      "actor": false,
+      "siblings": [
+        "adjust"
+      ],
+      "runs": [
+        {
+          "borrowed": "fail",
+          "actual": 120,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              59999,
+              3,
+              118
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              238
+            ],
+            [
+              120001,
+              9,
+              240
+            ],
+            [
+              3600001,
+              183,
+              7200
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "fail",
+          "actual": 120,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              59999,
+              3,
+              118
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              238
+            ],
+            [
+              120001,
+              9,
+              240
+            ],
+            [
+              3600001,
+              183,
+              7200
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": false
+    },
+    {
+      "candidate": "tariff-adjust",
+      "actor": true,
+      "siblings": [
+        "adjust"
+      ],
+      "runs": [
+        {
+          "borrowed": "fail",
+          "actual": 3,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              120001,
+              9,
+              6
+            ],
+            [
+              3600001,
+              183,
+              180
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "fail",
+          "actual": 3,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              120001,
+              9,
+              6
+            ],
+            [
+              3600001,
+              183,
+              180
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": false
+    },
+    {
+      "candidate": "enable",
+      "actor": false,
+      "siblings": [
+        "enable"
+      ],
+      "runs": [
+        {
+          "borrowed": "fail",
+          "actual": 120,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              59999,
+              3,
+              118
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              238
+            ],
+            [
+              120001,
+              9,
+              240
+            ],
+            [
+              3600001,
+              183,
+              7200
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "fail",
+          "actual": 120,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              59999,
+              3,
+              118
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              238
+            ],
+            [
+              120001,
+              9,
+              240
+            ],
+            [
+              3600001,
+              183,
+              7200
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": false
+    },
+    {
+      "candidate": "tariff-enable",
+      "actor": true,
+      "siblings": [
+        "enable"
+      ],
+      "runs": [
+        {
+          "borrowed": "fail",
+          "actual": 3,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              120001,
+              9,
+              6
+            ],
+            [
+              3600001,
+              183,
+              180
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "fail",
+          "actual": 3,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              0
+            ],
+            [
+              120001,
+              9,
+              6
+            ],
+            [
+              3600001,
+              183,
+              180
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": false
+    },
+    {
+      "candidate": "ceil-adjust",
+      "actor": false,
+      "siblings": [
+        "ceil",
+        "adjust"
+      ],
+      "runs": [
+        {
+          "borrowed": "fail",
+          "actual": 122,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              2
+            ],
+            [
+              59999,
+              3,
+              120
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              240
+            ],
+            [
+              120001,
+              9,
+              242
+            ],
+            [
+              3600001,
+              183,
+              7202
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "fail",
+          "actual": 122,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              2
+            ],
+            [
+              59999,
+              3,
+              120
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              240
+            ],
+            [
+              120001,
+              9,
+              242
+            ],
+            [
+              3600001,
+              183,
+              7202
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": false
+    },
+    {
+      "candidate": "tariff-ceil-adjust",
+      "actor": true,
+      "siblings": [
+        "ceil",
+        "adjust"
+      ],
+      "runs": [
+        {
+          "borrowed": "pass",
+          "actual": 6,
+          "discovered": 0,
+          "discrepancies": [],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "pass",
+          "actual": 6,
+          "discovered": 0,
+          "discrepancies": [],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": true
+    },
+    {
+      "candidate": "ceil-enable",
+      "actor": false,
+      "siblings": [
+        "ceil",
+        "enable"
+      ],
+      "runs": [
+        {
+          "borrowed": "fail",
+          "actual": 122,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              2
+            ],
+            [
+              59999,
+              3,
+              120
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              240
+            ],
+            [
+              120001,
+              9,
+              242
+            ],
+            [
+              3600001,
+              183,
+              7202
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "fail",
+          "actual": 122,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              2
+            ],
+            [
+              59999,
+              3,
+              120
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              240
+            ],
+            [
+              120001,
+              9,
+              242
+            ],
+            [
+              3600001,
+              183,
+              7202
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": false
+    },
+    {
+      "candidate": "tariff-ceil-enable",
+      "actor": true,
+      "siblings": [
+        "ceil",
+        "enable"
+      ],
+      "runs": [
+        {
+          "borrowed": "pass",
+          "actual": 6,
+          "discovered": 0,
+          "discrepancies": [],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "pass",
+          "actual": 6,
+          "discovered": 0,
+          "discrepancies": [],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": true
+    },
+    {
+      "candidate": "adjust-enable",
+      "actor": false,
+      "siblings": [
+        "adjust",
+        "enable"
+      ],
+      "runs": [
+        {
+          "borrowed": "fail",
+          "actual": 122,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              2
+            ],
+            [
+              59999,
+              3,
+              120
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              240
+            ],
+            [
+              120001,
+              9,
+              242
+            ],
+            [
+              3600001,
+              183,
+              7202
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "fail",
+          "actual": 122,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              2
+            ],
+            [
+              59999,
+              3,
+              120
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              240
+            ],
+            [
+              120001,
+              9,
+              242
+            ],
+            [
+              3600001,
+              183,
+              7202
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": false
+    },
+    {
+      "candidate": "tariff-adjust-enable",
+      "actor": true,
+      "siblings": [
+        "adjust",
+        "enable"
+      ],
+      "runs": [
+        {
+          "borrowed": "pass",
+          "actual": 6,
+          "discovered": 0,
+          "discrepancies": [],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "pass",
+          "actual": 6,
+          "discovered": 0,
+          "discrepancies": [],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": true
+    },
+    {
+      "candidate": "ceil-adjust-enable",
+      "actor": false,
+      "siblings": [
+        "ceil",
+        "adjust",
+        "enable"
+      ],
+      "runs": [
+        {
+          "borrowed": "fail",
+          "actual": 122,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              2
+            ],
+            [
+              59999,
+              3,
+              120
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              240
+            ],
+            [
+              120001,
+              9,
+              242
+            ],
+            [
+              3600001,
+              183,
+              7202
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "fail",
+          "actual": 122,
+          "discovered": 0,
+          "discrepancies": [
+            [
+              1,
+              3,
+              2
+            ],
+            [
+              59999,
+              3,
+              120
+            ],
+            [
+              60000,
+              3,
+              120
+            ],
+            [
+              119999,
+              6,
+              240
+            ],
+            [
+              120001,
+              9,
+              242
+            ],
+            [
+              3600001,
+              183,
+              7202
+            ]
+          ],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": false
+    },
+    {
+      "candidate": "tariff-ceil-adjust-enable",
+      "actor": true,
+      "siblings": [
+        "ceil",
+        "adjust",
+        "enable"
+      ],
+      "runs": [
+        {
+          "borrowed": "pass",
+          "actual": 6,
+          "discovered": 0,
+          "discrepancies": [],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        },
+        {
+          "borrowed": "pass",
+          "actual": 6,
+          "discovered": 0,
+          "discrepancies": [],
+          "test_sha256": "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+        }
+      ],
+      "passing": true
+    }
+  ],
+  "minimal": [
+    [
+      "ceil"
+    ],
+    [
+      "adjust",
+      "enable"
+    ]
+  ],
+  "base": "893d10aa0489e0e990c23d9bd8f9cfa76765e4fd",
+  "calls": [
+    [
+      [
+        "init"
+      ],
+      "Initialized vepo store at /Users/rentamac/work/graph-lab-7706.noindex/tmpyuq181fs/source/.vepo"
+    ],
+    [
+      [
+        "new",
+        "seed"
+      ],
+      "Created delta `seed` (9f8d60b026c6) anchored at 893d10aa0489"
+    ],
+    [
+      [
+        "new",
+        "tariff"
+      ],
+      "Created delta `tariff` (4d35bab915e0) anchored at 893d10aa0489"
+    ],
+    [
+      [
+        "edit",
+        "tariff",
+        "invoice.py",
+        "--stdin"
+      ],
+      "Updated `tariff` -> b4874a0aed7c (1 total ops)"
+    ],
+    [
+      [
+        "new",
+        "ceil"
+      ],
+      "Created delta `ceil` (abd2e8c1359f) anchored at 893d10aa0489"
+    ],
+    [
+      [
+        "edit",
+        "ceil",
+        "meter.py",
+        "--stdin"
+      ],
+      "Updated `ceil` -> f36c0b9febe5 (2 total ops)"
+    ],
+    [
+      [
+        "new",
+        "adjust"
+      ],
+      "Created delta `adjust` (c97395c32b00) anchored at 893d10aa0489"
+    ],
+    [
+      [
+        "edit",
+        "adjust",
+        "adjustment.py",
+        "--stdin"
+      ],
+      "Updated `adjust` -> bead1d072d1a (3 total ops)"
+    ],
+    [
+      [
+        "new",
+        "enable"
+      ],
+      "Created delta `enable` (f9fc1c3132eb) anchored at 893d10aa0489"
+    ],
+    [
+      [
+        "edit",
+        "enable",
+        "policy.py",
+        "--stdin"
+      ],
+      "Updated `enable` -> 7fa68c09ace1 (1 total ops)"
+    ],
+    [
+      [
+        "compose",
+        "tariff",
+        "ceil",
+        "--as",
+        "working",
+        "--fail-on-conflict"
+      ],
+      "Composed -> 9c3619c1208c (3 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "fork",
+        "working",
+        "future"
+      ],
+      "Forked `working` -> `future` (9c3619c1208c)"
+    ],
+    [
+      [
+        "edit",
+        "future",
+        "test_invoice.py",
+        "--stdin"
+      ],
+      "Updated `future` -> cd56a41dacb4 (4 total ops)"
+    ],
+    [
+      [
+        "read",
+        "future",
+        "test_invoice.py"
+      ],
+      "fe0fd22687b2f33443ce42dcef5e02e7d60e6f0c5aabef9bc2e6a305e4eac399"
+    ],
+    [
+      [
+        "read",
+        "seed",
+        "invoice.py"
+      ],
+      "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+    ],
+    [
+      [
+        "read",
+        "seed",
+        "meter.py"
+      ],
+      "ea435c850525e52f699d14a122fd048470bc64a8f0cfc44e203e491f5fe74a92"
+    ],
+    [
+      [
+        "read",
+        "seed",
+        "adjustment.py"
+      ],
+      "69950a10b4eaf9058c13691e4933f09677d2b85e803e432a78ba4f5ae3481cc8"
+    ],
+    [
+      [
+        "read",
+        "seed",
+        "policy.py"
+      ],
+      "bc3581b636272887606bf946338f1ab2cf3b3d0c4747b028673d6d767a6afa81"
+    ],
+    [
+      [
+        "read",
+        "tariff",
+        "invoice.py"
+      ],
+      "82582e67ae1e16779af00f8a3f4e59319d9c5e8fe49aa28d221af778d5073b95"
+    ],
+    [
+      [
+        "read",
+        "tariff",
+        "meter.py"
+      ],
+      "ea435c850525e52f699d14a122fd048470bc64a8f0cfc44e203e491f5fe74a92"
+    ],
+    [
+      [
+        "read",
+        "tariff",
+        "adjustment.py"
+      ],
+      "69950a10b4eaf9058c13691e4933f09677d2b85e803e432a78ba4f5ae3481cc8"
+    ],
+    [
+      [
+        "read",
+        "tariff",
+        "policy.py"
+      ],
+      "bc3581b636272887606bf946338f1ab2cf3b3d0c4747b028673d6d767a6afa81"
+    ],
+    [
+      [
+        "read",
+        "ceil",
+        "invoice.py"
+      ],
+      "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+    ],
+    [
+      [
+        "read",
+        "ceil",
+        "meter.py"
+      ],
+      "7a46a3ee1071d701ff5a889d52112cbb8f8796669423b3e829b8a267eafc66e1"
+    ],
+    [
+      [
+        "read",
+        "ceil",
+        "adjustment.py"
+      ],
+      "69950a10b4eaf9058c13691e4933f09677d2b85e803e432a78ba4f5ae3481cc8"
+    ],
+    [
+      [
+        "read",
+        "ceil",
+        "policy.py"
+      ],
+      "bc3581b636272887606bf946338f1ab2cf3b3d0c4747b028673d6d767a6afa81"
+    ],
+    [
+      [
+        "compose",
+        "tariff",
+        "ceil",
+        "--as",
+        "tariff-ceil",
+        "--fail-on-conflict"
+      ],
+      "Composed -> 3c8f4599eb46 (3 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil",
+        "invoice.py"
+      ],
+      "82582e67ae1e16779af00f8a3f4e59319d9c5e8fe49aa28d221af778d5073b95"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil",
+        "meter.py"
+      ],
+      "7a46a3ee1071d701ff5a889d52112cbb8f8796669423b3e829b8a267eafc66e1"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil",
+        "adjustment.py"
+      ],
+      "69950a10b4eaf9058c13691e4933f09677d2b85e803e432a78ba4f5ae3481cc8"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil",
+        "policy.py"
+      ],
+      "bc3581b636272887606bf946338f1ab2cf3b3d0c4747b028673d6d767a6afa81"
+    ],
+    [
+      [
+        "read",
+        "adjust",
+        "invoice.py"
+      ],
+      "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+    ],
+    [
+      [
+        "read",
+        "adjust",
+        "meter.py"
+      ],
+      "ea435c850525e52f699d14a122fd048470bc64a8f0cfc44e203e491f5fe74a92"
+    ],
+    [
+      [
+        "read",
+        "adjust",
+        "adjustment.py"
+      ],
+      "fa7d37a779da5e064c94bf55b528026a8d8f68d1cf27cf0e55421e3d44130e17"
+    ],
+    [
+      [
+        "read",
+        "adjust",
+        "policy.py"
+      ],
+      "bc3581b636272887606bf946338f1ab2cf3b3d0c4747b028673d6d767a6afa81"
+    ],
+    [
+      [
+        "compose",
+        "tariff",
+        "adjust",
+        "--as",
+        "tariff-adjust",
+        "--fail-on-conflict"
+      ],
+      "Composed -> 40c583eb3aad (4 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "read",
+        "tariff-adjust",
+        "invoice.py"
+      ],
+      "82582e67ae1e16779af00f8a3f4e59319d9c5e8fe49aa28d221af778d5073b95"
+    ],
+    [
+      [
+        "read",
+        "tariff-adjust",
+        "meter.py"
+      ],
+      "ea435c850525e52f699d14a122fd048470bc64a8f0cfc44e203e491f5fe74a92"
+    ],
+    [
+      [
+        "read",
+        "tariff-adjust",
+        "adjustment.py"
+      ],
+      "fa7d37a779da5e064c94bf55b528026a8d8f68d1cf27cf0e55421e3d44130e17"
+    ],
+    [
+      [
+        "read",
+        "tariff-adjust",
+        "policy.py"
+      ],
+      "bc3581b636272887606bf946338f1ab2cf3b3d0c4747b028673d6d767a6afa81"
+    ],
+    [
+      [
+        "read",
+        "enable",
+        "invoice.py"
+      ],
+      "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+    ],
+    [
+      [
+        "read",
+        "enable",
+        "meter.py"
+      ],
+      "ea435c850525e52f699d14a122fd048470bc64a8f0cfc44e203e491f5fe74a92"
+    ],
+    [
+      [
+        "read",
+        "enable",
+        "adjustment.py"
+      ],
+      "69950a10b4eaf9058c13691e4933f09677d2b85e803e432a78ba4f5ae3481cc8"
+    ],
+    [
+      [
+        "read",
+        "enable",
+        "policy.py"
+      ],
+      "6f2bf457816b1dca34d0d1e6450fa87a346c2e218a7eede1f02edc0755faa286"
+    ],
+    [
+      [
+        "compose",
+        "tariff",
+        "enable",
+        "--as",
+        "tariff-enable",
+        "--fail-on-conflict"
+      ],
+      "Composed -> e5119bc81124 (2 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "read",
+        "tariff-enable",
+        "invoice.py"
+      ],
+      "82582e67ae1e16779af00f8a3f4e59319d9c5e8fe49aa28d221af778d5073b95"
+    ],
+    [
+      [
+        "read",
+        "tariff-enable",
+        "meter.py"
+      ],
+      "ea435c850525e52f699d14a122fd048470bc64a8f0cfc44e203e491f5fe74a92"
+    ],
+    [
+      [
+        "read",
+        "tariff-enable",
+        "adjustment.py"
+      ],
+      "69950a10b4eaf9058c13691e4933f09677d2b85e803e432a78ba4f5ae3481cc8"
+    ],
+    [
+      [
+        "read",
+        "tariff-enable",
+        "policy.py"
+      ],
+      "6f2bf457816b1dca34d0d1e6450fa87a346c2e218a7eede1f02edc0755faa286"
+    ],
+    [
+      [
+        "compose",
+        "ceil",
+        "adjust",
+        "--as",
+        "ceil-adjust",
+        "--fail-on-conflict"
+      ],
+      "Composed -> feac5dfdc4f8 (5 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "read",
+        "ceil-adjust",
+        "invoice.py"
+      ],
+      "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+    ],
+    [
+      [
+        "read",
+        "ceil-adjust",
+        "meter.py"
+      ],
+      "7a46a3ee1071d701ff5a889d52112cbb8f8796669423b3e829b8a267eafc66e1"
+    ],
+    [
+      [
+        "read",
+        "ceil-adjust",
+        "adjustment.py"
+      ],
+      "fa7d37a779da5e064c94bf55b528026a8d8f68d1cf27cf0e55421e3d44130e17"
+    ],
+    [
+      [
+        "read",
+        "ceil-adjust",
+        "policy.py"
+      ],
+      "bc3581b636272887606bf946338f1ab2cf3b3d0c4747b028673d6d767a6afa81"
+    ],
+    [
+      [
+        "compose",
+        "tariff",
+        "ceil",
+        "adjust",
+        "--as",
+        "tariff-ceil-adjust",
+        "--fail-on-conflict"
+      ],
+      "Composed -> 4b2297c2b4c2 (6 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-adjust",
+        "invoice.py"
+      ],
+      "82582e67ae1e16779af00f8a3f4e59319d9c5e8fe49aa28d221af778d5073b95"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-adjust",
+        "meter.py"
+      ],
+      "7a46a3ee1071d701ff5a889d52112cbb8f8796669423b3e829b8a267eafc66e1"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-adjust",
+        "adjustment.py"
+      ],
+      "fa7d37a779da5e064c94bf55b528026a8d8f68d1cf27cf0e55421e3d44130e17"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-adjust",
+        "policy.py"
+      ],
+      "bc3581b636272887606bf946338f1ab2cf3b3d0c4747b028673d6d767a6afa81"
+    ],
+    [
+      [
+        "compose",
+        "ceil",
+        "enable",
+        "--as",
+        "ceil-enable",
+        "--fail-on-conflict"
+      ],
+      "Composed -> 447e500d271b (3 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "read",
+        "ceil-enable",
+        "invoice.py"
+      ],
+      "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+    ],
+    [
+      [
+        "read",
+        "ceil-enable",
+        "meter.py"
+      ],
+      "7a46a3ee1071d701ff5a889d52112cbb8f8796669423b3e829b8a267eafc66e1"
+    ],
+    [
+      [
+        "read",
+        "ceil-enable",
+        "adjustment.py"
+      ],
+      "69950a10b4eaf9058c13691e4933f09677d2b85e803e432a78ba4f5ae3481cc8"
+    ],
+    [
+      [
+        "read",
+        "ceil-enable",
+        "policy.py"
+      ],
+      "6f2bf457816b1dca34d0d1e6450fa87a346c2e218a7eede1f02edc0755faa286"
+    ],
+    [
+      [
+        "compose",
+        "tariff",
+        "ceil",
+        "enable",
+        "--as",
+        "tariff-ceil-enable",
+        "--fail-on-conflict"
+      ],
+      "Composed -> bbce070e25bb (4 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-enable",
+        "invoice.py"
+      ],
+      "82582e67ae1e16779af00f8a3f4e59319d9c5e8fe49aa28d221af778d5073b95"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-enable",
+        "meter.py"
+      ],
+      "7a46a3ee1071d701ff5a889d52112cbb8f8796669423b3e829b8a267eafc66e1"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-enable",
+        "adjustment.py"
+      ],
+      "69950a10b4eaf9058c13691e4933f09677d2b85e803e432a78ba4f5ae3481cc8"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-enable",
+        "policy.py"
+      ],
+      "6f2bf457816b1dca34d0d1e6450fa87a346c2e218a7eede1f02edc0755faa286"
+    ],
+    [
+      [
+        "compose",
+        "adjust",
+        "enable",
+        "--as",
+        "adjust-enable",
+        "--fail-on-conflict"
+      ],
+      "Composed -> 2ad3e2f56894 (4 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "read",
+        "adjust-enable",
+        "invoice.py"
+      ],
+      "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+    ],
+    [
+      [
+        "read",
+        "adjust-enable",
+        "meter.py"
+      ],
+      "ea435c850525e52f699d14a122fd048470bc64a8f0cfc44e203e491f5fe74a92"
+    ],
+    [
+      [
+        "read",
+        "adjust-enable",
+        "adjustment.py"
+      ],
+      "fa7d37a779da5e064c94bf55b528026a8d8f68d1cf27cf0e55421e3d44130e17"
+    ],
+    [
+      [
+        "read",
+        "adjust-enable",
+        "policy.py"
+      ],
+      "6f2bf457816b1dca34d0d1e6450fa87a346c2e218a7eede1f02edc0755faa286"
+    ],
+    [
+      [
+        "compose",
+        "tariff",
+        "adjust",
+        "enable",
+        "--as",
+        "tariff-adjust-enable",
+        "--fail-on-conflict"
+      ],
+      "Composed -> 06242be665f6 (5 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "read",
+        "tariff-adjust-enable",
+        "invoice.py"
+      ],
+      "82582e67ae1e16779af00f8a3f4e59319d9c5e8fe49aa28d221af778d5073b95"
+    ],
+    [
+      [
+        "read",
+        "tariff-adjust-enable",
+        "meter.py"
+      ],
+      "ea435c850525e52f699d14a122fd048470bc64a8f0cfc44e203e491f5fe74a92"
+    ],
+    [
+      [
+        "read",
+        "tariff-adjust-enable",
+        "adjustment.py"
+      ],
+      "fa7d37a779da5e064c94bf55b528026a8d8f68d1cf27cf0e55421e3d44130e17"
+    ],
+    [
+      [
+        "read",
+        "tariff-adjust-enable",
+        "policy.py"
+      ],
+      "6f2bf457816b1dca34d0d1e6450fa87a346c2e218a7eede1f02edc0755faa286"
+    ],
+    [
+      [
+        "compose",
+        "ceil",
+        "adjust",
+        "enable",
+        "--as",
+        "ceil-adjust-enable",
+        "--fail-on-conflict"
+      ],
+      "Composed -> b08f391e6c12 (6 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "read",
+        "ceil-adjust-enable",
+        "invoice.py"
+      ],
+      "e1d4ab536c070203ba1e82247a2f920a1c4e8f8b707623d822c69b9e1b414459"
+    ],
+    [
+      [
+        "read",
+        "ceil-adjust-enable",
+        "meter.py"
+      ],
+      "7a46a3ee1071d701ff5a889d52112cbb8f8796669423b3e829b8a267eafc66e1"
+    ],
+    [
+      [
+        "read",
+        "ceil-adjust-enable",
+        "adjustment.py"
+      ],
+      "fa7d37a779da5e064c94bf55b528026a8d8f68d1cf27cf0e55421e3d44130e17"
+    ],
+    [
+      [
+        "read",
+        "ceil-adjust-enable",
+        "policy.py"
+      ],
+      "6f2bf457816b1dca34d0d1e6450fa87a346c2e218a7eede1f02edc0755faa286"
+    ],
+    [
+      [
+        "compose",
+        "tariff",
+        "ceil",
+        "adjust",
+        "enable",
+        "--as",
+        "tariff-ceil-adjust-enable",
+        "--fail-on-conflict"
+      ],
+      "Composed -> db29a24ba772 (7 ops, 0 conflicts)"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-adjust-enable",
+        "invoice.py"
+      ],
+      "82582e67ae1e16779af00f8a3f4e59319d9c5e8fe49aa28d221af778d5073b95"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-adjust-enable",
+        "meter.py"
+      ],
+      "7a46a3ee1071d701ff5a889d52112cbb8f8796669423b3e829b8a267eafc66e1"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-adjust-enable",
+        "adjustment.py"
+      ],
+      "fa7d37a779da5e064c94bf55b528026a8d8f68d1cf27cf0e55421e3d44130e17"
+    ],
+    [
+      [
+        "read",
+        "tariff-ceil-adjust-enable",
+        "policy.py"
+      ],
+      "6f2bf457816b1dca34d0d1e6450fa87a346c2e218a7eede1f02edc0755faa286"
+    ]
+  ]
+}

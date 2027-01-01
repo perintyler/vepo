@@ -1,0 +1,4 @@
+Sun Dec 20 09:14:17 UTC 2026
+# An adversary can make every level count
+
+Fixed d≥2. Exact divergence masks on dense IDs, pooled binary questions, arbitrary feedback. Predict Θ(n log log n) worst-case even randomized via hypercube matchings, rival linear given F431 entropy. Compare uniform input using adaptive residual queries. Test finite cube counts and an exact protocol with deterministic operation cap. Python3.13.12 -B ≤1500000 units incl replay. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved ed18fa0a1505264445eac3783d4698d18a47120b63fdae2e2b832645bc480744, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

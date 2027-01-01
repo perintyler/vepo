@@ -1,0 +1,601 @@
+{
+  "version": "vepo 0.1.0 (unknown)",
+  "sha256": "a3c7cdbe5ac6affb2bdf605920b95964e1932fd8271819ff82793033e82b66b9",
+  "observed": {
+    "phases": {
+      "before": {
+        "warm": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "parse_error",
+                "delta_id": "4b3aa2dd5fae5c07618cf2403eccfbf2d9171e8b89c77b78cfb1d324d6e49866",
+                "draft": null,
+                "files": [
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  },
+                  {
+                    "path": "b.rs",
+                    "language": "Rust",
+                    "digest": "1523e71dc71739c538a9c46d592722ed9faa3cea0cb1958da67b9c5deaf5f44f",
+                    "executable": true,
+                    "issue": null
+                  },
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  }
+                ]
+              },
+              {
+                "status": "parse_error",
+                "delta_id": "1efd12a745b661968ca2f3c5e52c4d290c07a4e2f2c7ce8c7029a23a9492d1b0",
+                "draft": null,
+                "files": [
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  },
+                  {
+                    "path": "b.rs",
+                    "language": "Rust",
+                    "digest": "1523e71dc71739c538a9c46d592722ed9faa3cea0cb1958da67b9c5deaf5f44f",
+                    "executable": true,
+                    "issue": null
+                  },
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  }
+                ]
+              },
+              {
+                "status": "parse_error",
+                "delta_id": "4b3aa2dd5fae5c07618cf2403eccfbf2d9171e8b89c77b78cfb1d324d6e49866",
+                "draft": null,
+                "files": [
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  },
+                  {
+                    "path": "b.rs",
+                    "language": "Rust",
+                    "digest": "1523e71dc71739c538a9c46d592722ed9faa3cea0cb1958da67b9c5deaf5f44f",
+                    "executable": true,
+                    "issue": null
+                  },
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "parses": 2,
+          "pools_created": 1
+        },
+        "cold_parses": 2,
+        "single_parses": 6
+      },
+      "loss": {
+        "warm": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "unavailable",
+                "delta_id": "4b3aa2dd5fae5c07618cf2403eccfbf2d9171e8b89c77b78cfb1d324d6e49866",
+                "draft": null,
+                "error": "direct view error: I/O error: missing Git object 8acefcd8965d4e7b3176b8adc28bdfae8a03308f: An object with id 8acefcd8965d4e7b3176b8adc28bdfae8a03308f could not be found"
+              },
+              {
+                "status": "unavailable",
+                "delta_id": "1efd12a745b661968ca2f3c5e52c4d290c07a4e2f2c7ce8c7029a23a9492d1b0",
+                "draft": null,
+                "error": "direct view error: I/O error: missing Git object 8acefcd8965d4e7b3176b8adc28bdfae8a03308f: An object with id 8acefcd8965d4e7b3176b8adc28bdfae8a03308f could not be found"
+              },
+              {
+                "status": "unavailable",
+                "delta_id": "4b3aa2dd5fae5c07618cf2403eccfbf2d9171e8b89c77b78cfb1d324d6e49866",
+                "draft": null,
+                "error": "direct view error: I/O error: missing Git object 8acefcd8965d4e7b3176b8adc28bdfae8a03308f: An object with id 8acefcd8965d4e7b3176b8adc28bdfae8a03308f could not be found"
+              }
+            ]
+          },
+          "parses": 0,
+          "pools_created": 0
+        },
+        "cold_parses": 0,
+        "single_parses": 0
+      },
+      "restored": {
+        "warm": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "parse_error",
+                "delta_id": "4b3aa2dd5fae5c07618cf2403eccfbf2d9171e8b89c77b78cfb1d324d6e49866",
+                "draft": null,
+                "files": [
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  },
+                  {
+                    "path": "b.rs",
+                    "language": "Rust",
+                    "digest": "1523e71dc71739c538a9c46d592722ed9faa3cea0cb1958da67b9c5deaf5f44f",
+                    "executable": true,
+                    "issue": null
+                  },
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  }
+                ]
+              },
+              {
+                "status": "parse_error",
+                "delta_id": "1efd12a745b661968ca2f3c5e52c4d290c07a4e2f2c7ce8c7029a23a9492d1b0",
+                "draft": null,
+                "files": [
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  },
+                  {
+                    "path": "b.rs",
+                    "language": "Rust",
+                    "digest": "1523e71dc71739c538a9c46d592722ed9faa3cea0cb1958da67b9c5deaf5f44f",
+                    "executable": true,
+                    "issue": null
+                  },
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  }
+                ]
+              },
+              {
+                "status": "parse_error",
+                "delta_id": "4b3aa2dd5fae5c07618cf2403eccfbf2d9171e8b89c77b78cfb1d324d6e49866",
+                "draft": null,
+                "files": [
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  },
+                  {
+                    "path": "b.rs",
+                    "language": "Rust",
+                    "digest": "1523e71dc71739c538a9c46d592722ed9faa3cea0cb1958da67b9c5deaf5f44f",
+                    "executable": true,
+                    "issue": null
+                  },
+                  {
+                    "path": "a.rs",
+                    "language": "Rust",
+                    "digest": "5332332257d93341e51d5929398a1ca0f4110234161f58f063ff1bac95b88534",
+                    "executable": false,
+                    "issue": {
+                      "line": 1,
+                      "byte_column": 1,
+                      "message": "unexpected syntax"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "parses": 0,
+          "pools_created": 0
+        },
+        "cold_parses": 2,
+        "single_parses": 6
+      },
+      "absent": {
+        "warm": {
+          "report": {
+            "tool": "tree-sitter",
+            "results": [
+              {
+                "status": "unavailable",
+                "delta_id": "4b3aa2dd5fae5c07618cf2403eccfbf2d9171e8b89c77b78cfb1d324d6e49866",
+                "draft": null,
+                "error": "direct view error: I/O error: missing file absent.rs"
+              },
+              {
+                "status": "unavailable",
+                "delta_id": "1efd12a745b661968ca2f3c5e52c4d290c07a4e2f2c7ce8c7029a23a9492d1b0",
+                "draft": null,
+                "error": "direct view error: I/O error: missing file absent.rs"
+              },
+              {
+                "status": "unavailable",
+                "delta_id": "4b3aa2dd5fae5c07618cf2403eccfbf2d9171e8b89c77b78cfb1d324d6e49866",
+                "draft": null,
+                "error": "direct view error: I/O error: missing file absent.rs"
+              }
+            ]
+          },
+          "parses": 0,
+          "pools_created": 0
+        },
+        "cold_parses": 0,
+        "single_parses": 0
+      },
+      "unsupported": {
+        "error": "unsupported syntax language: unknown.xyz"
+      }
+    },
+    "switches": [
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "f51d38fc6d8a2c5bf8364fc929a10872e4ba8fc5c1d9dfe42013b19bdf6ad2ff",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s0.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "45b41c0619fd63af1be9214fb8ced9d87a9dc951b1ac456a84835fc3fcccc760",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s1.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "334a537c09a4f53423b7a652216b8424765fbf35e31c231a183e222898c1edac",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s0.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "c6cf94b190924bc057f09e49adebf9236e0ba8797b0078eb066882f2851669f5",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s2.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "be9bc47c78dd7688b0cd68ec2b622c7825c8105ec24784699b49819c3845dbd8",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s0.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "2d9cf8959e2f37e21c96fd8b17bd60ad113f16214de3c9ab6b7c7ee2c998a05c",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s1.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "2a3afa9a3d1ba8fd6fb32a4950b5c5afc52573b17c9b1675a63ce05c4490bc3e",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s0.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "clean",
+              "delta_id": "ce67bede99d28507df2717dd0cf9a49d70069dbdce5bc87fc47e6d0a120c4f63",
+              "draft": null,
+              "files": [
+                {
+                  "path": "s0.rs",
+                  "language": "Rust",
+                  "digest": "8ef99d449deaa5fa2cdc9be58852390615e6cf5fb8825f698bfcbf222ede4a04",
+                  "executable": false,
+                  "issue": null
+                },
+                {
+                  "path": "s1.rs",
+                  "language": "Rust",
+                  "digest": "ac4ae9319d9a0161a7f6fbbc93a69a9ff63594013dbe26783f01a9e48ffc5eaf",
+                  "executable": false,
+                  "issue": null
+                },
+                {
+                  "path": "s2.rs",
+                  "language": "Rust",
+                  "digest": "913979be07f17e5914d5f41d9fe4d6bd4087c4590f12041a9151f1255d73b687",
+                  "executable": false,
+                  "issue": null
+                }
+              ]
+            }
+          ]
+        },
+        "parses": 3,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "a4aee5a40f8c6bc6efa6735a935d7391b12c1488b69d8d38cff6ef98ebebf59a",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s0.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "11e4f7ed05f60297ccee26dfe0a7ff49cac21dc2d3367614ca877e6c5d065ec1",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s1.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "2beed443c714a3269d10a8d432af16f6e7c15ce6478cfe7ad1ee366bfab11d0f",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s0.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "b4be1f6925cd0eb12c274f3e481995dd24234bdc2789a12342e2e2ff195c3f1c",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s2.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "441068fc9afabe8afc0a7ae90aac568d60827287c7f6a62f63253b2a888b1d9d",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s0.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "919a7c3e10914c264544b894a603bb16f26aaadc32705ecacd60fd0ba82963c2",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s1.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "unavailable",
+              "delta_id": "e42842a2fefe3a3c764d412c038fafb41cc20f7198975037131e59c196faacaa",
+              "draft": null,
+              "error": "direct view error: I/O error: missing file s0.rs"
+            }
+          ]
+        },
+        "parses": 0,
+        "pools_created": 0
+      },
+      {
+        "report": {
+          "tool": "tree-sitter",
+          "results": [
+            {
+              "status": "clean",
+              "delta_id": "a0226ad882dcb241808756e85f06e1d3f8e616499da1118a16c69dc0bfbb25ea",
+              "draft": null,
+              "files": [
+                {
+                  "path": "s0.rs",
+                  "language": "Rust",
+                  "digest": "8ef99d449deaa5fa2cdc9be58852390615e6cf5fb8825f698bfcbf222ede4a04",
+                  "executable": false,
+                  "issue": null
+                },
+                {
+                  "path": "s1.rs",
+                  "language": "Rust",
+                  "digest": "ac4ae9319d9a0161a7f6fbbc93a69a9ff63594013dbe26783f01a9e48ffc5eaf",
+                  "executable": false,
+                  "issue": null
+                },
+                {
+                  "path": "s2.rs",
+                  "language": "Rust",
+                  "digest": "913979be07f17e5914d5f41d9fe4d6bd4087c4590f12041a9151f1255d73b687",
+                  "executable": false,
+                  "issue": null
+                }
+              ]
+            }
+          ]
+        },
+        "parses": 3,
+        "pools_created": 0
+      }
+    ]
+  }
+}

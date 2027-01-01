@@ -1,0 +1,1 @@
+Sol offset259_review, cost unknown. Confirmed backward substitution, B clipping including empty residual and retaining infinity on infeasible budgets, signed shift. Empty jobs contribute constants. Pairwise difference bounds can erase dominated terms, e.g. height dominates each file with no larger offset.

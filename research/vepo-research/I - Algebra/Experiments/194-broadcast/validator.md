@@ -1,0 +1,1 @@
+Sol broadcast_review confirmed pair (h,r_i) yields join congruence for each i. Found a strict advantage for arbitrary shared bit. Two independent lower vertices below two independent upper vertices. Seven ideals split 4/3 by any upper, 5/2 by every singleton. Cost unknown.

@@ -1,0 +1,1 @@
+Sol basis492, unknown cost. Strict supersets minus support are sufficient, cofactor equality removes more variables. x1*x2 creates y2 after flipping x1. x1-x1*x2 loses y1 after flipping x2. Price only collected coefficients.

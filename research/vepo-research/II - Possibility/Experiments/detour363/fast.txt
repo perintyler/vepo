@@ -1,0 +1,61 @@
+def pack_pair(start, end, labels, clauses):
+    """Try one witness per projected clause. Refusal leaves the proof route available."""
+    from splice_pack import pack, partial, tie
+
+    changed, rows = project(start, end, clauses)
+    local = {v: labels[v] for v in changed}
+    graph = {v: set() for v in changed}
+    up = {i: {i} for i in changed}
+    down = {i: {i} for i in changed}
+    work = Work()
+
+    def score(a, b):
+        work.charge("offers", 1)
+        if b in down[a]:
+            return 0
+        if a not in down[b]:
+            return 1
+        return 1 + files(down[b] & up[a], local)
+
+    for left, right in sorted(rows, key=lambda row: len(row[0])*len(row[1])):
+        size, a, b = min((score(a, b), a, b) for a in left for b in right)
+        if size > 3:
+            return None
+        graph[a].add(b)
+        if size:
+            before, after = list(up[a]), list(down[b])
+            work.charge("reach", len(before)*len(after))
+            for i in before:
+                down[i].update(after)
+            for i in after:
+                up[i].update(before)
+    dag, blocks, rejected = tie(graph, local, work, width=2)
+    dag, blocks = partial(dag, blocks, local, rejected, work, width=2)
+    return pack(dag, blocks, local, work, width=2)
+
+
+def shorten(start, end, steps, clauses, labels):
+    """Try omitting temporary toggles and combining adjacent steps."""
+    work = Work()
+    delta = start ^ end
+    for v in sorted(set().union(*steps) - delta):
+        if len(steps)*len(clauses) + work["test"] > 40_000_000:
+            break
+        state = set(start)
+        for step in steps:
+            state ^= step - {v}
+            work.charge("test", len(clauses))
+            if not valid(state, clauses):
+                break
+        else:
+            steps = [s - {v} for s in steps if s - {v}]
+    merged = []
+    for step in steps:
+        if merged and files(merged[-1] | step, labels) <= 2:
+            step = merged.pop() ^ step
+        if step:
+            merged.append(step)
+    return merged
+
+
+

@@ -1,0 +1,2 @@
+2026-12-20T21:00:58Z
+Initial full oracle exhausted 2M cells at the mandatory 17. For each proposed observation set, start with no hard rows on either endpoint. If relaxed optimum equals desired label and price family, optimality transfers by full known witnesses. Any genuinely full bad pair gives a valid observation cut. Otherwise refine just the violated old and new rows and repeat up to 64 iterations with same cumulative limits and ≤512 witnesses per call. Compare against strong full solver on final set if possible.

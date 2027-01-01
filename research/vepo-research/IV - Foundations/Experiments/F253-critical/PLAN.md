@@ -1,0 +1,3 @@
+Sun Dec 20 00:24:14 UTC 2026
+# Separating two random-history laws
+F252 regime H=h+1 ∼ b sqrt(m) log m, b>0, λ=2r/H=log m+c+o(1). Predict success → exp(−2exp(−c)−κ exp(−3c/2)/b), κ=1 for independently assigned uniform gaps and 2 for uniform permutation subject to checkpoint order. Rival coverage only or undifferentiated protocol. Low count zero produces coverage failure, count one may have a shadowing action yielding a compatible two-cycle. Need rule out repeated-shadow dependency and longer cycles. Test via bounded Python3.13 -B ≤480000 generated panels, factorial or conditional edge probabilities. Fresh challenge. Saved 4504f4f78106c2d1a4d98053e04aa7df3c3ca12eabd6b8de003028637c97d77c, base d6036f206787580a4b0f6d8548b43e1579589ecf.

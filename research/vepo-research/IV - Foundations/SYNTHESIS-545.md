@@ -1,0 +1,9 @@
+# Verification when an investigation can choose what to inspect
+
+F539–541. Two batches on a chain of 3k indices with hazard A_i=B_j=1 for i≥j. Predict one marked block of size k per side, then at most e arbitrary bit errors. Require correctness on every tape. Optimal deterministic worst price on predicted inputs is 3k+min(k,ceil(k/3)+2(e+1)). F540 also gives the exact zero-error-radius tradeoff with unrestricted worst price. There is no gain on the real k=3 F538 fixture under this worst-case criterion.
+
+F542–544. With private randomness against a fixed tape and r waves, worst expected redundancy over n obeys (n+1)/(4r−3)−1 ≤ redundancy ≤ n/(4r−5)+2. At large r with many more indices than waves the leading term is n/(4r). Negative inputs require specific zero certificates. Partition these by the first mark seen to lower-bound every randomized strategy. For the upper bound stagger the two fronts using complementary offsets. For r=3 a reflected distribution constrained by mean residual life improves the excess rate to about 0.14050623. Optimality proved only in the stated continuum class.
+
+F545. chain_inspection.py checks both an exact rational expected upper and a per-ticket hard cap on integer proposals. All estimates count observations, excluding acquisition sharing, planning and inference. Next compare the site interface with grouped acquisitions on saved Vepo stages.
+
+Saved 230c7ffb86c5c84fce38bbcc8a453c503adb2b5a73036101223f1d99826e9853, base d6036f206787580a4b0f6d8548b43e1579589ecf. Configured formatting gate only with host lock warning. 442 direct tests, 180 syntax paths and guide passed. verify-through544.py --recent matched six outputs with 2795041 one-pass guard units, already included in study allowances. verify-through545.py --recent checked through-545 evidence, 1135 ledger rows and 269 immutable paths without repeating the six outputs.

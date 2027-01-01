@@ -1,0 +1,2 @@
+Sun Dec 20 06:52:13 UTC 2026
+Additional forecast. Replace each consecutive ratio by the running minimum within its alphabet. Greedy remains optimal for compressed weights and loses at most a factor equal to maximum product of weight distortions with total zero-based rank ≤Q. Exponential loss possible with repeated binary distractors and ternary pools. Compare direct greedy against optimal and bound on small states, verify every adjacent violation.

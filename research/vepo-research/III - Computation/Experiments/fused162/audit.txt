@@ -1,0 +1,29 @@
+0 6 17 11
+1 1 0 11
+2 0 0 11
+3 0 0 0
+4 0 0 0
+5 0 0 6
+6 0 0 12
+7 0 0 8
+8 1 0 10
+9 0 0 11
+10 0 0 0
+11 0 0 0
+12 0 0 11
+Counter({'readbytes': 3755, 'success': 91, 'replace_anchor': 15, 'outside': 9, 'guard': 7, 'read': 2, 'put_blob': 1, 'recipe': 1})
+0 6 17 11
+1 1 0 11
+2 0 0 11
+3 0 0 0
+4 0 0 0
+5 0 0 6
+6 0 0 12
+7 0 0 8
+8 1 0 10
+9 0 0 11
+10 0 0 0
+11 0 0 0
+12 0 0 11
+Counter({'readbytes': 3755, 'success': 91, 'replace_anchor': 15, 'outside': 9, 'guard': 7, 'read': 2, 'put_blob': 1, 'recipe': 1})
+schedule agreement

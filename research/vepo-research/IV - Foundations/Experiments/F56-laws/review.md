@@ -1,0 +1,1 @@
+Sol proposal_mix independently found both matching orders, the angle grid and the geometric bound on the mass below any threshold after mode neighborhoods are removed. To move the bound back to the whole list, Sol gave a telescoping insertion proof. This also controls arbitrary-tree expectations by reduction to peeling singletons. Costs unknown.

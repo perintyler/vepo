@@ -1,0 +1,11 @@
+test_barriers (test_branch_map.BranchTests.test_barriers) ... ok
+test_distinct (test_branch_map.BranchTests.test_distinct) ... ok
+test_group (test_branch_map.BranchTests.test_group) ... ok
+test_invalid (test_branch_map.BranchTests.test_invalid) ... ok
+test_reframe (test_branch_map.BranchTests.test_reframe) ... ok
+test_shift (test_branch_map.BranchTests.test_shift) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.000s
+
+OK

@@ -1,0 +1,1 @@
+Fresh Sol crossing509. Independent proof for dyadic n, tilt 1/√n. Bound P_tilt(T≥n) by e P0(T≥n)+e² P0(M²≥n), M=max |S| up to T, by changing measure upon first hitting √n or at n−1. Stopped Doob and dyadic summation give constant 2e+8e². I apply the same hitting argument directly to scores. Inference unknown.

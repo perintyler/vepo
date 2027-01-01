@@ -1,0 +1,2 @@
+Sun Dec 20 05:09:58 UTC 2026
+Run four such rows in lockstep for each pair of decisions to recover all possible mixed differences of insertion and deletion cost. Rival independent choices suffice. Predict exact despite repeated bits because length cancels. Test empty, constant, positive, negative and varying interactions. Sol challenge and audit. Deterministic under 1000000 test events. Costs unknown.

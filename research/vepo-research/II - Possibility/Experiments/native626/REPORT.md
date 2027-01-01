@@ -1,0 +1,11 @@
+# Native comparison and exhaustive split on physical switch 735
+
+Private c2e151b5876710cc7d18f4237f0163c6d8a8b0846a638a73f451137766924131. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From the assigned Slot on this revision, set E here and run bash "$E/replay.sh". Uses frozen inputs through reduce625. Digest-pinned Z3 4.15.4 required. Verified replay.
+
+Native [Z3](https://theory.stanford.edu/~nikolaj/programmingz3.html) soft assertions and independent pseudo-Boolean strict-better queries on both the original and the presolved signed ground620 model all returned unknown. Weighted incumbents, checked for feasibility and price after full reconstruction, are worse by 2359917.0221099923 and 291170.1483445815 respectively in mean units. No hints in either optimization. Resource parameter one million, reported counts 2076008, 1031665, 2036002 and 1015462 under the eight-million actual ceiling. Native internal memory parameter 320 MB. No comparable-units or timing claim. No independent proof of optimality from Z3.
+
+Sol's boundary audit checks the signed transform. Complement negative terms and add the sum of their absolute coefficients to the threshold. Strict improvement raises the integer target by one. At the known assignment pinned in full, native accepts the target and rejects one above. Same checks pass on all four assignments of a two-variable three-term signed fixture with 1302-bit scale. First harness had a wildcard name collision before any query, corrected in probe626.
+
+A separate partition on ±735 added units before applying any objective reduction. These disjoint cases exhaust the original theory. Each branch reorders and recovers its own model, checked on all original constraints, grounded requirements and exact objective. Extra 16 suffix positions, propagation, 4349 and 132 expansions. The positive branch matches the original optimum, negative costs 3540910.7639447525 more. This reproducible cross-check shares algorithm and cache dependencies. Its 4481 expansions compare with 10368 without the partition at the same additional suffix budget, plus two rounds of preprocessing. Next integrate deterministic source-to-solution recovery with no study table input, keeping the old screen reproducible.
+
+Evidence c6d4d2a2e577ee8eedcc536e5f87b61f848f04899e1b9b737951217a86e761ec.

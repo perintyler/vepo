@@ -1,0 +1,2 @@
+2026-12-19T23:48:21Z
+Sol inline paper review summarized by lead. One inference unknown. Hold target bytes fixed across edits and distinct origins. Include insertion, deletion, row changes, missing tokens and EOF, converging histories and repair. Validate splice reconstruction, points from independent prefixes, old snapshot, duplicate fresh and no-op controls. Check structural nodes rather than inferring disagreement from the observer alone.

@@ -1,0 +1,1 @@
+Sol sat480, unknown cost. Pair rule necessary and sufficient when all bit assignments count. If x=y required and losses are 1-x and y on disjoint scopes, the rule rejects a safe choice. If budget two, scopes {x},{x},{y} and losses 1-x,x,y show that checking only common bits across three scopes can reject a safe tuple.

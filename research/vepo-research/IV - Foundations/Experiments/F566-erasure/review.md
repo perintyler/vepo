@@ -1,0 +1,1 @@
+Sol erasure566 disproved original formula. For n=3,d=1,A2 only, first reply zero. Cut k=0 forces both other A probes and k=3 with erased A2 forces all B via A3. Thus six. The corrected formula in the amendment is the lead's, checked by direct flip and maximal completion tests. Inference unknown.

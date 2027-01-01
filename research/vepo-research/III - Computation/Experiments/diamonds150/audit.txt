@@ -1,0 +1,17 @@
+cases 101
+lex Counter({7: 86, 3: 4, 4: 3, 1: 2, 2: 2, 5: 2, 6: 2}) [7, 1, 1, 7, 7, 7, 7] all-path total 448
+materialized canonical reports 2269524
+implicit Counter({7: 64, 3: 15, 2: 14, 5: 4, 1: 2, 6: 2}) [2, 1, 1, 2, 3, 3, 3] all-path total 448
+terminal witnesses 64
+materialized canonical reports 2269524
+cases 101
+lex Counter({7: 86, 3: 4, 4: 3, 1: 2, 2: 2, 5: 2, 6: 2}) [7, 1, 1, 7, 7, 7, 7] all-path total 448
+materialized canonical reports 2269524
+implicit Counter({7: 64, 3: 15, 2: 14, 5: 4, 1: 2, 6: 2}) [2, 1, 1, 2, 3, 3, 3] all-path total 448
+terminal witnesses 64
+materialized canonical reports 2269524
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/diamonds150/audit.py", line 16, in <module>
+    assert audit(sys.argv[1])==audit(sys.argv[2])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

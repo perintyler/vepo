@@ -1,0 +1,2 @@
+2026-12-20 14:36:57 UTC
+Reachable cost comparison reached the pass limit after a succession of similar three-price cuts. On a short proof, omit one unpaid assumption. Unit propagation with the remaining unpaid assumptions and signed guards derives many other compulsory payments. Emit each as an independent substitute. Never form a Cartesian product without fresh justifications. Same 35 passes and bounds.

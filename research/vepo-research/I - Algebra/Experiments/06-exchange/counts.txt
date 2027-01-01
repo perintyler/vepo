@@ -1,0 +1,7 @@
+{'traces': 117, 'stable': 21, 'changed_on_reuse': 96, 'verifications_skipped': 28}
+None {'old': 'p', 'union': 'p', 'cut': 'p'}
+('p', 2) {'old': 'unavailable', 'union': 'p', 'cut': 'p'}
+('r', 1) {'old': 'unavailable', 'union': 'unavailable', 'cut': 'p'}
+first.json [('pairwise', 94, 57), ('round1', 37, 25)]
+second.json [('pairwise', 94, 57), ('round1', 37, 25)]
+joint.json [('pairwise', 94, 57), ('round1', 37, 25)]

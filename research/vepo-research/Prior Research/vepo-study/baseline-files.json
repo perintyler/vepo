@@ -1,0 +1,41 @@
+[
+ {
+  "path": "crates/vepo-direct/src/lib.rs",
+  "language": "Rust",
+  "digest": "988d5856aed8fa0f39a0ceb83e373e3c0645c777ef4c38c1ded668af035b7729",
+  "executable": false,
+  "issue": {
+   "line": 179,
+   "byte_column": 26,
+   "message": "unexpected syntax"
+  }
+ },
+ {
+  "path": "crates/vepo-direct/src/source.rs",
+  "language": "Rust",
+  "digest": "4f13f5164ba68a3c927bb95203a62abf11f5f3681163b4f15543b7bd4cb58d68",
+  "executable": false,
+  "issue": null
+ },
+ {
+  "path": "crates/vepo-direct/src/namespace.rs",
+  "language": "Rust",
+  "digest": "92d954df9ee386f5d520a15e1eaf05625102629352ef2590eca30c8102199d25",
+  "executable": false,
+  "issue": null
+ },
+ {
+  "path": "crates/vepo-project/src/syntax.rs",
+  "language": "Rust",
+  "digest": "1642d375d2ab337bb93ebf6a0223039657486311aafd675148c2fc4f1139e368",
+  "executable": false,
+  "issue": null
+ },
+ {
+  "path": "crates/vepo-project/src/syntax/tests.rs",
+  "language": "Rust",
+  "digest": "814bbea31987cb5f486e16aa09d6cf8cddd5ebed23181ba1ebf7d1efc55424e8",
+  "executable": false,
+  "issue": null
+ }
+]

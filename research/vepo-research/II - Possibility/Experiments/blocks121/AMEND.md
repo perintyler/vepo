@@ -1,0 +1,2 @@
+2026-12-19T15:49:17Z
+First missing loader dependency copied env adjusted. First executed static oracle rejected even a one-file interval since opposed misses at the two fixed boundary prefixes were summed. Earlier Sol example is minimal for a whole permutation but a singleton internal run can have a loose bound when both boundary costs are included. Use trivial singleton safety on the verified order in both solvers. Rejected before first completed case.

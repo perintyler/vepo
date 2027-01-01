@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+export PATH="$HOME/.local/share/vepo-research/lean-4.37.1/bin:$PATH"
+export LEAN_NUM_THREADS=2
+exec "$HOME/.local/share/vepo-research/lean-4.37.1/bin/lean" -DwarningAsError=true "$@"

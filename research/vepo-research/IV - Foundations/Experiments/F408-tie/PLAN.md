@@ -1,0 +1,4 @@
+Sun Dec 20 08:17:22 UTC 2026
+# Resolve the narrow transition between schedules
+
+Let n=log₂ L, u=log₂ n, W=n−n/u+κ n/u². Predict corrections to capacity divided by L after n/2−n/u, in units n/u², max((κ+log₂ e)/2, κ+ln 2). Rival equality at κ=0 or purely integral effects. Need two-sided proof and exact count controls. Python3.13.12 -B ≤500000 comparisons incl replay n≤8192; exact comparison on sampled schedules only. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved 66b4bcda957573143e99c7c797dc681fef42260ab61777100a2c73c9a967da24, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

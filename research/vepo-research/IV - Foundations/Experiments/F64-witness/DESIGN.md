@@ -1,0 +1,3 @@
+Sat Dec 19 12:52:41 UTC 2026
+# Protocol
+Choose one of three edge groups modulo three with product different from one (or try all concurrently). Within each realize arbitrary subsets by selecting endpoints. Sample nested Bernoulli dyadic subsets. Query total product per subset. For two waves include all binary identification subqueries in the first wave and verify candidate edges in the second. For three waves use a nested schedule and first nonneutral set. At the correct scale an isolated edge gives a good ID regardless of cancellations. Check signed chains and combinatorial certificate coverage of first-wave batches at n≤4. Precharge before tests. No timing.

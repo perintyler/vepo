@@ -1,0 +1,1 @@
+Sol factor793 cost unknown. Degree-d coefficient derivative at ones counts squarefree positives. Keep all contributions of repeated references, including factored masks. Products of overlapping supports would count exponents and invalidate literal frequencies.

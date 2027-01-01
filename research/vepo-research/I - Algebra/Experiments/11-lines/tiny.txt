@@ -1,0 +1,1 @@
+{'traces': 1281, 'schedules': 23553, 'posets': 38253} bytes-only valid orders 4

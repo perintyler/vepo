@@ -1,0 +1,1 @@
+Fresh Sol subspaces_review independently confirmed span decoding and the dimension bound using the orthogonal complement of the selected point and the all-ones vector. Also gave an existence proof for at least 29 bits on a 432-subset using degree-three sums on affine flats. Parent uses an explicit quadratic subset yielding 32. Cost unknown.

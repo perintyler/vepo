@@ -1,0 +1,11 @@
+# Recover a six-length improvement at budget two
+
+Private 83e3d2f93718d64551a565424410cc55036c15ad7d7f86b82b4da80aa4203873. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay.
+
+The priced relaxation of triple484 searched by price times (residual pair degree plus three) also hit 200001 total nodes. No equal-neighborhood merging on this instance. Best relaxed solution seen here 1045. Initial nested snapshot binding and downstream missing-snapshot failure preserved. Repaired binding, same trace. First require all mandatory and all unselected or unpriced clauses. Any resulting loss is covered by the permitted set, so independent minimum covers give a feasible menu. Value 732. For each length in descending exact cost then in length order, fix all other menus. Require hitting each clause whose loss cube admits enough external loss to overflow two. One other compatible cube can suffice, otherwise test compatible pairs extending that cube. By joint gluing and exhaustive loss representation these clauses and the mandatory ones characterize every feasible response. Solve by [weighted hitting set](https://karthik.ise.illinois.edu/pubs/implicit-hitting-set.pdf), keeping strict improvements. As Sol illustrates, a fixed point may be suboptimal.
+
+Gain 947 after the first pass, unchanged on the second, improving 792. Direct verification from file unions over all local masks of lengths 44,48,49,52,54,57 gave savings 55,409,51,143,185,104. Respectively 3,90,2,18,12,17 masks with positive excess. Only length 48 reached two. Checked 5647 pair and 9925 triple extension charges. Maximum two. **12009** entries vs conservative 12264, interval on true gain 947..1650.
+
+After sparse482, 5047926 intersection and 4097611 pivot charges, 7523174 coloring and 5952533 second bound visits. Recovery 908 cover states, 198068 filtering and 414708 triple charges. Sixty exhaustive abstract hypergraphs and 240 conditional menus matched brute force. Next seek a sharper upper via grouping by unit-loss conflicts before branching.
+
+Evidence 055c764d80e5ff3bf2ca487a01625364a8073973ae783d44a4914470da773938.

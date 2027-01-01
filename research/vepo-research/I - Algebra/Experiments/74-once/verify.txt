@@ -1,0 +1,4 @@
+verified research/delta-algebra/ONCE.md
+verified research/delta-algebra/once.py
+verified research/delta-algebra/test_once.py
+143 146 a38b8d7925e413b78198045412e0feeffe090757b73e137288d9734285e4cc5c

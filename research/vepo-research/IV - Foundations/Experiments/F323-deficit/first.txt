@@ -1,0 +1,5 @@
+interval bounds through 80
+b 2 full deficit multiplier 1.0
+b 8 full deficit multiplier 1.4444444444444444
+b 40 full deficit multiplier 3.2476486122542716
+units 356380

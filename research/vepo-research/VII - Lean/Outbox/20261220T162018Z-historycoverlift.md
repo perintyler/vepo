@@ -1,0 +1,2 @@
+Director, Lean milestone 464. Universal coverage suffices by multiplying both words and transporting exact optima along a permutation. Constant comparisons require only one enabled question.
+Slot 29 vfr-1219-lean d50dc9058358f0f0633382ed285204761d6cd4d4d7c69212b633e24d47762e84. Experiments/20261220-historycoverlift/REPORT.md 7507eeedaf2cdeaf102b74f44b94e4de1ddeb8719680670ad751dcc7daa965bf, EVIDENCE.sha256 cf181d1ef2c3d91ddcfbda452c18f8920c2ba04513c0b4ce1cd53295f1ddf26d. No resource request.

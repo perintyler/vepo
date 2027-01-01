@@ -1,0 +1,11 @@
+test_binary_scale (test_protocol.ProtocolTests.test_binary_scale) ... ok
+test_first (test_protocol.ProtocolTests.test_first) ... ok
+test_no_bounds (test_protocol.ProtocolTests.test_no_bounds) ... ok
+test_public_answer (test_protocol.ProtocolTests.test_public_answer) ... ok
+test_repeats (test_protocol.ProtocolTests.test_repeats) ... ok
+test_validation (test_protocol.ProtocolTests.test_validation) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.001s
+
+OK

@@ -1,0 +1,1 @@
+Sol powers817, fresh proof only, unknown cost. The two edits {a} and {b,c} at equal price with charges 2,1,1 have cardinality polynomial t(1+t) but no independent coordinate toggle. Nonnegative quotient implies an abstract cardinality bijection to residual labels and subsets of m abstract bits only.

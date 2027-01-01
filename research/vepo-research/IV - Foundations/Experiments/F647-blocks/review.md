@@ -1,0 +1,1 @@
+Fresh Sol blocks647 supplied the width-six schedule and predicted exactly 92 local assignments, 43 possible matchings and 3956 assignment/matching pairs. All distinct when anchor sequence is given. Inference unknown.

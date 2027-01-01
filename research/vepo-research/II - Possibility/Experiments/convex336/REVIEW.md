@@ -1,0 +1,1 @@
+Sol convex336 one answer cost unknown. Reachability between tied vertices and outsiders can be truncated at first and last visits, and every new cycle involves the tied set. For original a→c and d→b, independent ties ab and cd each have size two but create size four together.

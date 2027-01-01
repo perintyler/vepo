@@ -1,0 +1,1 @@
+Independent Sol mask_complexity obtained the same triples reduction blind from the statement. Gate with ¬z instead of y, implication cycles, two L/R slots surrounding each x in each truth block, clauses on false side, disjoint guard realizations complete per payload. Fixed-length encoding and fresh first byte suffice. Known reference from z=0. Inference unknown.

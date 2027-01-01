@@ -1,0 +1,1 @@
+Sol poset229 independently derived the same min(w,floor(k/2)) law. Suggested varying one generator on one chain for each fixed collection of others, and charging simultaneous patterns to their latest interval start across ordinal layers. I use a fixed sum of layer numbers for an explicit pairwise incompatible family. Inference unknown.

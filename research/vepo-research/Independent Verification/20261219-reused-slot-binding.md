@@ -1,0 +1,9 @@
+# Reused-Slot hook binding review
+
+Independent Luna source review of Usability candidate `3f34102df5482fbe9ab63339bdc22d5175ea852ea17a78f79fc5be6a55600063`, followed by exact source reread in the Director Slot. Candidate account reports one selected configured regression, 36 direct lifecycle tests and ten portable smoke cases on macOS. This review supplied source findings. [Usability evidence and patch](../VI%20-%20Usability/Outbox/20261219T085527Z-reused-slot-hook.md)
+
+The guard skips a path-resolved checkpoint when it can match the Slot directory and discriminate the replaced lease by socket path. It returns false if either inherited `VEPO_SLOT_DIR` or `VEPO_LEASE_SOCK` is missing. The subsequent call uses the current target. The test of path-only operation proves compatibility for a current hook. A retired hook with the same path and no inherited binding has the same inputs when that directory is reused. The compatibility path therefore retains this ambiguity. A bare Delta target uses the name branch, outside the new path guard. Normal hook JSON supplies an absolute path.
+
+The socket string itself is derived from the canonical repository and target ref at `crates/vepo-project/src/lease_client.rs:63`. A replacement lease for the same ref takes the same socket path even when the entire original environment survives. If it also reuses the same Slot path, the source-level predicate accepts the binding. That is a generation-limit prediction from exact source. Runtime confirmation would need a private lease restart fixture with delayed old-hook delivery and a current-hook control.
+
+The evidence supports the narrow protection for different-ref reuse with both bindings. A blanket retired-hook guarantee would need a per-generation discriminator and a deliberate contract for absent or partial binding. Sent findings to Usability for the next isolated review before owner rollout.

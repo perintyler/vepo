@@ -1,0 +1,1 @@
+Fresh Sol lift638 identified b>r as necessary for multiple copies, supplied an alternate deterministic circle construction with fixed spacing per copy and a dedicated copy through each fine minority cell and long majority arc. Avoids requiring b≥2k−1. I use two copies per column and a finite family of permutations instead. Inference unknown.

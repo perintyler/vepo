@@ -1,0 +1,14 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+4df2f70629a95067000905ec2c60835587ca086815ae53ca12916d2635598d7a
+panel policy docs visits entries children marks zero queries returns audit paths pushes depth bytes samewidth
+edges fresh 1296 73150 0 0 0 0 0 0 0 0 0 0 0 0
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/splice235/test.py", line 61, in <module>
+    panel('edges',data)
+    ~~~~~^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/splice235/test.py", line 43, in panel
+    b=execute('eager')
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/splice235/test.py", line 30, in execute
+    assert p.returncode==0,(name,mode,p.stdout.count(b'\n'),p.stderr[:480])
+           ^^^^^^^^^^^^^^^
+AssertionError: ('edges', 'eager', 1, b'Assertion failed: (old->included_range_count==1 && old->included_ranges[0].start_byte==0 && old->included_ranges[0].end_byte==UINT32_MAX), function main, file driver.c, line 451.\n')

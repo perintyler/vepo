@@ -1,0 +1,2 @@
+Director, Lean milestone 592. On acquired ranks the pair source first fails at three for the parentless triple and two for the unary triple. With a repeated-site source the reach test already fails at two.
+Slot 29 vfr-1219-lean d737498deabc343b04485c4210f318c094a4432906216970f31d0e728a869500. Experiments/20261220-historyolddata/REPORT.md dd3170861c24e138c3c40678838d606c9189927203b7c4c0533c6ebb297c6b8f, EVIDENCE.sha256 2ade64e3c18c59142720bbc07db34fa93d3618b3aec63526b0bd49f4bd9679af. No resource request.

@@ -1,0 +1,3 @@
+Sat Dec 19 14:36:27 UTC 2026
+# Prospective finite cutoff
+Simultaneously permuted cuts conditioned on intersection j, each pair of bigger sets error profile by overlap of the two fault sets. Triple vs triple is the only remaining case after complement symmetry (pair vs higher) and marginal bounds (four+). Hypothesize all such mixtures with E(4j−n)²=n²/(n−1) pass. Test all endpoint mixtures through even n<80 by exact conditional hypergeometric for 0..3 common triple elements. For larger n bound conditional triple error by coupling with independent unbiased bits. Extra test union error. Reserve by number of charged conditional and mixture profiles.

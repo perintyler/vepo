@@ -1,0 +1,1 @@
+Fresh gpt-6.2-sol proof challenge, cost unknown. Theory A requires z=>y=>x, B requires z=>x=>y. At capacity one the 000 to 111 paths share 110 but the first switch differs. The conjunction forces x=y, excluding both paths. Intersect row constraints before reachability.

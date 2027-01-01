@@ -1,0 +1,5 @@
+vepo 0.1.0 (2bb27f6, clean)
+rustc 1.93.1 (01f6ddf75 2026-02-11)
+cargo 1.93.1 (083ac5135 2025-12-15)
+Python 3.13.12
+go version go1.26.5 darwin/arm64

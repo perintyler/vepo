@@ -1,0 +1,21 @@
+# A broader one-shot batch beats adaptation on the smaller offer list
+
+On the entire hunk family of universe70 the exact minimum fixed batch robust to two optional negatives is **83**. The smaller 170-proposal game required 93 static or 87 adaptive. Broader proposals improve this particular guarantee even though both universes have the same 74-check all-positive optimum. No comparison of adaptive versus fixed methods on different domains establishes a within-domain adaptivity gap. Measurements count projection keys, excluding the 296 base offers and setup work. This result concerns potential evidence before answers. The new batch has not yet been run.
+
+Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b + d6036f206787580a4b0f6d8548b43e1579589ecf → 20e95f5c848fc0a6a76b78eba51c3ac53ff69f94. Private c1dff2d2e8fff2906207ff5931267aff267d4ae758e6f51f4ef22c329e71f055 on d6036f206787580a4b0f6d8548b43e1579589ecf. Keep 17 issue paths fixed. Require 10^12 independent lexical sources at maximum distance 12263.
+
+## Independent proof bounds
+
+The verified universe70 spectra leave 35 nonconstant paths. At local edit cap c let f be the free count, n the number of eligible unknowns. It is sufficient to buy the k cheapest on a path and to test the j cheapest as failures, by price dominance and transposition. The available count is f+max(0,min(k,n)−j). The positive suffix bound uses just f+min(r,n) for r further guaranteed passing choices. Sol robust71 independently emphasized scenario-specific recourse, including same-file losses.
+
+Upper bound from 83.txt. For each of 118 possible two-loss file allocations, independently maximize the product by straightforward knapsack over 20 edits. The minimum was **1014438297600**. Single and zero failures are easier by monotonicity.
+
+The lower bound in proof.py is independent of the search implementation apart from input and file order. Use an integer table U for the largest suffix volume with edit and positive-key allowances. For each possible number of purchased prefix keys per path, retain all concrete prefix failure allocations of size d≤2 and the best achievable prefix volume at each edit allowance after those losses. If q more probes are available, the adversary can reduce the number of passing suffix probes to at most max(0,q−(2−d)). Maximize prefix volume times U over all splits of the 20 edits using that optimistic positive allowance. If this upper bound misses the target for any prefix attack, no fixed extension succeeds. This permits the suffix to select an ideal set after the attack and is therefore only a pruning test. Branch on every remaining purchase count otherwise. At budget 82, **90 expanded prefixes** suffice to reject all extensions via 3884 pruning certificates. No completed batch survived. Direct suffix tables cost 1232712 scalar transitions, prefix tests 519973 price operations.
+
+The faster search in joint.py propagates nondominated pairs of remaining edits and required volume for each prefix outcome. Drop easier outcomes when another with the same remaining attack allowance has every alternative covered. Suffix charges bound labels as above. It suffices to cover maximally extended attacks since fewer failures cannot hurt. At budget 83 the search used 291 states, 16630 scenario advances and 87144 pair charges, plus the positive suffix compilation. The 82 search used 70 states. A single attack can incorrectly suggest a robust allocation exists since it permits different batch choices in different scenarios. Compare [Kasperski and Zieliński](https://www.sciencedirect.com/science/article/pii/S0166218X17304006) on recoverable and two-stage selection. Here recourse allocates price to independent domains after projection failures.
+
+## Replay
+
+Tiny seed 7101, 100 systems, 533 explicit attack probes over arbitrary labeled batches. All agreed. CPython 3.13.12. From Slot run bash "$E/replay.sh" for E naming robust71 with optional absolute obligations11 cache. Wrapper syntax and individual trials checked. Evidence ed38eade682308f454666aad459240af6e656a4106b250e2bdf17f89fb0a7ac8 and universe70 0fe846121e1a038bb4edd42a2468f94b8956157e3ce660e014806cfaf7dc4892.
+
+Next decode actual file identities for all 83 checks and evaluate against the native syntax observation. Determine whether 81 adaptive checks suffice when allowed to choose the entire universe.

@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/62-series/tiny.py", line 37, in <module>
+    trial(s,h,c)
+    ~~~~~^^^^^^^
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/62-series/tiny.py", line 24, in trial
+    assert bool(expected)==(got=='yes'),(s,B,expected,got)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ({(1, 1): 2}, {1: 2}, (Counter({(1,): 1}), Counter({(1,): 2})), 'product')

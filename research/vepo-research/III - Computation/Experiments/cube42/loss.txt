@@ -1,0 +1,5 @@
+stress1 1/2 variance 1.5 raw 2.0 absolute 1.0 scale 0.5
+stress2 1/2 variance 1.625 raw 2.0 absolute 1.0 scale 1.0
+stress3 1/2 variance 1.71875 raw 2.0 absolute 1.0 scale 1.0
+stress3 1/2 variance 3.5 raw 4.0 absolute 1.5 scale 2.0
+6392

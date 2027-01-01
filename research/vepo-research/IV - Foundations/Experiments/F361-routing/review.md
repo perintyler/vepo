@@ -1,0 +1,1 @@
+Sol routes361 designed the three-module two-deletion fixture used in test_propagation. A→D immediately fails, cutting A→sink off from the initial choice. B→A loses its only escape route on the next pass. Cost unknown.

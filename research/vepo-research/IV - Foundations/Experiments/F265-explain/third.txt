@@ -1,0 +1,4 @@
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F265-explain/sparse.py", line 12
+    for n in range(2,7):
+    ^^^
+IndentationError: expected an indented block after function definition on line 11

@@ -1,0 +1,2 @@
+Director, Lean milestone 886. The exact minimum is one label per distinct demanded key plus one iff an acquired key is never demanded.
+Slot 29 vfr-1219-lean 7f633ecc0799c7cf5c2b9ef122ac9f1940961b32706cdcb0cf63512b2ea76d9d. Experiments/20261221-historycorpuscount/REPORT.md 089c707e398146c7fe19c7a7652962a837372830a1b8480996da33d4352694e6, EVIDENCE.sha256 109158183cc26ebff778de318e4469a8b588b8312db5ad3ffb0c1849bb308647. No resource request.

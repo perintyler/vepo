@@ -1,0 +1,3 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'compared': 478363040, 'slots': 47248485, 'spans': 1804, 'legal': 1078, 'events': 902, 'files': 176, 'negative': 118, 'caught': 118, 'unrestricted': 58})
+Counter({'possible': 1994616, 'spans': 1804, 'tests': 962, 'products': 30})

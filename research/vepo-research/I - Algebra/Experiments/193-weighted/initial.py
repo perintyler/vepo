@@ -1,0 +1,86 @@
+"""Certified lower bounds for independent-register capacities."""
+from functools import lru_cache
+from itertools import product
+
+from isolates import separate
+from progress import _bits
+
+
+def skeleton(graph, width):
+    """Return (vertex, parents) in elimination order for a partial width-w graph."""
+    separate(graph)
+    if width < 0:
+        raise ValueError("negative width")
+    a = list(graph)
+    order = []
+    live = set(range(len(a)))
+    while live:
+        i = min(live, key=lambda j: (a[j].bit_count(), j))
+        order.append(i)
+        for j in _bits(a[i]):
+            a[j] &= ~(1 << i)
+        live.remove(i)
+    bags = [0]
+    result = []
+    for i in reversed(order):
+        more = max((bag & graph[i] for bag in bags), key=int.bit_count)
+        if more.bit_count() > width:
+            j = min(_bits(more), key=lambda j: ((graph[j] & more).bit_count(),
+                                                graph[j].bit_count()))
+            more ^= 1 << j
+        result.append((i, more))
+        bags.append(more | (1 << i))
+    return tuple(reversed(result))
+
+
+def floor(graph, weights, width, budget=2000000):
+    """Lower bound on weighted total states, including an empty clique per color."""
+    if not weights or min(weights) < 0:
+        raise ValueError("need nonnegative weights")
+    steps = skeleton(graph, width)
+    parents = dict(steps)
+    position = {v: i for i, (v, _) in enumerate(steps)}
+    graph2 = [0]*len(graph)
+    for i, s in steps:
+        graph2[i] |= s
+        for j in _bits(s):
+            graph2[j] |= 1 << i
+
+    @lru_cache(50000)
+    def count(s):
+        if not s:
+            return 1
+        b = s & -s
+        return count(s ^ b)+count(s & graph2[b.bit_length()-1])
+
+    k = len(weights)
+    inbox = [[] for _ in graph]
+    bound = sum(weights)
+    rows = 0
+    for i, s in steps:
+        vs = tuple(sorted(_bits(s), key=position.get))
+        rows += k**len(vs)
+        if rows > budget:
+            raise OverflowError("separator budget")
+        masks = [1 << v for v in vs]
+        table = {}
+        for labels in product(range(k), repeat=len(vs)):
+            groups = [0]*k
+            for c, b in zip(labels, masks):
+                groups[c] |= b
+            values = [w*count(g) for w, g in zip(weights, groups)]
+            for indices, child in inbox[i]:
+                costs = child[tuple(labels[j] for j in indices)]
+                for c, x in enumerate(costs):
+                    values[c] += x
+            if vs:
+                table.setdefault(labels[1:], []).append(min(values))
+            else:
+                bound += min(values)
+        inbox[i].clear()
+        if vs:
+            v = vs[0]
+            assert not s & ~(parents[v] | (1 << v))
+            context = tuple(sorted(_bits(parents[v]), key=position.get))
+            inbox[v].append((tuple(context.index(j) for j in vs[1:]), table))
+    return bound, rows

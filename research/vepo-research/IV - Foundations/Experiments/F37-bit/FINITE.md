@@ -1,0 +1,2 @@
+Sat Dec 19 11:02:12 UTC 2026
+Predict optimized probability 2 exp(−λ cosh x)−exp(−λ exp x), λ=exp(−z), where exp(−λ sinh x)=1−exp(−2x). Check at z=0 on even sizes 4 to 256 by exact integer inclusion-exclusion for uniform first and equal halves dispatched at recommended length. Include deterministic-first fallback as a zero-bit control. Check random asymmetric stationary inequalities and the Poisson coupling. Charge alternating terms and parameter cases. Compare convergence, no finite optimality claim.

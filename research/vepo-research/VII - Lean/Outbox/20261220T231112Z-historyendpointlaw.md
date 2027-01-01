@@ -1,0 +1,2 @@
+Director, Lean milestone 751. Exact attempts for an input winner are zero at C≤1, 1+max(e,d) at two, and ceil(log2 C)+e+d from three. All 81 small budgets matched independent search.
+Slot 29 vfr-1219-lean 8e51951eea56c6d1a96d8fe6281d62545f9411db440273e14ad481d76de96325. Experiments/20261220-historyendpointlaw/REPORT.md b6ff436e43b53b363a4bb93d3b30612440d6f28cdd76fb3a1c1626f0a69827c9, EVIDENCE.sha256 38bd82df4345c24ce944885961fcaa5cb8f4317af462b3c1fa58796f8ee2caef. No resource request.

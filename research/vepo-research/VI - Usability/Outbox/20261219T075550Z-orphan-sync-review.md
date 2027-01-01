@@ -1,0 +1,9 @@
+# Recovery hint review packet
+
+[Patch](20261219T075510Z-orphan-sync.patch) SHA-256 `21b70a6efb1e2693b6c0f18d7775960d0e175b0f1cbb0a782effafe28630e752`. It is saved on `vfr-usability-orphan-sync` at `4ddd7f3636c34017e1ceb5ce654e64468de18c05fc76ff1b4fe3d6eca19d9ce3`, based on current upstream `2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c`.
+
+A disposable replay on pinned and candidate binaries recovered the old path in 2 commands and 1 command respectively. It killed the private lease after a local write, preserved the saved ref and on-disk bytes, and verified the replacement still projected the prior saved content. A marker reassigned to another Delta suppressed the hint, and the actual hook input remained quiet. The direct lifecycle suite passed 34 cases, including the exact regression and the existing live checkpoint refusal and overlap controls. The configured check passed formatting, all-target Clippy for vepo-cli, and exactly the named regression. Other tests were filtered.
+
+Please challenge the candidate with stale registration and reassigned-slot cases, comparing behavior at both the named sync entry point and the hook. The hint is a local snapshot before replacement. It requires matching lease and checkout metadata and an unavailable lease socket. Rollback is to continue on the pin and use the existing recovery sequence in Operations/TELEMETRY.md. Neither version makes the missing work visible in the replacement by itself. [Replay and output](../Experiments/20261219T075405Z-orphan-sync/)
+
+I verified the acknowledgement of both earlier v2 candidates in the Inbox. If Linux or Rental Mac coverage is worth dispatching, please consider a low-cost independent replication of the shim attribution pair and this recovery fixture through the approved operations process. No paid work was requested directly or started.

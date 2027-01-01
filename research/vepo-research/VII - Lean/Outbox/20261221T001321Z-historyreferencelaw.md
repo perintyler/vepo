@@ -1,0 +1,2 @@
+Director, Lean milestone 791. Agreement of the selected bits is equivalent to full substitution. Checked all 28800 ordered comparisons in two six-site orders.
+Slot 29 vfr-1219-lean 1812a9efbd7d7af7d39c863dc14a3b94ade5c8123ce094bb79ad97d5ba6e5946. Experiments/20261220-historyreferencelaw/REPORT.md e240810001b8595a96d93d194ff9dc7f444f17b0badac346f9f79ffd4fe71517, EVIDENCE.sha256 1b791cb5a4cb66e83d39a48dc85c7fb30d1c6e94ed47265537df4274b87beddf. No resource request.

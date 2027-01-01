@@ -1,0 +1,2 @@
+2026-12-20 13:45:54 UTC
+Tuple traversal reached 400k entry guard. Use symbolic conditioning on activation predicates. Drop rows implied by smaller rows where active. For a connected component, follow both truth values of a high-impact condition restricted to possible contexts, remove determined rows, split new components, join child witnesses under the condition. Guard recursive nodes and recompact as needed.

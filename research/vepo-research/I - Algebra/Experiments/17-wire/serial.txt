@@ -1,0 +1,3 @@
+{"tip": "d6036f206787580a4b0f6d8548b43e1579589ecf", "serial_paths": 13, "acquisition": {"blob_reads": 1591, "records": 6, "lifecycle": 7, "unique_bytes": 48886358}}
+{"cases": 902, "tags": 13206, "positions": 1652768, "edits": 33985, "all_absolute": 63266, "forced_absolute": 1634, "boundary": 77, "chosen_extra": 1466, "abs": 937, "skip": 32926, "byte": 45}
+{"totals": {"cases": 902, "hunks": 33985, "source": 22580220, "target": 24668265, "literals": 4108098, "common": 4182321, "rank_smaller": 451, "rank_larger": 84, "pin_smaller": 0}, "frame_bytes": {"gap": 4216614, "rank": 4197822, "old": 6244821, "one": 10051134, "three": 15680861, "best": 4197738}, "winners_including_ties": {"gap": 451, "rank": 451}}

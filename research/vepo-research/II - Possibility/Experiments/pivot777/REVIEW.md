@@ -1,0 +1,1 @@
+Sol pivot777 cost unknown. Inherited endpoints remain optimal for the old slope only. A tilted exact oracle bounds its own child. Confirm opposite bill sides or solve another extreme before using a new chord.

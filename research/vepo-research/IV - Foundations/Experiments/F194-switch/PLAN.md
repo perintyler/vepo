@@ -1,0 +1,3 @@
+Sat Dec 19 20:45:31 UTC 2026
+# Two-row switching protocol on Vepo
+Implement F193 three-wave pair scheduler. Predict at most ceil(t/2) bits, t worker reads in two waves, ≤3t independent verifier reads in three waves including odd rows. Full false-hint soundness. Exhaust two-row table and both messages, adversarial aliases, malformed hints and replies, compare on native 44-row F191 panels. Rival wrong last-wave branch or alias invalidates budget. Fresh Sol. Python3.13 -B ≤1800000 structural positions including reserves, ≤22 native adapter calls, old suite and gate separate. Three new immutable paths. Controls unchanged.

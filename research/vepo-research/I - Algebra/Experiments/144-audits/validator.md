@@ -1,0 +1,1 @@
+Sol audits_review independently confirmed directed-path total unimodularity. Supplied joint-pre/post triangle A=11 B=22 C=12. Separate varying fixed prices safe. Conditional joint discounts may invalidate packing. Cost unknown.

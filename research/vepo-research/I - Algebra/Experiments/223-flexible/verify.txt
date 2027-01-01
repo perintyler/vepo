@@ -1,0 +1,4 @@
+verified research/delta-algebra/FLEXIBLE.md
+verified research/delta-algebra/flexible.py
+verified research/delta-algebra/test_flexible.py
+592 595 191941ff9295d88d3dfd3650137116478ab1af31b3eeec679df410d30789522a

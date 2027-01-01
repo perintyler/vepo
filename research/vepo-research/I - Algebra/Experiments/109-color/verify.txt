@@ -1,0 +1,4 @@
+verified research/delta-algebra/OPAQUE.md
+verified research/delta-algebra/opaque.py
+verified research/delta-algebra/test_opaque.py
+245 248 52d80aa03052953125860488c6221dab38dffe9af08bb67b47b4da480c028c54

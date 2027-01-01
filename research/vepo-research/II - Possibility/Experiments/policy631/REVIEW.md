@@ -1,0 +1,1 @@
+Sol policy631 cost unknown. A={12,134,24} and B={1,24,34} satisfy antichain, nesting and singleton coverage. 12 and 134 have unique nearest targets 1 and 34. Equal first revealed bit but incompatible first output.

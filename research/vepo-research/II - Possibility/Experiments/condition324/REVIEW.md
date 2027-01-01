@@ -1,0 +1,1 @@
+Sol condition324. One answer, cost unknown. Add one shared disjunct x to every clause of a hard H. One side becomes free while the other retains H, so high degree or best-side shrink can mislead. Instantiated with the oriented five-cube.

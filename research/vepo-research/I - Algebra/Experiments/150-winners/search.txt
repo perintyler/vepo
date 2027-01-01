@@ -1,0 +1,1 @@
+60 29 None CacheInfo(hits=2630, misses=2210, maxsize=None, currsize=2210)

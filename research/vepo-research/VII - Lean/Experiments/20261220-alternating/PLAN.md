@@ -1,0 +1,2 @@
+Sun Dec 20 05:27:09 UTC 2026
+Round 16 Possibility scope challenge for long files. Two line types a,b. Target (ab)^m. Source m runs a^k b then an arbitrary suffix of a. Predict exact LCS m plus number of nonempty runs. Rival alignment crosses delimiters to improve. Test empty, repeated, shifted and unmatched suffix. Sol challenge and audit. Deterministic small correctness tests under 1000000 events. Costs unknown.

@@ -1,0 +1,9 @@
+test_counterexample_disk_match_alone (__main__.Replay.test_counterexample_disk_match_alone) ... ok
+test_missing_and_conflicting_coverage (__main__.Replay.test_missing_and_conflicting_coverage) ... ok
+test_scope_against_source_examples (__main__.Replay.test_scope_against_source_examples) ... ok
+test_unchanged_rule (__main__.Replay.test_unchanged_rule) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+OK

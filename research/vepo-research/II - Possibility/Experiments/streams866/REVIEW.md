@@ -1,0 +1,1 @@
+Fresh Sol streams866, cost unknown, reasoning only. For a fixed parser and fixed stream, identical ordered occurrence sets give identical bytes. Distinct tuples may collide. Byte volume is no time bound. Context-dependent analyses must be revisited. Reusing a shared prefix as a subtree is unsound.

@@ -1,0 +1,2 @@
+2026-12-19T21:32:52Z
+32 missing unions at 604. Seek witnesses anchor, first present representative, second present representative. Since leaf gains are nonnegative, once selected during an on-run reaching free final service, leaves must stay on until the end to avoid a strictly unnecessary switch. Verify each missing projection with an independent cut that maximizes disagreement after objective. Same ceilings. Also test every 513 representative by batched fresh reductions where feasible, within the stated method limits.

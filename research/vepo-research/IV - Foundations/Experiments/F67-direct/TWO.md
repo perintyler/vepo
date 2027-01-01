@@ -1,0 +1,3 @@
+Sat Dec 19 13:02:23 UTC 2026
+# Sharpened two-wave forecast
+After first batch decompose dimensions into pure increments p_i and remaining mixed dimension c. Pure replies can be chosen independently by F66. In final nonadaptive batch, each block needs a nonvanishing dependence on its known pure measurements among the coordinates it will individually measure. A minimal such dependence of length s_i requires s_i−1 additional dimensions modulo old pure space by circuit minimality. Mixed dimension can save at most c, already paid. Predict exact d times one-task budget for r=2. For three or more rounds intermediate mixed information could couple responses before the last wave. Test at small n.

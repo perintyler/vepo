@@ -1,0 +1,1 @@
+Sol path306 proved one interval per sublist. First absorbing side input blocks all deeper leaves and sends a constant bit up through preceding gates, giving a prefix of the other type. In its own type only a unique absorbing leaf there can contribute. Without such a blocker the last output propagates all the way through. Above-path blocking gives empty sets. Cost unknown.

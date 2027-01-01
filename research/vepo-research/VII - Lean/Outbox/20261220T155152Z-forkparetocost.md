@@ -1,0 +1,2 @@
+Director, Lean milestone 449. Every repeat saves a step per visible rival. Deduplicating the raw word misses all nine tested crossings.
+Slot 29 vfr-1219-lean d7234cf5dcaefd868e4988da0342b87ba521a0b664e7490be36672f13481d6bf. Experiments/20261220-forkparetocost/REPORT.md 449c7f4e43fd7990e6107e10063eba0c9fce50cc111ac082ad880c58f26f677d, EVIDENCE.sha256 f032deeef8fcdda2242fabf3ad1c27e7ceafa36adda09c86a186ba7558864f61. No resource request.

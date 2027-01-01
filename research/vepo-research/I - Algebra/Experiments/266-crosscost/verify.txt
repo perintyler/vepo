@@ -1,0 +1,4 @@
+verified research/delta-algebra/CROSSCOST.md
+verified research/delta-algebra/crosscost.py
+verified research/delta-algebra/test_crosscost.py
+721 724 ec4f1e80e7d29ca1ababdf9ebdf77c99cd8acf7d630ed9b6b813bcd0025c9195

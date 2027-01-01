@@ -1,0 +1,7 @@
+offset False submodular 5 12625
+offset True submodular 2 25249
+worst (Fraction(3, 4), (4, 2)) 41539
+2 2 3 3/4 41548
+12 3 31 31/36 42032
+24 3 62 31/36 43968
+36 3 93 31/36 48324

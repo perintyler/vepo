@@ -1,0 +1,3 @@
+Sat Dec 19 18:48:00 UTC 2026
+# Price recursion
+For terminal penalty λ per missing zero, single fresh cell optimum expected cost g₀=λ, g_{r+1}=min_{a≥0}(a+2^(−a)g_r). This drops to [2,4] in log* λ+O(1) and then halves the excess over two. For lower bound take λ=t². The sum of spent work and g_remaining times incomplete boxes has upward drift for every adaptive batch allocation and small conditional volatility by concentration across independent bits. Thus on high probability successful runs q≥floor((n−1)/t) g_R−o(εk). For upper use same price for independent windows, then one extra full repair pass. Advice sends only through first zero. Test exact recurrence against finite stochastic DP for shared adaptivity and simulated window fixtures.

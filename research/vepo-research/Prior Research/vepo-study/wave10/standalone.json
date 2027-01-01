@@ -1,0 +1,41 @@
+{
+ "parent": "d6036f206787580a4b0f6d8548b43e1579589ecf",
+ "before": {
+  "pin": "f22b3f18c048d7283cf1427226f66e601126b9294b634348515e93affde1a777",
+  "files": {
+   "crates/vepo-cli/tests/check_script.rs": {
+    "sha": "9ae5ce54cddc92ed4d520a15a780239d8eb0a40c8e0b4af3c45cb53bad3889cd",
+    "size": 3845,
+    "executable": false
+   },
+   "scripts/check-select.py": {
+    "sha": "2e63b52b129cd9d68e954fce871882bdcaef9e37cfce425869b717f2765568bb",
+    "size": 3021,
+    "executable": true
+   },
+   "scripts/check.sh": {
+    "sha": "a137a3ff6ee7efcab681e5d2d697a77cc0752b0a38c94edc6a6e66cb8db340ed",
+    "size": 5142,
+    "executable": true
+   }
+  }
+ },
+ "pin": "d8e31c804a3ae7ff6749d6fab02d8435b2b92b2dc8518250111d2c2dd03b3030",
+ "files": {
+  "crates/vepo-cli/tests/check_script.rs": {
+   "sha": "b94525deeae35b9ccbc031a47dcb696b34bccd772aa9c43d284a7bd1a57fc746",
+   "size": 8128,
+   "executable": false
+  },
+  "scripts/check-select.py": {
+   "sha": "85cefe8e16d920346597188d4c44b6d0203722bbe1efd3a44debb3fc3c59e7db",
+   "size": 4176,
+   "executable": true
+  },
+  "scripts/check.sh": {
+   "sha": "be336da80179e8a7a4d506d35202e8d2327d3d66e06924de1f30acb4d68dbff3",
+   "size": 4689,
+   "executable": true
+  }
+ }
+}

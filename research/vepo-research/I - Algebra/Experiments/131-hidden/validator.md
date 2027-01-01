@@ -1,0 +1,1 @@
+Sol hidden_review confirmed fixed tie order coupling, sharpened randomized constant, optimal p fraction, and gave one-query-per-dimension geometric alternative when full cube face computation allowed. Confirmed greedy tensor proof through degree d. Cost unknown.

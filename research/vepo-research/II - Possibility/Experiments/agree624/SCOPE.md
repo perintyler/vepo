@@ -1,0 +1,1 @@
+2026-12-20T16:10:26Z. Median regret bound succeeds, signed needs more than 400k restricted states cumulatively before 200 expansions. Test smaller initial packing 8, 4, and no greedy merging beyond width 1. Test prioritizing one-sided infeasibility. If insufficient reduce contexts by interpolating restrictions along optimal paths, never relax the 400k memo cap.

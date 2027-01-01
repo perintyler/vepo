@@ -1,0 +1,15 @@
+cold1 wall_ms=1112.06 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=2.43 6.44 5.82
+cold2 wall_ms=1153.72 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=1.64 5.29 5.43
+cold3 wall_ms=1153.49 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=2.85 4.92 5.28
+cold4 wall_ms=1136.98 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=3.23 4.65 5.15
+cold5 wall_ms=1153.58 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=2.31 4.11 4.91
+cold6 wall_ms=1136.87 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=2.05 3.63 4.65
+cold7 wall_ms=1144.15 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=1.69 3.16 4.39
+warmprep wall_ms=41.91 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=1.48 2.97 4.27
+warm1 wall_ms=78.48 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=1.30 2.64 4.05
+warm2 wall_ms=76.32 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=1.33 2.49 3.94
+warm3 wall_ms=76.67 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=2.24 2.61 3.93
+warm4 wall_ms=76.76 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=1.93 2.50 3.85
+warm5 wall_ms=74.25 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=1.95 2.46 3.79
+warm6 wall_ms=82.21 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=1.81 2.37 3.71
+warm7 wall_ms=76.55 rc=0 path=/Users/rentamac/work/m.noindex/p1/new/state/sk/linux/slot-0 load=1.49 2.24 3.62

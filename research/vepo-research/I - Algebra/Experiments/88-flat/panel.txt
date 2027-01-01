@@ -1,0 +1,6 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71})
+1 Counter({'inspected': 30034, 'cells': 2777, 'cap': 632, 'width_sum': 479, 'mask_bits': 437, 'candidates': 390, 'full': 276, 'columns': 235, 'queries': 212, 'max_width': 143, 'cases': 71, 'equal': 71})
+3 Counter({'inspected': 16012, 'cap': 445, 'full': 276, 'cells': 230, 'mask_bits': 189, 'queries': 124, 'candidates': 122, 'columns': 99, 'cases': 71, 'equal': 40, 'width_sum': 4, 'max_width': 3})
+999 Counter({'full': 4588932, 'cells': 48292, 'inspected': 39950, 'candidates': 1696, 'mask_bits': 1696, 'width_sum': 866, 'cap': 632, 'columns': 258, 'queries': 258, 'max_width': 189, 'cases': 71, 'equal': 71})
+0 Counter({'full': 4588932, 'inspected': 1875574, 'width_sum': 58169, 'cells': 48292, 'max_width': 10168, 'candidates': 1696, 'mask_bits': 1696, 'cap': 445, 'columns': 258, 'queries': 258, 'cases': 71, 'equal': 71})

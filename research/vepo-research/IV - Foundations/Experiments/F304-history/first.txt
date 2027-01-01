@@ -1,0 +1,3 @@
+column count panels 7680 strict Jensen for square 432
+actual and product {3: (Fraction(183, 400), Fraction(28119, 40000)), 5: (Fraction(323, 400), Fraction(25939, 40000)), 6: (Fraction(323, 400), Fraction(25939, 40000))}
+hard templates n<=64 passed, units 144240

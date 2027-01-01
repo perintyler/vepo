@@ -1,0 +1,1 @@
+Fresh Sol order404 reasoning once, cost unknown. Swapping singleton tests changes just their own costs. Miss cost fixed. Four rows AB 4, AC 4, B 3, C 2 force greedy ABC score 20 versus BCA optimum 19. Exhausted here.

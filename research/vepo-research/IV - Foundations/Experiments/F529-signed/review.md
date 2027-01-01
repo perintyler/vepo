@@ -1,0 +1,1 @@
+Sol alternate529 independently suggested the same Laurent perturbation at degree six with a different small coefficient. Verified compactness plus the nondegenerate angular maximum and binomial modal Cauchy integral route. My explicit coefficients and Bernstein tests certify strict gain. Inference unknown.

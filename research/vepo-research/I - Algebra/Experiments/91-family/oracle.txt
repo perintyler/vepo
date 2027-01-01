@@ -1,0 +1,3 @@
+63 Counter({'bounds': 94522, 'families': 22390, 'upper': 1040, 'lower': 288})
+Counter({'bounds': 107290, 'families': 24890, 'upper': 1567, 'lower': 363})
+Counter({(0, False): 481, (1, False): 481, (0, True): 479, (1, True): 479})

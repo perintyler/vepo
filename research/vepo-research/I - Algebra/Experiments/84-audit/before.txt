@@ -1,0 +1,10 @@
+test_cap (test_probe.AuditTests.test_cap) ... ok
+test_contradiction (test_probe.AuditTests.test_contradiction) ... ok
+test_exact (test_probe.AuditTests.test_exact) ... ok
+test_huge_cube (test_probe.AuditTests.test_huge_cube) ... ok
+test_shuffle (test_probe.AuditTests.test_shuffle) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.000s
+
+OK

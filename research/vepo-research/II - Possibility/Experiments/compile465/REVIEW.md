@@ -1,0 +1,1 @@
+Sol compile465, cost unknown. Require true global cost separately, check conditional cost for native root, scalar queries including misses, test acceptance of ties and rejection of genuinely suboptimal options. Adapt proposed bit fixture to membership with one costly negative.

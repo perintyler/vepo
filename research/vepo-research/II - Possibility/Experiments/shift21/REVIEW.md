@@ -1,0 +1,1 @@
+Sol shift_review, fresh context, no implementation or tools. Identified the three-line a,a,b → a,b,b deletion and fresh insertion, singleton masks and width-two minimum independently. Proved the byte-class subset test, exact-byte test, and an O((|d−i|+1)w) moved interval check. No native parser or DP claim. Inference cost unknown.

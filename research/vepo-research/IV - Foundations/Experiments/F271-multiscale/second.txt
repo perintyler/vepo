@@ -1,0 +1,10 @@
+w 5 rank 4 gadget 36
+w 7 rank 6 gadget 64
+reserved 165836
+tree 4 [6, 2] 3 1444
+tree 4 [12, 4, 1] 3 3240
+tree 6 [8, 2] 3 5600
+tree 6 [16, 4, 1] 2 13024
+injective 4 625 inverse norm 11/4
+injective 6 15625 inverse norm 23/6
+total 100460

@@ -1,0 +1,1 @@
+export PYTHONPATH="$PWD/research/possibility:$E/../nearest41:$E/../separator47:$E/../cut46:$E/../shell48:$E/../observe49:$E/../column52"

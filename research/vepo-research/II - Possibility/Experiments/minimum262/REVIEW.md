@@ -1,0 +1,1 @@
+Sol minimum262. One proof response, unknown cost. Astra summary. On a Cartesian input promise each distinct row needs a distinct deterministic message and likewise each column. Sending both classes suffices simultaneously. Fixed-path witnesses cannot alone prove the alphabet bound. A non-product promise needs separate analysis.

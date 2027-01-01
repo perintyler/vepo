@@ -1,0 +1,1 @@
+Fresh independent Sol increment865, cost unknown reasoning only. Stop updates only upon equality of all successor inputs, including fee shifts even with identical gate. Restore all changed values when rolling back the trial. Unit gate shifting across a bound changes membership.

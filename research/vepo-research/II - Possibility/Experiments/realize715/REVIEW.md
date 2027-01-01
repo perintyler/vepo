@@ -1,0 +1,1 @@
+Sol realize715 cost unknown. Hidden one-hot constraints can preclude independent reconstruction. In the fixed-start version (a OR b)+(a AND b)=a+b hides interaction with additive costs. Adapt to two one-hot visible pairs off initially and hidden OR and complement, forced initially off by base. Every image then pays the same distance.

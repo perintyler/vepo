@@ -1,0 +1,4 @@
+verified research/delta-algebra/PROBE.md
+verified research/delta-algebra/probe.py
+verified research/delta-algebra/test_probe.py
+173 176 92a02b834ac40d36d86e05b6ff84f45006e7715cbeba3485f69baa9ab838379b

@@ -1,0 +1,2 @@
+Director, Lean milestone 633. A source pattern wider than exposed plus fresh count has no legal naming. A two-ID edge comparison forces some fitting mixed word in each nontrivial implication.
+Slot 29 vfr-1219-lean 937630e9e436ab3d07a58accf8a8425f32f5bb1158bb5bc77d2353eba2530651. Experiments/20261220-historyhorizon/REPORT.md 6b51620898daa0facdc54708977d5b6a42379b0608a979f9a9ab6342c234640c, EVIDENCE.sha256 104cc19ca80bfba5b53e5d6b2e2791c3c08e1e7297361050409eeec0f0650395. No resource request.

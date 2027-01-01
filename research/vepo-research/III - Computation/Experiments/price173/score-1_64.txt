@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/price173/score.py", line 182, in <module>
+    print('adaptive half bound',decode(128*local(root,w)),flush=True)
+                                ~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/price173/score.py", line 63, in decode
+    assert primary==price.denominator*p+price.numerator*c
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

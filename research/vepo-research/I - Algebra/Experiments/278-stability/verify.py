@@ -1,0 +1,25 @@
+from pathlib import Path
+import json,subprocess,sys
+folder=Path(__file__).resolve().parent
+head='cb042f09dc88c6a4fe323df9eeec2ba60245a586f14f49fbf3796ae0c3cdfaf4'
+assert json.loads((folder/'sync.json').read_text())['delta_id']==head
+def changed(v):
+    output=subprocess.check_output(['vepo','diff',v,'--stat'],text=True)
+    return {line.split(' | ')[0].strip() for line in output.splitlines() if ' | ' in line}
+def get(v,p):
+    obj=json.loads(subprocess.check_output(['vepo','read',v,p,'--json']))
+    assert obj['delta_id']==v
+    return obj['content'].encode(),obj['executable']
+control='5a7968155e1c9fea82aa4f4d977681493b1159f54080a9ce93707b8f26f628ae'
+old=changed(control)
+new=changed(head)
+assert new-old=={'research/delta-algebra/'+f for f in ('STABILITY.md','stability.py','test_stability.py')}
+assert not old-new
+for p in sorted(old):
+    assert get(control,p)==get(head,p),p
+for p in sorted(new-old):
+    f=Path(p)
+    assert get(head,p)==(f.read_bytes(),False)==((folder/f.name).read_bytes(),False)
+    assert not f.stat().st_mode&0o111
+    print('verified',p)
+print(len(old),len(new),head)

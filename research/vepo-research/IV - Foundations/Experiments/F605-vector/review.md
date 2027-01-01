@@ -1,0 +1,1 @@
+Fresh Sol vector605 independently proved top-cost lower by joining the two extreme runs and charging an external cut if required. He paired ordered opposite endpoints in the second wave, padding only the outside when necessary. I instead pad to 2b distinct circular cuts when n>2b. Inference unknown.

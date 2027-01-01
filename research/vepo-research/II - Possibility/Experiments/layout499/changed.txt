@@ -1,0 +1,6 @@
+research/possibility/spelling_source.py
+research/possibility/spelling_cover.py
+research/possibility/spelling_files.py
+research/possibility/spelling_layout.py
+research/possibility/test_spelling_layout.py
+research/possibility/SPELLING_LAYOUT.md

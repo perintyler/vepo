@@ -1,0 +1,1 @@
+Sol splice341 one answer unknown cost. Without the guard, a splice that becomes identical to an endpoint would improperly block legitimate pairs. Every third model in the agreement face corresponds to a proper splice. A falsified clause must cross.

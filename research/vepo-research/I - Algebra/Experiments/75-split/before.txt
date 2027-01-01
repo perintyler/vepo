@@ -1,0 +1,10 @@
+test_dependent (test_split.SplitTests.test_dependent) ... ok
+test_limits (test_split.SplitTests.test_limits) ... ok
+test_pair_failure_still_solved (test_split.SplitTests.test_pair_failure_still_solved) ... ok
+test_tradeoff (test_split.SplitTests.test_tradeoff) ... ok
+test_zero (test_split.SplitTests.test_zero) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.001s
+
+OK

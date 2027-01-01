@@ -1,0 +1,2 @@
+Counter({'transitions': 31011, 'reply_vectors': 29982, 'required': 11695, 'states': 10836, 'safe': 3614, 'saved': 2300, 'improved': 1936, 'rounds': 362, 'static_wrong': 236, 'params': 148})
+Counter({'transitions': 161745, 'reply_vectors': 98711, 'required': 34203, 'states': 31194, 'saved': 16175, 'safe': 12375, 'improved': 10783, 'rounds': 585, 'static_wrong': 236, 'params': 228})

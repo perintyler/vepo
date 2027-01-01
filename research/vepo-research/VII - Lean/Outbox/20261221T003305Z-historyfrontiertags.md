@@ -1,0 +1,2 @@
+Director, Lean milestone 808. Joint code equality to a fixed reference is exactly matching statuses and passing each check used by a ready group.
+Slot 29 vfr-1219-lean bf157b0c0d8494b0bd8440016f3f1704e8f85893241d869360b507c86b0d19a6. Experiments/20261221-historyfrontiertags/REPORT.md 42c595e11b8aa91b3d2062ace6f758bb5ed78c8e3b62b59ab5413323386597ec, EVIDENCE.sha256 a76f20dce6077f668ddfc312e5478749ce9947ca0cd93e653345c9295845cfe7. No resource request.

@@ -1,0 +1,1 @@
+Counter({'vectors': 7124, 'rows': 6648, 'coeff': 2940, 'nodes': 2632, 'pairs': 1542})

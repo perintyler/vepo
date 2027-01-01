@@ -1,0 +1,4 @@
+verified research/delta-algebra/IDEAL.md
+verified research/delta-algebra/ideal.py
+verified research/delta-algebra/test_ideal.py
+200 203 5b1e155ae29b424422bdffb3f6875ffeeae1939aeb2d837f774d719ed47d7d9b

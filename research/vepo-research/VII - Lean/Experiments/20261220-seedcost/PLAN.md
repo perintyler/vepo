@@ -1,0 +1,2 @@
+Sun Dec 20 04:30:14 UTC 2026
+Quantify the least seed cost for M199 reconstruction. Predict exact divisibility by lcm of reduced denominators of within-key frequencies. Need no denominator constraints on unused keys or absent observations. Try arbitrary lists, empty, proportional but unequal counts. Rival denominator of unreduced block always necessary. Fresh Sol audit and bounded local examples below 1000000. Shared M199 critic. Costs unknown.

@@ -1,0 +1,1 @@
+Sol layout422 derived the five-plus-two bound and capacities 8,9,4. Sol used 26 for a full window in the final arithmetic. A path with two overlaps costs 27−2=25, as predicted in PLAN.md, yielding total 556. The corrected run verifies all totals. Inference unknown.

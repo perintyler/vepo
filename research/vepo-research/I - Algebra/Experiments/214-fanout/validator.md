@@ -1,0 +1,1 @@
+Sol fanout_review confirmed the pre-event ideal proof for broadcast. Refuted the square-root claim by constructing m teams x,a,y with shared x→z→a and y→w, b sinks requiring w and all x, schedule x z a y w. Withhold x to sinks when a proves z, use evidence from hub. Directed deadline ≥mb vs 3m+b. Cost unknown.

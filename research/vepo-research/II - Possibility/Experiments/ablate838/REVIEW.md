@@ -1,0 +1,1 @@
+Fresh Sol ablate838, one proof, cost unknown. Check cumulative counts at every radius. Visible 10 and 01 at 101 and 011 from 000. Adding 100 moves 10 to d1. Parent encoded exact old fiber with clause (1,2,-3).

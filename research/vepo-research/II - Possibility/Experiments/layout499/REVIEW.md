@@ -1,0 +1,1 @@
+Sol layout499, unknown cost. Keep one coordinate per changed path including absence. A moved name is present in three of four mixed states. Test jointly toggled spellings and empty lengths. This workload uses identical weights for every dictionary and no prior on files, avoiding any fiber-weight assumption.

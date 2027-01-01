@@ -1,0 +1,11 @@
+# A held-out tie hides two opposite shifts
+
+Saved c6aaea289e6b30ca1661fea50c8fcfc3d2c4580fcab516c9ac12c6b3615c7bfb, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence 32d37b14fa9983ee219ec1f9d87b2cec9a805b67e102a17875d545594c5c0afe.
+
+Extend F569's ordered rule to eleven source/test file pairs by adding page_cover, density_guard and chain_learner. Reuse four full listings and 64 point observations after digest verification. Acquire three more listings via vepo_find_files with path_prefix research/foundations/ and max_results 500 and 90 vepo_read first-line presence labels, all at the exact IDs in offline.py. All 154 agreed. Saved labels concern existence only.
+
+Use six consecutive revision transitions, independently pairing a transition of test changes with one of implementation changes. Train F573 by balanced replay of each of its two logging policies on the first 3×3 combinations with the final eleven-site order predeclared. Hold out the other 27 involving at least one of the three later single-site transitions. All nine choices remained within fifteen reads and all decisions matched the point oracle. This is a historical shift test under a known schema. The combinations share observations. No population or semantic validity inference.
+
+The fitted opening uses A mask 1920 and B mask 7. Training total 108, beating the balanced opening's 112. Held-out both cost 336. On the 18 with new A, the fit saved six. On the nine with old A and new B, it spent six extra. Sol showed the A replacements give the same cost as balanced on those 18 since a higher mark is already seen. More importantly B mask 39 tied the training winner exactly but costs only 324 held out, tied for best. The declared mask tie break was retained. Choosing it after seeing the test would leak information. The [feedback graph](https://arxiv.org/pdf/1502.07617) coverage gives unbiased comparisons under the right sampling assumptions. It cannot resolve a genuine tie under distribution change.
+
+Python3.13.12 -B -P offline.py with saved research/foundations on PYTHONPATH. 612000 inclusive units and 93 new MCP observations. Inference unknown. Next test whether a locally useful choice remains worthwhile when a single early witness can end many parallel investigations.

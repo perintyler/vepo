@@ -1,0 +1,1 @@
+Sol simultaneous_review validated the revised simultaneous prune via a potential, minimizing left ranks minus right ranks among optimal completions. Every option of a better completion survives local feasibility and cost checks. Cost unknown.

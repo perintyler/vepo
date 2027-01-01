@@ -1,0 +1,1 @@
+Fresh Sol bound406 reasoning once cost unknown. Two positives 00 and 11 and negatives 01 and 10. Every tree rejects at depth two, total 4. Assigning both to either positive gives optimal mismatch sum 3, splitting yields 2. Even best integral assignment can miss. Full uniform byte version also has additive gap one by exclusive row and column counts.

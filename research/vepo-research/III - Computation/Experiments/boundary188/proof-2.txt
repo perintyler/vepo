@@ -1,0 +1,16 @@
+radix 256 1 {'states': 35, 'positions': 163, 'span': 3, 'nodes': 0, 'steps': 217, 'tape': 62, 'chain': 1747, 'mismatch': 0, 'build': 265, 'bytes': 31232}
+recovery 128 1 {'states': 32, 'positions': 154, 'span': 6, 'nodes': 0, 'steps': 226, 'tape': 65, 'chain': 3274, 'mismatch': 0, 'build': 268, 'bytes': 15104}
+octal 4 2 {'states': 19, 'positions': 55, 'span': 8, 'nodes': 4, 'query': 8, 'steps': 107, 'tape': 33, 'chain': 77, 'mismatch': 0, 'build': 125, 'bytes': 84}
+many 64 8 {'states': 180, 'positions': 484, 'span': 10, 'nodes': 48, 'query': 608, 'steps': 1074, 'tape': 352, 'chain': 2742, 'mismatch': 0, 'build': 1310, 'bytes': 2752}
+keyword 6 5 {'states': 30, 'positions': 165, 'span': 3, 'nodes': 5, 'query': 16, 'steps': 243, 'tape': 65, 'chain': 87, 'mismatch': 0, 'build': 343, 'bytes': 132}
+miss 64 64 {'states': 1728, 'positions': 8000, 'span': 3, 'nodes': 384, 'query': 4224, 'steps': 10816, 'tape': 3072, 'chain': 547, 'mismatch': 0, 'build': 12736, 'bytes': 6016}
+syntax 32 32 {'states': 576, 'positions': 2912, 'span': 7, 'nodes': 160, 'query': 1072, 'steps': 5848, 'tape': 1560, 'chain': 3049, 'mismatch': 0, 'build': 6168, 'bytes': 2560}
+shift 2 2 {'states': 12, 'positions': 50, 'span': 3, 'nodes': 2, 'query': 3, 'steps': 92, 'tape': 26, 'chain': 52, 'mismatch': 0, 'build': 100, 'bytes': 42}
+failed 2 2 {'states': 12, 'positions': 52, 'span': 4, 'nodes': 2, 'query': 3, 'steps': 111, 'tape': 35, 'chain': 74, 'mismatch': 0, 'build': 123, 'bytes': 44}
+eof 2 1 {'states': 6, 'positions': 28, 'span': 3, 'nodes': 0, 'steps': 48, 'tape': 13, 'chain': 58, 'mismatch': 0, 'build': 57, 'bytes': 44}
+one 11 4 {'states': 34, 'positions': 253, 'span': 8, 'nodes': 4, 'query': 19, 'steps': 203, 'tape': 58, 'chain': 159, 'mismatch': 0, 'build': 393, 'bytes': 242}
+huge 5 1 {'states': 243, 'positions': 1201, 'span': 3, 'nodes': 0, 'steps': 1515, 'tape': 426, 'chain': 2271, 'mismatch': 0, 'build': 1875, 'bytes': 4500}
+structure verified 12157665459056928801 1099511627776
+pairs first Counter({'steps': 865, 'positions': 691, 'tape': 286, 'states': 283, 'nodes': 80, 'query': 80, 'span': 3}) 1145
+pairs 4 2 {'states': 526, 'positions': 1342, 'span': 10, 'nodes': 160, 'query': 5042, 'steps': 3344, 'tape': 1164, 'chain': 3626, 'mismatch': 0, 'build': 4220, 'bytes': 1800}
+total 1285 Counter({'all': 27983, 'compile': 27983})

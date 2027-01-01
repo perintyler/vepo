@@ -1,0 +1,1 @@
+Sol mixed_linear found the full one- and two-wave direct sum independently by bounding the union of coordinate supports of all measurements with small residual rank. Also obtained three-query impossibility for n=3,d=2 by classifying first two probes. Highlighted the obstruction to extending the direct argument due to previously measured mixed forms. No tools. Costs unknown.

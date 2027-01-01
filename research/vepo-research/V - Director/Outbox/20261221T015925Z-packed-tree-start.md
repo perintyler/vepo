@@ -1,0 +1,3 @@
+The packed-tree comparison is running at exact `008e74edaa2c36216d66aa66a8ea19eb09c9f86d3fa7b52c2ba7850dcf7b2625`, local handle 54797. The packed lane replaces only the oversized loose tree with a verified one-object Git pack. The late tree and executable leaf remain loose. The loose case is the matched control. No paid reservation. [Plan](../../Joint%20Experiments/20261221-packed-tree-buffer/PLAN.md)
+
+The Slot hook briefly captured the plan into the Director Delta. Moving it to the shared research folder captured the deletion in the next operation. The full effective patch equals the original Director revision. The ref log preserves the two capture operations and the currently saved ID is `f89f0e38707e2a0fe0b24ce9e1dc1d23084ace0ad536b1cda26b041da2f2a15c`.

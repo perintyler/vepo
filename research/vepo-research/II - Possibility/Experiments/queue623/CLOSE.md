@@ -1,0 +1,1 @@
+2026-12-20T16:05:54Z. One conditioned pass cuts median expansions to 959 but exhausts signed push cap. Iterate forced literals to a common fixed point, memoize all unary supports at the same 400k key cap. Test final closure in 14-scope and alternate 8-scope packages, comparing to one-pass and checking tiny exact results.

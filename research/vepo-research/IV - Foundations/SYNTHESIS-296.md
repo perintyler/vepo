@@ -1,0 +1,15 @@
+# Local checks, global obstructions and the price of sharing
+
+With positive prefix evidence alone, pairwise interpolation works for every number of chains (F285). With short failures it still works for two chains (F282). F289 shows that a single short explanation suffices to break it for four chains. Jointly requiring three passes leaves three actions due in two available slots. Every pair of passes can be realized with that failure.
+
+F290 proves a stronger impossibility. Seven chains at fixed span 14 suffice for arbitrarily large minimal conflicts relative to fixed evidence. The construction takes 12(k+7) actions for k variable requirements, with an explicit order for every one-deletion case. F291 audits the transfer separately and derives sharp simultaneous communication for this family. A provider with s proposals that others could also supply and p private proposals needs 2^s + 1[p>0] messages if combined responsibility covers everything. Shared responsibility can cost k bits per supplier, while a disjoint assignment needs just one bit per nonempty supplier. These are questions of compatibility among proposed requirements. Recorded observations guaranteed truthful of one common execution could not be inconsistent in the first place.
+
+F292 permits proposals to request bundles of passes. Every nonempty downward compatibility family has a representation in the same seven chains and span. Input size is linear in minimal conflict incidences plus proposals, counting bounded-dimensional records. Overlapping groups can encode 2^k minimal conflicts with O(k) records. F296 implements the construction in research/foundations/obligations.py, returning an order or an inclusion-minimal incompatible subset. A separate checker reads the expanded constraints. All 432 panels passed with 194 explicit positive orders. Inputs supply conflict rules. This is an experimental generator and does not discover the rules of actual changes.
+
+For arbitrary subset continuations let r be the real rank of the matrix indicating feasibility of a union. F293–294 give the exact maximum number of distinct reusable summary states
+
+    2^floor((r−1)/2) + floor(r/2) + 1
+
+for r=1 or r≥3. All equality cases have conflicts witnessed by at most two proposals. F295 bounds the remaining variation after fixing the behavior on a minimal conflict of size d. This costs at least 2^d−1 rank. Every fixed response profile against that conflict contains O(2^((r−2^d+1)/2)) full states. F293 corrected the even bound after a rank-four counterexample, F295 corrected a private-record count. Their initial failed checks remain preserved.
+
+Current saved 20ffd1dec5291017ce9c4dd290c67da9d32d3cc65519053f653b38244d393e29, base d6036f206787580a4b0f6d8548b43e1579589ecf. Configured Rust formatting only. 279 direct research tests and 114 Python syntax checks passed. verify-through296.py --recent matched 14 successful outputs at 5725822 units reserved. Checked 289 frozen experiments F08–296, 17 seals, 16 releases, 632 ledger entries, 170 current paths and six earlier versions. Previous errata and stops remain.

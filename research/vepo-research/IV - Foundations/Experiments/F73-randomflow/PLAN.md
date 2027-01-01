@@ -1,0 +1,4 @@
+Sat Dec 19 13:22:55 UTC 2026
+# Does adaptive randomization undo F72?
+
+Graph orientation and grounded available split family from F72. Deterministic adversary could change the input with the queries. Rival random search beats linear on every fixed instance by sampling. Predict a fixed distribution over integer costs of polynomial magnitude giving success O(q/k)+o(1) even after q arbitrary adaptive readings. A unique violation hides at a uniformly random marked vertex. Explore masking paths by a uniform circulation with bounded independent chord coefficients and transporting transcripts inside the giant component. Seek explicit finite precision and monotone extensions. Test on tiny cycles and graphs with routing. Falsifier is a gap in transcript transport, a path revealing the vertex early or a uniform sublinear search. Local Python3.13 -B deterministic ≤180000 structural cases including reserve. No timing. Fresh audit.

@@ -1,0 +1,1 @@
+Independent Sol routable858, reasoning only, cost unknown. Generalize a forbidden cube only when it cannot hit a statically valid reachable assignment. Invalid states may be ignored only with static constraints retained. Keep all external guards unless proved in every covered context.

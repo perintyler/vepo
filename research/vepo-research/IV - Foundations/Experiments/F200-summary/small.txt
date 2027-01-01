@@ -1,0 +1,3 @@
+worse 68 ties 40 best (-2, -8, 2, 11) worst (2, 15, 4, 3)
+worse 114 ties 16 best (-2, -54, 5, 14) worst (1, 178, 12, 7)
+memberships 48455

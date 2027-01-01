@@ -1,0 +1,3 @@
+Sat Dec 19 16:39:00 UTC 2026
+# Beyond pairs
+As F124, height T and work ≤Z exp(T), but all joint laws up to fixed k≥3 leaves agree with independent arcs. Prediction: optimal worst all-miss Θ_k(Z^−floor(k/2)) for large T,Z. Rival: observing triples or quadruples identifies most of the genealogy and restores exponential reliability. Need unrestricted topology converse despite many almost redundant tips. Try conditional coupling across subtrees given early states or expose all but a stopping cut of edges. Test finite constructions. Seek sharp constants wherever justified. Fresh Sol, Python3.13 -B deterministic ≤180000 charged updates incl reserve. Same controls as F122.
