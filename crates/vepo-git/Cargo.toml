@@ -4,6 +4,9 @@ workspace = true
 [dependencies.libc]
 workspace = true
 
+[dependencies.serde_json]
+workspace = true
+
 [dependencies.tempfile]
 workspace = true
 

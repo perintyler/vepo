@@ -1,6 +1,8 @@
+mod radar;
 use crate::types::{
     ComposeResult, Conflict, ConflictSide, Delta, DeltaId, DeltaOp, OpKind, OpTier,
 };
+pub use radar::RadarInput;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Extract the symbol name if an op targets a declaration (`#body` or `#doc`).
@@ -395,11 +397,8 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
         }
     }
 
-    let mut merged_ops: Vec<DeltaOp> = Vec::new();
-
-    // --- LCA-aware 3-way reduction for paths inherited from a shared ancestor ---
+    let mut lca_by_path: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
     if let Some(ancestor) = lca.filter(|a| !a.ops.is_empty()) {
-        let mut lca_by_path: BTreeMap<String, Vec<DeltaOp>> = BTreeMap::new();
         let local = moved_sources(ancestor);
         for op in &ancestor.ops {
             let mut routed = op.clone();
@@ -411,7 +410,20 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
                 .or_default()
                 .push(routed);
         }
+    }
+    compose_paths(deltas, conflicts, by_path, lca_by_path)
+}
 
+fn compose_paths(
+    deltas: &[&Delta],
+    mut conflicts: Vec<Conflict>,
+    mut by_path: BTreeMap<String, Vec<(DeltaId, DeltaOp)>>,
+    lca_by_path: BTreeMap<String, Vec<DeltaOp>>,
+) -> ComposeResult {
+    let mut merged_ops: Vec<DeltaOp> = Vec::new();
+
+    // --- LCA-aware 3-way reduction for paths inherited from a shared ancestor ---
+    if !lca_by_path.is_empty() {
         for (path, mut lca_ops) in lca_by_path {
             let path_entries = by_path.get(&path).map(Vec::as_slice).unwrap_or_default();
             let all_structural = lca_ops.iter().all(|o| o.tier == OpTier::Structural)

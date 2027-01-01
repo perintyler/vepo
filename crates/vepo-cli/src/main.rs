@@ -1355,6 +1355,10 @@ fn compute_conflict_radar(
             }
         }
     }
+    use vepo_core::algebra::RadarInput;
+    // Build path indexes only for heads participating in an independent pair.
+    let inputs: Vec<_> = loaded.iter().map(|_| std::cell::OnceCell::new()).collect();
+    let input = |i: usize| inputs[i].get_or_init(|| RadarInput::new(&loaded[i].1));
     let mut ancestry = store.pair_ancestry()?;
     let mut warnings = Vec::<serde_json::Value>::new();
     // Siblings usually share a single base. Reuse any named head directly,
@@ -1409,28 +1413,29 @@ fn compute_conflict_radar(
             let PairBase::Independent(base) = ancestry.classify(&da.id, &db.id)? else {
                 continue;
             };
+            let unnamed;
             let lca = match base {
                 None => None,
                 Some(id) => {
                     if let Some(&k) = heads.get(&id) {
-                        Some(&loaded[k].1)
+                        Some(input(k))
                     } else {
                         if recent_base.as_ref().map(|d| &d.id) != Some(&id) {
                             recent_base = Some(store.get_delta(&id)?);
                         }
-                        recent_base.as_ref()
+                        unnamed = recent_base.as_ref().map(RadarInput::new);
+                        unnamed.as_ref()
                     }
                 }
             };
-            let composed = vepo_core::compose_deltas_with_lca(&[da, db], lca);
+            let conflicts = input(i).conflicts(input(j), lca);
             let existing_ids: std::collections::HashSet<&str> = da
                 .conflicts
                 .iter()
                 .chain(db.conflicts.iter())
                 .map(|c| c.id.as_str())
                 .collect();
-            let keys: Vec<String> = composed
-                .conflicts
+            let keys: Vec<String> = conflicts
                 .iter()
                 .filter(|c| !existing_ids.contains(c.id.as_str()))
                 .map(|c| format!("{}::{}", c.path, c.key))
@@ -1927,7 +1932,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 loaded.push((name.clone(), d));
             }
             let after_load = std::time::Instant::now();
-            let mut snapshot = vepo_git::status::HeadStatus::new(&repo_root, &store, &head);
+            let mut snapshot = vepo_git::status::HeadStatus::for_report(&repo_root, &store, &head);
             let statuses: Vec<_> = loaded.iter().map(|(_, d)| snapshot.classify(d)).collect();
             let after_classify = std::time::Instant::now();
             let radar = compute_conflict_radar(&store, &loaded, &statuses)?;

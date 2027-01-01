@@ -1,7 +1,8 @@
 //! Classify saved changes against one pinned local HEAD per request.
 use crate::ancestry::{BaseRelation, RelationCache};
+use std::collections::HashMap;
 use std::path::Path;
-use vepo_core::{Delta, DeltaId, GcGuard, StoreError, VepoStore};
+use vepo_core::{Delta, DeltaId, DeltaOp, GcGuard, StoreError, VepoStore};
 use vepo_direct::VirtualView;
 
 /// One statement pins the name-to-ID mapping. Exclude collection until the
@@ -37,6 +38,7 @@ pub struct HeadStatus<'a> {
     store: &'a VepoStore,
     head: &'a str,
     relations: RelationCache,
+    comparisons: Option<Comparisons>,
 }
 
 pub struct SavedStatus {
@@ -53,6 +55,16 @@ impl<'a> HeadStatus<'a> {
             store,
             head,
             relations: RelationCache::default(),
+            comparisons: None,
+        }
+    }
+
+    /// Reuse exact path comparisons for one read-only report under SavedRefs.
+    /// Destructive decisions (including GC) must use new for fresh comparisons.
+    pub fn for_report(root: &'a Path, store: &'a VepoStore, head: &'a str) -> Self {
+        Self {
+            comparisons: crate::is_hex_oid(head).then(Comparisons::default),
+            ..Self::new(root, store, head)
         }
     }
 
@@ -60,7 +72,14 @@ impl<'a> HeadStatus<'a> {
         let relation = self
             .relations
             .relation(self.root, &delta.base.git_oid, self.head);
-        let landed = saved_matches_head(self.root, self.store, delta, self.head, &relation);
+        let landed = saved_matches_head(
+            self.root,
+            self.store,
+            delta,
+            self.head,
+            &relation,
+            self.comparisons.as_mut(),
+        );
         let behind_head = relation.is_behind() && !landed;
         SavedStatus {
             relation,
@@ -79,6 +98,7 @@ fn saved_matches_head(
     d: &Delta,
     head: &str,
     relation: &BaseRelation,
+    mut comparisons: Option<&mut Comparisons>,
 ) -> bool {
     use vepo_direct::source::{self, Kind, Leaf};
     if !relation.is_behind() || d.ops.is_empty() || d.has_conflicts() {
@@ -87,16 +107,64 @@ fn saved_matches_head(
     let view = VirtualView::for_delta(root, d, store.cas());
     let touched = view.touched_paths();
     !touched.is_empty()
-        && touched.iter().all(|rel| match view.leaf(rel) {
-            // A directory has no leaf bytes but is not an absent path.
-            Ok(Leaf::Absent) => {
-                matches!(source::base_kind(root, Some(head), rel), Ok(Kind::Absent))
+        && touched.iter().all(|rel| {
+            let compare = || match view.leaf(rel).ok()? {
+                // A directory has no leaf bytes but is not an absent path.
+                Leaf::Absent => {
+                    Some(source::base_kind(root, Some(head), rel).ok()? == Kind::Absent)
+                }
+                saved => Some(source::read_base(root, Some(head), rel).ok()? == saved),
+            };
+            if let Some(cache) = comparisons.as_deref_mut() {
+                if vepo_core::validate_rel_path(rel).is_ok_and(|path| path == *rel) {
+                    return cache.matches(&d.base.git_oid, view.operations(rel), compare);
+                }
             }
-            Ok(saved) => {
-                source::read_base(root, Some(head), rel).is_ok_and(|actual| actual == saved)
-            }
-            Err(_) => false,
+            compare().unwrap_or(false)
         })
+}
+
+/// Repository, CAS and HEAD are fixed by the owning report. Each projection
+/// reads only its pinned base and the ordered operations on this path. Keep
+/// full serialized keys (including paths, rename sources, modes and anchors).
+#[derive(Default)]
+struct Comparisons {
+    entries: HashMap<Box<[u8]>, bool>,
+    bytes: usize,
+    scratch: Vec<u8>,
+}
+
+impl Comparisons {
+    fn matches(
+        &mut self,
+        base: &str,
+        ops: &[DeltaOp],
+        compare: impl FnOnce() -> Option<bool>,
+    ) -> bool {
+        const KEY_LIMIT: usize = 256 * 1024;
+        const TOTAL_LIMIT: usize = 8 * 1024 * 1024;
+        if ops.is_empty() || !crate::is_hex_oid(base) {
+            return compare().unwrap_or(false);
+        }
+        self.scratch.resize(KEY_LIMIT, 0);
+        let mut writer = std::io::Cursor::new(self.scratch.as_mut_slice());
+        if serde_json::to_writer(&mut writer, &(base, ops)).is_err() {
+            return compare().unwrap_or(false);
+        }
+        let len = writer.position() as usize;
+        let key = &self.scratch[..len];
+        if let Some(result) = self.entries.get(key) {
+            return *result;
+        }
+        let Some(result) = compare() else {
+            return false;
+        };
+        if self.bytes + len <= TOTAL_LIMIT && self.entries.len() < 4096 {
+            self.entries.insert(key.into(), result);
+            self.bytes += len;
+        }
+        result
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -105,6 +173,33 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use vepo_core::{BaseRef, Provenance};
+
+    #[test]
+    fn report_reuses_only_complete_exact_comparisons() {
+        use vepo_core::{OpKind, OpTier};
+        let mut cache = Comparisons::default();
+        let base = "a".repeat(40);
+        let mut ops = [DeltaOp {
+            path: "file".into(),
+            tier: OpTier::Blob,
+            key: "*".into(),
+            op: OpKind::DeleteFile,
+        }];
+        assert!(!cache.matches(&base, &ops, || None));
+        assert!(cache.matches(&base, &ops, || Some(true)));
+        assert!(cache.matches(&base, &ops, || unreachable!()));
+        assert!(!cache.matches(&"b".repeat(40), &ops, || Some(false)));
+        ops[0].path = "other".into();
+        assert!(!cache.matches(&base, &ops, || Some(false)));
+        ops[0].op = OpKind::PutSymlink {
+            target: "file".into(),
+        };
+        assert!(cache.matches(&base, &ops, || Some(true)));
+        ops[0].key = "x".repeat(300_000);
+        assert!(cache.matches(&base, &ops, || Some(true)));
+        assert!(!cache.matches(&base, &ops, || Some(false)));
+        assert_eq!(cache.entries.len(), 4);
+    }
 
     #[test]
     fn status_snapshot_excludes_collection_but_allows_ref_changes() {
