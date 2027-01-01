@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Vepo vs. Pooled Git Worktrees — Multi-Agent End-to-End Workload Benchmark
+Vepo vs. Pooled Git — Multi-Agent End-to-End Workload Benchmark
 =========================================================================
 
 Simulates N concurrent coding-agent candidate tasks (default: 16) sharing a
@@ -8,9 +8,12 @@ small pool of K reusable execution environments (default: 4 slots/worktrees):
   - Includes same-file parallel edits (adjacent functions, imports, JSON config
     keys, config.toml keys) AND 2 deliberately failing candidates that must
     be rejected before landing.
-  - Measures end-to-end wall-clock time, throughput (tasks/min), cleanly
-    integrated candidates, merge conflicts / manual interventions required,
-    and total disk footprint INCLUDING warm slot/worktree caches.
+  - Report attempts and independently checked integrations separately.
+    A partial result does not establish an equal-output speedup. The check
+    happens after publication in a disposable fixture.
+  - Process CPU includes waited-for children. Disk use is a post-run du
+    estimate, including the owner and pool. It cannot identify shared extents
+    or establish physical candidate savings.
 
 Usage:
   python3 scripts/agent_workload_bench.py
@@ -30,9 +33,11 @@ if not _vepo_os.environ.get("VEPO_DATA_DIR"):
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 import platform
+import resource
 import shutil
 import subprocess
 import sys
@@ -41,6 +46,7 @@ import time
 from pathlib import Path
 
 import bench_guard  # noqa: E402  (scripts/ is on sys.path when run as a script)
+from agent_workload_verify import verify_result
 from queue_land import queue_then_land  # noqa: E402
 
 
@@ -49,8 +55,12 @@ def run(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, check: boo
 
 
 def clean_env(home: Path) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VEPO_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("VEPO_", "GIT_"))}
     env["HOME"] = str(home)
+    env["VEPO_DATA_DIR"] = str(home / "events")
+    env["VEPO_SKELETON_DIR"] = str(home / "pool")
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["VEPO_NO_SHIM"] = "1"
     env["GIT_AUTHOR_NAME"] = "bench"
     env["GIT_AUTHOR_EMAIL"] = "bench@example.com"
     env["GIT_COMMITTER_NAME"] = "bench"
@@ -75,8 +85,7 @@ def dir_size_kb(path: Path) -> int:
     if not path.exists():
         return 0
     r = subprocess.run(["du", "-sk", str(path)], capture_output=True, text=True)
-    if r.returncode != 0 or not r.stdout.strip():
-        return 0
+    r.check_returncode()
     return int(r.stdout.split()[0])
 
 
@@ -86,7 +95,7 @@ def cow_copy_cmd(src: Path, dst: Path) -> list[str]:
     return ["cp", "-R", "--reflink=auto", str(src), str(dst)]
 
 
-def create_fixture_repo(repo: Path, dep_files: int, env: dict[str, str]) -> None:
+def create_fixture_repo(repo: Path, dep_files: int, env: dict[str, str], modules: int = 12) -> None:
     repo.mkdir(parents=True, exist_ok=True)
     run(["git", "init", "-q", "-b", "main"], repo, env)
     (repo / ".gitignore").write_text("node_modules/\n")
@@ -105,13 +114,13 @@ def create_fixture_repo(repo: Path, dep_files: int, env: dict[str, str]) -> None
         '{\n  "name": "agent-bench",\n  "tasks": {\n    "test": "sh test.sh"\n  }\n}\n'
     )
     (repo / "config.toml").write_text("[features]\nalpha=false\nbeta=false\ngamma=false\ndelta=false\n")
-    for i in range(12):
+    for i in range(modules):
         (repo / "src" / f"mod_{i}.ts").write_text(f"export function fn_{i}() {{ return {i}; }}\n")
     (repo / "test.sh").write_text(
         "#!/bin/sh\n"
         "set -e\n"
         "test -d node_modules\n"
-        "! grep -q 'BROKEN_CANDIDATE' src/*.ts\n"
+        "if grep -q 'BROKEN_CANDIDATE' src/*.ts; then exit 23; else test $? -eq 1; fi\n"
     )
     os.chmod(repo / "test.sh", 0o755)
 
@@ -157,6 +166,19 @@ def build_tasks(n_candidates: int) -> list[dict]:
     return tasks[:n_candidates]
 
 
+def disjoint_tasks(count: int) -> list[dict]:
+    """Same candidate count and solo failures, with a distinct module for each edit."""
+    return [
+        {
+            "id": f"cand-{i:02d}", "kind": "append", "file": f"src/mod_{i}.ts",
+            "should_fail": i in (8, 9),
+            "text": ("\n// BROKEN_CANDIDATE\n" if i in (8, 9) else
+                     f"\nexport function extra_{i}() {{ return {i}; }}\n"),
+        }
+        for i in range(count)
+    ]
+
+
 def task_cmd_argv(task: dict) -> list[str]:
     """Build a shell-free argv for applying the task edit + running test.sh.
     Asserts the replacement target actually matched so silent no-ops are impossible."""
@@ -164,7 +186,7 @@ def task_cmd_argv(task: dict) -> list[str]:
         code = (
             "import sys, subprocess; from pathlib import Path; "
             "p = Path(sys.argv[1]); s = p.read_text(); "
-            "assert sys.argv[2] in s, f'target not found in {p}'; "
+            "s.count(sys.argv[2]) == 1 or sys.exit('missing or ambiguous edit target'); "
             "p.write_text(s.replace(sys.argv[2], sys.argv[3], 1)); "
             "sys.exit(subprocess.call(['sh', 'test.sh']))"
         )
@@ -178,25 +200,51 @@ def task_cmd_argv(task: dict) -> list[str]:
         return ["python3", "-c", code, task["file"], task["text"]]
 
 
-def verify_landed_tree(repo: Path, tasks: list[dict]) -> tuple[int, int, int]:
-    """Inspect the final landed files on disk and count (intended_present, intended_total, bad_markers_found)."""
-    intended_present = 0
-    intended_total = 0
-    bad_markers = 0
-    for t in tasks:
-        text = (repo / t["file"]).read_text()
-        if t.get("should_fail"):
-            if "BROKEN_CANDIDATE" in text:
-                bad_markers += 1
-        else:
-            intended_total += 1
-            needle = t.get("verify") or (t["new"] if t["kind"] == "replace" else t["text"].strip())
-            if needle in text:
-                intended_present += 1
-    return intended_present, intended_total, bad_markers
+def cpu_seconds() -> float:
+    return sum(r.ru_utime + r.ru_stime for r in (
+        resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
+    ))
 
 
-def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slots: int) -> dict:
+def solo_passed(task: dict, result: subprocess.CompletedProcess) -> bool:
+    expected = 23 if task.get("should_fail") else 0
+    if result.returncode != expected:
+        raise RuntimeError(
+            f"{task['id']}: expected worker exit {expected}, got {result.returncode}: {result.stderr[-500:]}"
+        )
+    return expected == 0
+
+
+def score(backend, root, repo, env, base, tasks, slots, accepted, rejected, conflicts, start):
+    expected_failures = {t["id"] for t in tasks if t.get("should_fail")}
+    if len(rejected) != len(expected_failures) or set(rejected) != expected_failures:
+        raise RuntimeError(f"unexpected solo failures: {rejected}")
+    all_ids = [t["id"] for t in tasks]
+    if sorted(accepted + rejected + conflicts) != sorted(all_ids):
+        raise RuntimeError("outcomes do not partition the candidate set")
+    run(["sh", "test.sh"], repo, env)
+    head = verify_result(repo, base, tasks, accepted, env)
+    elapsed = time.perf_counter() - start[0]
+    cpu = cpu_seconds() - start[1]
+    valid = len(tasks) - len(expected_failures)
+    return {
+        "backend": backend, "candidates": len(tasks), "slots": slots,
+        "wall_ms": round(elapsed * 1000, 1), "cpu_ms": round(cpu * 1000, 1),
+        "attempts_per_min": round(len(tasks) * 60 / elapsed, 1),
+        "verified_per_min": round(len(accepted) * 60 / elapsed, 1),
+        "verified_per_cpu_second": len(accepted) / cpu if cpu > 0 else None,
+        "accepted": len(accepted), "accepted_ids": accepted, "conflict_ids": conflicts,
+        "solo_failed_ids": rejected, "solo_failed_filtered": len(rejected),
+        "verified_present": len(accepted), "valid_total": valid,
+        "complete": len(accepted) == valid, "base": base, "head": head,
+        "merge_conflicts_or_interventions": len(conflicts),
+        "post_run_du_kb": dir_size_kb(root),
+        "publication_verified": False,
+    }
+
+
+def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slots: int,
+                        recheck_failures: bool = False) -> dict:
     with tempfile.TemporaryDirectory(prefix="vepo-agent-wl-") as td:
         root = Path(td)
         home = root / "home"
@@ -205,59 +253,43 @@ def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slot
         env = clean_env(home)
         shutil.copytree(base_repo, repo)
 
-        t0 = time.perf_counter()
+        base_sha = run(["git", "rev-parse", "HEAD"], repo, env).stdout.strip()
+        start = (time.perf_counter(), cpu_seconds())
         run([str(vepo_bin), "init"], repo, env)
         for t in tasks:
             run([str(vepo_bin), "new", t["id"]], repo, env)
 
         # Execute all N candidate tasks concurrently across the K-slot warm pool
-        def worker(task: dict) -> tuple[str, bool, bool]:
+        def worker(task: dict) -> bool:
             res = run([str(vepo_bin), "run", task["id"], "--", *task_cmd_argv(task)], repo, env, check=False)
-            return (task["id"], res.returncode == 0, bool(task.get("should_fail")))
+            return solo_passed(task, res)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=slots) as ex:
-            outcomes = list(ex.map(worker, tasks))
-        for tid, ok, should_fail in outcomes:
-            if not should_fail and not ok:
-                raise RuntimeError(f"vepo valid worker {tid} unexpectedly failed")
+            passed = list(ex.map(worker, tasks))
 
-        # Queue-check all candidates in one speculative batch, then compose and land the accepted
-        # ones. (`vepo queue --land` is unavailable, see queue_land.py.)
-        cand_ids = [t["id"] for t in tasks]
+        # Match the Git worker policy. Keep the full queue as a separate
+        # diagnostic of the cost of rediscovering known failures.
+        rejected = [t["id"] for t, ok in zip(tasks, passed) if not ok]
+        cand_ids = [t["id"] for t, ok in zip(tasks, passed) if ok or recheck_failures]
+        if not cand_ids:
+            return score("vepo", root, repo, env, base_sha, tasks, slots, [], rejected, [], start)
         ql = queue_then_land(vepo_bin, cand_ids, ["sh", "test.sh"], repo, env, include_new=True)
-        wall_ms = (time.perf_counter() - t0) * 1000.0
         if ql.rc != 0 or (ql.accepted and not ql.landed_oid):
             raise RuntimeError(f"vepo queue + land failed at {ql.stage} (rc={ql.rc}): {ql.stderr[-800:]}")
 
-        accepted = ql.accepted
-        rejected = ql.report.get("solo_failed", [])
-        conflicts = len(ql.report.get("incompatible", []))
-
-        present, total_valid, bad_markers = verify_landed_tree(repo, tasks)
-        if bad_markers != 0:
-            raise RuntimeError(f"vepo landed {bad_markers} bad markers!")
-
-        # Total disk INCLUDING warm slot cache under HOME/.cache/vepo
-        disk_repo_kb = dir_size_kb(repo / ".vepo")
-        disk_cache_kb = dir_size_kb(home / ".cache" / "vepo") + dir_size_kb(home / ".vepo")
-        return {
-            "backend": "vepo",
-            "candidates": len(tasks),
-            "slots": slots,
-            "wall_ms": round(wall_ms, 1),
-            "tasks_per_min": round(len(tasks) / (wall_ms / 60000.0), 1),
-            "accepted": len(accepted),
-            "verified_present": present,
-            "valid_total": total_valid,
-            "solo_failed_filtered": len(rejected),
-            "merge_conflicts_or_interventions": conflicts,
-            "disk_vepo_kb": disk_repo_kb,
-            "disk_warm_cache_kb": disk_cache_kb,
-            "disk_total_kb": disk_repo_kb + disk_cache_kb,
-        }
+        rediscovered = ql.report["solo_failed"]
+        if sorted(rediscovered) != (sorted(rejected) if recheck_failures else []):
+            raise RuntimeError(f"inconsistent worker and queue outcomes: {rediscovered}")
+        if any(ql.report["solo_failures"][name]["exit_code"] != 23 for name in rediscovered):
+            raise RuntimeError("queue rejected a candidate for an unexpected reason")
+        conflicts = [item["delta"] for item in ql.report["incompatible"]]
+        report = score("vepo", root, repo, env, base_sha, tasks, slots, ql.accepted, rejected, conflicts, start)
+        if (ql.landed_oid or base_sha) != report["head"]:
+            raise RuntimeError("checkout differs from queue landing receipt")
+        return report
 
 
-def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: int) -> dict:
+def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: int, pool="worktrees") -> dict:
     with tempfile.TemporaryDirectory(prefix="git-pool-wl-") as td:
         root = Path(td)
         home = root / "home"
@@ -266,18 +298,26 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
         env = clean_env(home)
         shutil.copytree(base_repo, repo)
 
-        t0 = time.perf_counter()
+        base_sha = run(["git", "rev-parse", "HEAD"], repo, env).stdout.strip()
+        start = (time.perf_counter(), cpu_seconds())
         # Setup K pre-pooled reusable worktrees with CoW node_modules
         wt_pool: list[Path] = []
         for i in range(slots):
             wt = root / f"wt-{i}"
-            run(["git", "worktree", "add", "--detach", str(wt)], repo, env)
+            if pool == "shared-clones":
+                run(["git", "clone", "--shared", "-q", str(repo), str(wt)], root, env)
+            else:
+                run(["git", "worktree", "add", "--detach", str(wt)], repo, env)
             r_cp = run(cow_copy_cmd(repo / "node_modules", wt / "node_modules"), repo, env, check=False)
             if r_cp.returncode != 0:
                 shutil.copytree(repo / "node_modules", wt / "node_modules")
             wt_pool.append(wt)
 
-        base_sha = run(["git", "rev-parse", "HEAD"], repo, env).stdout.strip()
+        worker_env = env.copy()
+        if pool == "shared-clones":
+            # Each checkout has its own index and refs. New objects must be
+            # visible to the integration repository as well as to workers.
+            worker_env["GIT_OBJECT_DIRECTORY"] = str(repo / ".git" / "objects")
 
         # Assign tasks round-robin across the K worktrees (with per-worktree serialization)
         import queue
@@ -288,15 +328,14 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
         def worker(task: dict) -> tuple[str, str | None]:
             wt = pool_q.get()
             try:
-                run(["git", "checkout", "-q", "--detach", base_sha], wt, env)
-                run(["git", "reset", "-q", "--hard", base_sha], wt, env)
-                res = run(task_cmd_argv(task), wt, env, check=False)
-                if res.returncode != 0:
-                    run(["git", "reset", "-q", "--hard", base_sha], wt, env)
+                run(["git", "checkout", "-q", "-f", "--detach", base_sha], wt, worker_env)
+                res = run(task_cmd_argv(task), wt, worker_env, check=False)
+                if not solo_passed(task, res):
+                    run(["git", "reset", "-q", "--hard", base_sha], wt, worker_env)
                     return (task["id"], None)
-                run(["git", "add", "-A"], wt, env)
-                run(["git", "commit", "-q", "-m", task["id"]], wt, env)
-                sha = run(["git", "rev-parse", "HEAD"], wt, env).stdout.strip()
+                run(["git", "add", "-A"], wt, worker_env)
+                run(["git", "commit", "-q", "-m", task["id"]], wt, worker_env)
+                sha = run(["git", "rev-parse", "HEAD"], wt, worker_env).stdout.strip()
                 return (task["id"], sha)
             finally:
                 pool_q.put(wt)
@@ -305,43 +344,26 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
             results = list(ex.map(worker, tasks))
 
         # Sequential integration onto main + re-verify after each merge
-        accepted = 0
-        rejected = 0
-        conflicts = 0
+        accepted, rejected, conflicts = [], [], []
         for tid, sha in results:
             if sha is None:
-                rejected += 1
+                rejected.append(tid)
                 continue
-            m_res = run(["git", "merge", "--no-edit", sha], repo, env, check=False)
-            if m_res.returncode != 0:
-                run(["git", "merge", "--abort"], repo, env, check=False)
-                conflicts += 1
+            before = run(["git", "rev-parse", "HEAD"], repo, env).stdout.strip()
+            merge = run(["git", "merge", "--no-edit", sha], repo, env, check=False)
+            if merge.returncode:
+                if not run(["git", "ls-files", "-u"], repo, env).stdout:
+                    raise RuntimeError(f"merge failure for {tid}: {merge.stderr}")
+                run(["git", "merge", "--abort"], repo, env)
+                conflicts.append(tid)
                 continue
-            v_res = run(["sh", "test.sh"], repo, env, check=False)
-            if v_res.returncode != 0:
-                run(["git", "reset", "-q", "--hard", "HEAD~1"], repo, env)
-                rejected += 1
-            else:
-                accepted += 1
-
-        wall_ms = (time.perf_counter() - t0) * 1000.0
-        present, total_valid, bad_markers = verify_landed_tree(repo, tasks)
-        if bad_markers != 0:
-            raise RuntimeError(f"pooled-git landed {bad_markers} bad markers!")
-        disk_total_kb = sum(dir_size_kb(wt) for wt in wt_pool)
-        return {
-            "backend": "pooled-git-worktrees",
-            "candidates": len(tasks),
-            "slots": slots,
-            "wall_ms": round(wall_ms, 1),
-            "tasks_per_min": round(len(tasks) / (wall_ms / 60000.0), 1),
-            "accepted": accepted,
-            "verified_present": present,
-            "valid_total": total_valid,
-            "solo_failed_filtered": rejected,
-            "merge_conflicts_or_interventions": conflicts,
-            "disk_total_kb": disk_total_kb,
-        }
+            checked = run(["sh", "test.sh"], repo, env, check=False)
+            if checked.returncode:
+                run(["git", "reset", "-q", "--hard", before], repo, env)
+                raise RuntimeError(f"unexpected integrated test failure for {tid}")
+            accepted.append(tid)
+        return score(f"pooled-git-{pool}", root, repo, env, base_sha, tasks, slots,
+                     accepted, rejected, conflicts, start)
 
 
 def main() -> int:
@@ -351,33 +373,54 @@ def main() -> int:
     ap.add_argument("--slots", type=int, default=4, help="Number of reusable execution slots/worktrees")
     ap.add_argument("--dep-files", type=int, default=500, help="Files in node_modules")
     ap.add_argument("--json", action="store_true", help="Emit JSON output")
+    ap.add_argument("--git-pool", choices=("worktrees", "shared-clones"), default="worktrees")
+    ap.add_argument("--workload", choices=("mixed", "disjoint"), default="mixed")
+    ap.add_argument("--git-first", action="store_true", help="Reverse arm order for paired trials")
+    ap.add_argument("--recheck-failures", action="store_true",
+                    help="Send known failed workers to Vepo queue as an extra diagnostic")
     args = ap.parse_args()
+    if min(args.candidates, args.slots, args.dep_files) < 1:
+        ap.error("candidates, slots and dep-files must be positive")
 
     vepo_bin = resolve_vepo_bin(args.vepo)
-    tasks = build_tasks(args.candidates)
+    tasks = (build_tasks if args.workload == "mixed" else disjoint_tasks)(args.candidates)
 
     with tempfile.TemporaryDirectory(prefix="vepo-wl-base-") as td:
         root = Path(td)
         home = root / "home"
         home.mkdir()
         base_repo = root / "base"
-        create_fixture_repo(base_repo, args.dep_files, clean_env(home))
+        modules = args.candidates if args.workload == "disjoint" else 12
+        create_fixture_repo(base_repo, args.dep_files, clean_env(home), modules)
 
-        v = bench_vepo_workload(vepo_bin, base_repo, tasks, args.slots)
-        g = bench_pooled_worktree_workload(base_repo, tasks, args.slots)
+        if args.git_first:
+            g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool)
+        v = bench_vepo_workload(vepo_bin, base_repo, tasks, args.slots, args.recheck_failures)
+        if not args.git_first:
+            g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool)
 
     if args.json:
-        print(json.dumps({"vepo": v, "pooled_git": g, "load": bench_guard.record()}, indent=2))
+        print(json.dumps({
+            "recheck_failures": args.recheck_failures, "workload": args.workload, "git_first": args.git_first,
+            "vepo_version": subprocess.check_output([vepo_bin, "--version"], text=True).strip(),
+            "vepo_sha256": hashlib.sha256(vepo_bin.read_bytes()).hexdigest(),
+            "git_version": subprocess.check_output(["git", "--version"], text=True).strip(),
+            "platform": platform.platform(), "dep_files": args.dep_files,
+            "vepo": v, "pooled_git": g, "both_complete": v["complete"] and g["complete"],
+            "load": bench_guard.record(),
+        }, indent=2))
     else:
-        print(f"=== Multi-Agent Workload Benchmark ({args.candidates} candidates, {args.slots} warm slots, {args.dep_files} dep files) ===")
+        print(f"=== {args.workload}, {args.git_pool} ({args.candidates} candidates, {args.slots} workers, {args.dep_files} dep files) ===")
         print(f"{'Metric':38s} | {'Vepo':>14s} | {'Pooled Git':>14s}")
         print("-" * 72)
         print(f"{'Total wall-clock time':38s} | {v['wall_ms']:11.1f} ms | {g['wall_ms']:11.1f} ms")
-        print(f"{'Throughput (tasks/min)':38s} | {v['tasks_per_min']:14.1f} | {g['tasks_per_min']:14.1f}")
+        print(f"{'Verified integrations/min':38s} | {v['verified_per_min']:14.1f} | {g['verified_per_min']:14.1f}")
         print(f"{'Cleanly integrated (verified in tree)':38s} | {v['verified_present']:11d}/{v['valid_total']:<2d} | {g['verified_present']:11d}/{g['valid_total']:<2d}")
         print(f"{'Failing candidates auto-filtered':38s} | {v['solo_failed_filtered']:14d} | {g['solo_failed_filtered']:14d}")
         print(f"{'Merge conflicts / manual retries':38s} | {v['merge_conflicts_or_interventions']:14d} | {g['merge_conflicts_or_interventions']:14d}")
-        print(f"{'Total disk (incl. warm caches)':38s} | {v['disk_total_kb']:11d} KB | {g['disk_total_kb']:11d} KB")
+        print(f"{'Post-run du (includes shared files)':38s} | {v['post_run_du_kb']:11d} KB | {g['post_run_du_kb']:11d} KB")
+        if not (v["complete"] and g["complete"]):
+            print("Partial integration. Compare coverage before interpreting timings.")
     return 0
 
 
