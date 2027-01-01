@@ -2987,6 +2987,16 @@ impl Projector for MacWarmSkeletonProjector {
             let t_exec = Instant::now();
             match crate::run_command_exec(&mut cmd, checkout.stream_output, checkout.pty) {
                 Ok(out) => (out, t_exec.elapsed().as_micros() as u64),
+                // Distinguish a refused profile from a non-executable program.
+                // Probe only on EPERM, never retry the user's command.
+                Err(e) if require_sandbox && e.raw_os_error() == Some(libc::EPERM) => {
+                    if crate::macos_nested_seatbelt_blocked() {
+                        return Err(ProjectError::Backend(
+                            "cannot enforce --readonly or --net-isolate: outer kernel sandbox blocked nested Seatbelt".into(),
+                        ));
+                    }
+                    return Err(e.into());
+                }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     return Ok(ExecReport {
                         exit_code: 127,

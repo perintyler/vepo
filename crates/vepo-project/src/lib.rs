@@ -1612,7 +1612,12 @@ pub fn apply_macos_seatbelt_pre_exec(
                 }
                 sandbox_free_error(errbuf);
             }
-            if is_nested && !fail_closed {
+            if is_nested {
+                if fail_closed {
+                    // Only raw errno survives the pre_exec error pipe. A custom
+                    // PermissionDenied would reach the parent as EINVAL.
+                    return Err(std::io::Error::from_raw_os_error(libc::EPERM));
+                }
                 let warn = b"[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox_init; running inside slot without inner Seatbelt\n";
                 let _ = libc::write(
                     libc::STDERR_FILENO,
