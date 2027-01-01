@@ -297,7 +297,7 @@ def incident_04_queue_exact_tree(vepo: str) -> CheckOutcome:
             f"echo run >> '{log_file}'; "
             "if [ -f f1.txt ] && [ -f f4.txt ]; then exit 1; else exit 0; fi"
         )
-        # `vepo queue --land` must refuse (exit 6) before running the check or publishing anything.
+        # `vepo queue --land` has been removed and must fail with usage error (exit 2) before running.
         head_before = run(["git", "rev-parse", "HEAD"], repo, env)[1].strip()
         rc_refuse, _, err_refuse, _ = run(
             [vepo, "queue", "--land", "d1", "d2", "d3", "d4", "--", "sh", "-c", verify_cmd],
@@ -305,8 +305,7 @@ def incident_04_queue_exact_tree(vepo: str) -> CheckOutcome:
             env,
         )
         refused_ok = (
-            rc_refuse == 6
-            and "VERIFIED_LAND_UNAVAILABLE" in err_refuse
+            rc_refuse == 2
             and not log_file.exists()
             and run(["git", "rev-parse", "HEAD"], repo, env)[1].strip() == head_before
         )

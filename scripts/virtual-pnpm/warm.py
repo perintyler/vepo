@@ -281,7 +281,7 @@ def main():
             virtual = side == "virtual"
             if virtual:
                 cmd = [binary, "run", task["id"], "--installation", args.installation,
-                       "--no-capture", "--sdk-build"]
+                       "--no-capture"]
             else:
                 cmd = git + ["--ro-bind", task["binding"], "/work/" + task["path"]]
             cmd.extend(["--", *TIMED, "sh", "-c", CHECK, "probe", task["workspace"], task["test"],

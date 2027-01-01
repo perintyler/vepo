@@ -318,7 +318,7 @@ Run `vepo live [--jobs N]` in the foreground. Feed one complete snapshot per lin
 ~~~
 
 - Use 1–4 jobs (default 2). Each line allows 65,536 bytes excluding LF, a strictly increasing positive unsigned 64-bit `generation` and 1–32 checks. Unknown fields and duplicate keys are invalid.
-- A check requires a unique `key` of 1–64 ASCII letters, digits, dots, underscores or hyphens, 1–16 distinct ordered `inputs` and an `argv` array of 1–128 strings with a nonblank program and no NUL. Optional fields are `installation`, `sdk_build` and `readonly_paths` (up to 128 canonical repository-relative paths). Omit `installation` for source only. Set `sdk_build` to true only with a frozen installation and a [trusted deterministic Barry SDK build](DEPENDENCY_ISOLATION.md). Explicit artifact batches reject SDK reuse. All IDs must be 64 lowercase hexadecimal digits. Names, prefixes and drafts are invalid here.
+- A check requires a unique `key` of 1–64 ASCII letters, digits, dots, underscores or hyphens, 1–16 distinct ordered `inputs` and an `argv` array of 1–128 strings with a nonblank program and no NUL. Optional fields are `installation` and `readonly_paths` (up to 128 canonical repository-relative paths). Omit `installation` for source only. All IDs must be 64 lowercase hexadecimal digits. Names, prefixes and drafts are invalid here.
 - Start with a single saved Delta. For multiple inputs use independent additions or replacements of ordinary files on one Git base, with disjoint paths and no shared edits, moves, deletions, directory collisions or symlink aliases. Conflicts or inability to verify the composed paths, bytes and modes cause refusal before dispatch.
 - Each generation replaces the whole list. Here generation 2 drops `unit` and changes `client`. Superseded queued work never starts. An obsolete running command can finish privately with `stale: true`. Only unchanged outstanding checks can follow a new generation. Changing any field, even input order, breaks continuity. Reverting a change starts fresh. Omit completed checks to avoid rerunning them.
 
@@ -548,7 +548,7 @@ Closing stdin normally drains outstanding calls. Keep reading stdout to completi
 | | `vepo_restack` | `delta?`, `all?`, `onto?` | `WriteTarget` | `{ schema_version, onto_oid, results[] }` | `planned` |
 | **Verify/Run** | `vepo_verify` | `deltas[]?`, `mode?`, `policy?`, `command[]?`, `test_paths[]?`, `test_ops[]?`, `test_ids[]?`, `ablate[]?`, `ablate_all?`, `allow_opaque_exit_code?`, `reruns?`, `timeout_sec?`, `async?` | `ReadTarget[]` | `Verdict` \| `CounterfactualMatrix` \| `JobHandle` | `partial`: `deltas`, `command` and `virtual_compute` only. `verified` describes child success and `publication_eligible` is false |
 | | `vepo_compare` | `deltas[]`, `cross_test?`, `test_from?`, `policy?`, `command[]?`, `timeout_sec?`, `async?` | `ReadTarget[]` | `CompareResult` \| `JobHandle` | `planned` (CLI only) |
-| | `vepo_run` | `delta?`, `command[]`, `readonly[]?`, `allow_readonly_warn?`, `capture?`, `timeout_sec?`, `async?` | `WriteTarget` (if `capture`) / `ReadTarget` | `RunResult` \| `JobHandle` | `partial`: `delta`, `command`, `capture`, `readonly_paths`, [virtual diagnostics](DEPENDENCY_ISOLATION.md#virtual-diagnostics-on-linux) via `virtual` or `installation` and optional `draft_token` or `sdk_build` (saved revisions with an installation only). Unknown arguments are rejected. |
+| | `vepo_run` | `delta?`, `command[]`, `readonly[]?`, `allow_readonly_warn?`, `capture?`, `timeout_sec?`, `async?` | `WriteTarget` (if `capture`) / `ReadTarget` | `RunResult` \| `JobHandle` | `partial`: `delta`, `command`, `capture`, `readonly_paths`, [virtual diagnostics](DEPENDENCY_ISOLATION.md#virtual-diagnostics-on-linux) via `virtual` or `installation` and optional `draft_token`. Unknown arguments are rejected. |
 | | `vepo_live` | `snapshot`, `jobs?` | Full saved IDs | `passed`, `events` | [Finite diagnostic](#live-diagnostics) |
 | | `vepo_queue` | `deltas[]`, `policy?`, `command[]?`, `land?`, `strict?`, `allow_dependent?`, `message?`, `expected_head?`, `expected_branch?`, `async?` | `ReadTarget[]` | `QueueResult` \| `JobHandle` | `planned` (CLI only) |
 | **Jobs/Logs** | `vepo_logs` | `log_id`, `offset?`, `limit?`, `stream?` | — | `{ schema_version, log_id, chunk, next_offset, eof }` | `implemented` (params). `stream` must be `stdout`, `stderr` or `combined` (the default when omitted); any other value is an error naming the three |
@@ -857,7 +857,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo syntax` | `--delta`, `--draft`, `--json` | implemented | [Syntax only](AGENT_DRAFTS.md#compare-syntax-before-publishing). Accepts one or more paths. |
 | `vepo read` | `--lines`, `--symbol`, `--json` | partial | Target is positional. `--json` returns `delta_id`, `path`, `content`, `executable`. |
 | `vepo read` | `--target`, `-t`, `--watch` | planned | |
-| `vepo grep` | | partial | Exit codes 0/1/2 implemented; no completeness reporting. |
+| `vepo grep` | `--json` | partial | Exit codes 0/1/2 and `GrepResult` `--json` implemented. |
 | `vepo grep` | `--target`, `-t`, `--path`, `--fixed`, `-i`, `-w`, `--limit`, `--watch`, `--context` | planned | Spec's `-C <n>` collides with the global `-C, --repo`. |
 | `vepo find-files` | | planned | `vepo ls <target> [dir]` lists files. |
 | `vepo find-symbol` | | planned | `vepo grep <target> <name> --def`. |
@@ -900,11 +900,11 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo resolve` | `--ours`, `--theirs`, `--file`, `--stdin`, `--symbol` | planned | |
 | `vepo restack` | | planned | `vepo rebase <target> --onto <rev>` re-anchors one Delta. |
 | `vepo rebase` | `--onto`, `--force` | implemented | Not in the design; §8 lists it as an alias for `restack`. Refuses non-behind bases unless `--force` (#30). `--onto` peels an annotated tag to its commit. |
-| `vepo queue` | `--land`, `--strict`, `--message`, `--delete` | partial | Publication refused with exit 6. `--message` (no default) and `--delete` apply only to `--land`; without it they exit 2. Diagnostics can exit 1 or 3. |
-| `vepo queue` | `--policy`, `--expected-head`, `--expected-branch`, `--allow-dependent` | planned | |
-| `vepo land` | `--message`, `--require-verified`, `--policy`, `--verify-cmd`, `--verdict`, `--expected-head`, `--expected-branch` | partial | Fresh inline source check only |
+| `vepo queue` | `--strict` | partial | Diagnostic-only queue evaluation (`--land`, `--message`, `--delete` removed). Diagnostics can exit 1 or 3. |
+| `vepo queue` | `--land`, `--message`, `--delete`, `--policy`, `--expected-head`, `--expected-branch`, `--allow-dependent` | planned | |
+| `vepo land` | `--message`, `--require-verified`, `--verify-cmd`, `--expected-head`, `--expected-branch` | partial | Fresh inline source check only (`--policy` and `--verdict` removed). |
 | `vepo land` | `--include-new`, `--yes` | implemented | Not in the design; consent for new files captured from disk (#31). |
-| `vepo land` | `--no-verify` | planned | |
+| `vepo land` | `--policy`, `--verdict`, `--no-verify` | planned | |
 | `vepo export` | `--branch`, `--force` | partial | Checked-out branch refusal exits 1, not 7. A conflicted Delta is refused with `UNRESOLVED_CONFLICTS` (exit 1). |
 | `vepo setup` | `--global`, `--uninstall` | implemented | Uninstalling the Codex entries restores `~/.codex/config.toml` byte for byte. |
 | `vepo doctor` | | partial | Does not report the User Primary Workspace or incomplete land syncs. |

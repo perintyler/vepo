@@ -145,13 +145,7 @@ fn replay(offset: &str) {
     ]);
     let (land, _, error) = f.run(
         env!("CARGO_BIN_EXE_vepo"),
-        &[
-            "land",
-            "beta",
-            "--require-verified",
-            "--verdict",
-            record["verdict_id"].as_str().unwrap(),
-        ],
+        &["land", "beta", "--require-verified"],
     );
     let after = f.head_and_tree();
     let (direct, actual, _) = f.run("sh", &["-c", probe]);
@@ -200,14 +194,7 @@ fn mutating_check_is_diagnostic_only() {
         "modified\n"
     );
     assert_eq!(f.ok(&["read", "beta", "source"]), "base\n");
-    f.refusal(&[
-        "land",
-        "beta",
-        "--require-verified",
-        "--verdict",
-        record["verdict_id"].as_str().unwrap(),
-        "--delete",
-    ]);
+    f.refusal(&["land", "beta", "--require-verified", "--delete"]);
     assert_eq!(record["publication_eligible"], false);
     assert_eq!(record["runner_mutated_inputs"], true);
     assert_eq!(f.ok(&["read", "beta", "marker"]), "beta\n");
@@ -215,8 +202,6 @@ fn mutating_check_is_diagnostic_only() {
 
 #[test]
 fn clean_diagnostic_does_not_enable_automatic_publication() {
-    // Keep the default policy out of the explicit-verdict replay. On legacy
-    // versions it takes precedence over the selected verdict's command.
     let f = Fixture::with_config("[verify.default]\ncommand = [\"true\"]\n");
     let out = f.ok(&["verify", "beta", "--policy", "default", "--json"]);
     let verdict: Value = serde_json::from_str(&out).unwrap();
@@ -224,23 +209,22 @@ fn clean_diagnostic_does_not_enable_automatic_publication() {
     f.refusal(&["land", "beta", "--require-verified"]);
     assert_eq!(verdict["publication_eligible"], false);
     assert_eq!(verdict["runner_mutated_inputs"], false);
-    f.refusal(&["land", "beta", "--policy", "default"]);
-    f.refusal(&["land", "beta", "--require-verified", "--policy", "default"]);
-    f.refusal(&[
-        "land",
-        "beta",
-        "--verdict",
-        verdict["verdict_id"].as_str().unwrap(),
-    ]);
-    f.refusal(&[
-        "land",
-        "beta",
-        "--require-verified",
-        "--verify-cmd",
-        "true",
-        "--policy",
-        "default",
-    ]);
+    // Removed legacy flags fail as unrecognized CLI usage (exit 2) without publishing.
+    let (rc_pol, _, _) = f.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &["land", "beta", "--policy", "default"],
+    );
+    assert_eq!(rc_pol, 2);
+    let (rc_ver, _, _) = f.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &[
+            "land",
+            "beta",
+            "--verdict",
+            verdict["verdict_id"].as_str().unwrap(),
+        ],
+    );
+    assert_eq!(rc_ver, 2);
     f.refusal(&["land", "beta", "--verify-cmd", "true"]);
     f.ok(&["land", "beta"]);
     assert_eq!(f.git(&["show", "HEAD:marker"]), "beta\n");
@@ -270,8 +254,18 @@ fn queue_does_not_supply_the_next_checks_source() {
 #[test]
 fn queue_cannot_publish_or_delete_on_a_passing_check() {
     let f = Fixture::new();
-    f.refusal(&["queue", "beta", "--land", "--delete", "--", "true"]);
-    f.refusal(&["queue", "beta", "--land", "--auto-rebase", "--json"]);
+    let before = f.head_and_tree();
+    let (rc1, _, _) = f.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &["queue", "beta", "--land", "--delete", "--", "true"],
+    );
+    assert_eq!(rc1, 2);
+    let (rc2, _, _) = f.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &["queue", "beta", "--land", "--auto-rebase", "--json"],
+    );
+    assert_eq!(rc2, 2);
+    assert_eq!(f.head_and_tree(), before);
     assert_eq!(f.ok(&["read", "beta", "marker"]), "beta\n");
 }
 

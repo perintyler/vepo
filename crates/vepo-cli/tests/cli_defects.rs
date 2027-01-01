@@ -659,29 +659,16 @@ fn queue_refuses_flags_that_only_configured_land() {
     ]);
     let marker = f.pool.path().join("ran");
     let touch = format!("touch '{}'", marker.display());
-    for (args, flag) in [
-        (
-            &["queue", "d", "--delete", "--", "sh", "-c", &touch][..],
-            "--delete",
-        ),
-        (
-            &["queue", "d", "-m", "land it", "--", "sh", "-c", &touch],
-            "--message",
-        ),
+    for args in [
+        &["queue", "d", "--land", "--", "sh", "-c", &touch][..],
+        &["queue", "d", "--delete", "--", "sh", "-c", &touch],
+        &["queue", "d", "-m", "land it", "--", "sh", "-c", &touch],
     ] {
         let (rc, err) = f.fails(args);
         assert_eq!(rc, 2, "{err}");
-        assert!(
-            err.contains(&format!("`{flag}` only applies to `vepo queue --land`")),
-            "{err}"
-        );
         assert!(!marker.exists(), "refused before running the check");
     }
     assert!(f.ok(&["list"]).contains('d'), "the Delta is still there");
-    // `--land` itself keeps its own refusal, with or without the flags.
-    let (rc, err) = f.fails(&["queue", "d", "--land", "--delete", "-m", "x", "--", "true"]);
-    assert_eq!(rc, 6, "{err}");
-    assert!(err.contains("VERIFIED_LAND_UNAVAILABLE"), "{err}");
     f.ok(&["queue", "d", "--", "true"]);
 }
 

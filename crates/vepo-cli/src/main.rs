@@ -455,6 +455,9 @@ enum Cmd {
         /// Search symbol definitions repo-wide via O(1) symbol index
         #[arg(long)]
         def: bool,
+        /// Emit structured GrepResult JSON conforming to schemas/v1/interface.schema.json
+        #[arg(long)]
+        json: bool,
         /// Show line numbers (always enabled; accepted for POSIX grep/rg compatibility)
         #[arg(short = 'n', long = "line-number")]
         _line_number: bool,
@@ -631,9 +634,6 @@ enum Cmd {
         /// Require this frozen pnpm installation, isolated Linux FUSE and no capture.
         #[arg(long)]
         installation: Option<String>,
-        /// Build Barry sdk/dist privately and reuse validated output for deterministic SDK builds.
-        #[arg(long, requires = "installation", conflicts_with = "draft_token")]
-        sdk_build: bool,
         /// Select the named draft at this exact token for a virtual diagnostic.
         #[arg(long, requires = "diagnostic")]
         draft_token: Option<String>,
@@ -697,6 +697,7 @@ enum Cmd {
         args: Vec<String>,
     },
     /// Pin a bidirectional live mount for VS Code / Cursor / Zed / Neovim (auto-lifts saves & syncs agent edits)
+    #[command(hide = true)]
     Mount {
         target: String,
         /// Optional custom symlink path (defaults to `.vepo/mounts/<target>`)
@@ -716,6 +717,7 @@ enum Cmd {
         switch: Option<String>,
     },
     /// Cleanly unmount a pinned `vepo mount <target>` session and release its slot
+    #[command(hide = true)]
     Unmount { target: String },
     /// Inspect and control macOS 15.4+ FSKit zero-copy VFS mounts (`vepo fskit status|ls|switch`)
     #[command(hide = true)]
@@ -767,6 +769,7 @@ enum Cmd {
         force: bool,
     },
     /// Run a long-lived dev server in a Virtual Checkout, live-syncing source edits AND dependency changes into it
+    #[command(hide = true)]
     Serve {
         target: String,
         #[arg(long)]
@@ -777,6 +780,7 @@ enum Cmd {
         command: Vec<String>,
     },
     /// One-command human handoff preview: prints diff/status summary, launches `preview_cmd` (or `-- <cmd>`), live-syncs edits, and shows accept/discard commands
+    #[command(hide = true)]
     Try {
         target: String,
         #[arg(long)]
@@ -841,9 +845,6 @@ enum Cmd {
         /// Private native checkout (auto or mac-skeleton). Other backends refuse.
         #[arg(long, default_value = "auto")]
         backend: String,
-        /// Reserved for VM verification (currently unavailable)
-        #[arg(long)]
-        vm: Option<String>,
         /// Optional path to write the structured JSON runtime manifest (also exposed via $VEPO_MANIFEST)
         #[arg(long)]
         manifest: Option<PathBuf>,
@@ -962,15 +963,9 @@ enum Cmd {
         /// Run a fresh read-only check of the proposed commit with --verify-cmd
         #[arg(long)]
         require_verified: bool,
-        /// Request verified landing by policy (unavailable, exits 6)
-        #[arg(long)]
-        policy: Option<String>,
         /// Shell command for --require-verified (source-only, no writable build directory)
         #[arg(long)]
         verify_cmd: Option<String>,
-        /// Request verified landing by verdict ID (unavailable, exits 6)
-        #[arg(long)]
-        verdict: Option<String>,
         /// Expected host HEAD commit OID (enables triple-pinned CAS)
         #[arg(long)]
         expected_head: Option<String>,
@@ -993,12 +988,6 @@ enum Cmd {
         /// Verification shell command (e.g. `pnpm test` or `cargo test`) run against candidate composed trees
         #[arg(long)]
         verify: Option<String>,
-        /// Request automatic queue publication (currently unavailable, exits 6)
-        #[arg(long)]
-        land: bool,
-        /// Delete landed Delta refs after landing (only with `--land`, which is unavailable)
-        #[arg(long)]
-        delete: bool,
         /// Automatically rebase any queued Delta whose base is strictly behind pinned HEAD before
         /// composing (a base ahead of, diverged from or unrelated to HEAD is reported as failed, not rebased)
         #[arg(long)]
@@ -1006,13 +995,10 @@ enum Cmd {
         /// Automatically drop conflicts when all composed conflicts are on regenerable lockfiles
         #[arg(long)]
         regen_lockfiles: bool,
-        /// Commit message for the landed queue (only with `--land`, which is unavailable)
-        #[arg(short, long)]
-        message: Option<String>,
         /// Output structured JSON report
         #[arg(long)]
         json: bool,
-        /// Refuse partial accept (fail with exit code 3 and do not land if any delta fails or is incompatible)
+        /// Refuse partial accept (fail with exit code 3 if any delta fails or is incompatible)
         #[arg(long)]
         strict: bool,
         /// Optional trailing verification command (`-- <cmd>...`), equivalent to `--verify "<cmd>"`
@@ -1062,6 +1048,7 @@ enum Cmd {
         output: Option<PathBuf>,
     },
     /// Repoint the managed User Primary Workspace to a line of work in-place (§3.3)
+    #[command(hide = true)]
     Switch {
         /// Target ref name (omitted when `--detached` is used)
         target: Option<String>,
@@ -1079,6 +1066,7 @@ enum Cmd {
         json: bool,
     },
     /// Inspect, recover, or stop managed workspaces (§3.3)
+    #[command(hide = true)]
     Workspace {
         #[command(subcommand)]
         action: WorkspaceCmd,
@@ -1418,12 +1406,6 @@ impl std::error::Error for CliExit {}
 /// The modes `vepo verify` can run, for `--mode` and for `mode` in a `[verify.<name>]` policy.
 const VERIFY_MODES: [&str; 2] = ["standard", "counterfactual"];
 
-/// Print `Error: <message>` and exit `2`, the exit code for invalid arguments.
-fn usage_error(message: impl std::fmt::Display) -> anyhow::Error {
-    eprintln!("Error: {message}");
-    CliExit::new(2, vepo_core::events::Outcome::InvalidInput).into()
-}
-
 /// The verification policy `name` from `vepo.toml`, or the `POLICY_REQUIRED` error that
 /// `verify --policy` and `compare --policy` share.
 fn named_policy<'a>(cfg: &'a VepoConfig, name: &str) -> Result<&'a vepo_core::VerificationPolicy> {
@@ -1462,8 +1444,8 @@ fn grep_truncation_notice(max: usize, total: Option<usize>) -> String {
 // no legacy verdict or queue result can authorize publication.
 fn refuse_verified_land() -> Result<()> {
     eprintln!(
-        "VERIFIED_LAND_UNAVAILABLE: Vepo cannot establish which source tree the check exercised. \
-         No publication attempted. Use verify or queue without --land for diagnostics."
+        "VERIFIED_LAND_UNAVAILABLE: Vepo requires both --require-verified and --verify-cmd \
+         for a fresh read-only check before landing. No publication attempted."
     );
     Err(CliExit::new(6, vepo_core::events::Outcome::CommandFailed).into())
 }
@@ -3441,6 +3423,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             paths,
             max,
             def,
+            json,
             ..
         } => {
             let (read_cas, d) = resolve_read_target(&repo_root, &target)?;
@@ -3454,15 +3437,40 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     hits
                 };
                 let count = shown.len();
-                for h in shown {
-                    let tag = if h.from_delta { "[Δ]" } else { "   " };
-                    println!(
-                        "{tag} {}:{}: [{}] {}",
-                        h.path, h.start_line, h.kind, h.signature
-                    );
-                }
-                if max > 0 && total > max {
-                    eprintln!("{}", grep_truncation_notice(max, Some(total)));
+                let truncated = max > 0 && total > max;
+                if json {
+                    let result = vepo_core::GrepResult {
+                        schema_version: vepo_core::SCHEMA_VERSION,
+                        delta_id: d.id.0.clone(),
+                        observed_view: vepo_core::ObservedView::BoundDelta,
+                        matches: shown
+                            .into_iter()
+                            .map(|h| vepo_core::GrepMatchItem {
+                                path: h.path,
+                                line: h.start_line,
+                                column: 1,
+                                text: h.signature,
+                                context_before: Vec::new(),
+                                context_after: Vec::new(),
+                            })
+                            .collect(),
+                        complete: !truncated,
+                        incomplete_reason: truncated
+                            .then(|| format!("truncated at {max} matches of {total}")),
+                        assumption_id: None,
+                    };
+                    println!("{}", serde_json::to_string_pretty(&result)?);
+                } else {
+                    for h in shown {
+                        let tag = if h.from_delta { "[Δ]" } else { "   " };
+                        println!(
+                            "{tag} {}:{}: [{}] {}",
+                            h.path, h.start_line, h.kind, h.signature
+                        );
+                    }
+                    if truncated {
+                        eprintln!("{}", grep_truncation_notice(max, Some(total)));
+                    }
                 }
                 if count == 0 {
                     return Err(CliExit::new(1, vepo_core::events::Outcome::Ok).into());
@@ -3482,15 +3490,40 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     Err(e) => return Err(e.into()),
                 };
                 let count = matches.len();
-                for m in matches {
-                    let tag = if m.from_delta { "[Δ]" } else { "   " };
-                    println!("{tag} {}:{}: {}", m.path, m.line_number, m.line);
+                let truncated = count >= max && max > 0;
+                if json {
+                    let result = vepo_core::GrepResult {
+                        schema_version: vepo_core::SCHEMA_VERSION,
+                        delta_id: d.id.0.clone(),
+                        observed_view: vepo_core::ObservedView::BoundDelta,
+                        matches: matches
+                            .into_iter()
+                            .map(|m| vepo_core::GrepMatchItem {
+                                path: m.path,
+                                line: m.line_number,
+                                column: 1,
+                                text: m.line,
+                                context_before: Vec::new(),
+                                context_after: Vec::new(),
+                            })
+                            .collect(),
+                        complete: !truncated,
+                        incomplete_reason: truncated
+                            .then(|| format!("truncated at {max} matches")),
+                        assumption_id: None,
+                    };
+                    println!("{}", serde_json::to_string_pretty(&result)?);
+                } else {
+                    for m in matches {
+                        let tag = if m.from_delta { "[Δ]" } else { "   " };
+                        println!("{tag} {}:{}: {}", m.path, m.line_number, m.line);
+                    }
+                    if truncated {
+                        eprintln!("{}", grep_truncation_notice(max, None));
+                    }
                 }
                 if vepo_direct::take_deferred_cold_index_build() {
                     spawn_background_index_build(&repo_root, &d.base.git_oid);
-                }
-                if count >= max && max > 0 {
-                    eprintln!("{}", grep_truncation_notice(max, None));
                 }
                 if count == 0 {
                     return Err(CliExit::new(1, vepo_core::events::Outcome::Ok).into());
@@ -4247,7 +4280,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             target,
             virtual_run,
             plan,
-            sdk_build,
             installation,
             draft_token,
             backend,
@@ -4290,7 +4322,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     &store,
                     request,
                     &VepoConfig::load(&repo_root),
-                    sdk_build,
                 )?;
                 return live::report(result);
             }
@@ -5422,7 +5453,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             allow_opaque_exit_code,
             json,
             backend,
-            vm,
             manifest,
             command,
         } => {
@@ -5488,9 +5518,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 return Err(CliExit::new(2, vepo_core::events::Outcome::Conflict).into());
             }
             require_private_backend(if backend == "auto" { &cfg.backend } else { &backend })?;
-            if vm.is_some() {
-                bail!("PRIVATE_EXECUTION_UNAVAILABLE: VM verification is unsupported");
-            }
             let advisories = assumptions::compute_advisories(
                 &repo_root,
                 &store,
@@ -5877,9 +5904,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             message,
             delete,
             require_verified,
-            policy,
             verify_cmd,
-            verdict,
             expected_head,
             expected_branch,
             include_new,
@@ -5888,10 +5913,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             // A selector on its own must never silently become an unchecked land.
             let inline = require_verified
                 && verify_cmd.is_some()
-                && policy.is_none()
-                && verdict.is_none()
                 && cfg!(any(target_os = "macos", target_os = "linux"));
-            if !inline && (require_verified || policy.is_some() || verify_cmd.is_some() || verdict.is_some()) {
+            if !inline && (require_verified || verify_cmd.is_some()) {
                 return refuse_verified_land();
             }
             let store = VepoStore::open(&repo_root)?;
@@ -6058,29 +6081,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         Cmd::Queue {
             deltas,
             verify,
-            land,
-            delete,
             auto_rebase,
             regen_lockfiles,
-            message,
             json,
             strict,
             command,
         } => {
-            // Refuse before running commands, auto-rebasing or deleting any refs.
-            if land {
-                return refuse_verified_land();
-            }
-            // These two only ever configured `--land`. Without it they would be ignored.
-            for (given, flag) in [(delete, "--delete"), (message.is_some(), "--message")] {
-                if given {
-                    return Err(usage_error(format_args!(
-                        "`{flag}` only applies to `vepo queue --land`, which is unavailable \
-                         (VERIFIED_LAND_UNAVAILABLE); without `--land` the queue lands and deletes \
-                         nothing. Remove `{flag}`."
-                    )));
-                }
-            }
             #[derive(Clone, Debug)]
             struct VerifyOutcome {
                 ok: bool,

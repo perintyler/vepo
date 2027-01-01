@@ -13,7 +13,6 @@ pub(super) fn definition() -> Value {
             "inputs":{"type":"array","minItems":1,"maxItems":16,"uniqueItems":true,"items":id},
             "argv":{"type":"array","minItems":1,"maxItems":128,"items":{"type":"string"}},
             "installation":id,
-            "sdk_build":{"type":"boolean","description":"Opt into trusted Barry SDK reuse for this frozen installation."},
             "readonly_paths":{"type":"array","maxItems":128,"items":{"type":"string"}}
         }
     });

@@ -435,10 +435,10 @@ def run_benchmarks(
                 req_id += 1
                 m_grep_2char.append(ms)
             # O(1) repo-wide symbol lookup (1 warmup + median of 15)
-            mcp_call(proc, req_id, "vepo_find_symbol", {"delta": "a1", "query": "fn_0_0"})
+            mcp_call(proc, req_id, "vepo_grep", {"delta": "a1", "pattern": "fn_0_0", "def_only": True})
             req_id += 1
             for _ in range(15):
-                _, ms = mcp_call(proc, req_id, "vepo_find_symbol", {"delta": "a1", "query": "fn_0_0"})
+                _, ms = mcp_call(proc, req_id, "vepo_grep", {"delta": "a1", "pattern": "fn_0_0", "def_only": True})
                 req_id += 1
                 m_sym_lookup.append(ms)
             # Single-symbol read (1 warmup + median of 15)

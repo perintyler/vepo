@@ -63,6 +63,7 @@ impl Role {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Artifact {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) observed: BTreeSet<String>,
     path: String,
     digest: String,
@@ -88,6 +89,7 @@ fn emit_entry(name: &str, file: Option<(&[u8], bool)>, mut emit: impl FnMut(&[u8
     }
 }
 
+#[cfg(test)]
 fn read_field<'a>(input: &mut &'a [u8], limit: usize) -> Result<&'a [u8]> {
     let mut buf = [0; 8];
     input.read_exact(&mut buf)?;
@@ -109,6 +111,7 @@ impl Artifact {
         &self.digest
     }
 
+    #[cfg(test)]
     pub(crate) fn encode(&self) -> Result<Vec<u8>> {
         let mut names: Vec<_> = self.dirs.iter().chain(self.files.keys()).collect();
         names.sort_unstable();
@@ -127,6 +130,7 @@ impl Artifact {
         Ok(out)
     }
 
+    #[cfg(test)]
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(bytes.len() >= MAGIC.len() + 32, "truncated artifact");
         let (body, expected) = bytes.split_at(bytes.len() - 32);

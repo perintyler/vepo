@@ -43,7 +43,7 @@ $ vepo queue agent-a agent-b -- pytest
 Queue summary (pinned 9e0fdefbb615): accepted=[agent-a, agent-b] solo_failed=[] incompatible=0
 ```
 
-The queue is a check: it lands nothing. `vepo queue --land` is unavailable and exits 6 (`VERIFIED_LAND_UNAVAILABLE`) before running anything, and `--delete` and `-m`, which only configured it, are refused without it (exit 2). To land what the queue accepted, combine it and land the result: `vepo compose agent-a agent-b --as both --fail-on-conflict`, then `vepo land both`. The benchmark and QA scripts do the same through [`scripts/queue_land.py`](scripts/queue_land.py).
+The queue is a check: it lands nothing. To land what the queue accepted, combine it and land the result: `vepo compose agent-a agent-b --as both --fail-on-conflict`, then `vepo land both`. The benchmark and QA scripts do the same through [`scripts/queue_land.py`](scripts/queue_land.py).
 
 **Opt-in MCP integration.** Run `vepo mcp --integrate /absolute/path/plan.json` to check combinations of saved Deltas while agents edit. Trusted clients can share one checker over a Unix socket. Ordinary reads and edits report failures for the exact saved revision. These diagnostics never authorize publication. See the [session plan and examples](examples/integration/README.md).
 
@@ -53,7 +53,7 @@ The queue is a check: it lands nothing. `vepo queue --land` is unavailable and e
 
 **Verified landing for read-only checks.** Use `vepo land task --require-verified --verify-cmd 'test -f src/lib.rs'` to run a fresh shell check against the proposed commit. This path needs Seatbelt on macOS or Bubblewrap with user namespaces on Linux. Only Git source and system tools are available. Setup hooks, mutable dependencies and build outputs are unsupported. A refused check never falls back to unchecked landing. Earlier verdicts, policy lookup and queue results remain diagnostic. Ordinary `vepo land` makes no verification guarantee.
 
-`vepo --help` lists every everyday command, including editing (`read`, `grep`, `symbols`, `edit`, `mv`, `rm`), history (`log`, `rewind`, `redo`, `undo`, `op`), Slots and live IDE mounts (`vepo mount`). `vepo help-all` lists every subcommand with its one-line summary, including the ones `--help` hides (`open`, `lease`, `apply`, `top`, `watch`, `fskit`, `unrecord`, `split`, `cache-prune`, `seed-target`). `vepo <command> --help` gives the flags.
+`vepo --help` lists the everyday commands, including editing (`read`, `grep`, `symbols`, `edit`, `mv`, `rm`), history (`log`, `rewind`, `redo`, `undo`, `op`), and persistent checkouts (`vepo slot`). `vepo help-all` lists every subcommand with its one-line summary, including secondary and experimental ones hidden from `--help` (`mount`, `unmount`, `switch`, `workspace`, `serve`, `try`, `open`, `lease`, `apply`, `top`, `watch`, `fskit`, `unrecord`, `split`, `cache-prune`, `seed-target`). `vepo <command> --help` gives the flags.
 
 ## Install
 
