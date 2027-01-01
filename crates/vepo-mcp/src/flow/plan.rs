@@ -11,7 +11,10 @@ const MAX_BYTES: usize = 64 * 1024;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Plan {
     pub(super) groups: Vec<Vec<String>>,
-    pub(super) target_ref: String,
+    #[serde(default, deserialize_with = "target_string")]
+    pub(super) target_ref: Option<String>,
+    #[serde(default, deserialize_with = "target_string")]
+    pub(super) target_oid: Option<String>,
     #[serde(default)]
     pub(super) watch_refs: bool,
     #[serde(default)]
@@ -20,6 +23,11 @@ pub(crate) struct Plan {
     pub(crate) virtual_compute: Option<ComputePlan>,
     #[serde(default)]
     pub(super) inputs: Vec<PathBuf>,
+}
+
+// Absent fields default to None, but explicit null is a configuration error.
+fn target_string<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(de).map(Some)
 }
 
 pub(super) fn load(path: &Path) -> Result<Plan, String> {
@@ -83,12 +91,24 @@ impl Plan {
                 }
             }
         }
-        if !self.target_ref.starts_with("refs/heads/")
-            && !self.target_ref.starts_with("refs/remotes/")
-        {
-            return Err("target_ref must be a full local or remote-tracking branch ref".into());
+        match (self.target_ref.as_deref(), self.target_oid.as_deref()) {
+            (Some(name), None) => {
+                if !name.starts_with("refs/heads/") && !name.starts_with("refs/remotes/") {
+                    return Err(
+                        "target_ref must be a full local or remote-tracking branch ref".into(),
+                    );
+                }
+                vepo_core::validate_ref_name(name)?;
+            }
+            (None, Some(oid)) => {
+                if !matches!(oid.len(), 40 | 64)
+                    || !oid.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                {
+                    return Err("target_oid must be a full lowercase Git commit ID".into());
+                }
+            }
+            _ => return Err("expected exactly one of target_ref or target_oid".into()),
         }
-        vepo_core::validate_ref_name(&self.target_ref)?;
         let valid = |argv: &[String]| {
             argv.first().is_some_and(|exe| Path::new(exe).is_absolute())
                 && !argv.iter().any(|arg| arg.contains('\0'))
@@ -269,6 +289,33 @@ mod tests {
     }
 
     #[test]
+    fn requires_one_unambiguous_target() {
+        let mut plan = json!({"groups":[["a"]], "command":["/bin/true"]});
+        let valid = |v: &serde_json::Value| read_plan(v.to_string().as_bytes()).is_ok();
+        assert!(!valid(&plan));
+        for bad in [
+            json!(null),
+            json!("abcd123"),
+            json!("A".repeat(40)),
+            json!("z".repeat(40)),
+            json!("1".repeat(41)),
+        ] {
+            plan["target_oid"] = bad;
+            assert!(!valid(&plan));
+        }
+        for len in [40, 64] {
+            plan["target_oid"] = json!("a".repeat(len));
+            assert!(valid(&plan));
+        }
+        plan["target_ref"] = json!(null);
+        assert!(!valid(&plan));
+        plan["target_ref"] = json!("refs/heads/main");
+        assert!(!valid(&plan));
+        plan["target_oid"] = json!(null);
+        assert!(!valid(&plan));
+    }
+
+    #[test]
     fn requires_explicit_ref_and_absolute_paths() {
         assert!(load(Path::new("plan.json")).is_err());
         let mut p = plan(json!([["x"]]));
@@ -285,10 +332,10 @@ mod tests {
             "refs/remotes/origin/*",
             "refs/remotes/origin/main.lock",
         ] {
-            p.target_ref = target.into();
+            p.target_ref = Some(target.into());
             assert!(p.validate().is_err());
         }
-        p.target_ref = "refs/remotes/origin/main".into();
+        p.target_ref = Some("refs/remotes/origin/main".into());
         p.validate().unwrap();
         p.inputs.push("relative".into());
         assert!(p.validate().is_err());

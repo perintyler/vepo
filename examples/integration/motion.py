@@ -1,4 +1,4 @@
-"""Run python3 -IB examples/integration/motion.py /absolute/path/to/vepo [--virtual]."""
+"""Run python3 -IB examples/integration/motion.py /absolute/path/to/vepo [--virtual | --fixed]."""
 
 import itertools
 import json
@@ -26,7 +26,7 @@ case "$pair" in
     stale-util-next-A|stale-util-next-virtual) gate=late ;;
     three-util-next-A|three-util-next-virtual) gate=new ;;
     fixed-util-next-virtual) gate=fixed ;;
-    three-util-next-B) exit 0 ;;
+    three-util-next-B|two-util-base-A|two-util-base-B) exit 0 ;;
     *) exit 2 ;;
 esac
 touch "$1/$gate"
@@ -42,7 +42,7 @@ test "$gate" = old || test "$gate" = fixed
 """
 
 
-def exercise(root, binary, virtual=False):
+def exercise(root, binary, virtual=False, fixed=False):
     repo = root / "repo"
     repo.mkdir()
     env = dict(PATH=os.environ["PATH"], HOME=str(root), TMPDIR=str(root),
@@ -86,6 +86,16 @@ def exercise(root, binary, virtual=False):
         config["virtual_compute"] = dict(steps=[step])
     else:
         config["command"] = command
+    if fixed:
+        del config["target_ref"]
+        run("git", "tag", "-a", "annotated", "-m", "test", base)
+        for bad in (run("git", "rev-parse", "annotated"), run("git", "rev-parse", "HEAD^{tree}"),
+                    run("git", "rev-parse", "HEAD:lib"), "f" * len(base)):
+            plan.write_text(json.dumps(dict(config, target_oid=bad)))
+            result = sp.run([binary, "mcp", "--integrate", plan], cwd=repo, env=env,
+                            input="", capture_output=True, text=True, timeout=15)
+            assert result.returncode > 0 and bad in result.stderr, result
+        config["target_oid"] = base
     plan.write_text(json.dumps(config))
     proc = sp.Popen([binary, "mcp", "--integrate", plan], cwd=repo, env=env,
                     stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0)
@@ -130,9 +140,12 @@ def exercise(root, binary, virtual=False):
             return None
         row, = info["candidates"]
         assert row["names"] == ["task", "lib"] and row["ids"] == [ids["task"], ids["lib"]], row
-        assert row["target"] == tip and row["publication_eligible"] is False, row
+        expected = base if fixed else tip
+        if fixed:
+            assert info["target_ref"] is None and info["target_oid"] == base, info
+        assert row["target"] == expected and row["publication_eligible"] is False, row
         if row["status"] in ("passed", "failed"):
-            assert row["pinned_delta_ids"] == row["ids"] and row["base_oid"] == tip, row
+            assert row["pinned_delta_ids"] == row["ids"] and row["base_oid"] == expected, row
             if virtual:
                 assert row["execution"] == "virtual" and row["steps"][0]["status"] == "Executed", row
         return row
@@ -198,6 +211,24 @@ def exercise(root, binary, virtual=False):
         assert held("old") == old
         running = barrier(old)
         tip = advance(tip)
+        if fixed:
+            # The live branch and diagnostic target are now different commits.
+            assert call("vepo_status", target_ref=target) == old
+            release("old")
+            passed = receive(running)
+            assert passed["status"] == "passed"
+            assert call("vepo_status", wait_for_integration=True, integration_only=True) == passed
+            assert edit("task", "two")["status"] == "pending"
+            changed = wait("passed")
+            assert changed["ids"] != passed["ids"]
+            dep.write_text("B")
+            assert status() is None
+            assert read()["profile"] != changed["profile"]
+            wait("passed")
+            assert (root / "runs").read_text().splitlines() == [
+                "one-util-base-A", "two-util-base-A", "two-util-base-B"]
+            print("Verified fixed commit, invalid objects, branch drift and author/input refresh.")
+            return
         assert status() is None and receive(running) is None
 
         # Reverse the order. A new wait must notice a target move on its
@@ -274,7 +305,7 @@ def exercise(root, binary, virtual=False):
 
 
 if __name__ == "__main__":
-    if not __debug__ or len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--virtual"]) or not Path(sys.argv[1]).is_absolute():
+    if not __debug__ or len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--virtual"], ["--fixed"]) or not Path(sys.argv[1]).is_absolute():
         sys.exit(__doc__)
     with tempfile.TemporaryDirectory() as temp:
-        exercise(Path(temp).resolve(), Path(sys.argv[1]).resolve(strict=True), "--virtual" in sys.argv)
+        exercise(Path(temp).resolve(), Path(sys.argv[1]).resolve(strict=True), "--virtual" in sys.argv, "--fixed" in sys.argv)

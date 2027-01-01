@@ -13,6 +13,7 @@ python3 -IB examples/integration/oracle.py "$binary"
 python3 -IB examples/integration/external.py "$binary"
 python3 -IB examples/integration/feedback.py "$binary"
 python3 -IB examples/integration/motion.py "$binary"
+python3 -IB examples/integration/motion.py "$binary" --fixed
 python3 -IB examples/integration/restart.py "$binary"
 # Unix socket tests
 python3 -IB examples/integration/clients.py "$binary"
@@ -37,6 +38,10 @@ Launch `vepo mcp --integrate /absolute/path/plan.json` in an initialized reposit
 ```
 
 Adapt the executable and dependencies to the environment. One name per group forms an ordered combination. Different groups are required together. Names within a group are alternatives. Limit plans to 32 groups, 16 combinations and 64 KiB. Use distinct saved Delta names on one base in one repository. Missing and empty roles do not produce work.
+
+For diagnostic exploration against a fixed commit, replace the plan’s `target_ref` field with `target_oid` and the full lowercase commit ID from `git rev-parse --verify HEAD^{commit}`. Supply exactly one field. Vepo authenticates the local commit and root tree on each observation without resolving a branch. An unavailable object, abbreviation, revision expression or tag object cannot serve as the pin. Keep the commit reachable during the session.
+
+A fixed matrix reports `integration.target_ref` as null and `integration.target_oid` as the pin. Ordinary status can describe a different live branch in its top-level fields. Branch movement leaves the matrix unchanged. Author and execution input changes still invalidate checks. Before publication, verify against the current intended branch through the normal release workflow.
 
 Use guarded `vepo_edit` or `vepo_batch_edit` and `vepo_read` with explicit participating names. A read using the session’s default participating Delta can also trigger work. The result includes `integration.candidates` in both text and structured content. The worker composes and, if necessary, rebases pinned inputs on a descendant target. It never rebases an author ref. Each row identifies the ordered authors, full saved IDs, observed target and execution profile. Conflicts, incompatible bases and unknown inputs cannot pass. A zero-operation result means no remaining changes. Diagnostics never authorize publication. A derived ID is not a durable Git branch or a permanent GC root.
 

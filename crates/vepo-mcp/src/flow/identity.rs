@@ -162,7 +162,14 @@ fn hash_private_inputs(repo: &Path, plan: &Plan, hash: &mut blake3::Hasher) -> R
 
 pub(super) fn target(repo: &Path, plan: &Plan) -> Result<String, String> {
     check_git_env(|key| std::env::var_os(key).is_some())?;
-    let name = plan.target_ref.as_str();
+    if let Some(oid) = &plan.target_oid {
+        vepo_direct::source::validate_commit_tree(repo, oid).map_err(|e| e.to_string())?;
+        return Ok(oid.clone());
+    }
+    let name = plan
+        .target_ref
+        .as_deref()
+        .ok_or("missing integration target")?;
     if !name.starts_with("refs/heads/") && !name.starts_with("refs/remotes/") {
         return Err("expected a full local or remote-tracking branch ref".into());
     }
@@ -242,7 +249,8 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             watch_refs: false,
-            target_ref: "refs/heads/main".into(),
+            target_ref: Some("refs/heads/main".into()),
+            target_oid: None,
             virtual_compute: None,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![],
@@ -272,7 +280,8 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             watch_refs: false,
-            target_ref: "refs/heads/main".into(),
+            target_ref: Some("refs/heads/main".into()),
+            target_oid: None,
             virtual_compute: None,
             command: vec!["/bin/sh".into()],
             inputs: vec![],
@@ -303,7 +312,8 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             watch_refs: false,
-            target_ref: "refs/heads/main".into(),
+            target_ref: Some("refs/heads/main".into()),
+            target_oid: None,
             virtual_compute: None,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![],
@@ -343,7 +353,8 @@ mod tests {
         let mut plan = Plan {
             groups: vec![],
             watch_refs: false,
-            target_ref: "refs/heads/main".into(),
+            target_ref: Some("refs/heads/main".into()),
+            target_oid: None,
             virtual_compute: None,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![input.clone()],
