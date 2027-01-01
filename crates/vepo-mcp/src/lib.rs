@@ -397,12 +397,23 @@ fn serve_connection(
 #[cfg(target_os = "macos")]
 const NESTED_SEATBELT_WARNING: &str = "[vepo sandbox] WARNING: outer kernel sandbox blocked nested sandbox-exec; running inside slot without inner Seatbelt";
 
+/// Whether `out` is `sandbox-exec` failing to apply its profile, which it reports before it
+/// starts the command.
+#[cfg(target_os = "macos")]
+fn seatbelt_apply_refused(out: &std::process::Output) -> bool {
+    out.status.code() == Some(71)
+        && String::from_utf8_lossy(&out.stderr).contains("sandbox_apply: Operation not permitted")
+}
+
 /// Whether this process already runs inside a kernel sandbox that refuses a second Seatbelt
 /// profile (macOS does not nest `sandbox-exec`; `vepo check` is one such outer sandbox).
 ///
 /// Probed once with a benign `/usr/bin/true`, never from the user command's own output, so a
 /// command cannot print the nested-sandbox diagnostic to get itself re-run unsandboxed. The
 /// answer cannot change for a live process: a kernel sandbox is never lifted.
+///
+/// `false` does not promise that every profile can be applied: the kernel may accept this
+/// trivial profile and still refuse the run's own. `macos_seatbelt_profile_blocked` covers that.
 #[cfg(target_os = "macos")]
 fn macos_nested_seatbelt_blocked() -> bool {
     static BLOCKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -411,13 +422,22 @@ fn macos_nested_seatbelt_blocked() -> bool {
             .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
             .stdin(std::process::Stdio::null())
             .output()
-            .map(|o| {
-                o.status.code() == Some(71)
-                    && String::from_utf8_lossy(&o.stderr)
-                        .contains("sandbox_apply: Operation not permitted")
-            })
+            .map(|o| seatbelt_apply_refused(&o))
             .unwrap_or(false)
     })
+}
+
+/// Whether the kernel refuses to apply exactly `profile` in `dir`. Like the probe above it
+/// runs a benign `/usr/bin/true`, so the user command's output cannot influence the answer.
+#[cfg(target_os = "macos")]
+fn macos_seatbelt_profile_blocked(profile: &str, dir: &Path) -> bool {
+    std::process::Command::new("sandbox-exec")
+        .args(["-p", profile, "/usr/bin/true"])
+        .current_dir(dir)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map(|o| seatbelt_apply_refused(&o))
+        .unwrap_or(false)
 }
 
 /// Run `cmd` inside the active leased Slot for `target` and checkpoint its writes into the Delta.
@@ -448,6 +468,15 @@ fn try_mcp_run_in_lease(
     // Set when the command ran without the inner Seatbelt profile; shown to the MCP client.
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut sandbox_warning: Option<&'static str> = None;
+    // The profile the command was started under, when one was applied.
+    #[cfg(target_os = "macos")]
+    let mut applied_profile: Option<String> = None;
+    #[cfg(not(target_os = "linux"))]
+    let plain_command = || {
+        let mut sc = std::process::Command::new(&cmd[0]);
+        sc.args(&cmd[1..]);
+        sc
+    };
     let mut c = {
         #[cfg(target_os = "macos")]
         {
@@ -464,12 +493,11 @@ fn try_mcp_run_in_lease(
                 // leased Slot without one and say so.
                 eprintln!("{NESTED_SEATBELT_WARNING}");
                 sandbox_warning = Some(NESTED_SEATBELT_WARNING);
-                let mut sc = std::process::Command::new(&cmd[0]);
-                sc.args(&cmd[1..]);
-                sc
+                plain_command()
             } else {
                 let mut sc = std::process::Command::new("sandbox-exec");
-                sc.arg("-p").arg(profile).arg(&cmd[0]).args(&cmd[1..]);
+                sc.arg("-p").arg(&profile).arg(&cmd[0]).args(&cmd[1..]);
+                applied_profile = Some(profile);
                 sc
             }
         }
@@ -481,33 +509,51 @@ fn try_mcp_run_in_lease(
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             let _ = readonly_paths;
-            let mut sc = std::process::Command::new(&cmd[0]);
-            sc.args(&cmd[1..]);
-            sc
+            plain_command()
         }
     };
-    c.current_dir(slot_dir)
-        .env("VEPO_DELTA", target)
-        .env("VEPO_DELTA_ID", &sync.delta_id)
-        .env("VEPO_BASE_OID", &sync.base_oid)
-        .env("VEPO_SLOT", slot_index.to_string())
-        .env("VEPO_PORT_OFFSET", (slot_index * 100).to_string())
-        .env("COMPOSE_PROJECT_NAME", &sync.compose_project)
-        .env("pnpm_config_verify_deps_before_run", "false");
-    c.envs(&sync.services);
-    // Only legacy daemons need a cache fallback. Keep the live owner's
-    // explicit directory even if the MCP server inherited a different one.
-    if !sync.services.contains_key("CARGO_TARGET_DIR")
-        && repo_root.join("Cargo.toml").is_file()
-        && std::env::var_os("CARGO_TARGET_DIR").is_none()
-    {
-        c.env(
-            "CARGO_TARGET_DIR",
-            vepo_project::cargo_target::prepare_slot_cargo_target_dir(repo_root, slot_index),
-        );
+    let configure = |c: &mut std::process::Command| {
+        c.current_dir(slot_dir)
+            .env("VEPO_DELTA", target)
+            .env("VEPO_DELTA_ID", &sync.delta_id)
+            .env("VEPO_BASE_OID", &sync.base_oid)
+            .env("VEPO_SLOT", slot_index.to_string())
+            .env("VEPO_PORT_OFFSET", (slot_index * 100).to_string())
+            .env("COMPOSE_PROJECT_NAME", &sync.compose_project)
+            .env("pnpm_config_verify_deps_before_run", "false");
+        c.envs(&sync.services);
+        // Only legacy daemons need a cache fallback. Keep the live owner's
+        // explicit directory even if the MCP server inherited a different one.
+        if !sync.services.contains_key("CARGO_TARGET_DIR")
+            && repo_root.join("Cargo.toml").is_file()
+            && std::env::var_os("CARGO_TARGET_DIR").is_none()
+        {
+            c.env(
+                "CARGO_TARGET_DIR",
+                vepo_project::cargo_target::prepare_slot_cargo_target_dir(repo_root, slot_index),
+            );
+        }
+    };
+    configure(&mut c);
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut t_exec = std::time::Instant::now();
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut out = c.output().map_err(|e| e.to_string())?;
+    // The benign probe can pass while the kernel still refuses this run's profile. Then
+    // `sandbox-exec` exits before starting the command. Its output alone is not proof, since a
+    // command could print the same line, so ask the kernel again with the same profile and a
+    // benign program before running the command without a profile.
+    #[cfg(target_os = "macos")]
+    if let Some(profile) = applied_profile.as_deref() {
+        if seatbelt_apply_refused(&out) && macos_seatbelt_profile_blocked(profile, slot_dir) {
+            eprintln!("{NESTED_SEATBELT_WARNING}");
+            sandbox_warning = Some(NESTED_SEATBELT_WARNING);
+            let mut plain = plain_command();
+            configure(&mut plain);
+            t_exec = std::time::Instant::now();
+            out = plain.output().map_err(|e| e.to_string())?;
+        }
     }
-    let t_exec = std::time::Instant::now();
-    let out = c.output().map_err(|e| e.to_string())?;
     let exec_us = t_exec.elapsed().as_micros() as u64;
     let exec_ms = (exec_us / 1000) as u128;
     let exit_code = {
