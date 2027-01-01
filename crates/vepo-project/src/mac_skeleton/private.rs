@@ -1147,6 +1147,15 @@ impl Job<'_> {
 }
 
 impl Projector for Job<'_> {
+    fn run_context(&self) -> vepo_core::events::RunContext {
+        use vepo_core::events::RunContext;
+        match self.purpose {
+            Use::Build => RunContext::PrivateBuild,
+            Use::Diagnostic => RunContext::PrivateDiagnostic,
+            Use::Lease => RunContext::Projected,
+        }
+    }
+
     fn execution_site(&self) -> crate::execution::ExecutionSite {
         crate::execution::ExecutionSite::NativeDirectory
     }

@@ -471,6 +471,10 @@ Exports `[read_target]` to a standard Git branch without touching host `HEAD`. `
 
 `vepo stats --repo-only` includes only events whose repository ID matches the selected store’s existing `.vepo/store-id`. A Slot selects its owner repository. Untagged events are excluded before aggregation, including for `--build` and `--compare`. Missing, unreadable or invalid IDs cause an error without creating a store ID. Scoped JSON reports include `"repo_only": true` and omit the ID itself.
 
+The `run_context` section groups the same overhead samples as `run_overhead` by how Vepo obtained the checkout. Each run contributes to one group. A leased run always appears under `leased`. Fresh private runs appear under `private_diagnostic` for checks or `private_build` for capture-off builds. Other projectors report `projected_cold`, `projected_warm` or `projected_unknown`. Older events and unfamiliar contexts appear under `unclassified` unless the lease flag identifies them. Empty groups are omitted. Comparison rows use the prefix `run_context:`.
+
+A cold private checkout can still reuse cached source files or build inputs. Neither breakdown measures cache hits or time saved. Overhead is elapsed run time minus child execution time.
+
 ---
 
 ## 4. Zero-Instruction Agent Interface (Transparent Layer)
