@@ -1053,7 +1053,7 @@ pub fn run_in_virtual_checkout(
                 let stamp = capture_to_delta
                     .then(|| CaptureStamp::begin(&checkout, &delta.base.git_oid))
                     .transpose()
-                    .map_err(&refused)?;
+                    .map_err(refused)?;
                 let native_git =
                     native_capture && mac_skeleton::is_full_git_oid(&delta.base.git_oid);
                 if native_git {
