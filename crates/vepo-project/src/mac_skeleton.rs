@@ -4979,8 +4979,7 @@ impl<'a> WritableSeed<'a> {
                         .map(|rel| self.dst.join(rel))
                 })
                 .or_else(|| {
-                    link.strip_prefix(self.host)
-                        .or_else(|_| link.strip_prefix(&self.canonical_host))
+                    link.strip_prefix(&self.canonical_host)
                         .ok()
                         .map(|rel| self.slot.join(rel))
                 })
@@ -4995,8 +4994,11 @@ impl<'a> WritableSeed<'a> {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
                     Err(e) => return Err(e),
                 };
-                if let Some(base) = map(&resolved) {
-                    mapped = Some(base.join(link.strip_prefix(&prefix).expect("link prefix")));
+                // Match the full path so a linked store inside the repo
+                // takes precedence over the enclosing host directory.
+                let tail = link.strip_prefix(&prefix).expect("link prefix");
+                mapped = map(&resolved.join(tail));
+                if mapped.is_some() {
                     break;
                 }
             }
@@ -6787,6 +6789,32 @@ mod tests {
             "private"
         );
         assert!(!repo.join("packages/ui/new").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn aliased_virtual_store_inside_host_maps_to_private_store() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let alias = tmp.path().join("alias");
+        let slot = tmp.path().join("slot");
+        let src = repo.join("node_modules");
+        let dst = slot.join("node_modules");
+        let store = repo.join(".store");
+        fs::create_dir_all(store.join("widget")).unwrap();
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&slot).unwrap();
+        symlink(&repo, &alias).unwrap();
+        symlink(&store, src.join(".pnpm")).unwrap();
+        symlink(alias.join(".store/widget"), src.join("widget")).unwrap();
+        for host in [&repo, &alias] {
+            replace_writable_modules(host, &slot, &src, &dst).unwrap();
+            assert_eq!(
+                fs::canonicalize(dst.join("widget")).unwrap(),
+                fs::canonicalize(dst.join(".pnpm/widget")).unwrap()
+            );
+        }
     }
 
     #[cfg(unix)]
