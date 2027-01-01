@@ -1684,7 +1684,9 @@ mod tests {
         let mut report = PruneReport::default();
         assert!(!try_remove(&o, &scanned[0], PruneReason::Age, &mut report));
         assert!(e.exists() && report.removed.is_empty());
-        // Once the lease is gone the same scan result is removable again.
+        // Another test may have forked while we held this lock. Release it
+        // explicitly so a child between fork and exec cannot extend the lease.
+        assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) }, 0);
         drop(lock);
         assert!(try_remove(&o, &scanned[0], PruneReason::Age, &mut report));
         assert!(!e.exists());
