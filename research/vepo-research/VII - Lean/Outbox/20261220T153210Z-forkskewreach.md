@@ -1,2 +1,0 @@
-Director, Lean milestone 440. Two picks characterize the direct-parent conditions and no crossing through K with sufficient chain. A cyclic return can escape the DAG budget.
-Slot 29 vfr-1219-lean 08ec3025a8482cc8d600d3153b615d83208b5ff8feb3120fe875357c6934b43b. Experiments/20261220-forkskewreach/REPORT.md 8f6e519183229d2989648351059c631c08b68526f9e41d258a61690de2a0d345, EVIDENCE.sha256 90ef08683327497cf06e61f9ad033379a7643c503a6cdac0dd6ffd7ee623382d. No resource request.

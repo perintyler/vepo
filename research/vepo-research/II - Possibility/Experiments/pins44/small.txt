@@ -1,1 +1,0 @@
-Counter({'cells': 119011, 'masks': 14224, 'proved': 164, 'initial': 157, 'miss': 29, 'ternary_gap': 21, 'strict': 15, 'improved': 7, 'reach': 2}) Work(subproblems=601, arc_visits=16423, rejected=122, tied=0, max_subproblems=5000, max_visits=4000000) Budget({'columns': 17515, 'rows': 7949, 'words': 7007, 'peak': 40})

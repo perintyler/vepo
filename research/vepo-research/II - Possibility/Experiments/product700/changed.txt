@@ -1,7 +1,0 @@
-research/possibility/product_proof.py
-research/possibility/repair_product.py
-research/possibility/price_atlas.py
-research/possibility/repair_product.json
-research/possibility/source_product.py
-research/possibility/test_source_product.py
-research/possibility/SOURCE_PRODUCT.md

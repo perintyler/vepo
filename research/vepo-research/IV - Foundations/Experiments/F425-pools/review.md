@@ -1,1 +1,0 @@
-Sol pool425 gave a randomized trial schedule using active triples and a rapidly growing trial budget, attaining the proposed order in O(log* m) rounds. The deterministic rank construction improves this to one round. Inference unknown.

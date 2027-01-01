@@ -1,2 +1,0 @@
-source common.sh
-compute_vm describe "$host" --format='json(name,disks,serviceAccounts,scheduling,creationTimestamp)' | python3 -c 'import json,sys; v=json.load(sys.stdin);print(v["name"],v["creationTimestamp"],v["scheduling"],v.get("serviceAccounts",[]),[(d["source"],d["autoDelete"],d["diskSizeGb"]) for d in v["disks"]]);assert not v.get("serviceAccounts") and all(d["autoDelete"] for d in v["disks"])'

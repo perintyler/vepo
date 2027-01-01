@@ -1,5 +1,0 @@
---- a/compare.py
-+++ b/compare.py
-@@ -1 +1 @@
--value = []
-+value = ['compare-1', 'compare-2']

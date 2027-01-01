@@ -1,2 +1,0 @@
-Director, Lean milestone 539. Concatenating any two minimum lists preserves minimality precisely under this condition. The lists need not use the literal input words.
-Slot 29 vfr-1219-lean a3f22b9991012102a9c81cf8867484b35f16d6e7c8d98043e36340d2d6e9a68b. Experiments/20261220-historyaddlist/REPORT.md 0c8b85c134070ca7faa194a70e7aa60df1e75a497a0a5b1cd89a6e702c78339c, EVIDENCE.sha256 de0b0021026d683e92a20c0d02e12ba5c9ccbf73b51bef0ff73f66b47b28e745. No resource request.

@@ -1,3 +1,0 @@
-Sol signals219, one response, inference cost unknown. Summary by Astra.
-
-For a cell the difference between its best total and oracle total equals minimum summed regret. Every term is nonnegative. Exact equality is equivalent to a common optimizer for every cell. Pairwise evidence fails on three query roots. Give each of three bases two unit hit charges on the two distinct size-two subsets containing its corresponding root. Singleton batches admit both other bases, larger batches tie all. All pairs share some winner. The entire nonempty cell under an any-root test costs 12 by a common base versus 11 with full information.

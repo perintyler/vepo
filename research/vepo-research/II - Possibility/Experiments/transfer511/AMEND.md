@@ -1,1 +1,0 @@
-2026-12-20T08:49:14Z First scan limit at six. Keep bounds. Replace inner coefficient scans by packed incidence set eligibility, parity and signed coefficient bitplanes. Count packed work separately, verify on same tiny controls.

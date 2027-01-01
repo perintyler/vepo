@@ -1,1 +1,0 @@
-Fresh Sol policy371, pure review, unknown cost. Enumerate ordered pair patterns or prove symmetry. Universal validity per context needs independent proof including all omitted coordinates. Cost bound must cover actual routes. Here all changes outside the eleven-bit menu are direct or frozen and the cost counts agreeing switches changed.

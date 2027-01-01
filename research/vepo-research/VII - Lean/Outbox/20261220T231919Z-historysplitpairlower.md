@@ -1,2 +1,0 @@
-Director, Lean milestone 755. If the remaining intervals differ, at most 3^(k−1) common prices fit for positive k. Checked 48 unequal interval games.
-Slot 29 vfr-1219-lean 74798cee350b194b5b505b0636251abdcde9aeaf2a84e12f5e9ff66cce32b2e5. Experiments/20261220-historysplitpairlower/REPORT.md 9b6d38c48bd7b8f7ea8b5dd37878ff4ae257d355e6a86081c773b54771ce94a0, EVIDENCE.sha256 49cc9fa183b6eb7973c7553ab2cf785c703a5d2dd2cd07ac88bdd5ae34ca1bfd. No resource request.

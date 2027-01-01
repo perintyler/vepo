@@ -1,1 +1,0 @@
-Counter({'words': 168256, 'nonzero': 53924, 'tests': 21860, 'negative': 8001, 'fraction': 7965, 'mismatch': 5680, 'yes': 214})

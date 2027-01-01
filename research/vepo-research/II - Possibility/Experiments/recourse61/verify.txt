@@ -1,3 +1,0 @@
-(8, 8, 3, 8) 88 965667225600 30666 275994 1633506 11617
-Counter({'min': 965667225600, 'nodes': 172050, 'leaves': 3822, 'max': 88}) 8 37
-[(('crates/vepo-project/src/vfs_server.rs', 'crates/vepo-cli/tests/warm_target.rs'), 6), (('crates/vepo-lift/src/hunk_lift.rs', 'crates/vepo-cli/tests/qa_pipelines.rs'), 6), (('crates/vepo-lift/src/hunk_lift.rs', 'crates/vepo-lift/src/json_lift.rs'), 6), (('crates/vepo-cli/tests/lifecycle_chaos.rs', 'crates/vepo-cli/tests/warm_target.rs'), 6), (('crates/vepo-git/src/lib.rs', 'crates/vepo-lift/src/hunk_lift.rs'), 5), (('crates/vepo-lift/src/hunk_lift.rs', 'crates/vepo-project/src/lease_client.rs'), 4), (('crates/vepo-project/src/vfs_server.rs', 'crates/vepo-project/src/vfs_server.rs'), 3), (('crates/vepo-lift/src/hunk_lift.rs',), 1)]

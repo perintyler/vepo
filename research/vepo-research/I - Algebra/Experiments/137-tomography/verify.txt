@@ -1,4 +1,0 @@
-verified research/delta-algebra/TOMOGRAPHY.md
-verified research/delta-algebra/test_tomography.py
-verified research/delta-algebra/tomography.py
-334 337 8dc284af68d36ddb5fdf19e37326b5301de3d83e49e84674da5c9b5577b9124e

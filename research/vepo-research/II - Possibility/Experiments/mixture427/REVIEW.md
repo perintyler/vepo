@@ -1,1 +1,0 @@
-Sol mixture427 independent reasoning once cost unknown. Lines 4t and 4(1-t) beat constant one at endpoints and lose in the middle. A valid dominance test must cover interior breakpoints too. Use a single feasible affine strategy dominating the proposed affine lower bound at both endpoints.

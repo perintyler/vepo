@@ -1,1 +1,0 @@
-Sol merge334 one answer cost unknown. Empty reduced consequent implies no satisfying target can contain the full antecedent. Monotone mergers preserve inequalities if simultaneous. The sufficient witness choice can reject valid orders.

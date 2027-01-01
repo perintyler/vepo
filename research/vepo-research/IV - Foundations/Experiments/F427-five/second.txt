@@ -1,9 +1,0 @@
-size 5 sites 15 clique 6 witnesses 15 pair views 7
-size 6 sites 18 clique 7 witnesses 21 pair views 8
-size 7 sites 21 clique 8 witnesses 28 pair views 9
-size 8 sites 24 clique 9 witnesses 36 pair views 10
-size 9 sites 27 clique 10 witnesses 45 pair views 11
-size 10 sites 30 clique 11 witnesses 55 pair views 12
-size 11 sites 33 clique 12 witnesses 66 pair views 13
-size 12 sites 36 clique 13 witnesses 78 pair views 14
-charged incl replay 402272

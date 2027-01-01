@@ -1,4 +1,0 @@
-verified research/delta-algebra/LOCATE.md
-verified research/delta-algebra/locate.py
-verified research/delta-algebra/test_locate.py
-778 781 daf528b82762e7039777b762451153fd23cc99c1b7a37f26accbc8f0cf904c44

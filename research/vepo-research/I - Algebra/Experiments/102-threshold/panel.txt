@@ -1,4 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
-Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71})
-1 Counter({'cells': 1317062, 'candidates': 19913, 'aligned': 15770, 'pairs': 10014, 'edges': 5056, 'eligible': 5056, 'nodes': 2540, 'rank': 195, 'bits': 187, 'files': 71, 'failures': 0, 'kept': 0, 'limited': 0, 'allowed': 0, 'clear': 0, 'parts': 0, 'plain_states': 0, 'plain_moves': 0})
-3 Counter({'cells': 7635751, 'candidates': 33048, 'aligned': 24356, 'pairs': 16386, 'plain_moves': 10058, 'edges': 6617, 'failures': 6208, 'eligible': 6059, 'allowed': 5085, 'nodes': 2540, 'plain_states': 2174, 'rows': 1677, 'moves': 1647, 'intersections': 1254, 'states': 578, 'kept': 558, 'parts': 548, 'rank': 276, 'bits': 194, 'clear': 182, 'files': 71, 'limited': 67})

@@ -1,1 +1,0 @@
-Sol coins337 obtained deterministic loss gap 3/8 in the k=3,m=1,r=1 case, proposed pairwise tree enumeration and offered a competitor by cases. Used independent exact vector recursion here to certify the numerical claim instead of relying on all case details. Inference unknown.

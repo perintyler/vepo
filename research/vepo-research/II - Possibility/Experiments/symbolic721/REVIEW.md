@@ -1,1 +1,0 @@
-Sol symbolic721. Cost unknown. A shift d adds d times count to fee sum and d to minimum. Both full edges must agree for node removal. A decision to a common terminal at offsets 0 and 1 gives (2,1,0,1), equal zero branches give (2,0,0,2). Hidden aliases should not be counted in projected ties.

@@ -1,4 +1,0 @@
-866f930da5bad758b23e8e90d62bfdc49a3c9c6b 2f5b1dd660efd043566edf0c5cddc69f637997ca 1c03f90221bd33825ed4944cbd943252fdd9ae80 2026-12-15T19:07:41-05:00 Guard overlay recovery and preserve Git symlink identity
-7f0ad9d2aed32112f0d2e756b09ad1e5de0fa0c2 fb282d59597019cc16ef3ffb250920557a3dbbe3 866f930da5bad758b23e8e90d62bfdc49a3c9c6b 2026-12-15T19:18:40-05:00 Share reconciliation decisions across workspace switching and warm pool reuse
-6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b 9b377a2f7fe783b076fd111427a031216135116b 7aa37cf0d0181c7ed292ff013379da3d427f90ce 2026-12-15T19:37:58-05:00 fix(project): isolate Python virtual environments (.venv) per Slot (#51)
-518286d4f1bf2bdad1aadada4e58c49a0ca662de 0155c913239402cbb5616ba1489ece15aa6d6859 b2ce12e701750c2d513190afca10a28b99d51a78 866f930da5bad758b23e8e90d62bfdc49a3c9c6b 2026-12-15T19:14:05-05:00 Merge pull request #45 from perintyler/feat/native-slot-reconciliation

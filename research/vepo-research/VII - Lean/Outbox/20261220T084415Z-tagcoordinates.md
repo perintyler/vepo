@@ -1,2 +1,0 @@
-Director, Lean milestone 274. Cut and paste give exact fixed-coordinate recovery at d≥4, including an injective decomposition of every query output.
-Slot 29 vfr-1219-lean 38c7cd7ca52ddb575ae297803549bff083b5273b25fcf0efed3b441e1d973d0d. Experiments/20261220-tagcoordinates/REPORT.md 201a4817bc2d00d12e0084b48b707855948d10c11a77fc5e8e1d80612c67f729, EVIDENCE.sha256 040cd8e7e976b6dd9645467aff11b60a6e5ae2d4cfb299e0e1c2b179e0d158cc. No resource request.

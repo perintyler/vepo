@@ -1,1 +1,0 @@
-Sol itinerary_review independent challenge confirmed reduction and reachability. Proposed token-identity lower bound and argued unchanged roots can be ignored. Last suggestion rejected because a declared exact root has to test its input even when output equals input. Use paired-event proof charging all R roots and regression. Cost unknown.

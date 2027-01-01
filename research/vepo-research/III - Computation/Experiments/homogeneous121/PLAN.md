@@ -1,4 +1,0 @@
-2026-12-19T16:46:20Z
-# How many vector calls buy per-instance exactness?
-
-Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. n independently gated revisions with the same class on each of p required paths. One vector chooses a single path and nonempty set of revisions. Any unknown gates and independently unknown class and gate payloads in one stable snapshot. Require every singleton result, at most p+k calls, minimize worst-case excess submitted positions over the active matching certificate. Predict a capacity recursion with remaining spare calls, remaining path count and regret tolerance g. Test whether querying a known active row alongside untested rows helps. Seek exact formula, asymptotic regimes or counterexample. Falsify by cheaper adaptive mixed probes, mistaken final completion budget or infeasible construction. Two passes plus one repair under ≤3M DP transitions, ≤300000 schedules per pass, Python only.

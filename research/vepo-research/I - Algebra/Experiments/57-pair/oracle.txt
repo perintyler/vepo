@@ -1,2 +1,0 @@
-binary Counter({'cuts': 103041, 'finish_queries': 65016, 'searches': 53922, 'legal': 33755, 'tokens': 32508, 'candidates': 23756, 'trigger_queries': 23728, 'missing_probes': 22302, 'raw': 17883, 'raw_edges': 16594, 'min_edges': 15410, 'min_states': 14379, 'stages': 8674, 'cases': 3969})
-random Counter({'searches': 345467, 'finish_queries': 200476, 'tokens': 100238, 'raw_edges': 99411, 'missing_probes': 97335, 'min_edges': 81629, 'trigger_queries': 61930, 'raw': 55890, 'candidates': 43574, 'min_states': 37320, 'stages': 12162, 'cases': 5000})

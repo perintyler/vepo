@@ -1,1 +1,0 @@
-Sol rays385 ruled out equality in the chamber count by propagation of absolute coefficients within each diagonal half, odd numbers of vertices in each half forcing some axis pair across the two, and incompatibility with weighted diagonal cancellation. The report gives a shorter component bound. Inference unknown.

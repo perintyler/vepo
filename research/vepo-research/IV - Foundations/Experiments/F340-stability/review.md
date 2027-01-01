@@ -1,1 +1,0 @@
-Sol tv340 proved O(√m ε) uniform stability by multiplying density residual by ordinary parity then successively refreshing ordinary bits. At step j the test event convolved over j preceding bits has sup norm O(1/√(j+1)) by three-layer support. Clip final parity means to [−1,1] since special slice mass errors are bounded. Inference unknown.

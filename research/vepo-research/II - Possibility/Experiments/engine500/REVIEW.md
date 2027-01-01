@@ -1,1 +1,0 @@
-Sol engine500, unknown cost. Compare two paths to the same provider mask with overlapping contributions and a sampled word that switches from positive to negative and back. Static graph for every reachable class, runtime must select the appropriate branch after each transition. Cross-check every state on tiny masks.

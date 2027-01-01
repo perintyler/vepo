@@ -1,1 +1,0 @@
-Sol core656 cost unknown. Every originally dominated choice has a strict dominator among the finite nondominated choices. If all of them survive additional constraints, no promotion. For k optional clauses, find one model satisfying all and a model for each falsifying just that clause among the k. Distinguishes all subsets without full coordinate freedom.

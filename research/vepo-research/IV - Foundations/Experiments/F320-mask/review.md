@@ -1,1 +1,0 @@
-Sol mask320 provided threshold u+1 with u=floor((b−1)/2), the odd-interval coefficient and L²≥M for eligible masks. Masks including the unused input have unchanged marginals and baseline ambiguity no smaller, since replacing that input by another relevant observation can only help. Cost unknown.

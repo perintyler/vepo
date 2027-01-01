@@ -1,9 +1,0 @@
-offline 424
-2 infeasible Counter({'response': 15822, 'action': 5058, 'trial': 5058, 'child': 5042, 'nodes': 1236})
-3 infeasible Counter({'response': 63250, 'child': 37279, 'trial': 35750, 'action': 25042, 'nodes': 6410})
-4 (48, 217) 8 54 [[0, 3, 19], [0, 4, 28], [1, 4, 6], [1, 3, 2], [0, 2, 9]] Counter({'child': 114892, 'response': 106240, 'trial': 93583, 'action': 43634, 'nodes': 13296})
-5 (42, 231) 2 56 [[0, 3, 15], [0, 4, 28], [0, 5, 10], [1, 3, 2], [0, 2, 9]] Counter({'child': 203016, 'trial': 150161, 'response': 110060, 'action': 45526, 'nodes': 18864})
-6 (41, 297) 1 64 [[0, 4, 15], [0, 5, 32], [0, 6, 8], [1, 5, 1], [0, 3, 8]] Counter({'child': 278784, 'trial': 197809, 'response': 110060, 'action': 45526, 'nodes': 23768})
-7 (41, 297) 1 64 [[0, 4, 15], [0, 5, 32], [0, 6, 8], [1, 5, 1], [0, 3, 8]] Counter({'child': 355193, 'trial': 245953, 'response': 110060, 'action': 45526, 'nodes': 28726})
-8 (41, 297) 1 64 [[0, 4, 15], [0, 5, 32], [0, 6, 8], [1, 5, 1], [0, 3, 8]] Counter({'child': 431606, 'trial': 294097, 'response': 110060, 'action': 45526, 'nodes': 33684})
-final CacheInfo(hits=397929, misses=33684, maxsize=None, currsize=33684) Counter({'child': 431606, 'trial': 294097, 'response': 110060, 'action': 45526, 'nodes': 33684})

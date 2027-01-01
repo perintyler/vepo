@@ -1,3 +1,0 @@
-Sat Dec 19 15:01:39 UTC 2026
-# Is early certainty an irreversible cost?
-Same uniform half-panel model and conditional safety as F98. Early signal predicts membership of one fixed anchor with Bayes error δ. Later refinement must be jointly safe. Measure additional value by normalized setup gain of a balanced half, or arbitrary bounded linear probes. Predict exact membership freezes the entire conditional mean for every safe refinement, even with exponentially many remaining messages. Expect quantitative gain ceiling O(√δ+1/√n) by projection, challenge whether tight under triples. Seek optimal local tradeoff, direct examples of unsafe composition and implications for software. Local Python3.13 -B ≤180000 structural units with reserve. Fresh challenger.

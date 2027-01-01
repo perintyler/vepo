@@ -1,4 +1,0 @@
-verified research/delta-algebra/TWOWAVE.md
-verified research/delta-algebra/test_twowave.py
-verified research/delta-algebra/twowave.py
-790 793 9e6813bb9ba412afba6d2e8048d0c921a496862620e3503740f77c7a44512264

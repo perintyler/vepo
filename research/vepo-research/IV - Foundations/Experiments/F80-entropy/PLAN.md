@@ -1,4 +1,0 @@
-Sat Dec 19 13:43:24 UTC 2026
-# Universal information density for correlated software evidence
-
-Extend F79 from affine ranks to Shannon information without independent counter signals. A package reports the within-package pair comparisons for every counter present. Comparisons compose deterministically along shared endpoints. Values and correlations arbitrary on finite alphabets. Is the exact worst ratio of total entropy to best entropy per unit cost still the partition LP? Predict yes under copies, via a fractional decomposition for monotone intersecting-submodular functions vanishing on singletons. Challenge unknown conditional distributions, nonlinear evidence, shared offsets, conditional information gain and adaptivity. Seek a small counterexample when only the final target matters. Deterministic Python3.13 -B ≤185000 structural units including reserve. Fresh challenger. No timing.

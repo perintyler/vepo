@@ -1,1 +1,0 @@
-Sol budget413 independent reasoning once cost unknown. Include switches from zero-mass groups, handle assignment-dependent first charge explicitly. Verify global witnesses, cost and exact budget. Single local optima suffice for additive cost alone, extra tie data needed here.

@@ -1,1 +1,0 @@
-Fresh Sol snap602 gave an atom assignment proof for C<L<2C and a strict counterexample for the alternative of requiring exactly e endpoints, b=8,C=2,L=3,e=16. I extended assignment to all rates by using F599's selected cover for nonsingletons. Exact-bound example included in offline.py. Inference unknown.

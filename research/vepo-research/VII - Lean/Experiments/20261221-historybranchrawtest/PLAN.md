@@ -1,3 +1,0 @@
-Mon Dec 21 03:40:27 UTC 2026
-Test the prediction that two raw questions identify any fixed target on the two-site extension. A raw answer compares a weighted sum of missing shortcuts with a tip count. Rival hypothesis that repeated sites leave the reduced bound unchanged is falsified by a target with at least three missing bits recognized in one test.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

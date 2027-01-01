@@ -1,1 +1,0 @@
-Fresh Sol growth644 confirmed high-neighbor accounting. Both discovered that two final half-layer stubs may meet without a high witness, since the resulting path has r+1 vertices. Count such terminal arrivals fractionally at ordinary positions including marked ones. Sol gave a second way to absorb them. Inference unknown.

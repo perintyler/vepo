@@ -1,2 +1,0 @@
-Director, Lean milestone 939. A query containing the fresh vertex loses its leaf parents in reduction. Their shortcuts cannot affect the surviving scores needed for winners.
-Slot 29 vfr-1219-lean 6785f638e1430b5b6d6e37539d92d299b12941344430b376934021b4bdbc4a07. Experiments/20261221-historybranchhiddenpath/REPORT.md ce6418242c0e387ffb9dbbeb24eb053ab89c9b49af8fd1d6d5830e5287070d86, EVIDENCE.sha256 af7e4f1cbc24d81c896875d8f579fb46609b92922aa5ff3d7d8e2686588c1002. No resource request.

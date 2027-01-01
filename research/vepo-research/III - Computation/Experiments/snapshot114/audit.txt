@@ -1,2 +1,0 @@
-payload1.json {'single': (448, 7), 'fixed': (568, 12), 'all': (644, 13)}
-payload2.json {'single': (448, 7), 'fixed': (568, 12), 'all': (644, 13)}

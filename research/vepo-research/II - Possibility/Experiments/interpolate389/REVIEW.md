@@ -1,1 +1,0 @@
-Sol interpolate389, reasoning cost unknown. Counterexample clauses not u or v, and u or not v or x or y. Endpoints 0000 and 1100. Gate forces no helpers but x or y fails on their common-zero restriction. Additional proof is essential.

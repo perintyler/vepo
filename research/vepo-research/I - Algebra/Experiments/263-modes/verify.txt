@@ -1,4 +1,0 @@
-verified research/delta-algebra/MODES.md
-verified research/delta-algebra/modes.py
-verified research/delta-algebra/test_modes.py
-712 715 9180a1e4871feabe7e1237c9889bb15ad290a7872b9006cc8a4f88aa6dc26019

@@ -1,3 +1,0 @@
-Sat Dec 19 17:35:37 UTC 2026
-# Sparse source threshold at higher fanout
-F138 but at most h users per source. Aim to show Dp→0 or average-degree version implies sharp Poisson risk for fixed h, Mp→c>0, q/p→r<1. Try recursive rare markers on intersections of input sets, extending the strong-pair lemma. If a connected set of flags occurs without any input common to all, the recursion must fail. Rival overlapping high projections create genuine higher clusters. Test exact finite law, look for extension to growing h and other regimes. Fresh Sol, Python3.13 -B ≤230000 charged operations incl reserves. Same controls as F138.

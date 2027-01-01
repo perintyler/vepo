@@ -1,2 +1,0 @@
-Sat Dec 19 22:08:21 UTC 2026
-Predict exact expected-utility advantage E g(S)/4 for k≥11 on complete purchases with (k−1)-wise fair delivery. Here g is the marginal utility of one more successful delivery at S fair successes among k−1. Use conditioning at depth k−5 to bound the range of full moments for every remaining five-set, and degree-three cancellation on four fresh bits. Test the parity instance, exact conditional optimization and fixed up-front campaign price (k committed purchases or none). Also verify seed dimension for h=o(k). Same guard.

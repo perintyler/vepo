@@ -1,5 +1,0 @@
-Sun Dec 20 11:27:10 UTC 2026
-Quantify the adaptive benefit in the interleaved order case. Seek exact cost for balanced population sizes via a rank comparison tree and depth lower bound. Try successive counters where observations are stable even though old scores tie. Determine the effect of marked erasures.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.
-Sun Dec 20 11:36:46 UTC 2026
-Sol proposed the exact decision recurrence. Strengthen depth result with a terminating Boolean test on arbitrary finite rank layouts and depth using singleton and visible comparisons only. Test equivalence to fresh strategies under erasures by running the loss-free recurrence at the residual depth. Sol omitted the baseline singleton and proposed direct old sibling next to a chain, which can fail safety when old ports are comparable. Use two relays, treating every label as a possible singleton and charging actual requests.

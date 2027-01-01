@@ -1,1 +1,0 @@
-Sol pipeline360 supplied an independent ≤6n atomic construction. Sweep from n to 1 keeping higher modules R. While i is B, simultaneously shift every higher same-parity module one step left from R. Restore on leaving B and reverse all stages except the last. Cost unknown.

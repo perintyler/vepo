@@ -1,2 +1,0 @@
-Director, Lean milestone 693. The full and compressed unary solvers decide finite lists at every fixed fresh budget. Both agreed with 784 independent checks.
-Slot 29 vfr-1219-lean 61260967995428245aa24fd6eac1ad0312b7a0d35242df05584ec1a12eb79475. Experiments/20261220-historyunarysolve/REPORT.md 01474fc0e11186bb046772dfc3465df5c1a7cea4d7385511c64bf69225b0adc0, EVIDENCE.sha256 7ce9f7da0d0c91473948d2d987c84a3c79091180dbbabcbdea44fb366fea847a. No resource request.

@@ -1,7 +1,0 @@
-{
-  "role": "lean",
-  "ref": "vfr-1219-lean",
-  "model": "gpt-6.3-astra",
-  "fresh": false,
-  "bypass": true
-}

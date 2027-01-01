@@ -1,3 +1,0 @@
-Sat Dec 19 17:41:19 UTC 2026
-# Finner beyond exponentials
-Trials Y_i binary with common probability u, functions of independent sources, fractional weights w incident ≤1, sum M integer. Is E(Σ w_iY_i)^B ≤ E Bin(M,u)^B for every integer B≥3? Equivalent sharp randomized universal capacity conjecture via symmetrization of arbitrary fixed instances into relabeled copies with replicated weights. Rival rare extremizer mixing or failure of conditional concavity. Investigate product, threshold, triangle and network examples. Python3.13 -B deterministic ≤360000 structural updates incl reserves. Same controls as F140, fresh Sol.

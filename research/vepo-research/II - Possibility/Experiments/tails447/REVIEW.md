@@ -1,1 +1,0 @@
-Fresh independent Sol tails447 once, cost unknown. Preserve every tested position, order, mismatch charge and emitted byte. A representative spelling supplies values only at the indicated positions. Distinct incoming prefixes may disagree elsewhere. A chain after any valid prefix tests exactly the remaining positions.

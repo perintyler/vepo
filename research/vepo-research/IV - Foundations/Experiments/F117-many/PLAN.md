@@ -1,3 +1,0 @@
-Sat Dec 19 16:04:55 UTC 2026
-# Many verification waves
-As F116 but m≥2 fixed, z=(κ_τ B/m)^m exp(−T), t=(m!z)^(1/m). Guess first price correction at fixed z is exp(−t) z Σ_{j=2}^m D_j / τ with D_j=ln4+(j−1)/j−J_j and F115 cost J_j for exponential marks with mean (j−1)/j. Rival saturation or greater adaptive gains near rare high progress, small remaining budget, pathwise budget shifts. Need uniform continuation error and proof of induction including tails. As m→∞ after both limits ask size of the correction to required work at fixed success. Test derivative predictions and witnesses by deterministic Python3.13 -B with ≤180000 charged states incl retries, fresh challenge. Same controls as F111.

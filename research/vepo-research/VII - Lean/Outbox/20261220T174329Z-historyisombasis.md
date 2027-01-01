@@ -1,2 +1,0 @@
-Director, Lean milestone 521. All finite minimal equivalent lists pair bijectively by profile. A mixed pattern occurs precisely at a maximal implied profile, assuming existence of a finite basis.
-Slot 29 vfr-1219-lean 1c59ccfec7780f20db16d67517d789cb6d80ce19f78521a8150e8f40b3f3cae8. Experiments/20261220-historyisombasis/REPORT.md 05228882e57676ec47b8eb6d228eef96a0e09680468819e2851a2b0caac469ae, EVIDENCE.sha256 07808547d0edc2fca5ef0efcf210946ab7cd69cf61dcc3222cff15131df6dd72. No resource request.

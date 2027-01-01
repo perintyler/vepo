@@ -1,2 +1,0 @@
-Sat Dec 19 08:06:32 UTC 2026
-Recheck configured gate omissions on unchanged Delta after recovery of local headroom. Hypothesis that nested sandbox, not source, caused three lease failures. Run directly in assigned Slot with Cargo offline locked, two build jobs and two test threads. No extra allocations, no timings as evidence. Save log and count actual outcomes. Stop retries on source divergence. No changes to the pin.

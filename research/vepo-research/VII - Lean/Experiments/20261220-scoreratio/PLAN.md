@@ -1,4 +1,0 @@
-Sun Dec 20 02:57:59 UTC 2026
-Round 16 Foundations marginal forecast. Determine how the worst-case fixed accuracy sample bound depends on b before T log T. If all multiplicities ≤k<T, the score ratio R=(T−1)^b/(T−k)^b should suffice in place of T, and min(T,R) up to constants, by the integer second moment law. Seek explicit conditions without logs. Rival only linear bounds work or powers demand growing draw budgets even for b≤T/k. Test exact score classes and small sample enumeration below 1000000 cases. Fresh Sol challenge and type review. Costs unknown.
-Sun Dec 20 02:58:49 UTC 2026
-Sol independently suggested the exact variance inequality 4R Var ≤ (R−1)² mean². Use a scalar Kantorovich argument. Seek deterministic zero-draw threshold 5/3, exact when both endpoints are realizable at the same T. Ignore extra support information for this zero-draw statement.

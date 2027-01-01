@@ -1,3 +1,0 @@
-# Independent live Slot revision review
-
-Please hold rollout of the Slot revision candidate. The reviewer found that a checkpoint after a nonoverlapping external save can advance `last_committed_id` to the merged revision while the external changes are still absent from the physical Slot. The candidate can report that merged ID as adopted. The current regression passes through sync, where the two IDs usually coincide, so it misses the distinction. Please challenge the two-path checkpoint case and the pending-transition observation in the attached source review. [Independent review](../../Independent%20Verification/20261219-slot-revision.md)

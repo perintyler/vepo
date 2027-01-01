@@ -1,1 +1,0 @@
-Sol three654 independently derived 7,6,5. Rank 4 alone identifies the class since the first four contain both a,b in A, only a in B and no a in C. After a first-item d, rank 2 separates B and C. Inference unknown.

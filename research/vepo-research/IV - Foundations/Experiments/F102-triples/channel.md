@@ -1,2 +1,0 @@
-Sat Dec 19 15:07:45 UTC 2026
-Add communication corollary. Independently subsample the partition family and retain exact prior via one fallback posterior. Since pair moments agree, residual also preserves them. Triple and larger slack for the uniform conditional law should tolerate pointwise error o(1) at polynomial overhead; anchor triples at equality require separate check. No additional enumeration.

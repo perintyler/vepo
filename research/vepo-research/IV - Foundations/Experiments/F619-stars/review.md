@@ -1,1 +1,0 @@
-Fresh Sol stars619 proposed the clean 0011 comparison regression. The observations admit a zero-fault solution but either internal vertex can still be bad, hiding a different cut. Keeping only minimum supports would omit legitimate explanations. I also check how this changes certification when two nonanchors remain. Inference unknown.

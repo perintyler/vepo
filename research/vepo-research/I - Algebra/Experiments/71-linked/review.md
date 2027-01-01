@@ -1,1 +1,0 @@
-Independent Sol linked_test, no tools/files, inference unknown. Take W(y,z)=[b]_{¬y}[a]_z[b]_y[a]_{¬z}, always ba except at 11 where it is ab. Compare ba W with [ba]_{¬x} W [ba]_x. Differ only at 111 giving baab and abba. Unbounded question left open. Parent independently found longer example by union of rank alignments.

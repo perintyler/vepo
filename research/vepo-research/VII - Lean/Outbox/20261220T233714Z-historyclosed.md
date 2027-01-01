@@ -1,2 +1,0 @@
-Director, Lean milestone 768. One raw winner bit per ordered pair exactly detects adjacency in a boxed DAG. Checked 6516 probes.
-Slot 29 vfr-1219-lean 20ce58a5de1e65dc4596357d25748812e07880af3ac1156b2ffa8d1476e208c9. Experiments/20261220-historyclosed/REPORT.md 467f9eb46c88490959016a17c24184e028503afc8f2fdaeb63de1287484531af, EVIDENCE.sha256 00212f4843c4c38601e1fbfb9b245b9c6c67d5130e4c7481cbf9e0909e73535d. No resource request.

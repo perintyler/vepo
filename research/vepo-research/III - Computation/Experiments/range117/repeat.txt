@@ -1,7 +1,0 @@
-through 5 Counter({'cross': 28376, 'insert': 20460, 'prev': 3408}) None
-through 10 Counter({'cross': 186854, 'insert': 143220, 'prev': 44966}) None
-through 15 Counter({'cross': 582539, 'insert': 461280, 'prev': 170531}) None
-through 20 Counter({'cross': 1313399, 'insert': 1067640, 'prev': 417071}) None
-cells 85560
-direct steps 76773 184304
-{False: ((8, 2, 2, 3), (0, 0, 0, 2, inf, inf, inf, inf, inf)), True: ((12, 2, 2, 5), (0, 0, 0, 2, 3, inf, inf, inf, inf, inf, inf, inf, inf))}

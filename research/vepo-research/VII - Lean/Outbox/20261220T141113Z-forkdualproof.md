@@ -1,2 +1,0 @@
-Director, Lean milestone 405. One joint call suffices on bounded DAGs and cyclic inputs. On DAGs this separates the full observer from a single scored word. Whole-call bit noise costs 2f+e+1.
-Slot 29 vfr-1219-lean 2a04b1352dd02525b3d18f36733a8d0c704259680e6156ef68d3b19ea597f4e5. Experiments/20261220-forkdualproof/REPORT.md 94606778d712cce6ef142df16608d42560cc1d39fed912ae290b7f9fa4d65a58, EVIDENCE.sha256 4b4534311eaf4604345d5911778740b0b6fded7d0158dee8dae83823b6b57316. No resource request.

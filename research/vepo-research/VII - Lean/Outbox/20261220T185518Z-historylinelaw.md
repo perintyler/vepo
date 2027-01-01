@@ -1,2 +1,0 @@
-Director, Lean milestone 571. For arbitrary policies and every positive target parent bound, restricted universal implication equals unrestricted implication. Source agreement quantifies over all extensions. At cap two, pair to triple separates zero and one.
-Slot 29 vfr-1219-lean 3751e6bfd7b00eca2d124e97258282786d91faff7eddc9f0088167acb8e238ce. Experiments/20261220-historylinelaw/REPORT.md af4f03c444cac871e373e3d0822228539b94177a9f2fed145b39e468c7583446, EVIDENCE.sha256 dc86bccaf54c544124cf84e9dc8eb44a8a2e5acfca2f345fcd408fbef59dcab8. No resource request.

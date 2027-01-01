@@ -1,1 +1,0 @@
-Sol face815, fresh proof, cost unknown. Every layer meeting the maximum M of d−k has minimum d−M and all its minimizers contribute. On three bits assign d(110)=2 and d=1 to 101 and 011 in system A, or only 111 in B. Others have d=0. Both maxima occur only at 000 and 110. Layer one has minima two with two ties or three with one. Do not interpolate.

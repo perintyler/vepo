@@ -1,1 +1,0 @@
-Sol speed_challenge independently proved finite-menu minimax and approximation by including a strict budget slack path of large maximum progress, mixing a small fraction of it at the optimum, rounding down frequencies and tilting just above target speed. Unknown costs.

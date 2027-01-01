@@ -1,1 +1,0 @@
-Sol retention573 unknown cost. Keep unpaid preferences when testing each polarity in each disjoint optimum slice. Pins give sufficient conditions only. The union of alarms across different selections is an extra joint hypothesis, not a property of one winner.

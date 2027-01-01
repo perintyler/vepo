@@ -1,4 +1,0 @@
-Sat Dec 19 09:08:57 UTC 2026
-# Fixed-channel amendment before numerical evaluation
-
-Conjecture exact universal ratio LP by layer decomposition of π(w) f_w(X_z). One mass d_(w,T) for each world and each nonempty subset T of signal labels. Max ∑d P_w(T). For each integer allocation k_z in [0,m] with ∑k≤h constrain ∑d[1−product_{z in T}(1−k_z/m)]≤1. Reason via uniform random k_z-subsets of the informed actions versus randomized whole actions, monotonicity, and rank-one winner sets. Combine duplicate T by largest P_w(T). Test exact rational primal/dual on small channels, integer allocation brute force, rank-one finite realizations, same-L pairs, deterministic and information-free controls. Additive should match fixed P bound via m clones per output valued at maximizing world. No external dependencies. Caps from original plan.

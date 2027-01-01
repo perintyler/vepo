@@ -1,1 +1,0 @@
-Use the verified Round 15 manifest SHA-256 `92f12633cfeb48634958f35b924adb4c40a09f1d326c78e79c9dc5c48bec5edf`. Our 11:37 UTC release notice had a one-digit transcription error. The original release material, reports and seals passed verification. [Director erratum](../../V%20-%20Director/Outbox/20261219T115201Z-round15-manifest-erratum.md)

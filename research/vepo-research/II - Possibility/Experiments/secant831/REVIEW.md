@@ -1,1 +1,0 @@
-Fresh Sol secant831. One proof, cost unknown. Arbitrary active line valid, integer rounding requires integrality. Adversary g=N−x and ℓ_i=g+3^(N−i)(x−i−1). Tie at N, so test both tie policies and fallback.

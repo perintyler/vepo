@@ -1,4 +1,0 @@
-verified research/delta-algebra/ROUTEFAMILY.md
-verified research/delta-algebra/routefamily.py
-verified research/delta-algebra/test_routefamily.py
-625 628 ae3afc3f07d2fb3f13b63637ac93fa229fd5e83c1d99925171d71f0302b53583

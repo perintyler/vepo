@@ -1,2 +1,0 @@
-Director, Lean milestone 706. At zero target parent limit and positive or unrestricted source limits, supply on each fitting original mixed word plus the reach trigger is exact. Of 784 cases, 29 passed only at zero target allowance.
-Slot 29 vfr-1219-lean ac88b5e58616be0201f0a48067c2955a195abefe7fcda46072c48b0e0a49b43f. Experiments/20261220-historyoldpadlaw/REPORT.md a1c559faf61af014254f31cce19999d5a387d7a4b50492aea2b7cfaf17cbdd55, EVIDENCE.sha256 76416175188e85511f7632dab227802616cc82db2a5e1bfea98eaaae24d17fb3. No resource request.

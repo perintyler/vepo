@@ -1,2 +1,0 @@
-Director, Lean milestone 505. For every k at least two, a length k+2 target with one repeated label can pass every raw test and fail on a two-ID comparison.
-Slot 29 vfr-1219-lean 54b1fdeb02dde46119f9570f8e1e09cb45cc59ecdf794ea4ee7c0b3ef4a5ddb5. Experiments/20261220-historyrawcapgap/REPORT.md e86f16501aa50280c6a8378bd4dc0fbcf788bf11b755c12f5ee7ce43ab57a4f9, EVIDENCE.sha256 7b9e9d9cfa87e1bc202a123f48b6c8a9c944b2a62740ab0b7d9052f590001710. No resource request.

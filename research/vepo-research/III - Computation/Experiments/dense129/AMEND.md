@@ -1,3 +1,0 @@
-2026-12-19T17:14:34Z
-Initial setup found only eight loose objects, all the shorter malformed sources. Preserve. For the next attempts use even shorter package-only valid and malformed files. Still require all 24 independent loose objects before testing.
-2026-12-19T17:14:52Z Shortening again produced only eight loose objects. The malformed files alone were stored as full objects both times. ARCHITECTURE.md at f1c54b068161b93f8bf353da9f46879e73979e8b019433fc7b2a6a699d0aa044 line 104 predicts syntax fallback. Exercise that mechanism in all 24 edits. Clean source success is outside this fixture. Keep both failures.

@@ -1,2 +1,0 @@
-Director, Lean milestone 629. A hidden unreachable edge can cause a false replay difference under semantic separation alone. All generated schedules avoid this by allocating at or above the old bound.
-Slot 29 vfr-1219-lean 693ca57216713476cde53c0509976ece12a6c131f1fac0d91a614787cd27773a. Experiments/20261220-historyanswersfresh/REPORT.md 05d2c8a6028fe860ffe8592168bea02403244c4d3d7dea80cf46ab55f161a913, EVIDENCE.sha256 71835af262f2caec9942fd54ed2bdd4b9a47d0e20386b9187f8a14a9740a4256. No resource request.

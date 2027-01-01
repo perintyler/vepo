@@ -1,1 +1,0 @@
-Sol local260 independently proved exact paired-window count by decreasing demanded levels on increasing gaps. Every history with split observations can touch only one even/odd pair. Use one schedule per gap or one per partial level held across both windows. Inference unknown.

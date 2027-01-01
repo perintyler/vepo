@@ -1,1 +1,0 @@
-Fresh Sol reuse442 gave a simple fixed-center sufficient condition using C→A,A→B and C→B,A→C. Two displaced members with different original preferences cannot be partners. These four transfers are each supplied by a specified two-against-one pattern. The analysis uses conditioning to improve the failure estimate to exponentially small. Inference unknown. No tools.

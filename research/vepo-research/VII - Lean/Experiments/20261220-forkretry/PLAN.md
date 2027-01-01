@@ -1,7 +1,0 @@
-Sun Dec 20 11:05:54 UTC 2026
-Extend the challenge to bounded trial erasures. Predict additive e overhead adaptively for e marked erasures versus multiplicative redundancy for fixed queries. Seek exact limits without assuming readiness of any particular index.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.
-Sun Dec 20 11:07:03 UTC 2026
-Sol challenged the fixed retry factor. With broad lexical binary requests, [0,x] using fresh x with a short edge to 1 and a four-edge path to 0 recognizes the baseline by asking for 0. Thus all n+1 states may be singled out. Predict pair count threshold e+1 with optimal balanced counts (n+1) floor((e+1)/2) + n ((e+1) mod 2). Separate the simpler n(e+1) for word threshold tests and the stable restricted upper bound. The direct [0,x] is not a fresh-tip request. A singleton adversary may retain any remaining states rather than necessarily retaining the baseline.
-Sun Dec 20 11:15:43 UTC 2026
-Strengthen the fixed bound to stable requests by testing a new two-tip baseline probe. Use tip T above 0, tip T+6 with parents T+1 above 1 and T+5 on a separate four-edge chain above 0. Predict unique old score 6 on baseline and hidden score 5 beats it on variants. Disjoint fresh ancestors should give neutrality for every bounded row and clean parents. Try arbitrary later T.

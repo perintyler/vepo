@@ -1,4 +1,0 @@
-2026-12-19T17:59:29Z
-# A universal request order without future observations
-
-Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same private live 8×8 fixture as waves140. Ahead of execution enumerate all 256 abstract outcome masks of one row and combine exact planner histories into an ordered-list precedence graph. Predict DAG for p=8,k=2 and exactly 697 calls on seed 140 mixed epochs by least-next-list scheduling, with all histories unchanged. Rival opposed precedence or unmodeled observation. Seek polynomial criterion or counterexamples for general p,k using finite status search. Compare block, rank, independent, failure and restoration controls, count planning, requests, submissions, attempts and bytes. Two independent serial private runs plus repairs two, ≤200 launches and ≤42000 positions per pass, up to three small serial sweeps ≤350000 states and ≤3 million decisions per pass preguarded. No heavy work.

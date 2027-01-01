@@ -1,7 +1,0 @@
-2 None CacheInfo(hits=147, misses=43, maxsize=None, currsize=43) 32981
-3 ('vertex', (10, 10, 4, 0), 0.833270819044353) CacheInfo(hits=9, misses=28, maxsize=None, currsize=28) 36282
-4 ('vertex', (4, 4, 4, 0), 0.844421582075903) CacheInfo(hits=0, misses=21, maxsize=None, currsize=21) 37627
-5 ('vertex', (4, 4, 4, 0), 0.8479652491998171) CacheInfo(hits=0, misses=36, maxsize=None, currsize=36) 38123
-6 ('vertex', (4, 4, 4, 0), 0.8399634202103338) CacheInfo(hits=0, misses=57, maxsize=None, currsize=57) 38311
-7 ('deep', ((12, 0, 0, 0), (6, 6, 0, 0), (60075, 60075, 60075, 16383), (30037, 30037, 30037, 8193))) CacheInfo(hits=504, misses=1296, maxsize=None, currsize=1296) 39650
-Counter({'pair': 12142, 'front': 11844, 'earlier_pairs': 7000, 'reserve': 5000, 'coefficient': 1481, 'early': 867, 'late': 627, 'relax': 325, 'row': 325, 'simplex': 39}) 39650

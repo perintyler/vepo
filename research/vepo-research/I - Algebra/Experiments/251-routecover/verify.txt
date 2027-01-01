@@ -1,4 +1,0 @@
-verified research/delta-algebra/ROUTECOVER.md
-verified research/delta-algebra/routecover.py
-verified research/delta-algebra/test_routecover.py
-676 679 6fd97900d2ecfb880df462abc23cf86e90ef6743e487805b120a55a209cff316

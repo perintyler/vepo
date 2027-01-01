@@ -1,1 +1,0 @@
-Sol transfer_check agreed with the construction under binary prefix branching every ln4. Advised explicit conditioning on other edges when replacing shared segments, and counting losses using pairwise conditional success probabilities under the balanced prefix. Verified group count rounding. Unknown costs.

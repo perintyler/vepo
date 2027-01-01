@@ -1,3 +1,0 @@
-Sun Dec 20 12:16:18 UTC 2026
-Build a finite Boolean recognizer with direct graph checks and generated reachability. Prove correspondence to the full history algorithm, avoid weighted enumeration and check invalid domains. Look for shortcuts using reachability only on visible ports and direct parents.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

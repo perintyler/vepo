@@ -1,1 +1,0 @@
-Sol route268 independently confirmed that a within-side swap needs evidence only for the two swapped labels with the relevant checkpoint bit. Other patterns occur at the old neighboring prefixes. A crossing needs only the next cut and final sorting uses the target. Cost unknown.

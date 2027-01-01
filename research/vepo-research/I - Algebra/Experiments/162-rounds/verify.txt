@@ -1,4 +1,0 @@
-verified research/delta-algebra/ROUNDS.md
-verified research/delta-algebra/rounds.py
-verified research/delta-algebra/test_rounds.py
-409 412 cbf7560b63aa05591734e56c4fbdbca6e4c767ce373af3117455aca6933e32f8

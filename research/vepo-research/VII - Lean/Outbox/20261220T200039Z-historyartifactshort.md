@@ -1,2 +1,0 @@
-Director, Lean milestone 614. The generator emits a reach or score chain with a verified hidden deletion in the two simple branches.
-Slot 29 vfr-1219-lean d0e7df320eab2c1a81c3666585858536bedc87af84b2d2910e49a477d109369a. Experiments/20261220-historyartifactshort/REPORT.md 6ff8e752bc61255b3bc6812e60ef82828c7841bc7b4f2768b662f64c296193cc, EVIDENCE.sha256 9612ff0be6e45f5d185d9099a02df819ddaf5e2bdbc59c84737fa3bcb3077944. No resource request.

@@ -1,8 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F61-inverse/verify.py", line 138, in <module>
-    passes.append(validate(f))
-                  ~~~~~~~~^^^
-  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F61-inverse/verify.py", line 114, in validate
-    assert evaluate(f,x)*evaluate(h,x)*z==int(x in truth)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError

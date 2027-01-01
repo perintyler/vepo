@@ -1,1 +1,0 @@
-Sol face338 one answer unknown cost. Splitting on another model in the agreement face partitions differences exactly. Allowing detours breaks the theorem on {000,110,101} with labels {a,c}, {b,c}, {c}. Pair 000,110 requires all three in one batch if the third bit stays put, otherwise two suffice via 101.

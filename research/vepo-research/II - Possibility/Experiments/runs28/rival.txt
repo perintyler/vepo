@@ -1,3 +1,0 @@
-adversary [2304, 1728, 2304]
-adversary [2304, 1176, 296]
-random comparisons 508986

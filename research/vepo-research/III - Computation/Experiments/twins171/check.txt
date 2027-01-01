@@ -1,5 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/twins171/audit.py", line 5, in <module>
-    assert len(traces)==2 and traces[0]==traces[1]
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError

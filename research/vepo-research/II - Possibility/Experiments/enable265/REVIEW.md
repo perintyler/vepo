@@ -1,1 +1,0 @@
-Sol enable265. One proof, cost unknown. Astra summary. Downsets may overlap. After dropping a false maximum the representation can still include known false points. It suffices to cover all unresolved points. A rejected coordinate decrease remains false after later decreases, proving minimality. A sum threshold at n has exponentially many minima on the ternary n-cube.

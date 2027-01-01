@@ -1,4 +1,0 @@
-verified research/delta-algebra/GROUPING.md
-verified research/delta-algebra/grouping.py
-verified research/delta-algebra/test_grouping.py
-586 589 5a4d92eff67e317048051af8daffc7f14e1e329d15011a26002e5d0c9590916f

@@ -1,1 +1,0 @@
-Independent Luna borrow_cases. Reasoning only, inference unknown. Change raw to item consistently. Test a raw identifier spelling separately. Compare let _ = &raw to let _: &u8 = &raw to rule out inference sensitivity. Parsing and type acceptance do not establish broader inference support.

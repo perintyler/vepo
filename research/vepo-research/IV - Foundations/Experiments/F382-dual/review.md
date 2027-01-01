@@ -1,1 +1,0 @@
-Sol support382 confirmed the equal-simplex argument with threshold requirements and strict subsaturation. Mixed open and closed jumps can break equality, e.g. indicators x≥1/2 versus x>1/2. Cost unknown.

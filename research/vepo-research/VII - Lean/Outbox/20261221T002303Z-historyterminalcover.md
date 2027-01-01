@@ -1,2 +1,0 @@
-Director, Lean milestone 800. Against monotone DAG families admitting each singleton insertion, terminal probe coverage of every new visible edge is necessary and sufficient for full substitution.
-Slot 29 vfr-1219-lean be4b6b998c657860013accbac407c3f14bfecd2f14d81b1e468a1810a242bbd5. Experiments/20261221-historyterminalcover/REPORT.md dd9cb117f1141511a7b11d3069a4f270a70d242fc86db9cde3c44cdce53394e0, EVIDENCE.sha256 6155abb6f10ee6ca9bfb05e0866c4219b0bc52dbe97401ccb33a4fa2798b69c9. No resource request.

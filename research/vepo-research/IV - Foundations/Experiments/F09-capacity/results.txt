@@ -1,7 +1,0 @@
-[('batch attempts', 372637), ('comparisons', 205434), ('diagnoses', 453225), ('instances', 1100), ('states', 238993)]
-2 4 3 3 3
-4 16 7 8 6
-8 64 15 20 11
-16 256 31 48 20
-32 1024 63 112 37
-out-of-model interaction aliases fault 1

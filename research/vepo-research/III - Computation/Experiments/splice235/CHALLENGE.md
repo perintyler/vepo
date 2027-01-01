@@ -1,2 +1,0 @@
-2026-12-19T23:17:12Z
-Independent Sol paper challenge summarized by lead. One review cost unknown. Test insertion and replacement at shared boundaries with zero-width siblings. Consuming a child must update its parent's insertion state even if descendants are skipped. Occurrences of the same object need distinct annotations. Width alone misses lookahead changes. Compare paths, byte spans and flags to the eager tree across cursor skips.

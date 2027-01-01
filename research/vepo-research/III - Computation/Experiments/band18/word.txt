@@ -1,5 +1,0 @@
-sparse accept 64 ones 36 forced 2340 full 260064 direct 260064 word_tests 4096 sparse_tests 2304 operand_bytes 47774 multiplies 26 scalar 384
-alternating accept 64 ones 1007 forced 2049 full 257984 direct 257984 word_tests 4096 sparse_tests 63590 operand_bytes 47968 multiplies 24 scalar 768
-mostly_bad accept 0 ones 37 forced 4059 full 260064 direct 4093 word_tests 128 sparse_tests 65 operand_bytes 47774 multiplies 26 scalar 330
-one_failure accept 63 ones 36 forced 2290 full 260064 direct 258332 word_tests 4069 sparse_tests 2251 operand_bytes 47774 multiplies 26 scalar 384
-{'edits': 512, 'literal': 10400, 'runs': 256, 'run_positions': 1038176, 'fragments': 2240, 'union': 1038176, 'bins': 51, 'targets': 1824, 'packed_full_scan': 1036256, 'digits': 99162, 'operand_bytes': 191290, 'calls': 102, 'scalar_cap': 1920, 'scalar': 1866, 'cases': 4, 'outputs': 256, 'logical': 1048576}

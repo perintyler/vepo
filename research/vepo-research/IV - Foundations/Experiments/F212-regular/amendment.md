@@ -1,2 +1,0 @@
-Sat Dec 19 21:51:31 UTC 2026
-Strengthen to additive n_bad/(4d) advantage over complete blocks, n_bad counting rows outside complete components, even after taking the worst response on all mandatory cells. Charge terminal complete components to adjacent removed vertices. Test d=2 and 3, small n, exact worst game via fold over perfect matchings. Compare to analytic bipartite degree-one and complete-block controls. Same guard.

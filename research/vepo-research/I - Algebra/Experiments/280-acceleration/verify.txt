@@ -1,4 +1,0 @@
-verified research/delta-algebra/ACCELERATION.md
-verified research/delta-algebra/acceleration.py
-verified research/delta-algebra/test_acceleration.py
-763 766 6eb05e80072b95b931c8d955e9e4630a257c4632791a70fc3463cb8ddbaf0f4f

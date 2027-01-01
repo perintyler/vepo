@@ -1,2 +1,0 @@
-none 4 Counter({'expansion': 129950, 'outcome': 126729, 'controls': 73460, 'action': 38932, 'state': 7564, 'tree': 7026, 'edge': 1999, 'test': 640, 'other': 256, 'pairs': 254, 'next': 17})
-Counter({'expansion': 129950, 'outcome': 126729, 'controls': 73460, 'action': 38932, 'state': 7564, 'tree': 7026, 'edge': 1999, 'test': 640, 'other': 256, 'pairs': 254, 'next': 17}) CacheInfo(hits=123178, misses=7026, maxsize=None, currsize=7026) CacheInfo(hits=121769, misses=7564, maxsize=None, currsize=7564)

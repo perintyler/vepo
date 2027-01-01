@@ -1,2 +1,0 @@
-2026-12-20T04:20:00Z
-Resolve gap lengths via bounded exact probe405 learner, evaluate long dictionaries via independent probe405 for all modes, never changing watch_tree limit. Cap 128 bytes, 100k states per endpoint per method. Validate structural check and compare greedy.

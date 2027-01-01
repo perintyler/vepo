@@ -1,3 +1,0 @@
-Sun Dec 20 12:50:14 UTC 2026
-Classify membership in a specified common-parent history class on arbitrary DAGs with at most h hidden IDs including i. Permit visible scored words of unrestricted length, h≥1. Predict a full-agreement cost equal to the bounded suite at k=h+1 even if adaptive or longer words allowed. Test that a fitted representative exists.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

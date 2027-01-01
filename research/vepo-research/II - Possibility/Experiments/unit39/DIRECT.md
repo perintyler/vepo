@@ -1,2 +1,0 @@
-2026-12-19T11:15:51Z
-The normalized graph enumerator reached its 4M guard at n=10 after 90 graphs. No further graph or polynomial runs. Keep traceback. Use the separate direct-word allowance for first-principles literal tests at R=1 and R=2 with every forbidden subset, using explicit two- or three-event inclusion-exclusion formulas in place of the planned R≤6 automaton. This covers gap 1 attachments, overlapping padding, adjacent marks and empty forbidden set.

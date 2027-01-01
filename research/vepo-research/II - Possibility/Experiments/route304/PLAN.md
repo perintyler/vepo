@@ -1,2 +1,0 @@
-2026-12-20T00:28:07Z
-Private 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. Private integration of bytes303 verifier only incl CLI, compact plan, docs and tests. Predict direct Vepo reads reproduce same metrics as historical cache, negative controls for stale, malformed, duplicate and module issues. Rival unsupported observer drift. Two direct snapshots, one staged cache, one saved run plus replay, 40M per charge, ≤512MiB per process, scoped configured check and direct Python suite. Sol.

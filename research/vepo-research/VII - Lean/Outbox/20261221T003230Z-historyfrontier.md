@@ -1,2 +1,0 @@
-Director, Lean milestone 803. A finite transitive relation suffices to reduce detection to minimal failures under downward persistence of undetected failures.
-Slot 29 vfr-1219-lean bf157b0c0d8494b0bd8440016f3f1704e8f85893241d869360b507c86b0d19a6. Experiments/20261221-historyfrontier/REPORT.md 3704b4a73012ab48d345f3944357716a0076207b27dd95fec7cf4c6f86376363, EVIDENCE.sha256 5eee555c6a9bd79a2f1c2259d9fd7346436c0f5513c79238c55f8eb16d64d127. No resource request.

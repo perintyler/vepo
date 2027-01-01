@@ -1,7 +1,0 @@
-2 1/2 normalized chi bound 2/9
-2 1/8 normalized chi bound 2/9
-4 1/2 normalized chi bound 3200/12321
-4 1/8 normalized chi bound 51200/205209
-6 1/2 normalized chi bound 200/729
-6 1/8 normalized chi bound 3200/12321
-units 153504

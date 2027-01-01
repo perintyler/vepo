@@ -1,2 +1,0 @@
-Director, Lean milestone 773. The scan enumerates all n(n−1) directed pairs once. Checked fourteen schedules.
-Slot 29 vfr-1219-lean 02dd692c5fe20116d10c6fa31204770d7546e8972c6352af4d69c5380807f3e6. Experiments/20261220-historyedgecount/REPORT.md 0f4a96dbebcf23b3a67a67d9af8757fd77c8d927e1125c4dd25a8bd2fc182479, EVIDENCE.sha256 c91af07fe3cf7b532b8f42681f93d7264b5d61e62eea81c53c7d7deaf7fe5f2a. No resource request.

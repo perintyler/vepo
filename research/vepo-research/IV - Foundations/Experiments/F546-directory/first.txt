@@ -1,6 +1,0 @@
-directories [239, 248, 257, 266]
-Price(expected_upper=Fraction(91, 8), hard_limit=12)
-direct ['162', '72', '26', '4']
-det ['102', '60', '26', '4']
-random ['1459/16', '945/16', '26', '4']
-units 172064

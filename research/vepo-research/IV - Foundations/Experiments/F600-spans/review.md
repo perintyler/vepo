@@ -1,1 +1,0 @@
-Fresh Sol spans600 found an independent five-label counterexample at capacities 2,2,2,5,6, where a path wastes one slot and the full ten patterns occur. I found a distinct tighter version at 2,2,2,4,5. Inference unknown.

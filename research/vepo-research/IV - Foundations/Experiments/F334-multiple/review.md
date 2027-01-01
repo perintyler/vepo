@@ -1,1 +1,0 @@
-Sol missing334 projected the admissible top coefficients to a signed cross polytope augmented by equal magnitude corners. For n odd use sign vectors of product +1 scaled by 1/(n−2). For n even use all sign vectors scaled by 1/(n−1). Subtract the minimum magnitude in each orthant. Reviewer also supplied n=3 majority with a=(1,−1,−1). Inference unknown.

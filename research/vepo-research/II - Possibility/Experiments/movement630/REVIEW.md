@@ -1,1 +1,0 @@
-Sol movement630 cost unknown. Let A permit all subsets of size up to two of 1,2,3. Remove pair 12 from B. Maximal 12 in A has no maximal B subset. Three is minimal on a nonempty universe with all singletons. Every B maximum by inclusion has an A extension by finiteness, potentially strict or nonunique.

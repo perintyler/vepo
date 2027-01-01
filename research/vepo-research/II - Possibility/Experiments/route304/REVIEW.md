@@ -1,1 +1,0 @@
-Sol route304. One answer, cost unknown. Move unchanged ping declaration and call between old and new directories. Moving just the provider first preserves spelling and uniqueness, yet breaks the anchored path signature. Added as a regression.

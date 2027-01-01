@@ -1,3 +1,0 @@
-Sat Dec 19 15:05:47 UTC 2026
-# Exact candidate
-N=2m−1=3g. Conditional nonanchor hit count r=m or m−1. Expected within-block hit pairs Q=r(r−1)/(N−1). Minimize expected fully checked triples c since cost r−Q+c. Predict c=0 except r=m odd, then c=1/4 by parity. All triples hitting multiple blocks controlled by Q and c, quadruples via moment bound. Verify profiles at all n through 600 and explicit labelled tests at n=10. Consider communication cost: conditioned on the optimal partition the opening is restricted to few occupancy profiles, so even the entropy-minimizing disclosure may require order n bits. Seek exact information rate via uniform arrangements and symmetrization.

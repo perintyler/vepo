@@ -1,1 +1,0 @@
-Sol trillion698 unknown cost. Conditional count 2^34(7+m), where m counts distinguishable suffix signatures. Need injectivity for 64, not just dependence. Read private XOR IDs and reversion set, zero inactive suffix to get representative. Exhaustive source visits are not a navigation lower bound.

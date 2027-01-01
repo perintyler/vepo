@@ -1,2 +1,0 @@
-2026-12-20T05:55:45Z
-Private 4c5585d5abfca8a82793257b39355de08b37f0dbd0067a471e5beda5944a859e. Eliminate first positions via exact polynomial pair dominance and sampled witnesses. Predict <15% roots survive and <5% of buckets. Rival six-byte and wide length many eligible roots. Use earliest tie, empty override. 40M counters, 200k recursive branches, serial 512MiB target, no timing. Tiny exhaustive plus collective domination.

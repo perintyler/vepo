@@ -1,1 +1,0 @@
-Sol exact349 independently verified reverse allocation. Every built vertex can serve as parent, parents are uncapacitated, and the initial singleton offset is the only root-dependent state cost. A shared subset table gives O(b n² 3^n) time. Inference unknown.

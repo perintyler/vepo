@@ -1,1 +1,0 @@
-Fresh gpt-6.2-sol proof challenge, cost unknown. Every feasible order supplies some arrival no later than a last retirement whenever all retirements occur. Conversely move each selected arc SCC together in topological order. Weight K pivot must be singleton. Arbitrary choices fail even at capacity one with x=>y or z and y=>x, choosing y creates a spurious SCC, z x y works.

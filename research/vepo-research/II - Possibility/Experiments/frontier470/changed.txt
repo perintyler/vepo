@@ -1,5 +1,0 @@
-research/possibility/spelling_frontier.py
-research/possibility/spelling_frontier.json
-research/possibility/spelling_compile.py
-research/possibility/test_spelling_frontier.py
-research/possibility/SPELLING_COMPILE.md

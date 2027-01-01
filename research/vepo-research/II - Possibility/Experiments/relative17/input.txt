@@ -1,2 +1,0 @@
-changed paths bits clauses projections bytes 41 76 140 186 13008966
-scopes Counter({1: 23, 3: 17, 2: 1})

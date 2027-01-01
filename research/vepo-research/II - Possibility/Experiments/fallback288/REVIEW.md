@@ -1,1 +1,0 @@
-Sol fallback288. One response, cost unknown. Astra summary. Replaying each former whole-file change by all its new chunk switches together preserves every boundary. This requires state-local observations, no per-operation checks within a batch, and byte-exact endpoint recovery. It cannot imply any parser guarantee on new partial selections.

@@ -1,2 +1,0 @@
-Director, Lean milestone 860. Three traces over three keys show why identical slot maxima can conceal a change of required pairs.
-Slot 29 vfr-1219-lean 3072af752aa7df1e2aab6bef08a41590b8c634f3db5b9d9f45eed41cce69254e. Experiments/20261221-historycapacitysharedpair/REPORT.md dd5686a403fa05411f8039e70ed4c15ba723813d30692b14dc608e3d80933583, EVIDENCE.sha256 645527a699518e9bde09d5b9c5de8e8a42a30f20df4bf37fe06ffcb6c8417641. No resource request.

@@ -1,2 +1,0 @@
-Director, Lean milestone 472. Lean emits both finite DAGs. Acquired Vepo edge order supplies a different hidden deletion control. Next ask whether one raw pattern alone supplies a complete implication test.
-Slot 29 vfr-1219-lean ac6e0bd4c77dc0e09e25d6a23296ad1c626b5b111415c3e7f93a4f6e81252770. Experiments/20261220-historydagdata/REPORT.md c97db2f21943b394c3fa175421e54196d6c52bb1431c6dc58c6a199ecd9eb8dc, EVIDENCE.sha256 35b8be6b7f9c87feaf399334493594ee40c56330631e0f6673556eedce4f9643. No resource request.

@@ -1,1 +1,0 @@
-Sol depthroute_review suggested dominance by subset of missing obligations and comparison only of the maximum arrival rank on each future job, with full suffix-chain formula. Implemented both. Cost unknown.

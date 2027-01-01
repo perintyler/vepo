@@ -1,1 +1,0 @@
-Sol resolve609 independent cost unknown. Can drop guards only if all leaf clauses exist and all stripped literals are still false under new conditions and unpaid assumptions. With not x OR not y and unpaid a,b,c forcing x,y,z respectively, replacing b by c in the payment obligation a OR b is invalid.

@@ -1,1 +1,0 @@
-Sol band341 independently computed the calibrated prior. In the average law all ambiguous edges have nominal mass except ordinary omissions at z=1, factor 1−αλ(f_r−f_(r−1))/2. Under a random deletion a fixed w-bit witness survives with probability 1−w/r, proving the needed control. Inference unknown.

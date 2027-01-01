@@ -1,1 +1,0 @@
-Sol waves fresh, cost unknown. Accepted least partial order and simultaneous reversal. Independently found the four-arc MaxCut reduction with private sources and sinks, two original directed copies. Optimal worst toggles 6m minus twice original optimum cut.

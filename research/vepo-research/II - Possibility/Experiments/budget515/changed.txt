@@ -1,8 +1,0 @@
-research/possibility/file_index.py
-research/possibility/file_index.h
-research/possibility/file_guard.h.in
-research/possibility/file_lookup.h.in
-research/possibility/budget_index.py
-research/possibility/budget_index.h
-research/possibility/test_budget_index.py
-research/possibility/BUDGET_INDEX.md

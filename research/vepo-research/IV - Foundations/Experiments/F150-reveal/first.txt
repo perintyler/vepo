@@ -1,6 +1,0 @@
-three cube 107 (Fraction(2, 3), ((0, 0), (2, 2), (5, 1)))
-perfect 8 (4, Fraction(1, 2))
-seeded 6 22 (17, Fraction(1, 3))
-seeded 7 46 (35, Fraction(2, 7))
-seeded 8 86 (65, Fraction(1, 4))
-charge 132997

@@ -1,1 +1,0 @@
-Sol pack483, unknown cost. Safe with one fixed cube per item, additive distinct lengths. A requires x=0, B y=0, C either x=1 or y=1. All pairs witness compatible losses using different cubes but no triple is possible.

@@ -1,1 +1,0 @@
-Sol ablate345 one answer unknown cost. Gate an implication cycle by common antecedent z ordered after each cycle bit. The naive ordering still picks the cycle and merges all bits. Add z last to meet peak one. Only z and x_i true violates exactly clause i. Here use z=1 so sorted signed literals put it last.

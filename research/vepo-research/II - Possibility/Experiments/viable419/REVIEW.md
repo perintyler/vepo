@@ -1,1 +1,0 @@
-Sol viable419 reasoning once cost unknown. Viable projections contain all actual schedules. Conditioning on exact global layer and local count gives valid lower envelopes whose convolution over other lengths cannot eliminate a true witness. Intersecting repeatedly remains sound, fixed point can retain incompatible witnesses.

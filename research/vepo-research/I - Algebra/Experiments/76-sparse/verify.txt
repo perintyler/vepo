@@ -1,4 +1,0 @@
-verified research/delta-algebra/SPARSE.md
-verified research/delta-algebra/sparse.py
-verified research/delta-algebra/test_sparse.py
-149 152 214eafcaa29eb6362142212e8fd46513502ca4bb7ca0cff5c4d837730c9b1582

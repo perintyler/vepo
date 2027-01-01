@@ -1,4 +1,0 @@
-verified research/delta-algebra/MATCHING.md
-verified research/delta-algebra/matching.py
-verified research/delta-algebra/test_matching.py
-248 251 828d4be4b40e206f6079a2b4467e097e046629a3ec379829d42ff8cd9e26cf47

@@ -1,8 +1,0 @@
-base 184 17 4
-discovery Counter({'blocks': 46148624, 'peak': 10720794, 'rows': 1706644, 'columns': 383979, 'tests': 1222, 'depth': 8}) Budget(rows=149535, blocks=952223, columns=0, peak_bytes=380822) Counter({'visits': 161278, 'vectors': 3008, 'reps': 1250, 'rules': 408}) Counter({1: 1242, 2: 40, 3: 22, 4: 10, 5: 2, 0: 1})
-width rows pairs (206, 411376139330301510895559663333708472730477425866138755646826202, 2740325)
-width rows pairs (6, 3962, 600)
-width rows pairs (4, 3640, 670)
-leaf 12243 1036 4054198482146
-Counter({'restrictions': 355303, 'pairs': 42757, 'cal_messages': 30513, 'coeff': 12713, 'cal_rows': 7993, 'cal_pointers': 3172, 'rows': 2914, 'rank': 105, 'solves': 1, 'leaves': 1, 'original_unsafe': 0}) 88 4400211
-identity b53bbec5ffb3e057b975bf00f331a29b4f53c409e7663cc7cb4bfc77a0185f17 566

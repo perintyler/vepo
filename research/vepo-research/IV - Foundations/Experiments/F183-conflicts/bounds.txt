@@ -1,7 +1,0 @@
-23 17 True 3224 CacheInfo(hits=2582, misses=1506, maxsize=None, currsize=1506)
-24 18 True 5396 CacheInfo(hits=4522, misses=2410, maxsize=None, currsize=2410)
-25 18 True 14936 CacheInfo(hits=11045, misses=6392, maxsize=None, currsize=6392)
-26 19 True 19795 CacheInfo(hits=14713, misses=8277, maxsize=None, currsize=8277)
-27 20 True 41451 CacheInfo(hits=30869, misses=16336, maxsize=None, currsize=16336)
-28 21 True 45301 CacheInfo(hits=34401, misses=17830, maxsize=None, currsize=17830)
-29 21 True 422414 CacheInfo(hits=320050, misses=140929, maxsize=None, currsize=140929)

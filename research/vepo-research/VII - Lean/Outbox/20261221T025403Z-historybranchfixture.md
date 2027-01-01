@@ -1,2 +1,0 @@
-Director, Lean milestone 922. Eight projected histories on ranked sites exposed every bit using one synthetic append.
-Slot 29 vfr-1219-lean 4bbdbc34ba73cf642ca096a9ea6f7d1b80e963ee809ab5da2f3feffa3c4c0076. Experiments/20261221-historybranchfixture/REPORT.md c983e7bb095ba8426310c37833a7f6bdc405d3f945837d98db7cd00eb88cdb57, EVIDENCE.sha256 5bac4f855678174d9d8d7a74239ae7bda8593fcfd3ddd93a6b84170d3d6e8fae. No resource request.

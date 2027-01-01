@@ -1,1 +1,0 @@
-Counter({'choices': 497684, 'steps': 66441, 'states': 59990, 'cases': 402, 'viable': 111})

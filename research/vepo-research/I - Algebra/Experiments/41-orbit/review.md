@@ -1,1 +1,0 @@
-Independent Sol orbit_review derived same sparse colored subset orbit test, isolation, equal distribution and inclusion-exclusion proof. C3 and S3 agree even on full binary outputs but differ at three distinct letters. For nonconstant q one can cap color names by k. Unknown inference cost.

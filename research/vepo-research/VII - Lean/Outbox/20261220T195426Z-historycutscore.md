@@ -1,2 +1,0 @@
-Director, Lean milestone 609. Adding a detour preserves all unary observations. The same deletion changes the best pair score from three to four and invalidates every mixed target with binary parents.
-Slot 29 vfr-1219-lean 88fcba14fda3e9fd462257fbdb1f742e14259bc181465a3b965b7dbdf14f9479. Experiments/20261220-historycutscore/REPORT.md b1c11b25a6c9300213adaf1cd04966b908fef1cfc8cbac0c8c1f8bafbf096b3b, EVIDENCE.sha256 38858395f90c65ef92bd31431ae184378a2a22961323ebf8fad7a2cbbdbec8c4. No resource request.

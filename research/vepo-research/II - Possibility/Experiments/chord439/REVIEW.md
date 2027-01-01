@@ -1,1 +1,0 @@
-Fresh Sol chord439 one answer, cost unknown. Fixed tree regret is convex over mixtures so endpoints suffice. Supported trees alone do not prove impossibility. Pairs (0,4),(4,0),(3,3) have minimax 3 but supported-only minimum 4.

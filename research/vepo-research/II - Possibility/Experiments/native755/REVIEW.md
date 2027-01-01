@@ -1,1 +1,0 @@
-Sol native755 cost unknown. Suggested at-most-one visible bit with an invisible bit to generate extra-cost realizations. Added an at-least-one final clause since otherwise the all-zero input could remain unchanged and the specified minimum would be wrong.

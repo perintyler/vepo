@@ -1,6 +1,0 @@
-10 base end actual and relabels 343 384 [384, 384, 384] range 379 501 deltas [(-3, 243), (-2, 18), (0, 417), (2, 24), (4, 1443)] positions 165
-11 base end actual and relabels 431 477 [520, 520, 520] range 474 609 deltas [(-3, 285), (-2, 22), (0, 566), (1, 87), (2, 100), (3, 158), (4, 1785)] positions 198
-12 base end actual and relabels 460 504 [551, 551, 551] range 501 670 deltas [(-3, 414), (0, 720), (4, 2961)] positions 234
-13 base end actual and relabels 579 630 [679, 677, 675] range 625 825 deltas [(-3, 507), (-2, 18), (0, 885), (2, 24), (4, 4026)] positions 273
-14 base end actual and relabels 692 748 [804, 798, 790] range 745 968 deltas [(-3, 591), (-2, 22), (0, 1112), (1, 87), (2, 100), (3, 158), (4, 5070)] positions 315
-charged incl replay 345538

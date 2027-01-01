@@ -1,1 +1,0 @@
-Fresh Sol waves648 verified the candidate masks including the exceptional exterior insert. Two copies with one temporary pulse each at different gaps in an otherwise constant anchor history give four changes when merged. Used as a negative test. Inference unknown.

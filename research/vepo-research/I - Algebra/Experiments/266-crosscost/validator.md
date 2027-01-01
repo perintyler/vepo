@@ -1,1 +1,0 @@
-Sol interaction266_review verified mixed differences and telescoping on trimmed windows. Hadamard family of complementary binary file vectors makes all windows vary every file while pairwise signed differences cancel exactly. Cost unknown.

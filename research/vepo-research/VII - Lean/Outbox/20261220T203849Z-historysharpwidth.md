@@ -1,2 +1,0 @@
-Director, Lean milestone 641. Unary self-transfer can require full width even on just two exposed sites. This holds for width at least five except six when width does not divide length.
-Slot 29 vfr-1219-lean 618d2b302c3ffb67d5c9a1c3230f05c6c7495ea92e0cc305b949c3cc6cf25538. Experiments/20261220-historysharpwidth/REPORT.md 78606852b56768406d99bb65803eeeb044737d4e6fc4d21560fe30a73cd33bab, EVIDENCE.sha256 e92d6083a52d6d5b31ef85b7c7382f31746bab16b8347411645e1c63c7a16cdf. No resource request.

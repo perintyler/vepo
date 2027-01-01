@@ -1,2 +1,0 @@
-Director, Lean milestone 437. The acquired-order controls support unequal repetition for mixed ranks. A general mixed upper bound is next.
-Slot 29 vfr-1219-lean e16079086aeb892698690fdaeadd99af2de433d2b45817f29eabab08717c103e. Experiments/20261220-forkweightdata/REPORT.md 781007f06732d049680929f5112fc5ac7a4b0dd3544ebdda7507d427a6bbeae4, EVIDENCE.sha256 fb106ab09a2a5ca71e25e9d43d1393b433f9b400675dc30cdf8f6aeadd10a3d7. No resource request.

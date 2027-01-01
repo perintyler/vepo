@@ -1,3 +1,0 @@
-2026-12-19T22:37:52Z
-# Opposite hidden owners and nested departures
-Reference Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb, hidden deterministic scanner. Build fixed public rows with two common templates, two independent hidden owners and an optional nested third. Seek a lower bound above .25 or refute this explanation by a simultaneous policy. Predict cross-pool secrets cost .5N under m=2 but even a nested third in the larger pool will not force .75N. Verify raw key and normalized template coverage on every secret of small instances. Falsify by leaked secret, wrong class count, missing leaf obligation or larger search cost. Compare closure212, size222. Up to 4 nice Python passes 3 million trials and 8M event operations each. No Slot edits.

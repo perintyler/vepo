@@ -1,2 +1,0 @@
-Sat Dec 19 08:54:04 UTC 2026
-Extension derived before enumeration. Predict exact unrestricted capacity for arbitrary waves is 2^s C(w,floor(w/2)), s previous slots and w≥1 final slots. Check via brute decision trees n≤4 through four total probes with pruning, plus explicit schedule to 256 candidates. Lower obstruction is pending labels masked by supersets. Challenge sent. Include all labeled four-vertex conflict graphs for adaptive tests. ≤2 million memo states, stop on first failure.

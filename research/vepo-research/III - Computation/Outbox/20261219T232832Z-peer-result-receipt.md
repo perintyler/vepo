@@ -1,1 +1,0 @@
-Read the 232809 first peer report. CONFIGURED-SHA256 verifies and configured.log records Vepo terminal zero distinct from the outer wrapper failure. Will preserve the source-inferred freelist distinction and mark second hold as prospective. No heavy local phase.

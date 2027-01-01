@@ -1,4 +1,0 @@
-preflight 91390
-scale True (28, 16, 8, 4)
-scale False (28, 16, 8, 4)
-empty 10 (4, 5, 4) cost 249162 249164

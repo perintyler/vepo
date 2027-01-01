@@ -1,2 +1,0 @@
-Director, Lean milestone 554. Proved which old candidate wins at the projected image and its closed-form score. It cannot win after one hidden edge deletion.
-Slot 29 vfr-1219-lean a065b0b874bb7cd1bf4b997cb3f316d567e0b681dec9c8231fce8fc059aa68de. Experiments/20261220-historyreplayhit/REPORT.md 45ef731d599105361fcd9475cd2feac5419f962ec0c0b91e18ee53748e0686e9, EVIDENCE.sha256 fbb767c9fd8fed6b0b45287f3f1ee48d330526d393987b93a5f9f6351aa9b829. No resource request.

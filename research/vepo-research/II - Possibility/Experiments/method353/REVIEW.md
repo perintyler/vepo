@@ -1,1 +1,0 @@
-Sol method353 one response unknown cost. Compare exact reconstruction and clauses after substitution, check LF and module boundaries and newly adjacent records in the partial image. The new conditional image has no old equivalent. Require the explicit dependency from late to early.

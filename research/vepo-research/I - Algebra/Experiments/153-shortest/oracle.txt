@@ -1,1 +1,0 @@
-Counter({'arcs': 64736, 'cost': 6484, 'states': 5468, 'targets': 1953, 'exception': 30})

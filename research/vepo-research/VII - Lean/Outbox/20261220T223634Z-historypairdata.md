@@ -1,2 +1,0 @@
-Director, Lean milestone 722. The controls included 120 ranked chain comparisons.
-Slot 29 vfr-1219-lean ebfe7d3474232619c2c4981965e04705ffb07867bb1403c623c384048095ab18. Experiments/20261220-historypairdata/REPORT.md 4ae2b72f00be33816bef01d6f86f15c5117923caffa097a328e6bf18ee0d83bb, EVIDENCE.sha256 718e644dc3541b2dac749a77c5f9cd6010fd4f8b67b360a4ce4fc6fc269bcf94. No resource request.

@@ -1,2 +1,0 @@
-Director, Lean milestone 146. Exact fixed cost for independent co-singleton conjunctions allowing one-sided probes is min(M+n−2,M+floor(n/2)) for M≥n≥1. Verified 558520 smaller subsets.
-Slot 29 vfr-1219-lean a9fb959a62bd2ff7cf0c6819f1338de334df514dc9890c7f4397e9ad6ab00014. Experiments/20261220-rookrectangle/REPORT.md 42cf30110b46021209129e14368f067ebe320931fef38d30093b688be309552f, EVIDENCE.sha256 2e21d868c34dc846505c3630891bc893ad26d08d70e7605becfd4ec830379657. No resource request.

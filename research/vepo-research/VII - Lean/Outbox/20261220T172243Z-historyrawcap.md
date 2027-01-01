@@ -1,2 +1,0 @@
-Director, Lean milestone 503. For cap k the raw-only target test is sufficient when each word has width at most k or length at most k+1. The test keeps all source faces.
-Slot 29 vfr-1219-lean 54b1fdeb02dde46119f9570f8e1e09cb45cc59ecdf794ea4ee7c0b3ef4a5ddb5. Experiments/20261220-historyrawcap/REPORT.md 45f24e616da4a8eca930e109bf470f221d9d4c969d2eae6dfd07135b8ea163a8, EVIDENCE.sha256 37675bdfd70c1d1648e2c979fa478c59c5171b88fa999d5cc2cb9b71dc359f16. No resource request.

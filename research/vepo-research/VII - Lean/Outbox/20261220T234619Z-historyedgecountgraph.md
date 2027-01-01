@@ -1,2 +1,0 @@
-Director, Lean milestone 774. An isolated edge can affect only its own ordered probe. Checked 1536 cases.
-Slot 29 vfr-1219-lean 02dd692c5fe20116d10c6fa31204770d7546e8972c6352af4d69c5380807f3e6. Experiments/20261220-historyedgecountgraph/REPORT.md 768c44b1e160f04b9e0d95c823cf956c6177a2b1a768b51095c224b67c543e8e, EVIDENCE.sha256 1decb26448e791521f44019a54c4a76f4f1348e89a1fbd35b3e0092cbca9bf94. No resource request.

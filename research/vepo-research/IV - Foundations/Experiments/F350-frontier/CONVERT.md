@@ -1,2 +1,0 @@
-Sun Dec 20 05:59:24 UTC 2026
-Derived exact finite conversion identity by minimax. Test exact star-round price 1/2 by mixing stars rooted at sequential root and one neighbor, on all Prüfer trees through n=7, root fixed. Distinguish weighted simultaneous conversion and deterministic worst-case cost. Also stress toy permutation prior conditional information gaps. Stop before iteration limit; one replay reserved.

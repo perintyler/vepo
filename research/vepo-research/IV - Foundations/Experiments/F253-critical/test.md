@@ -1,2 +1,0 @@
-Sun Dec 20 00:25:08 UTC 2026
-Test exact expected counts, asymptotic rates including shifts with c=1. Batch H nearest sqrt(m) log m. Simulate boundary obstructions alone via sampling four extreme gaps, at moderate m. This does not measure the full connectivity criterion. Compare sampled counts to exact finite expectations and role of gap sharing, track empty-obstruction probability. ≤4000 panels, prechecked ≤60 million mean extreme placements (summed expectation). 

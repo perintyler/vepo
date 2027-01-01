@@ -1,1 +1,0 @@
-Sol twofiles257_review, cost unknown. Verified last both-file synchronization proof. Suggested sharp fork x, y or both before a join and split to three terminal readers. We use toggle pairs and two low-duration singleton tests before a shared terminal synchronization for typed snapshots.

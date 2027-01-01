@@ -1,1 +1,0 @@
-Sol yield315 confirmed the disjoint block construction. For uniform omissions collisions can be bounded by the expected number of pairs in a shared term. For the stronger arbitrary omission guarantee take at least 2^w terms so p≤1/2, giving p^(w−r)≥r p^(w−1). Confirmed all k at once. Inference unknown.

@@ -1,1 +1,0 @@
-Sol grouping_review confirmed antimatroid and supplied minimal cyclic instance of three pairs of deadlines with singleton direct sets. With two jobs pairwise compatibility suffices by fixed interval Helly on a chain or intersecting subsets on an antichain. Cost unknown.

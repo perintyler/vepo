@@ -1,1 +1,0 @@
-Sol explain265 suggested a uniform linear-extension constant-mass lemma and warned the first-outside, last-inside pair changes with the extension. No proof. Use a different adversary allowing highly nonuniform residual information. Inference unknown.

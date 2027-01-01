@@ -1,4 +1,0 @@
-verified research/delta-algebra/CUTRANK.md
-verified research/delta-algebra/cutrank.py
-verified research/delta-algebra/test_cutrank.py
-517 520 fad9a39f510bb787e89505aa99d82b7798952cf466fc8105bd5a057417d45cc4

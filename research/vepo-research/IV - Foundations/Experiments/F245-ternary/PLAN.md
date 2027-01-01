@@ -1,3 +1,0 @@
-Sat Dec 19 23:53:12 UTC 2026
-# Beyond a single distinguished change
-As F239 safe orders of n one-time changes under constraints forbidding one element to be earliest or latest on a triple, or ordinary precedence. Components under adjacent legal swaps. Explore maximum general count between exponential and factorial scales. Rival nested cuts and block permutation hypotheses. Seek obstruction to exp(O(n)) or bound for separated modules with ordered pivots. Falsifier growing superexponential family against exponential, connected gadget against proposed construction. Python3.13 -B bounded 650000 structural permutations, subsets or families. Fresh challenge. Base d6036f206787580a4b0f6d8548b43e1579589ecf saved 9b6c3baac2e460a02d13bd9c3533d00c343451a3186ad8fd18f4517f55c51414.

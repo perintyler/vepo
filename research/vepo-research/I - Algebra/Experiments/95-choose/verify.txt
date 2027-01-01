@@ -1,4 +1,0 @@
-verified research/delta-algebra/CHOOSE.md
-verified research/delta-algebra/choose.py
-verified research/delta-algebra/test_choose.py
-203 206 9a11b177e8f1dbfc02d90e80b135430e93210a8be38b6a3e0e7f460eb1fd4067

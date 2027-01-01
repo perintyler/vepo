@@ -1,9 +1,0 @@
-# Same storage, different support, half the peak reads
-
-Saved aee01e23cc4f4185048baba833464a390fd3922121ea673d6136a797e5257d81, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence ad039bf632187a35d7b49d0824df9ce434f67c3671baefc75b91f913243f4f5d.
-
-Replay F559 frozen listings and point labels for revisions named in offline.py on the unchanged 16-page map. The F562 reader spent 5780 reads across 729 ordered combinations, with peak 12 as predicted. 386 positive cases stopped at five. All 702 positives had observed witnesses. These are combinations of observations, not an empirical estimate of future changes or semantic failures.
-
-Now promise that every sign independently chooses one of these three transition blocks. They mark positions 01, 234 or 567 in order. A conflict is equivalent to at least one chain with A label ≥ B label. Six fixed private pages identify all six labels. One left-middle page per sign distinguishes the three possibilities from its replies. No deterministic strategy even with feedback can use fewer in the worst case. On every chain use A label zero and B one. Either sign can change to match its mate. On each outside chain the shared positions 67 stay unchanged, forcing four separate private reads. The middle chain needs a read on each sign and no page carries both. Sol found this argument with the end grouping simplified. It holds also for the actual mixed-sign pages because the separation needed is within the middle chain. The gain over grouped [node queries](https://arxiv.org/pdf/1510.08267) depends on a promise. Add a lone A at 7 on chain zero on that negative tape and all six page replies agree while the answer reverses. F562 flags the deviation in batch one.
-
-Python3.13.12 -B -P offline.py with saved research/foundations on PYTHONPATH. Copied frozen R0–R3 listings and labels.json after verifying F559 digests. 924000 inclusive units. Inference unknown. Next replace the exact support promise by distance one.

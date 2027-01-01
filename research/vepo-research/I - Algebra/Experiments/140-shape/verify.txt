@@ -1,4 +1,0 @@
-verified research/delta-algebra/SHAPE.md
-verified research/delta-algebra/shape.py
-verified research/delta-algebra/test_shape.py
-343 346 3fee6c5f2ebb308c724cabb448ce27c33ab3cd7572500312890376a3e5aab642

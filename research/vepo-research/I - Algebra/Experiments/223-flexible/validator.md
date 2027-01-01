@@ -1,1 +1,0 @@
-Sol flexible_review confirmed witness condition and parallel height minimization. Suggested eliminating later targets from a comparable pair. This reverses dominance for a minimization problem. If d < e then adding c < d implies c < e, so keep e and discard d. Test with c independent of d < e.

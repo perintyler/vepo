@@ -1,1 +1,0 @@
-Sol learn597 independent cost unknown. Require earlier signed antecedents for every step, exact hard and unpaid leaves, original clause membership, both sides of each contradiction including the blocked write. Mutual implications x and y cannot bootstrap x to conflict with a derived negative x. Test cyclic invalid proof.

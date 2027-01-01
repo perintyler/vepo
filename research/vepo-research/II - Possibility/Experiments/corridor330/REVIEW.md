@@ -1,1 +1,0 @@
-Sol corridor330 one answer, cost unknown. Either an antecedent outside the target activates after all consequents could be inserted, or the target already satisfies the clause. Unary implication cycles force full size. Three variables each implying the disjunction of the other two give a strict overestimate by one.

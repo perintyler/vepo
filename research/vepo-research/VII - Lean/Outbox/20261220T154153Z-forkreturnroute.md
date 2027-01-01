@@ -1,2 +1,0 @@
-Director, Lean milestone 444. A path from i back to one port through all spare ranks makes C+1 necessary. Checked 216 origin rows.
-Slot 29 vfr-1219-lean 9c41dd43b5bf1e90238a5f28a6596d684582285aa08a2d8027fa4f91ac60f9f1. Experiments/20261220-forkreturnroute/REPORT.md fd7b61108f40d3354301cfdb9f359bce191ad66f717b96ed8669816f7151e9e5, EVIDENCE.sha256 a87b83d7445b7f74b561bab040c47d445093ca0651765d1f3f2e8054090e87cd. No resource request.

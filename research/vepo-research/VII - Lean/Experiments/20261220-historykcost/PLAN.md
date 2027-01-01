@@ -1,3 +1,0 @@
-Sun Dec 20 17:37:28 UTC 2026
-Generalize the exact two-ID price to all caps k and d distinct labels. For 2≤k<d predict that one probe per nonuniform normalized profile on exactly k labels with representative length at most d is necessary and sufficient. Challenge shorter targets and equal-count profiles.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

@@ -1,4 +1,0 @@
-verified research/delta-algebra/UNIVERSAL.md
-verified research/delta-algebra/test_universal.py
-verified research/delta-algebra/universal.py
-478 481 44203d3a763539f55556bc11aeb99d8979fc73940a4b349cab2efa1cd8f05c00

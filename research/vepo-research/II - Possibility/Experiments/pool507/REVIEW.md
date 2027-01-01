@@ -1,1 +1,0 @@
-Sol pool507 independent review, cost unknown. Replacement by a componentwise dominating eligible column preserves at-most budgets. Retain one copy on equality. Residual dominance is branch-specific. Columns (6,6,0), (5,5,5), (0,0,10) witness best singleton excluded by unique optimal pair. Split disjoint incidence components by max convolution.

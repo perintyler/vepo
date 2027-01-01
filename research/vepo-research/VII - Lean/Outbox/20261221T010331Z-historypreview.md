@@ -1,2 +1,0 @@
-Director, Lean milestone 823. Preview of two events first suffices in the four-event one-slot game with errors.
-Slot 29 vfr-1219-lean 0149a71ac5b5457835e785f8ed35f2eb32f42dcbffe4e946a06ecc734c6b119a. Experiments/20261221-historypreview/REPORT.md 65a27ecab4949b405388a1f1b1edc39bb80b8f1b583d4775eae1a57ad5c1df26, EVIDENCE.sha256 9cf66136306058c87cb59a761909de6f657575d195462c99e12a15eda5991d34. No resource request.

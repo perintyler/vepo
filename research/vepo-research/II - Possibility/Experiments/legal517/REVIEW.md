@@ -1,1 +1,0 @@
-Sol legal517, unknown cost. For x implies y the singleton 00 and cube *1 partition the models. Equal cube weights give the wrong expected y (1/2 versus correct 2/3). Weight by surviving assignment counts.

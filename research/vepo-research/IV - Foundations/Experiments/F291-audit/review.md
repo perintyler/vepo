@@ -1,1 +1,0 @@
-Sol check291 independently verified the invariant e=1 or (e=2 and C=1) through the third-to-last block. Only that range needs two future blocks to force the lower bound M≥3. At the penultimate block either C≤3 or M≤3 fails, independent of tail order. Inference unknown.

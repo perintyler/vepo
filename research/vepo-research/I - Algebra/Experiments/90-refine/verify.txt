@@ -1,4 +1,0 @@
-verified research/delta-algebra/REFINE.md
-verified research/delta-algebra/refine.py
-verified research/delta-algebra/test_refine.py
-188 191 31c9d796a8e89c6198bd4ae3f69ee1fa38e7cbf7df4b0a9dec1f6bf99e7392a9

@@ -1,4 +1,0 @@
-research/possibility/waypoint.py
-research/possibility/test_waypoint.py
-research/possibility/waypoint_times.json
-research/possibility/WAYPOINT.md

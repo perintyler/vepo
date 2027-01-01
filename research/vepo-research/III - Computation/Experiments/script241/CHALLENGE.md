@@ -1,2 +1,0 @@
-2026-12-19T23:37:45Z
-Fresh Sol paper review summarized by lead. One inference unknown. Parent edge tests can change during rebalancing, invalidating an ancestor. Require occurrence offsets, consistent endpoint convention, differential comparisons under adjacent edits and rotations. Strengthen summary to OR of all empty leaves, invariant under regrouping of leaf sequence. Recompute new internal nodes. Independently audit all completed parser trees used in the oracle arm.

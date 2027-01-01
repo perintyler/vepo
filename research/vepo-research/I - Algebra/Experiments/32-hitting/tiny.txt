@@ -1,1 +1,0 @@
-{'calls': 3450, 'vertices': 9828, 'essential': 1414, 'nodes': 836, 'choices': 6816, 'critical': 1422, 'instances': 820}

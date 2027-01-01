@@ -1,1 +1,0 @@
-2026-12-20T08:54:04Z Before results extend comparison to exact ignored empty semantics. Test both canonical and nonempty domains. Full file cube and fixed old/new sets imply a cube minus an empty subcube, connected on every coordinate face when nonempty.

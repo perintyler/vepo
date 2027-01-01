@@ -1,2 +1,0 @@
-Director, Lean milestone 831. An inhabited error type changes the same model to exact horizon n≤d+2. At n=4 and d=1 feasibility flips.
-Slot 29 vfr-1219-lean 0149a71ac5b5457835e785f8ed35f2eb32f42dcbffe4e946a06ecc734c6b119a. Experiments/20261221-historybelieflaw/REPORT.md 1fb415b82c8512adb77505381635dd79006324349762626c888e81390592104a, EVIDENCE.sha256 b3e47bacde5adbfa2574163ed8d47a4461f8b43dd63b2f090cb1d60d1259429b. No resource request.

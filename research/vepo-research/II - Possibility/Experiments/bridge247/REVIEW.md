@@ -1,1 +1,0 @@
-Sol bridge247. One response, unknown cost. Astra summary. Three ternary paths with each pair allowing aa,bb,0a,a0,0b,b0 have two stars centered at aaa and bbb. Each projection includes zero and each restricted star folds by replacing zero by its private color. Any crossing differs at least twice, achievable with 0aa and 0bb.

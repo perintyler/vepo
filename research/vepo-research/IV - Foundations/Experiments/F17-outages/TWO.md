@@ -1,2 +1,0 @@
-Sat Dec 19 09:31:00 UTC 2026
-Boundary: two runs defeat all logarithmic bounds. Outage complements of singletons are each unions of at most two intervals, even a single circular interval, yet only singleton tests can succeed in any nonempty outage, forcing n tests even adaptively by payload flips. Distinguish theoretical payload acquisition from merely identifying loss. Full binary h+2 lower via perfect final matched pairs and unary trie count (independently extended by reviewer and lead).

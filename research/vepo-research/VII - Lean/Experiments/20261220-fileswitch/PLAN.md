@@ -1,2 +1,0 @@
-Sun Dec 20 05:44:28 UTC 2026
-General long-file energies including nonquadratic. Predict switching to submodularity iff nonzero interactions across all contexts admit one consistent signed graph coloring. Rival consistency implies auxiliary representability automatically. Prove exact submodularity test, separate from auxiliary representations. Include sign reversal in a single pair. Sol challenge and type review, bounded exact tests under 1000000, costs unknown.

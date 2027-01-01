@@ -1,2 +1,0 @@
-Sat Dec 19 20:57:10 UTC 2026
-First product test stopped at an unnecessary assertion that no token can be marked at any allowed entry. Need only exclude a numeric mark at entry. Also check that no transition from EOF leads to a numeric mark, so differing numbers of stationary EOF transitions cannot produce a collision. Record skipped targets from actual exhaustive admissible table, not unreachable generated branches.

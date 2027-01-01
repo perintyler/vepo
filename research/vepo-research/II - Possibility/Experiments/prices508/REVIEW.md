@@ -1,1 +1,0 @@
-Sol prices508, cost unknown. The proposed line bounds any fractional assignment under row unit capacities and column openings, and is tight at both adjacent budgets. Three rows and columns covering the three pairs give an exact greedy sequence but no such line after one choice. At budget 3/2 fractional half of each covers all three, above 5/2.

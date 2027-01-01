@@ -1,1 +1,0 @@
-Fresh Sol solve930, unknown cost. At unchanged optimal length and peak surviving paths form a subset. Minimum price multiplicity can increase from one to two on three equal two-edge choices priced 1,2,2 when the first disappears. With prices 1,1,2 it decreases from two to one. Preserved minimum price precludes an increase.

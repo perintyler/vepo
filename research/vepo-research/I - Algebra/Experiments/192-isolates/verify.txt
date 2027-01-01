@@ -1,4 +1,0 @@
-verified research/delta-algebra/ISOLATES.md
-verified research/delta-algebra/isolates.py
-verified research/delta-algebra/test_isolates.py
-499 502 920ffa4deb457bfb8824c5c1342fe43a70bc53011413916b2d03220b900cb735

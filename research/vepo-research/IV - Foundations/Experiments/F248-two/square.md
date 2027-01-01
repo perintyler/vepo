@@ -1,2 +1,0 @@
-Sun Dec 20 00:04:42 UTC 2026
-New proof target 5^(m/4). Select per event a mixed-sign edge or a persistent edge (suffix active across both cuts from level1, prefix from level2) serving in a horizontal cycle. Union of selected pairs forms path/cycle multigraph. Adjacent or distance-two event bits cannot realize all four combinations. Count independent sets on graph squares. Resolve parallel pairs separately. Test all labelings by brute motion at m=4 and counts of square graphs.

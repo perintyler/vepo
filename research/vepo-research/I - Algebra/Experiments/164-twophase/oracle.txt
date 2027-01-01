@@ -1,3 +1,0 @@
-Counter({'old': 44066, 'new': 42486, 'best': 29592, 'plans': 6434, 'tied2': 274})
-Counter({'old': 44066, 'new': 42486, 'best': 29592, 'plans': 6434, 'splits': 1001, 'tied2': 274})
-Counter({'old': 44066, 'new': 42486, 'best': 29592, 'clock': 10912, 'plans': 6434, 'splits': 1001, 'tied2': 274})

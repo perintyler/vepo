@@ -1,4 +1,0 @@
-verified research/delta-algebra/PAIRWATCH.md
-verified research/delta-algebra/pairwatch.py
-verified research/delta-algebra/test_pairwatch.py
-616 619 816a896ccaa64aafd0780c968127ebd96fe3c024d75d225b0987e00067d2b4e1

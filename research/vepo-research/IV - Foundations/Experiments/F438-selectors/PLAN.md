@@ -1,4 +1,0 @@
-Sun Dec 20 09:29:39 UTC 2026
-# Can asymmetric local preferences beat rank?
-
-Fixed d≥3 local rainbow labels on all d-sets. Predict the marginal majorization floor F437 is unattainable by a positive constant and a structured non-order selector may beat rank on triples. Rivals asymptotic equality of F437 and optimality of rank. Seek explicit finite-bin constructions, rigorous limiting integrals and falsifiers. Python3.13.12 -B ≤1500000 units including replay. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved ed18fa0a1505264445eac3783d4698d18a47120b63fdae2e2b832645bc480744, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

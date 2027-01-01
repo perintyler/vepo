@@ -1,1 +1,0 @@
-Sol native767 cost unknown. B=p, F=p and h. Track p,a and preserve p from (1,0,0). Hidden h can be true for both endpoints. Empty visible change costs zero and changing a costs one. Lead clarification, spurious forward flags can assign the wrong change set or lower its minimum. Alias multiplicity is a separate issue. Test both.

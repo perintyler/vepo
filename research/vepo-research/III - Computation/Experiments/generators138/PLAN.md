@@ -1,4 +1,0 @@
-2026-12-19T17:51:09Z
-# What a bounded number of successful appearances buys
-
-Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same private-loss rectangles but permit k extra appearances per revision above its own actual loss count, 1≤k≤p. n≥2^p rows may realize every private failure pattern. Seek universal call minimum. Predict Θ(k 2^(p/k)) by counting unions of successful path lists and partitioning paths into k blocks, with sharp constructions when healthy sets must be disjointly partitioned. Rival arbitrary k-union schedules may fail causality or allow fewer rectangles. Determine which strengthening is justified and find finite witnesses, adversarial controls and practical bounds, including submissions. ≤3 serial Python sweeps plus repair with preguards ≤450000 states and ≤3000000 decisions per pass. No heavy work.

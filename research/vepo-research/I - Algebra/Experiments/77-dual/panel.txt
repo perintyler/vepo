@@ -1,2 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
-Counter({'assignments': 4588932, 'bytes': 1999775, 'cells': 399992, 'initial': 307688, 'final': 299476, 'terms': 18476, 'rows': 748, 'essential': 187, 'cases': 71, 'overlap': 0, 'matches': 0})

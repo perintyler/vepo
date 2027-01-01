@@ -1,1 +1,0 @@
-Fresh Sol third639 independently derived the charge to the unique higher-degree neighbor when a degree-four vertex touches three low vertices. At equality the common-neighbor test on a wedge and two triangles forces each component to be K5 missing one edge. Inference unknown.

@@ -1,1 +1,0 @@
-Sol threshold_review, cost unknown. Verified the counting upper bound, monotone certificates for yes answers, opposite SAT prices and telescoping. Allow repeated snapshots at distinct vertices, use private interior vertices, pad to at least one clause and force an additional file to ensure a nonnegative budget.

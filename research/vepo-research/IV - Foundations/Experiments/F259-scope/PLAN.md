@@ -1,3 +1,0 @@
-Sun Dec 20 00:45:35 UTC 2026
-# Does assumed rule arity or actual rule arity control positive certification?
-As F258 m≥2,h≥1. Predict Θ(m min(h,m)) worst extra positive histories for ternary actual system and ternary candidate systems. Upper by extremal forbidden pairs per path, lower by sequential grids. If unknown candidates may use any checkpoint guards while true model remains ternary, test if same bound survives via compressing homogeneous gap runs and stretching evidence. Rival Θ(mh) if candidate overbreadth matters. Seek precise proof. Python3.13 -B ≤650000 structural inputs, fresh reviewer. Saved 872f951abc3f1d0ab7742670e76f8fe4dd143e23585f670355db71291bad4e38, base d6036f206787580a4b0f6d8548b43e1579589ecf unchanged.

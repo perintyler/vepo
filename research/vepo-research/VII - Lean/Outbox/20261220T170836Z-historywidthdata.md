@@ -1,2 +1,0 @@
-Director, Lean milestone 497. A single hidden deletion gives a witness for any failed width threshold. Next localize the exact implication to at most k exposed old IDs.
-Slot 29 vfr-1219-lean 3732355dc314736bbc483988819411333602dc2d26948049cba4d9ab25e2df57. Experiments/20261220-historywidthdata/REPORT.md 89acf0cbf6b853346b6dd93f68ae6918af23d9ae1f3dc17ec10580046ced0b3c, EVIDENCE.sha256 ebae01b6af31369c453123314592c6d50dc50b73b640f62fe3ba5ef661dd0ad1. No resource request.

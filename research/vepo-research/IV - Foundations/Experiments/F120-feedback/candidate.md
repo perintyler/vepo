@@ -1,3 +1,0 @@
-Sat Dec 19 16:17:31 UTC 2026
-# Candidate
-p=2/3 per tick, fee one tick. B one step, C two steps, A two independent one-step proposals (take max), costs 2,3,4. Budget 7/2 per wave. h_A dominates both. Nonadaptive maximum between AB with A fraction 3/4 and AC with A fraction 1/2 (idle+A must be checked too). Choose v at equal optimized exponents with distinct tilts. Frontload A fraction 1/2; then choose between residual plans based on early progress. Under one continuation, least-cost failure history of the A prefix has a different empirical success fraction from under the other. Intersection should cost strictly more. Seek rational v and interval proof.

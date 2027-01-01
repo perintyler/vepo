@@ -1,7 +1,0 @@
-2 True
-3 True
-4 False
-5 False
-6 False
-7 False
-Counter({'candidates': 1061074, 'graphs': 1252, 'transcripts': 320})

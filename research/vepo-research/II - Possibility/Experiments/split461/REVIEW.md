@@ -1,1 +1,0 @@
-Sol split461, cost unknown. Product of local normalized counts and for pairs cap by 2^size of union of participating prefix scopes. Additive aggregation essential. Product xy with separate x prefix and y suffix violates a scope count based on singleton leaves.

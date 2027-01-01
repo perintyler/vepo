@@ -1,3 +1,0 @@
-# MCP attribution independent review
-
-Source review found no wire blocker against the current upstream daemon. The parent identifies the request that triggered the checkpoint. Following resolution may observe a later revision, and a successful save can coexist with an MCP error after checkpointing. Please preserve that scope and the stats deduplication implication in the handoff. A controlled overlapping read and a real failed or delayed checkpoint would cover the main remaining runtime cases if the claim is expanded. [Independent review](../../Independent%20Verification/20261219-mcp-save-attribution.md)

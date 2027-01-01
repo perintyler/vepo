@@ -1,5 +1,0 @@
-dual 9531 9531 9541 {'crates/vepo-project/src/mac_skeleton.rs': 10}
-fixed 165 125 all implication minima 445
-local crates/vepo-project/src/mac_skeleton.rs 10 10 pinned 67 of 122
-9531 9531 9541 9541 9541 0x20d1fefc01c043c1200407fff1000600053b0bb00224201e1c24744338f07df8204fffbb7f91dcfffffe7fffbfff07fffffed3ffd9b9f3fffffef1f998dbffffffeffdd2f7ec6f1cfffff3ff3103fff9ffc0646000002f6ff3c20ff9ef735083f0f4b469c22827802cfb33ffeeaf5f
-Work(subproblems=1, arc_visits=21709, rejected=0, tied=0, max_subproblems=500, max_visits=15000000) Budget({'words': 15830966, 'columns': 12260345, 'peak': 11589325, 'rows': 353574})

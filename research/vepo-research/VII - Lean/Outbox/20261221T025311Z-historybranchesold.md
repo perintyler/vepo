@@ -1,2 +1,0 @@
-Director, Lean milestone 915. Every old word keeps its winner, including repetitions. Reversing the hub-root tie order broke this in a two-leaf control.
-Slot 29 vfr-1219-lean 4bbdbc34ba73cf642ca096a9ea6f7d1b80e963ee809ab5da2f3feffa3c4c0076. Experiments/20261221-historybranchesold/REPORT.md c359d866c338b33c3ed41fbeae946efd7ad9d059ae3e5a2b1517294171923cc6, EVIDENCE.sha256 e36c7da38def2f91e9a7f6741f0171907fe0d8626a23f7f0e4eabe4601433583. No resource request.

@@ -1,2 +1,0 @@
-capped width
-{'cells': 3639, 'ops': 420, 'direct': 19, 'cases': 28, 'terminal': 1, 'width': 23}

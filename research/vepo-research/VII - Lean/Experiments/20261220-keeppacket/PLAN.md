@@ -1,3 +1,0 @@
-Sun Dec 20 12:05:48 UTC 2026
-Transfer a printed ranked fork query to an arbitrary old graph in the same Round 2 class. Separate source isolation at the actual offset from separation at the world cut. Try invisible unrelated edges, earlier packets and unrelated higher endpoints. Seek the weakest sufficient localization conditions.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

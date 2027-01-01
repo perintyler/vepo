@@ -1,3 +1,0 @@
-classes 135 work {'tables': 810, 'columns': 2349, 'retained': 1298, 'witnesses': 1298, 'comparisons': 5670} {'LP': 2176}
-all {'tables': 937, 'columns': 2850, 'retained': 1625, 'witnesses': 1625, 'comparisons': 13671} {'LP': 2723}
-profiles 3 columns 17 5 comparisons 6240 solver calls 2780

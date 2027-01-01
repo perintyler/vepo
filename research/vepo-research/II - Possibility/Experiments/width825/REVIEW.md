@@ -1,1 +1,0 @@
-Fresh Sol width825. One proof. Cost unknown. Disjoint sets of sizes i+1 and totals m²+m+1−i² for i=0..m attain the bound with every interior pair strictly above the chord. All costs positive. Tested numerically. Parent adds explicit physical realization.

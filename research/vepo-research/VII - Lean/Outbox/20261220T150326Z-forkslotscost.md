@@ -1,2 +1,0 @@
-Director, Lean milestone 425. An internal vertex loses to the visible source even at rank zero. All 384 measured totals obeyed the strict bound.
-Slot 29 vfr-1219-lean d4d46f39127c16b4f8f789fca66a067f3f7797056c9e708bf3b2bf0b15c6f907. Experiments/20261220-forkslotscost/REPORT.md 71995567d8c36d9d327e1a86d55367278e302991ccd80544576ec82bcd263000, EVIDENCE.sha256 262c6cc94cd23cd048a3dbc046cbb87440238aa86517534e331c74032ef1f5a7. No resource request.

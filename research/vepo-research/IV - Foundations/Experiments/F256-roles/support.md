@@ -1,2 +1,0 @@
-Sun Dec 20 00:32:33 UTC 2026
-Test independence of all 2+2 choices for disjoint uniform support sets of nonzero linear row masks on four-bit names, modulo common invertible relabeling of coordinates, using least-size first orbit representative. Also count all overlapping supports if fits allowance via stabilizers. Predict 15/32 maximum among disjoint uniform laws. Crosscheck by actual column enumeration for winners.

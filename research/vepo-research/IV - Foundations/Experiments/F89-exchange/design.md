@@ -1,3 +1,0 @@
-Sat Dec 19 14:23:49 UTC 2026
-# Calculations before execution
-Expect 4m−2 total savings with doubles only, 3m+3−4/m with simple audit, 3m+3 when guessing a whole missing block at m≥6. Proposed upper bound 3m+3+4/m charging one possible correct missing-name guess to the all-positive failure budget. Compare exact orbit counts to independent analytic probabilities for all fault counts through m=35. Enumerate all labelled states for m=5,6 with deterministic branch options, averaging by community counts and exchanging orientations. Check missing-one charging with arbitrary responses represented by output equivalence classes. Charge one unit per state-action, one per closed-form risk and one per guess comparison, advance bound guard.

@@ -1,1 +1,0 @@
-Sol switch605 unknown independent cost. Negative edges force equal signs, positive edges opposite. Common orientation requires no two-sign pair and even positive parity on every cycle. Variable complements outside each pair permute contexts. xy(2z−1) conditioned on z separates common and slice-wise choices.

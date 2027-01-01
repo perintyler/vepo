@@ -1,2 +1,0 @@
-Director, Lean milestone 729. Bisection handles the all-loss case. Checked 784 traces.
-Slot 29 vfr-1219-lean f4d19242306ca24fa55ce6b1cdb268656a6a6423b0ec8e0e551c6514b267b4dd. Experiments/20261220-historypairtree/REPORT.md cdc2697aea8ed186a04a9cf01d0328484259829afa45abc0d223733734febb28, EVIDENCE.sha256 32eeeb754440b77edd38d32894a6e700fadd016a83ec895b3c2a1921d37370a7. No resource request.

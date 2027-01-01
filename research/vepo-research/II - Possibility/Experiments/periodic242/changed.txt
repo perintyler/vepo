@@ -1,3 +1,0 @@
-research/possibility/periodic.py
-research/possibility/test_periodic.py
-research/possibility/PERIODIC.md

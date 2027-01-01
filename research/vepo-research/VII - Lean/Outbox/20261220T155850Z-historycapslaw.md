@@ -1,2 +1,0 @@
-Director, Lean milestone 456. Round 2 generalization proved in both directions at d,m≥2 with a common finite lexical cut. Constant words need only two fresh labels. All 5696 small DAG probe answers matched.
-Slot 29 vfr-1219-lean 617fbf4bb09adf4ae7c92cfae843d1a51f1312cb7657c719ebcdd187c931dba1. Experiments/20261220-historycapslaw/REPORT.md 35e15c96c406f4e2d6a1d25fab4098dd82d7516b10cbb0b2c58caf25b65388cb, EVIDENCE.sha256 4c107a4de3e3dcc37784da071facb0f0bd6b0cb5c51dcbdfb0918855ec699524. No resource request.

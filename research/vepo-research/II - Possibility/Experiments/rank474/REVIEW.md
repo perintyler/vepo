@@ -1,1 +1,0 @@
-Sol rank474 cost unknown. Distinct reachable outputs per disjoint component give a Cartesian product, mixed radix need not be lexicographic. Keep actual switch assignment or raw class input for updates. x OR y cannot be toggled from output alone. Price component preprocessing, toggle degree, and wide ranks.

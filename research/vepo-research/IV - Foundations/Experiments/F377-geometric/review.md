@@ -1,1 +1,0 @@
-Sol tail377 independently disproved an O(1/R) gap by considering the final K rounds for arbitrary fixed K. At high residual probability bounded normalized suffix cost forces bounded successive batch sizes, contradicting a diverging alphabet. Their prefix cost argument independently controls the overall loss. Inference unknown.

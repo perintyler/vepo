@@ -1,3 +1,0 @@
-Counter({'positions': 255784, 'pairings': 111465, 'rounds': 109797, 'joined': 89276, 'runs': 38039, 'transmit': 31120, 'overlaps': 28120, 'merges': 12324})
-Counter({'positions': 569707, 'pairings': 208700, 'joined': 169083, 'rounds': 147658, 'transmit': 104677, 'overlaps': 79700, 'runs': 47539, 'merges': 40949})
-huge 12

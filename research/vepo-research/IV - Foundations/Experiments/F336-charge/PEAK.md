@@ -1,2 +1,0 @@
-Sun Dec 20 05:19:59 UTC 2026
-Derived formula. c_j=C(k−1,j) C(m,r−j), C=sum c, d=max_j (c_j−(k−j)c_(j−1)−(j+1)c_(j+1))_+. Predict optimum excess in edge units C(1−1/k)+d/(k(k+1)), reducing only offending entry of c by d/(k+1). Test k=2,3 all sign assignments h via compressed oracle, k=4 all assignments reduced by coordinate permutations if affordable (otherwise small hand cases). Also compare projected upper formula analytically to internal dual and clipping through larger ranges. Preserve guard. 

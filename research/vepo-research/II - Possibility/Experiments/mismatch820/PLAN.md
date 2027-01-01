@@ -1,2 +1,0 @@
-2026-12-21T04:00:39Z
-Private a496f9b52fa63acc5c1abb4997939b22a556b36812d6ad7092e675a18afb46c1. Prune paired proofs whose mandatory disagreements exceed one occurrence, including multi-alias representatives. Compare all 25 earlier full counts and try resolving greedy under identical limits. Predict greedy below 500k, all completed sums equal, fewer states across most inputs. Tiny 402 seed718 and coupled labels. Bounds as mates819 plus 40M/key, 500k total expanded pairs, 2M dependencies, 200k proofs, 8192 bits, 360MiB periodic, serial.

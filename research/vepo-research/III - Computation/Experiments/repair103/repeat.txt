@@ -1,8 +1,0 @@
-0 Counter({(False, True, True): 30, (True, True, True): 15}) {} CacheInfo(hits=0, misses=45, maxsize=None, currsize=45)
-1 Counter({(False, True, True): 120, (True, True, True): 60}) {} CacheInfo(hits=99, misses=387, maxsize=None, currsize=387)
-2 Counter({(False, True, True): 390, (True, True, True): 195}) {} CacheInfo(hits=1101, misses=2214, maxsize=None, currsize=2214)
-3 Counter({(False, True, True): 1200, (True, True, True): 600}) {} CacheInfo(hits=7065, misses=10455, maxsize=None, currsize=10455)
-4 Counter({(False, True, True): 3630, (True, True, True): 1815}) {} CacheInfo(hits=35613, misses=44148, maxsize=None, currsize=44148)
-5 Counter({(False, True, True): 10914, (True, True, True): 5460, (False, False, True): 6}) {True: ((2, 0, 1, 0, 0), (1, 3))} CacheInfo(hits=156663, misses=174177, maxsize=None, currsize=174177)
-6 Counter({(False, True, True): 32730, (True, True, True): 16395, (False, False, True): 60}) {True: ((2, 0, 1, 0, 0), (1, 3))} CacheInfo(hits=634236, misses=657915, maxsize=None, currsize=657915)
-oracle CacheInfo(hits=701550, misses=49185, maxsize=None, currsize=49185) plans CacheInfo(hits=466527, misses=49140, maxsize=None, currsize=49140)

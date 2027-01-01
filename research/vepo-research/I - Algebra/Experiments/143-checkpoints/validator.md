@@ -1,1 +1,0 @@
-Independent Sol checkpoints_review confirmed deepest-top exchange and gave weight hardness via forced tips and expensive central revision, one extra key to force all tips. Costs unknown. Our model uses a common allowed frame on both sides and probes that return equality only.

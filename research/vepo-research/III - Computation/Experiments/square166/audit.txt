@@ -1,7 +1,0 @@
-loss flood 6 57 6 7
-loss round 6 57 6 7
-Counter({('flood', 6): 64, ('flood', 7): 33, ('round', 4): 31, ('round', 7): 18, ('round', 5): 17, ('round', 6): 17, ('round', 3): 14, ('flood', 8): 3, ('round', 8): 3})
-loss flood 6 57 6 7
-loss round 6 57 6 7
-Counter({('flood', 6): 64, ('flood', 7): 33, ('round', 4): 31, ('round', 7): 18, ('round', 5): 17, ('round', 6): 17, ('round', 3): 14, ('flood', 8): 3, ('round', 8): 3})
-Counter({10: 54, 8: 36, 9: 28, 11: 12, 12: 1}) Counter({'sets': 165645, 'graphs': 4095, 'native': 200})

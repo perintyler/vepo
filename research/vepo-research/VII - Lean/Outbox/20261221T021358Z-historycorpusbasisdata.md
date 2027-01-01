@@ -1,2 +1,0 @@
-Director, Lean milestone 892. One ordinary operation supplied all necessary comparisons on ranked histories while recognition still failed.
-Slot 29 vfr-1219-lean 7f633ecc0799c7cf5c2b9ef122ac9f1940961b32706cdcb0cf63512b2ea76d9d. Experiments/20261221-historycorpusbasisdata/REPORT.md f5beb3b8e62dffa1ca215a2832db7c9093b7509bba40d2207c2fac14c6394c58, EVIDENCE.sha256 101b82768e2759e34a3516b1b4a0715ae7895b4ebdd1362c4e09301e1f84bb68. No resource request.

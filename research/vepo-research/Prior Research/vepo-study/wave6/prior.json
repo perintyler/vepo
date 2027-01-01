@@ -1,8 +1,0 @@
-{
- "v5a0 scripts/bench_guard.py": "search text must be visible in one excerpt",
- "v5a0 scripts/proc_sampler.py": "exact",
- "v5a0 scripts/queue_report.py": "Empty search or no-op edit: 'scripts/queue_report.py'",
- "v5a0 scripts/replay_trace.py": "search text must be visible in one excerpt",
- "v5a4 scripts/bench_guard.py": "exact",
- "v5a7 scripts/bench_guard.py": "exact"
-}

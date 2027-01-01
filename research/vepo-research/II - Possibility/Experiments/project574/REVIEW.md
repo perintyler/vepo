@@ -1,1 +1,0 @@
-Sol project574 unknown cost. The terminal torso adds cliques on all terminal neighbors of each eliminated connected component, independent of order, before algebraic simplifications. In a star k selectors force a central bit costing w. Width one becomes a k-clique but the response is just w times OR. It has a nonzero full multilinear coefficient despite an easy circuit.

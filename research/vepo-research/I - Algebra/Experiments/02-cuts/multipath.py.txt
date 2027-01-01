@@ -1,9 +1,0 @@
-vepo 0.1.0 (d6036f2, dirty) ae7549ceaf848d2190bf1fab4ddc8e25e6d979f4
-ab 6398ebe953dfaa37fc3d13049997b8aab190ce2d3b47b5cfebad06b3f4265ac5 'const s={x:1,y:1};\n' []
-ab 6398ebe953dfaa37fc3d13049997b8aab190ce2d3b47b5cfebad06b3f4265ac5 'left\nmid\nright\n' []
-ab 6398ebe953dfaa37fc3d13049997b8aab190ce2d3b47b5cfebad06b3f4265ac5 'left\nmid\nright\n' []
-ab 6398ebe953dfaa37fc3d13049997b8aab190ce2d3b47b5cfebad06b3f4265ac5 'left\nmid\nright\n' []
-ba 5bbe4457cfae440f4986f063c70c4ac5357f2ef601ae98355e256b45269c76c8 'const s={x:1,y:1};\n' []
-ba 5bbe4457cfae440f4986f063c70c4ac5357f2ef601ae98355e256b45269c76c8 'left\nmid\nright\n' []
-ba 5bbe4457cfae440f4986f063c70c4ac5357f2ef601ae98355e256b45269c76c8 'left\nmid\nright\n' []
-ba 5bbe4457cfae440f4986f063c70c4ac5357f2ef601ae98355e256b45269c76c8 'left\nmid\nright\n' []

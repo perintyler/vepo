@@ -1,2 +1,0 @@
-export PYTHONPATH="$PWD/research/possibility:$E/../address101:$E/../group106:$E/../obligations11:$E/../leaf402:$E/../paths403:$E/../order404:$E/../probe405:$E/../bound406:$E/../profiles407:$E/../sharing408:$E/../symbols411:$E/../partition412:$E/../budget413:$E/../margins414:$E/../stair415:$E/../beam416:$E/../slice417:$E/../pivot418:$E/../viable419:$E/../weave420:$E/../linked421:$E/../vary422:$E/../delay424"
-export PYTHONPATH="$PYTHONPATH:$E/../quartet423"

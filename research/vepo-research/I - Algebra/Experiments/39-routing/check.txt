@@ -1,1 +1,0 @@
-{'tests': 30927, 'pairs': 19332, 'formulas': 292, 'permutations': 15546, 'unsat': 4}

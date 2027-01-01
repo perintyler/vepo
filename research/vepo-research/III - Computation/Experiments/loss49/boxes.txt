@@ -1,7 +1,0 @@
-cube 1 partitions 1 tight 1 strict 0 largest slack 0
-cube 2 partitions 3 tight 5 strict 1 largest slack 1
-cube 3 partitions 51 tight 79 strict 227 largest slack 4
-tournaments 2 2 scaled z-half range 3 3
-tournaments 3 8 scaled z-half range 18 21
-tournaments 4 64 scaled z-half range 234 315
-charges 14823

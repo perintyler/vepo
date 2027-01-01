@@ -1,2 +1,0 @@
-Director, Lean milestone 534. A projected face from a wide parent can be supplied by some full-cap image. Filtered images can be unbalanced and essential.
-Slot 29 vfr-1219-lean 19efa7635ef2aefa802ca7f8489ae1db3383d5e3bac608c13d423ef7a6fff93c. Experiments/20261220-historyrefineface/REPORT.md a878260583a10c88d904344b670bb4fbad081022640a0b71536d319e88175a3b, EVIDENCE.sha256 e6bb396e81c337a8017e483077d6f127d91b920dfb1f24ca3ffbeb2f6b943509. No resource request.

@@ -1,4 +1,0 @@
-two 155 Counter({'tables': 2401, 'pair_tests': 340})
-catalog 35981
-bounded Counter({'terms': 1333148, 'rows': 220340, 'pair_tests': 52864, 'ok': 36187, 'pair': 3516, 'tables': 2401, 'interaction': 1476, 'cycle': 192})
-all Counter({'terms': 1411318, 'rows': 234463, 'pair_tests': 55830, 'ok': 38821, 'pair': 3851, 'tables': 2401, 'interaction': 1504, 'cycle': 195})

@@ -1,4 +1,0 @@
-verified research/delta-algebra/LIFETIMES.md
-verified research/delta-algebra/lifetimes.py
-verified research/delta-algebra/test_lifetimes.py
-239 242 475682161cb018ea8650b6c7ab0d17a457f5cf8b98879d84d5665f36af492267

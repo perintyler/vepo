@@ -1,3 +1,0 @@
-Fresh Sol controls95. Asked whether different free digits per secondary and control cell suffice. Cost unknown, one proof. Sol raised omitted entry guards as a counterexample if B were conditional on an external caller. B is itself the starting lookup here.
-
-Fix the control cell of a target and normalize only invisible digits. Solve all exception rows using the selected free digits before running A. Take the resulting A trace and fill it. Every actually B-read and A-unread coordinate was included and solved. Every B-read and A-read coordinate was kept. Thus B repeats its trace irrespective of whether it reads the controls. The modified input stays in the control cell, though the final completion may alter controls unread by both.

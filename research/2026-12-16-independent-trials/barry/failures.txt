@@ -1,5 +1,0 @@
-First complete PLAN.md audit, 08:09 UTC
-ValueError: retired check missing or repeated
-The restore row named P4-15.1, then used .5, .9 and .7 without repeating the ID. Those references were not counted by the import checker. Expand the three references. The .1 default proof is paired with retiring its pairing rollback in the same row, with one source reference.
-
-Adding a second table for counted evidence broke the first duplicate-row mutation. It appended a row to the new table, producing "not enough values to unpack" instead of the duplication rejection. The control now duplicates its row in the assignment table. All controls now require the expected failure, not just any ValueError.

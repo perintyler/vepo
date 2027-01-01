@@ -1,1 +1,0 @@
-Sol branches590 gave L≤d≤VC≤L+1, parity duality for a polynomial vanishing on disconnected subsets and an explicit counterexample to equality with VC. The complement P3 plus K3 example survived the separate direct check in six.py. Inference unknown.

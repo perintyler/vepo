@@ -1,1 +1,0 @@
-Sol deeper464 independently rules out the equal replies on two disjoint first pairs. The two five-state components and four free triples leave 2025 possibilities. Individual marginals are 1/5, 2/5 or 1/3. A cross-component XOR has probability at most 12/25. A same-component XOR has denominator 3 or 5. None can leave at most 1024 on both sides. Inference unknown.

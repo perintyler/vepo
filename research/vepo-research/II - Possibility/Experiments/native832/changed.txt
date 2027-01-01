@@ -1,7 +1,0 @@
-research/possibility/factored_spectrum.py
-research/possibility/frontier_price.py
-research/possibility/edit_frontier.py
-research/possibility/source_tradeoffs.py
-research/possibility/test_edit_frontier.py
-research/possibility/SOURCE_TRADEOFFS.md
-research/possibility/tradeoff_example.json

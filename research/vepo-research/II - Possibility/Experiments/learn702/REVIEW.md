@@ -1,1 +1,0 @@
-Sol learn702 cost unknown. Retain full anchor prices and XORs when comparing with the relaxed answer. If only retained charges are compared, an omitted change can hide true improvement. Tied physical witnesses are outside scope. For example both endpoints impose x false implies z false, only x visible, x caller. One zero-edit witness at x false, two at x true.

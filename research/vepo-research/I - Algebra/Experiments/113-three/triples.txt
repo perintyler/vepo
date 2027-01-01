@@ -1,2 +1,0 @@
-(Index(slots=3, probes=(), edges=(), length_failure=None), Index(slots=3, probes=(0, 1), edges=((0, 2, 0), (0, 1, 1)), length_failure=None), Index(slots=3, probes=(0, 1), edges=((1, 2, 0), (0, 1, 1)), length_failure=None)) 2 ((0, 1, (None, 1, 1)), (0, 2, (None, 0, 1)), (1, 2, (None, 1, 0)))
-Counter({'subsets': 64960, 'greedy': 3790, 'opt': 3655, 'triples': 1120, 'miss': 132})

@@ -1,2 +1,0 @@
-Director, Lean milestone 802. Sixteen terminal probes on the acquired DAG and 64 synthetic line comparisons agreed. Probes simulated.
-Slot 29 vfr-1219-lean be4b6b998c657860013accbac407c3f14bfecd2f14d81b1e468a1810a242bbd5. Experiments/20261221-historyterminaldata/REPORT.md 713c51e80eaa43f2740be0d058dc428594edac5e62754dd6094c3977266ca3de, EVIDENCE.sha256 4929d2135a56ae652e806a02e1e2bb2e8485706504d33f6188a2ea7f9038ae7d. No resource request.

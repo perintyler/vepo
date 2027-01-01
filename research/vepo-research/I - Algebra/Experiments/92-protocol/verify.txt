@@ -1,4 +1,0 @@
-verified research/delta-algebra/PROTOCOL.md
-verified research/delta-algebra/protocol.py
-verified research/delta-algebra/test_protocol.py
-194 197 41a84357af3b5be4e7e5384e40860113fec63f915ecadc8d6cbd913b9277eed3

@@ -1,4 +1,0 @@
-verified research/delta-algebra/GRADES.md
-verified research/delta-algebra/grades.py
-verified research/delta-algebra/test_grades.py
-487 490 686f4e2d779dafc046c3fbac18e3b06a89a9324745e894468aa199d51ced0379

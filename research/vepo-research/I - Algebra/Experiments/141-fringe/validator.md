@@ -1,1 +1,0 @@
-Independent Sol fringe_review confirmed equivalence via replacing d+2 fringe counts by v and guard children and mapping to retained branches. Proposed shifting lost count≥2 witness to sole leaf. If the old black cell owned by v merges into a white parent this remains white since the only residual leaf is now isolated. Cost unknown.

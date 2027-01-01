@@ -1,1 +1,0 @@
-Sol overlap723 cost unknown. Q costs are global. Outside Q all witnesses satisfy ¬h. Projected overlap costs on ¬h equal those of Q and ¬h. Add and subtract count and sum. Minimum is min of both branches. Subtract intersection ties only at global minimum, as Q cannot lower them further.

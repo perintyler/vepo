@@ -1,1 +1,0 @@
-Sol levels942, fresh proof, cost unknown. A separating assignment for i,k separates i,j or j,k. Thus the first split threshold obeys t(i,k) ≥ min(t(i,j),t(j,k)). Every visited boundary is in the budget set. Separation alone does not give a compatible route across witnesses.

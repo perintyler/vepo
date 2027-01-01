@@ -1,2 +1,0 @@
-Sun Dec 20 13:20:52 UTC 2026
-Finite check before outcomes. Enumerate both choices of a second Gaussian coordinate from sign of first, third from sign of second on a four-coordinate compression. Instead of integrating truncated normal moments, check direct terminal density expansion pathwise with rational t and a rational collocation grid. Check trace and inverse formulas on differently selected triples and sign gap on spectral bases. Presum 4^3·2·2000 plus 50·40 = 258000 units per pass.

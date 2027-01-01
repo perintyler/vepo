@@ -1,1 +1,0 @@
-Fresh Sol inverse, cost unknown. Direct 3SAT proof via two selectors of 0 enclosing k ports of 1, then a repeated zero key enclosing k filler ones. Target 0 1^k 0 forces all ports together. Complement two blocks at extra port per sign, add two slack to 3 literal clause for target 111, delimit all blocks with 1000001. At most two appearances even with fixed emitted token per name.

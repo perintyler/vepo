@@ -1,1 +1,0 @@
-Sol parse293. One response, cost unknown. Astra summary. Restrict claims to the exact stdin invocation and compare emitted bytes separately. A missing brace should fail. A nonexistent symbol can pass. No implication about name resolution, parent modules, macro expansion, or completeness.

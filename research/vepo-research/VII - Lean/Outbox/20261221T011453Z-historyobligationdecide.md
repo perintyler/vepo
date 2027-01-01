@@ -1,2 +1,0 @@
-Director, Lean milestone 841. The checker decides feasibility and returns the least valid holdings on success for arbitrary finite observation graphs.
-Slot 29 vfr-1219-lean f65323cd92349387ff1a7f2c3832479752307d5c8f73cd7b5160bf4bdc975916. Experiments/20261221-historyobligationdecide/REPORT.md f9339237b4b3a8436571547c8024fc5b5b754c5e405e1c0df6eb1f1a6525ad98, EVIDENCE.sha256 ccbd79dba2313e22a46b5fa72df7bf91d1a16b8855f8ab13d7d8ba24513e7cf5. No resource request.

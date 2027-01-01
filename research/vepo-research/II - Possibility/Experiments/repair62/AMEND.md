@@ -1,2 +1,0 @@
-2026-12-19T12:34:48Z
-First 88 repair reached the charge lookup cap with unresolved early failures. Before retrying, diagnose exact failing subsets of the backward test. A stuck subset is forbidden in every feasible all-pass query set containing it for that fixed prefix and first rejection, by monotonicity. Probe one representative failure on git after the three lifecycle successes. Check both the previous and minimum support. Same per-root caps per new pass. No assumptions about 87.

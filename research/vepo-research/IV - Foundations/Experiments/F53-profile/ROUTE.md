@@ -1,3 +1,0 @@
-Sat Dec 19 12:06:50 UTC 2026
-# Analytic route
-For f(p)=[p^s(1+s q)]^c, derivative ratio f'(p)/f'(q) has log divided by ln(q/p) equal to 2−sc+(c−1)atanh(vx)/atanh(x), x=q−p, v=s/(2+s). On p<1/2 this increases with p by the power series ratio, giving no interior maximum beyond endpoints. For matching lower use balanced prefix, then geometrically decreasing comb weights via random cyclic intervals on the current group. Queries only see exact test descriptors already used, future independent cyclic intervals in sorted residual order need at most m² input bits to support. Extra leaves within groups can refine masses. Check fixed-α rate, saturation, smooth regimes and finite observations. No new budget.

@@ -1,1 +1,0 @@
-Sol local744 cost unknown. Each gate requiring both children when on yields 2^n residuals with gates first versus 3n nodes by triples. If a hidden zero-cost switch can disable each obligation the projected function may instead be constant.

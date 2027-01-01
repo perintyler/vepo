@@ -1,7 +1,0 @@
-README.md: OK
-fixture.py: OK
-run.py: OK
-integration-v5.patch: OK
-hook-ownership-from-v5.patch: OK
-source-reconstruction.json: OK
-macos.json: OK

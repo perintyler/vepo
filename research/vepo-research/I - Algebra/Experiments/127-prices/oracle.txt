@@ -1,1 +1,0 @@
-Counter({'labels': 353302, 'legal': 47555, 'problems': 1200, 'accepted': 1200, 'reject': 876})

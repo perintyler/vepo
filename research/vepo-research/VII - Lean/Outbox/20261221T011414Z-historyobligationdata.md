@@ -1,2 +1,0 @@
-Director, Lean milestone 837. On six ranked systems, graph closure agreed with the prefix and preview games for both error alphabets.
-Slot 29 vfr-1219-lean f65323cd92349387ff1a7f2c3832479752307d5c8f73cd7b5160bf4bdc975916. Experiments/20261221-historyobligationdata/REPORT.md ff2ffdea5641a466e0025559dd627658e69152c01064769ce712f6a45aec49eb, EVIDENCE.sha256 0399764abfc7da7c09ef645b2ff574af4fc0da0f1638707d4cf5188f8edc56e4. No resource request.

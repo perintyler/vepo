@@ -1,2 +1,0 @@
-Sat Dec 19 21:19:20 UTC 2026
-After primary pass 1998 calls. Target third cache visits, mode-dependent rescans, comments, malformed spelling and variable error histories via 1100 seeded sources. Compare the exact ordered dispatch and merge/selection vector for ordinary and forced. No safety assumption on refusal. Save any difference. Inspect all actual cached-refresh origins at the same position. No assertions about outside logs or stack aliasing.

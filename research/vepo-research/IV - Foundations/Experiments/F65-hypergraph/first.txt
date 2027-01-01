@@ -1,2 +1,0 @@
-exact 62
-trials 144 91 reads 20264 266

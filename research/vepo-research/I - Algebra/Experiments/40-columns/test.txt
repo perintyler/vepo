@@ -1,4 +1,0 @@
-{'choices': 63920, 'lengths': 17827, 'menus': 2085, 'runs': 250624, 'placements': 501913, 'bytes': 868884, 'sweep': 33459, 'prefixes': 7200, 'compressed': 5803}
-2 2 240 {'runs': 252, 'placements': 14520, 'bytes': 504, 'sweep': 480} 0
-2 3 300 {'runs': 610, 'placements': 13960, 'bytes': 1473, 'sweep': 600} 60
-4 5 540 {'runs': 1114, 'placements': 13992, 'bytes': 4969, 'sweep': 1080} 60

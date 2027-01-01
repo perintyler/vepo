@@ -1,1 +1,0 @@
-Sol risk381, fresh independent reasoning. Cost unknown. Models exactly 0000 1110 1001 1111. Face from 0000 to 1110 is isolated and wide but 0000 to 1111 routes through 1001. Conversely a closest pair in distinct induced components is isolated since any third model on their face would be closer to both.

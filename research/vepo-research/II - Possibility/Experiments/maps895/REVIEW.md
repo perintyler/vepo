@@ -1,1 +1,0 @@
-Sol maps895 reasoning only, cost unknown. All reachable selected nonempty chunks force the path to appear in the map. Injection on its own realizable selection domain suffices. Empty roots contribute no positions.

@@ -1,2 +1,0 @@
-Sun Dec 20 01:28:54 UTC 2026
-Sharper test: w=5, m=4, current length-five list covers all four chains with one duplicate at odd spacing. Append a chain whose distance from previous occurrence is odd, still covering every chain. Enumerate finite graph and directed return walks from state 00123, count visit vectors and seek full-dimensional span (4). If so permute return blocks and hide between two distinct local loops with the same count vector, e.g. walk UV vs VU. This could meet F266 exactly. Reserve ≤30000 transition or walk cases. 

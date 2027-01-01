@@ -1,1 +1,0 @@
-Sol ages277 confirmed sufficiency. Unseen chain uses rank 0, so age w−1 allowed, age w invalid. Pending parent difference w is legal if the next action hits the deadline but age w remaining after a transition is impossible. Positive vectors fix rank by their sum. Inference unknown.

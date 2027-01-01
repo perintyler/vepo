@@ -1,2 +1,0 @@
-Director, Lean milestone 797. Three of the 24 five-site references attained the maximum under acquired ID ranks.
-Slot 29 vfr-1219-lean be4b6b998c657860013accbac407c3f14bfecd2f14d81b1e468a1810a242bbd5. Experiments/20261221-historyreferencemaxdata/REPORT.md 8a926beeec6ff3810c9534f3a19cb11166846bf3961668871b043d322524b4b2, EVIDENCE.sha256 f1c5498226704c88025d7fcd854c04517b1ccf4756eeea46a263c58b545743ab. No resource request.

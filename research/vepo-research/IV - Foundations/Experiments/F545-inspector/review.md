@@ -1,1 +1,0 @@
-Sol inspector545 proved the early singleton dominates whenever the nearer mark is within the maximum first reach. If both marks are later, excess is bounded by both singleton excesses added minus the terminal length. Sol also proved the hard limit and flagged depth ties, including the equal-index partner and excluding previously queried opposite sites. Inference unknown.

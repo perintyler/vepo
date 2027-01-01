@@ -1,6 +1,0 @@
-4 125 0 0 7734
-5 305 0 1 40881
-6 585 0 3 209359
-7 809 3 6 672387
-8 863 3 8 1066794
-199/262 (('or', ('or', ('and', 0, 1), ('and', ('or', 2, ('and', 3, 4)), 5)), 6), [Fraction(3, 10), Fraction(2, 5), Fraction(2, 5), Fraction(1, 2), Fraction(1, 10), Fraction(4, 5), Fraction(3, 10)], 3, Fraction(131, 250), Fraction(199, 500))

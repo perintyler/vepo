@@ -1,3 +1,0 @@
-Sat Dec 19 17:06:18 UTC 2026
-# Sampling cost of a reliability claim
-n fair marginals, unknown law on binary branch outcomes. B independent fresh trials. May read k≤n coordinates per trial, possibly adaptively within and across trials. Test uniform null vs all-zero mass ≥ε, both errors ≤1/4. Prediction fixed k detection threshold Θ_k(n^−floor(k/2)+B^−1/2) with universal refinements B^−1 + √(2^−k/B) once n is sufficiently large. Rival B^−1/4 from calibrating all measured scopes separately. Seek exact characterization via symmetrization and distribution testing and constructive statistics for growing k. Deterministic Python3.13 -B ≤220000 charged updates incl reserve, same controls as F130, fresh Sol.

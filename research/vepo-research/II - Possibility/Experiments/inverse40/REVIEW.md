@@ -1,1 +1,0 @@
-Fresh Sol gap_proof independently proved the first constituent argument under the specified eligible-seed and extension semantics. Supplied middle-of-three tie counterexample matching the prior independent control and recognized the one random-access probe per decision decoder. No inference costs observed.

@@ -1,6 +1,0 @@
-2 72 ['xy'] Counter({72: 1}) Counter({'outcome': 1187, 'action': 546, 'state': 235, 'replay': 128})
-3 45 ['xxy'] Counter({45: 1, 48: 1, 72: 1}) Counter({'outcome': 24625, 'action': 8720, 'state': 2176, 'replay': 128})
-4 11 ['xyyx'] Counter({36: 2, 16: 1, 48: 1, 12: 1, 11: 1, 72: 1}) Counter({'outcome': 125357, 'action': 38388, 'state': 7517, 'replay': 640})
-5 4 ['xxxyy', 'xxyxy', 'xxyyx', 'xyxxy', 'xyxyx', 'xyyxx'] Counter({4: 6, 36: 3, 8: 2, 16: 1, 48: 1, 12: 1, 72: 1}) Counter({'outcome': 384959, 'action': 109392, 'state': 18750, 'replay': 2560})
-6 2 ['xyxxyy', 'xyxyxy', 'xyxyyx', 'xyyxxy', 'xyyxyx', 'xyyyxx'] Counter({4: 14, 2: 6, 36: 4, 8: 3, 16: 1, 48: 1, 12: 1, 72: 1}) Counter({'outcome': 964715, 'action': 263776, 'state': 41919, 'replay': 4864})
-CacheInfo(hits=922858, misses=41919, maxsize=None, currsize=41919) 37916

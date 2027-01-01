@@ -1,1 +1,0 @@
-Independent Sol offset543 proved the stronger n+c+1/2 bound including ties and terminal cases by partitioning offsets into the detection windows of the two marks and reducing the tail cases to a convex endpoint inequality. Sol only reviewed the upper bound. The uniform cut lower argument arose after assignment. Inference unknown.

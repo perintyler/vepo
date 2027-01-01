@@ -1,4 +1,0 @@
-inputs 3400 Counter({'calls': 119194, 'function': 4383, 'method': 1538, 'replay': 238, 'flag': 23})
-Counter({'lookup': 67416})
-direct Counter({'scalar': 6640704, 'events': 9471, 'max': 2016})
-tiny Counter({'brute': 1480, 'index': 800, 'word': 485, 'matches': 147, 'arc': 133, 'failed': 97, 'inconclusive': 36})

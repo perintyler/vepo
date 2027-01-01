@@ -1,4 +1,0 @@
-2026-12-19T19:34:17Z
-# Exact vector frontier for two shared paths
-
-Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same six-row square166 graph, stable single-path vectors with arbitrary sets of pins per call. Minimize uniform-all-64-mask total excess over per-instance certificates under hard call and worst additive excess caps. Compare against square166 expansion and balanced. Count any speculative duplicate active representative. Predict fewer calls than expansion suffice for worst one, while uniformly one aggregate loss requires near-serial feedback. Rival an oblivious 3-call strategy suffices or early repeat hedges change optimum. Test DP plus replay on recorded native tapes and if useful actual Vepo stream execution. ≤6 serial passes each ≤5 million action or outcome transitions and ≤400000 stored states, ≤2 private fixtures plus 3 repairs each ≤200 launches and ≤24000 positions. No heavy work or timing.

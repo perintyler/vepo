@@ -1,1 +1,0 @@
-Sol native525 unknown cost. Encoder-only and individual root tests would miss miswired receiver. Exhaust the decoder for every context and message, inspect native selection on each face corner and test full end-to-end at legal masks.

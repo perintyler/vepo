@@ -1,4 +1,0 @@
-3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
-2 Counter({'actions': 25782, 'states': 912, 'splits': 110, 'games': 90})
-3 Counter({'actions': 138650, 'states': 3084, 'splits': 170, 'games': 144})
-4 Counter({'actions': 296390, 'states': 5864, 'splits': 198, 'games': 173})

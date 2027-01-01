@@ -1,1 +1,0 @@
-Sol transfer610 unknown cost. Equal cardinalities do not imply cost ordering. Under complete unit slot eligibility with 0 for preferred, M otherwise, preferences x,y,x,x versus x,x,y,z reverse ranking at mandatory prefix 2 versus 4. His extension bound needs free slots and complete eligibility, absent here. Use equality on identical IDs and a common objective.

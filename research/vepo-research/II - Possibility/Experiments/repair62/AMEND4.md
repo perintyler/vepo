@@ -1,2 +1,0 @@
-2026-12-19T12:35:51Z
-Enriched pass reached 2000 witness cache limit, no unresolved output before the stop. Avoid recomputation by first trying the already available two-failure witness of the original restricted policy for that failed key set. Verify cost and availability after each attempted reuse, including when earlier probes moved. Do not charge original witness use against cache unless stored. Up to 10000 traces, prior per-root limits remain. No change to charge objective.

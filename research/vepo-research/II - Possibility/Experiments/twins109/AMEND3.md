@@ -1,2 +1,0 @@
-2026-12-19T15:13:44Z
-When digit 57 or 55 is set, primary reads only increase and other common controls might become irrelevant. Check invariance formally. Share donors between nonisolates whose joint need predicates cannot coincide. Need at digit i requires both an original co-exception at i and a remaining exception there. Also handle remaining singletons by a reserved donor. Prefer an even simpler criterion of noncoincident residual demands for any shared donor.

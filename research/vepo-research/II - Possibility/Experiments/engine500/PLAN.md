@@ -1,2 +1,0 @@
-2026-12-20T08:06:45Z
-Private d9689d5ded1e637d3411a5674aa47f864479f93e5cc3f1e12d5534edd6ecc5aa. Guarded extension of layout499 to emit verified C and path list. Recheck 146240 optimal immutable payload by recomputing fixed and variable widths, origin and score equivalence under file projection. Target 211175 native cases and peak 449 signed updates. Test adversarial flags and generated C with direct frame, exact enable state, empty and no arcs. 40M per charge 400k DD and elimination rows, 2M local and incidence rows, 512MiB serial target. No timing.

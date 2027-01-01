@@ -1,1 +1,0 @@
-Sol mid351 one answer unknown cost. Even a novel single use in M invalidates this inference. Each leg can authorize it but the outer endpoints need not. All visited states and transitions require rechecking even if M is admissible.

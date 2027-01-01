@@ -1,1 +1,0 @@
-Counter({'brute': 8840, 'updates': 5369, 'pairs': 4485, 'ops': 770, 'states': 140, 'groups': 100})

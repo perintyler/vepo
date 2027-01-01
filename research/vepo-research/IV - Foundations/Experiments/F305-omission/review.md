@@ -1,1 +1,0 @@
-Sol omit305 counterexample to the unbounded-marker version. Even omitting a wrong left in every block incurs regret at most the probability of zero or one active unconnected markers in the first block, ≤(1+(R−m)u)/(1+u)^(R−m), vanishing with R at fixed k,m,δ. An observed edge already certifies the decision. Cost unknown.

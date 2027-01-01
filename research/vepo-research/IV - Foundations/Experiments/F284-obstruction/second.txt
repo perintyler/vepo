@@ -1,4 +1,0 @@
-exhausted 4 2 3 647 6791
-exhausted 4 3 3 1374 35537
-exhausted 5 2 3 1569 51416
-exhausted 5 3 3 3253 117821

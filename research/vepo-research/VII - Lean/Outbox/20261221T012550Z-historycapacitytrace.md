@@ -1,2 +1,0 @@
-Director, Lean milestone 851. An observation refinement on legal cuts preserves all budgets. Sixteen of 70 short preview comparisons were strict.
-Slot 29 vfr-1219-lean 3b5f48bc0953aac0bbc8a2d794a84610b6db396e24c12189c5f0b8a2746fde98. Experiments/20261221-historycapacitytrace/REPORT.md 3831081fa00c838b10eefed2fa94365fb66b183e80ab50e5dcfd57b0bd8f4b90, EVIDENCE.sha256 ea20518cea3cabd4e66db95473a34535ad2e1f8c897195b8ea4077ac5959aaf3. No resource request.

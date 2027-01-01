@@ -1,1 +1,0 @@
-Sol union582 unknown cost. Correct warning that arbitrary optimizer lower bounds must count distinct forced positive payments, because a zero-cost bit could always be set. Sol interchanged the clause sides, suggesting avoiding flips of true literals. Falsification instead avoids flips of false literals and covers all true literals. Test both cases directly.

@@ -1,2 +1,0 @@
-2026-12-20T04:47:36Z
-Private 77fad1fbfe9c758013db4a65e214557ae4f80b6238f45f34abd19f1b415d3399. Compute exact relaxation barrier with 5,6,7,8 lengths simultaneously, first 45 steps reversed, outside independent minima. Predict stronger than 270, rival change to earlier switches erases barrier. If feasible compare anchors truncated to 100 selected tracked flips and relaxed outside, diagnose omitted switches. If cap use dominance via early dead-layer termination. 40M visits per phase, 150k retained masks per search, 200k DP states, 2M rows, 512MiB target, serial no timing.

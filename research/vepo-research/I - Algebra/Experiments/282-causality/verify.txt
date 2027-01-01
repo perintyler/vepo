@@ -1,4 +1,0 @@
-verified research/delta-algebra/CAUSALITY.md
-verified research/delta-algebra/causality.py
-verified research/delta-algebra/test_causality.py
-769 772 95bb8be0e8fe9c41bb211251749e0b34495fbddfa2a83ad7bb3daf0f0851048a

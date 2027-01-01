@@ -1,3 +1,0 @@
-Sat Dec 19 15:04:50 UTC 2026
-# Nonlinear setup reuse after early certainty
-Uniform half panel n=6t+4, disclose inclusion/exclusion of a fixed anchor. Every subsequent posterior must keep conditional risk ≤p=n/(2(n−1)) for each fault set of size ≥2. After disclosure choose partition of the other n−1 names into triples. One unit of setup per triple intersecting the opening. Marginals and all pairs frozen by the anchor. Predict asymptotic reduction from 7/8 to 3/4 charged per triple by concentrating opening hits at two, using conditional group counts with exact second moments. Seek exact finite optimum, causal ordering cost, entropy and comparison with larger bundles. Local Python3.13 -B ≤180000 structural cases with reserve. Fresh reviewer.

@@ -1,4 +1,0 @@
-  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/87-cover/fast.py", line 81
-    else:assert ok==(linked_difference(p,q) is None)            both=sum(len(g)==3 for g in p+q)
-                                                                ^^^^
-SyntaxError: invalid syntax

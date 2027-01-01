@@ -1,3 +1,0 @@
-Sun Dec 20 12:27:17 UTC 2026
-Challenge minimum test count at bounded length k on the common-parent model. Predict that each ordered pair probe is indispensable up to permutation for k>2. Seek a family where one multiset alone distinguishes through k. Separate the cases k=2, long queries beyond k, and edges unlimited versus hidden budget.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

@@ -1,2 +1,0 @@
-2026-12-20T04:41:46Z
-First reverse beams die after 33 to 40 steps at 270. Try same level recurrence forward and detect compatible halves. Limit 40M edges per search. Keep candidate pool bounded to fit original memory target.

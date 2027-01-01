@@ -1,8 +1,0 @@
-commits 249 6e7706bc43c27200ed0b28f182b3e361439aa524 d6036f206787580a4b0f6d8548b43e1579589ecf 439f571f0301e60c2947d1d07335adfd740a3bb9eb4953bf591769ca34c7fa64
-serial {'shape': 1612, 'write': 1756, 'count_update': 1626, 'value': 1324} final 425
-block 1 plans 249 {'atoms': 1756, 'rejected': 249, 'compose': 1507, 'parts': 18020} {'shape': 1612, 'write': 1756, 'count_update': 1626, 'value': 1324}
-adjacent (disjoint,commute,reverse impossible) {(True, True, False): 98, (False, False, True): 150}
-block 8 plans 32 {'atoms': 1756, 'compose': 1724, 'parts': 27961, 'rejected': 32} {'shape': 1612, 'write': 1143, 'count_update': 1626, 'value': 711}
-block 32 plans 8 {'atoms': 1756, 'compose': 1748, 'parts': 32683, 'rejected': 8} {'shape': 1612, 'write': 766, 'count_update': 1626, 'value': 334}
-block 249 plans 1 {'atoms': 1756, 'compose': 1755, 'parts': 35862, 'rejected': 1} {'shape': 1612, 'write': 425, 'count_update': 1598}
-suffix parent 2b457cf22893772b92a46ea8ea0b8f1aa32b1733 106 {'value': 698, 'write': 1017, 'shape': 1265, 'count_update': 1265} {'value': 71, 'shape': 1265, 'write': 390, 'count_update': 1265} {'atoms': 1017, 'compose': 1016, 'parts': 21485}

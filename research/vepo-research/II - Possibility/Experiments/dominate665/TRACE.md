@@ -1,2 +1,0 @@
-2026-12-20T19:42:56Z
-At 16→0 the cheaper subset index still fails pair forecast. Before high-cost hidden pivots discard intermediate clauses whose visible literals alone are guaranteed by augmented base and previously projected pure clauses. Group residual conditions by implication. 40M per phase, 1M pairs cumulatively per projection. For validation of new cuts, solve once per fixed countermodel with query-specific bounds then verify full caller truth refutation by unit or one split.

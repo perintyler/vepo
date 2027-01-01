@@ -1,1 +1,0 @@
-Sol classes282 verified that cuts between unforced SCC blocks are feasible. Closing the two literals under implication would otherwise put both adjacent thresholds in one SCC. A consistent closure extends by retaining an existing model on untouched variables. For the pairwise criterion also demand individual feasibility, especially for singletons. Unknown inference.

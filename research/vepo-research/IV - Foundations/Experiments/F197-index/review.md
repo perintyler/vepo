@@ -1,1 +1,0 @@
-Fresh Sol prefix_fair independently recovered the extremal recursive interval construction, with maximum parallel set one entry per top-level block and number of rounds the size of the largest block. The latter is an upper bound for general layouts. No tools. Inference unknown.

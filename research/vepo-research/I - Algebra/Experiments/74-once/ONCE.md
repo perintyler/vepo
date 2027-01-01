@@ -1,7 +1,0 @@
-# Compile repeated edit decisions
-
-Call `compile_once(stages, header=1, token_cost=None)` from once.py, passing token_cost by keyword. Use linked.py's fixed stages (word,) and named stages (name, zero_word, one_word). Every occurrence of a name reads the same bit. Words consist of hashable tokens. A success preserves every assignment exactly, uses each essential name once and omits unused names. Among all such plans it minimizes token charges over all stored words plus the specified positive integer charge per menu. Token charges are positive integers, default one.
-
-Check result.plan against None. The empty tuple is a valid successful plan. Diagnostics in result.reason and result.names identify an incompatible pair, the remaining names after topological sorting stalls (including a cycle), or the names set to one in a witness against the candidate forced by the basis probes. The last case can include an apparently irrelevant name. These diagnostics need not be minimal.
-
-The construction chooses a shortest output, probes single and double changes to infer an order, schedules replacements, optimizes their framing and transports bit identities back. A final exact linked comparison checks higher interactions. It uses polynomial work including big-integer operations. No intermediate effects, test scheduling, naming overhead or storage formats are modeled. A read-once optimum may cost more than retaining repeated names. Compare both costs before substituting a plan.

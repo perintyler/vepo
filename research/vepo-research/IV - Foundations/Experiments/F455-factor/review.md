@@ -1,1 +1,0 @@
-Fresh Sol factor455 gave a triangle with a single pendant edge. After matching the vertex attached to the leaf inside the triangle, ignoring the two-outer-vertex edge misses the required augmentation. The explicit graph in the tests starts with precisely this order. Inference unknown. No tools.

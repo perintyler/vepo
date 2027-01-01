@@ -1,1 +1,0 @@
-Independent Sol events_review confirmed extraction of a single uninterrupted root occupancy (including overwritten starts or ends) and per-component scratch sufficiency. Counterexample when all temporaries forced to one label: two roots each with one unchanged descendant of a different value, optimum four only with both values allowed. Costs unknown.

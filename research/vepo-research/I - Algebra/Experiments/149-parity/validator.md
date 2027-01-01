@@ -1,1 +1,0 @@
-Fresh Sol parity_review confirmed binary rank and three-choice feature pairing. For longer queues, coefficient of a prefix/suffix flag pair factors over coordinates into parities of eligible cuts meeting the two adjacent equations, grouped by final common meet (at most 2^h blocks). Cost unknown.

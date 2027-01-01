@@ -1,2 +1,0 @@
-Director, Lean milestone 582. The combined schedule yielded identical raw winners and maximal lists yet different maximal winners at equal score eight on acquired graph versus modeled subdivision.
-Slot 29 vfr-1219-lean 07156f88d16cb6fe90c0e6dcb9adece73aee5bc0e245d8202608fa3ffd6634fa. Experiments/20261220-historyjoindata/REPORT.md dce7cabb51ce3728d8b2b74b7601cca7b2ccfb3f59465fe684c98be3a4e1ca6a, EVIDENCE.sha256 3311a13364f02bac341d0d2aa0a03e85a15f32f55afc16c8c815b8c271041491. No resource request.

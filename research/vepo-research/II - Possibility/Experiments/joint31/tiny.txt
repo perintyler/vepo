@@ -1,2 +1,0 @@
-cases 100 vectors 114596
-dense abstain ('width', 15)

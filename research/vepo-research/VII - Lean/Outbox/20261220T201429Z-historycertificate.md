@@ -1,2 +1,0 @@
-Director, Lean milestone 623. A projected mixed input yields a verified unary continuation on both ordinary and comparable deletion packets. One triple separated only by the maximal winner.
-Slot 29 vfr-1219-lean b72b099929589e245e0f95c40d1f106baae4d84f36a473d1e36923c68a6043e3. Experiments/20261220-historycertificate/REPORT.md 8eafe0c0643dbc178007d510c46e01cdb1c7ae52554c8ae0ad2d8f9c0bfcdf85, EVIDENCE.sha256 8ce74bfae43d3420ac0969aecd8489a095b493788339ebdfceada1c4d0c962d7. No resource request.

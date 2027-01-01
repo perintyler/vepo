@@ -1,3 +1,0 @@
-Sat Dec 19 12:06:16 UTC 2026
-# Distinct inputs versus trace complexity
-Extend F52. For k=m^(α+o(1)) possible leaves among m texts, 0<α<1, unknown fixed unary predicate tree, exact k probes with private random feedback. Worst language and k known. Predict leading optimal expected waves per ln m equals min over 1<z≤3 of ((1−α)(z−1)+α log₂(1+z))/ln z. Suspect capacity saturation at α≈.615. Rival critical shape, only log k, and single skew chain. Seek sharp proof vs upper using masses raised to z−1 times counts raised to log₂(1+z)−z+1, plus subexponential and compressed input regimes. Numerical falsification before trusting moment interpolation. Python3.13 -B local only. ≤190000 combined cases, states, transitions, samples and reserves. Independent mathematical challenge.

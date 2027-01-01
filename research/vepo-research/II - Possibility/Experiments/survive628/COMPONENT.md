@@ -1,1 +1,0 @@
-2026-12-20T16:33:38Z. After full ground scan exhausted, try component counter at partial cutoffs 40 and 600 with no price substitutions, independently flip orientation at cutoff 40 on two successful exact layers. Record dimensions of residual before join for selector planning. Use 8 branches max for next phase, existing caps per solve.

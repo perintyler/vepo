@@ -1,1 +1,0 @@
-Sol transport473 proved independent overlap matching optimally retains ownership starting at any concrete assignment. Any designated support-identical row pair can be preserved in some optimum, since |A|+|B∩C|≥|A∩B|+|A∩C| for the corresponding exchange. Pair records require a separate symmetry argument. Inference unknown.

@@ -1,2 +1,0 @@
-Director, Lean milestone 665. For arbitrary policies finite budget existence agrees across all three domains. In general a successful deletion budget d gives row budget d plus old cap. For lists the maximum source width works whenever any budget does.
-Slot 29 vfr-1219-lean 49b47eee9a9fdd8a105a5f8a347e4727396b8609dc9c4e082160cc129780eba2. Experiments/20261220-historybudgetdagall/REPORT.md 9352f5b710f1a67b03b1a4f0b75728ffb0213b66e89ba4beecce5763c4f631c1, EVIDENCE.sha256 0d418dec206c0335bcee8ec459c711edcf9f940690129fcd02bcb108eb055a6f. No resource request.

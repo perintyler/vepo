@@ -1,1 +1,0 @@
-Fresh Sol prune883 reasoning only, cost unknown. Strict predecessor has lower Hamming weight so fixed-point survivors must chain to zero. Skipped coordinates must still allow strict flip, even when source and target cofactors coincide.

@@ -1,6 +1,0 @@
-{
-  "source": "https://cloud.google.com/products/compute/pricing/general-purpose",
-  "utc": "2026-12-19T06:34:27.972046+00:00",
-  "first_listed_row": "e2-standard-4    4    16 GiB   $0.13402284 / 1 hour  $0.096496452 / 1 hour  $0.072372332 / 1 hour  $0.084434392 / 1 hour  $0.060310288 / 1 hour     e2-standard-",
-  "purpose": "List rates only. Reconfirm region, SKU, disk, network and other line items before launch."
-}

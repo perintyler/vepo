@@ -1,1 +1,0 @@
-Fresh Sol work_review independently derived interval inclusion-exclusion. Supplied a three-edit counterexample to universality with no recreation. Absence to A to B to A, preferences 1,2,3, displacement+guards tied at 3 for 113 and 122, writes two versus one. Exact rescaling is a stronger requirement than equality of argmin. Cost unknown.

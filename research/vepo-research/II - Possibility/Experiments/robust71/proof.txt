@@ -1,2 +1,0 @@
-Counter({'scalar': 1232712, 'probes': 519973, 'fronts': 8582, 'refutations': 3884, 'prefixes': 90})
-infeasible 82

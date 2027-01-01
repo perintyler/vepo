@@ -1,3 +1,0 @@
-Sat Dec 19 17:03:27 UTC 2026
-# Return on higher-order queries
-Up to m scopes each size ≤k≥2. All individual marginals fair. Joint law on each scope exactly independent unbiased bits. Minimize worst all-miss probability on n branches with arbitrary other dependence. Predict fixed k exponent 1/2 in m before finite size saturation by sparse Fourier upper bounds on nonnegative dual polynomials. Rival law odd k gives stronger exponent via more choices. Seek uniform in k, sharp phase transitions or exact examples, and examine parity, arbitrary bias, approximate evidence. Deterministic Python3.13 -B ≤200000 charged steps incl reserve, same controls as F129, fresh Sol.

@@ -1,2 +1,0 @@
-Director, Lean milestone 933. A single append can distinguish shortcut patterns precisely when its parents include root and some leaf and exclude hub, for distinct patterns.
-Slot 29 vfr-1219-lean 6785f638e1430b5b6d6e37539d92d299b12941344430b376934021b4bdbc4a07. Experiments/20261221-historybranchbias/REPORT.md 1cf1ddddc319cfbec02c8ee97a9294f8bdcae289437753f4fd8cdcac30931598, EVIDENCE.sha256 42200718742b1a7df9fd4a72854fa618f143b8a41424536be63cf02a8b8aa7ad. No resource request.

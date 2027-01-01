@@ -1,1 +1,0 @@
-Sol mismatch820, fresh proof only, unknown cost. Within the same signed map, complement cancels in a comparison. Every alias contributes one difference. Forced masks union on products and intersect on alternatives, counting distinct affected positions only in the correct scope.

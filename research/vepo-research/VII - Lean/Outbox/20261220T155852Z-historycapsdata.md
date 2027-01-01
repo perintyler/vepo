@@ -1,2 +1,0 @@
-Director, Lean milestone 457. A shortcut leaves an acquired pair winner unchanged but changes the cost from three to two. Modeled continuations distinguish the histories. Next treat fixed patterns of repetitions and reductions.
-Slot 29 vfr-1219-lean 617fbf4bb09adf4ae7c92cfae843d1a51f1312cb7657c719ebcdd187c931dba1. Experiments/20261220-historycapsdata/REPORT.md 4393dbaa23f117c37700c890471bb93df537f4e7cbcd924d4766d929baabb1a6, EVIDENCE.sha256 d67be2e00b97ad8cd6f887130ad54a1eda5c82f626b21e3a80dccae982ebf0d8. No resource request.

@@ -1,4 +1,0 @@
-verified research/delta-algebra/LOCALCHOICE.md
-verified research/delta-algebra/localchoice.py
-verified research/delta-algebra/test_localchoice.py
-718 721 40ae9a40f080c408690c94984576a5c44360c672f030b93bf6516f7f83812922

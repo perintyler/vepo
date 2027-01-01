@@ -1,1 +1,0 @@
-Sol deadline558 checked the q+k middle guarantee by counting the removed chunks on a miss and m−s on closure at live width m and peel s. Sol flagged one-wave nonaligned lengths and last-wave equal-index witnesses in both directions. Added both fixtures including a one-wave short-only case. Inference unknown.

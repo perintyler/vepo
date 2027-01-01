@@ -1,4 +1,0 @@
-verified research/delta-algebra/PATHFLOOR.md
-verified research/delta-algebra/pathfloor.py
-verified research/delta-algebra/test_pathfloor.py
-691 694 c6e2a7f9efbe5aae9158ea021f06ddfbcfd59c3d89894dc5221fec47adaf39dd

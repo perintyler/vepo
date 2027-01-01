@@ -1,2 +1,0 @@
-Sun Dec 20 06:44:18 UTC 2026
-New exact prediction on single exception family. m positions before each q_i on new a path. At one position insert p_i. M messages, Q queries, k preparations. With k≥1 exact worst-case success probability min(1,M(Q+k)/m) using shared randomness, deterministic guarantee at threshold. Enumerate all monotone schedules with full-duration fallback at any p through m=3, direct coverage unions through m=7. Guard in advance.

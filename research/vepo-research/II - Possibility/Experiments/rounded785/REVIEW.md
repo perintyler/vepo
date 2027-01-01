@@ -1,1 +1,0 @@
-Sol rounded785 cost unknown. Sum of floors is bounded by floor of sum. Each exposed root extreme has exposed child extremes, else a better value substitutes or the root vector decomposes as a convex combination.

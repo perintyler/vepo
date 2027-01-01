@@ -1,1 +1,0 @@
-Independent Sol batch298, no tools/files/agents, cost unknown. Suggested mixed first answers with one positive selecting minimax tails even for zero siblings, nested singleton counts excluding ancestors, and hidden sibling changes requiring equal external direct charges. Explicitly test branch selection in callback.

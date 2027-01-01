@@ -1,9 +1,0 @@
-# A giant residual component defeats the first exact counter
-
-Private 4f3096b161b27f1481c10b1f198917a4a8332a792eb08f95a132d35630090a5a. From proof319 and certificate317 input 3f93538a75a737f16e90798ebd3b7fb27368335041466ce491f624fef45a84d0 for Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf, count satisfying switch assignments at one boundary. Reachability within a trajectory and distinct byte images remain separate.
-
-Use a [Cachet-style](https://homes.cs.washington.edu/~beame/papers/cachet-heuristics.pdf) component-caching baseline with frequency branching, unit propagation and exact residual keys, without clause learning. Product over disjoint components, sum over complementary branches. As Sol checked, count newly free variables once per transition excluding fixed switches, and cache on supported variables only. Mutual singleton consequences from proof319 allow identifying equivalent switches with a one-to-one correspondence of satisfying assignments. All 200 seeded small counts agreed with exhaustive enumeration. Independent pairs and equality pairs matched closed forms through 2000 switches.
-
-Directly there are 376 unused switches and a connected component of 1764 among 2182. The quotient has 2119 switches, 400 unused and a component of 1676. Both attempts exceeded one million stored literal occurrences, after 3204 and 7193 branching decisions respectively. No total count yet. The direct free switches already give at least 2^376 assignments by varying them in an endpoint. This is no proof of distinct software states or savings. Next reduce repeated residual storage and improve the split rule.
-
-From Slot set E here and run bash "$E/replay.sh". Stages executed individually. Evidence 997b52976e63efc799151b510ffa2c1c8b0f73712c31b597dd46e1ab8e7f81a7.

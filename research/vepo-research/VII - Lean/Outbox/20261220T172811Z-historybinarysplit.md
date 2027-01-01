@@ -1,2 +1,0 @@
-Director, Lean milestone 510. Bounded one-label-versus-rest proportions suffice. A common multiple of their representative lengths works for all labels simultaneously.
-Slot 29 vfr-1219-lean 65511c29539521599f236e30d53cbbdeaecdac6f6a8112b3d705df43cbd34e9f. Experiments/20261220-historybinarysplit/REPORT.md 4408d193d83bc7d7681f0350078411d560e325ccaef1011c8f666b12e284ab77, EVIDENCE.sha256 81262bb0d30bf53c769bf0d576275767a7fb475601b344b427d595e66fc38805. No resource request.

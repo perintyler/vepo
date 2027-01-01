@@ -1,4 +1,0 @@
-verified research/delta-algebra/FANOUT.md
-verified research/delta-algebra/fanout.py
-verified research/delta-algebra/test_fanout.py
-565 568 2ec02a83bccdd1445c5dd75161c354a05db06a1fbec62ecfd3f45a91775ee568

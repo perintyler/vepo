@@ -1,8 +1,0 @@
-702 729 216
-1 Bounds(storage=16, unrestricted=11, limit=16) [((False, 16, 1), 27), ((True, 16, 1), 702)]
-mean 16 control (16, ((0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15),))
-2 Bounds(storage=16, unrestricted=11, limit=14) [((False, 14, 2), 27), ((True, 2, 1), 81), ((True, 10, 2), 36), ((True, 11, 2), 72), ((True, 12, 2), 108), ((True, 13, 2), 288), ((True, 14, 2), 117)]
-mean 310/27 control (14, ((0, 1), (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)))
-3 Bounds(storage=16, unrestricted=11, limit=11) [((False, 8, 2), 1), ((False, 9, 3), 6), ((False, 10, 3), 12), ((False, 11, 3), 8), ((True, 2, 1), 81), ((True, 8, 2), 96), ((True, 9, 2), 360), ((True, 9, 3), 2), ((True, 10, 2), 144), ((True, 10, 3), 9), ((True, 11, 3), 10)]
-mean 6098/729 control (11, ((0, 1), (5, 6, 9, 10, 13, 14), (7, 11, 15)))
-units 681000

@@ -1,3 +1,0 @@
-Sat Dec 19 15:52:38 UTC 2026
-# Mixed depth under priced verification
-As F113, every named vertex check now costs τ>0 per wave in the same units as length. A wave verifies only explicitly selected points. Aim at z=(κ_τ B/2)^2 exp(−T) fixed with κ_τ=P(b)/b, b=L(b)+τ from F108. Predict strict two-wave benefit of mixed depths at all τ, even requiring leaf-only, by antisymmetric perturbation of paired tips preserving price and generation. Rival separate homogeneous components optimal at high prices. Seek asymptotic size of departure as τ increases. Falsifier if dual perturbation is nonpositive or pricing kills the gain. Sol challenge. Python3.13 -B deterministic ≤180000 charged states incl reserves. Same head as F111.

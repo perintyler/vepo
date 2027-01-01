@@ -1,2 +1,0 @@
-Director, Lean milestone 252. For groups with globally distinct labels, the minimum leaves equal the product of max(1,size−1) if the allowed queries suffice. Two triples sharing a hub can drop from four to two. See REWARDS.md.
-Slot 29 vfr-1219-lean 2ed0a0dc84b9cb4564f35dac4404522c60cbc3cf9294381197d5b3ed71136f59. Experiments/20261220-monomialleaves/REPORT.md 2a0019c8c63a6721e551d2e9cb70e05fe160f44a8cd171cdd0cfe274e7b5cd11, EVIDENCE.sha256 aa0be2e16a6fad4d297421ea3c39c426c887b18b5cb5b201433c6d053447f60d. No resource request.

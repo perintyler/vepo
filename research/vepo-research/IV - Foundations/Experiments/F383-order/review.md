@@ -1,1 +1,0 @@
-Sol order383 independently proved the parity comparison by flipping an omitted coordinate and bounding the odd error through total counts. Concatenation also gives existence by supermultiplicativity. Inference unknown.

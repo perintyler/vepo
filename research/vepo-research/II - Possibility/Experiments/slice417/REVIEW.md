@@ -1,1 +1,0 @@
-Sol slice417 independent reasoning once cost unknown. Start from admissible seeds, shift reach by d with guard that every endpoint of the last d admissible steps is present. Double guard by intersecting with shifted guard. Repeated shifts cannot jump holes. Outside cost by count alone is a relaxation unless fixed nested outside prefixes exist.

@@ -1,1 +1,0 @@
-Sol thin_panels checked the ceiling issue via null-reference Fano, giving T≥c log M/ρ², so ceil(T/r)=O(T/r). Monotonicity handles small samples. Noted that pre-stop exposures admit change of measure on independent pre-generated clipped tapes because post-stop draws cannot affect them. Also proposed a maximal concentration variant. Inference unknown.

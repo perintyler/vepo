@@ -1,2 +1,0 @@
-2026-12-19T17:29:16Z
-After the strict improvement, extend Sol computation. Permit fictitious single-support activations paid immediately on every newly exhausted digit. Test exactness against tiny all-prefix permutations, weighted signed counterexample if available. Hypothesis positive costs exact and negative not. ≤1M subset masks, 20M arithmetic steps, m≤12, n≤7 oracle, fresh seed 15101. No new source input.

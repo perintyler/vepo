@@ -1,4 +1,0 @@
-verified research/delta-algebra/GROVE.md
-verified research/delta-algebra/grove.py
-verified research/delta-algebra/test_grove.py
-811 814 0278cdfadff54a1b1955d01fb73eb53b2a93026dc8cce8cefaf20216d15cbfa2

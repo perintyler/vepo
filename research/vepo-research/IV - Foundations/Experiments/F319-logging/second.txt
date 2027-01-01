@@ -1,1 +1,0 @@
-exact divergence ratio n-1 through n=10, units 18432

@@ -1,4 +1,0 @@
-verified research/delta-algebra/WARM.md
-verified research/delta-algebra/test_warm.py
-verified research/delta-algebra/warm.py
-538 541 d2f92efbc5d831978beebb22cafc9ce2352f1adfd930b385c89abd29946668b4

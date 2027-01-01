@@ -1,2 +1,0 @@
-Sun Dec 20 02:35:09 UTC 2026
-Convert keys to set before intersection so result stays frozen. Initial setup failure before proof.

@@ -1,2 +1,0 @@
-2026-12-20T20:16:33Z
-Cross-check after matching projections with Boolean bucket elimination and arithmetic sums on the original unit simplified encoding. Same local limits as TIGHT. Expect agreement subject to hidden-first width. image672 used unit propagation on already extended CNF. Include visible inverse and 12 random ranks plus endpoints and midpoint per quotient, small generated truth tables up to six switches.

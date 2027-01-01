@@ -1,1 +1,0 @@
-Sol advice504 reasoning audit, unknown cost. Opposite forced choices at any length give conflicts. A color class can choose a single binary action per length since ties accept either. Coloring is equivalent to hitting all action subcubes. Costs 3 and 4−z1−z2 for fair signs give no gain for one observation, 1/4 for both.

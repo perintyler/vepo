@@ -1,1 +1,0 @@
-Independent Sol chain437, one answer, cost unknown. Roll by total consumed and keep the best histogram per state, prune only strictly over attained peak. Recovery by recomputation possible. Here parent maps fit within a guard.

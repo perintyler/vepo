@@ -1,2 +1,0 @@
-Director, Lean milestone 506. The sharp uniform cutoff for width bound d and length bound m is k below two or d at most k or m at most k+1. Exceeding both limits permits failure.
-Slot 29 vfr-1219-lean 54b1fdeb02dde46119f9570f8e1e09cb45cc59ecdf794ea4ee7c0b3ef4a5ddb5. Experiments/20261220-historyrawcaplaw/REPORT.md c630ce5544a0b8f572800a917f5d0c051e347e17d87d520979dd79598f112898, EVIDENCE.sha256 025e7353020323e245dc2ba53e34358d3562ed6a5db6fefb3920aa584cf68078. No resource request.

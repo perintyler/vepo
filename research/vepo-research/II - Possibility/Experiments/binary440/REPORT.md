@@ -1,9 +1,0 @@
-# One workload bit suffices to match full adaptation on joint438
-
-Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay.
-
-Pick one common switch order for every t. At every dictionary choose a lookup tree trained at the older endpoint when t<=1/2, newer when t>=1/2, ties within training broken by smaller other cost. Both options attain the cap at midpoint or better. On each half the chosen tree cost is affine and the global count-optimal comparator is a concave minimum. Regret is convex. Checking just 0,1/2 and 1 with the respective policies certifies **758** over all workloads. Matches the fully adapted optimum for this order, endpoint lower attained. By chord439, no fixed lookup policy for each layer can do this on that order. This identifies the minimum worst-case bit budget in a model where the mixture is given externally. No cost claim for inferring it. Sol confirmed proof, 36 synthetic envelope families checked. Alternate cuts, grid-trained and per-layer supported choices also measured. Related to [parametric paths](https://arxiv.org/abs/1811.05115).
-
-To lower bound static schedules across all orders, retain the guard435 local six-byte endpoint minima but require a common outside tree at each mask. Thus weighted outside costs are at least the optimal single blended cost at that count. The reference remains the weighted endpoint optima. The seven weights give 749, all i/16 give **752**, short of 759. At 751 depth 65, 17725 local masks, 32528 edges. Charge 8014953 global and 7106325 outside input pieces plus mixture427 and local curves. No timing. Next impose the same static constraint within six-byte names too.
-
-Evidence 4251819e07d7de2828cb784f8c8d6aae84163f5512064a243a03eb2031dd6e7d.

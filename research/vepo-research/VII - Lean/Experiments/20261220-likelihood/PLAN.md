@@ -1,2 +1,0 @@
-Sun Dec 20 04:23:40 UTC 2026
-Round 16 general estimator. M194 factors gave a sufficient condition. Seek the weakest condition for integer factorization at an arbitrary key. Hypothesis all count columns lying over the same key are proportional (all two-by-two minors vanish). Rival rational coordinates require larger-than-integer weights. Try common scale product of positive pooled counts. Include zero columns, repeated indices, empty cases, unequal masses. Fresh Sol challenge, review and bounded tests under 1000000, costs unknown.

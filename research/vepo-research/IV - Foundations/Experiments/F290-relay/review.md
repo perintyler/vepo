@@ -1,1 +1,0 @@
-Sol relay290 suggested extending both prior A,B deadlines to a third action, so a flat position transition would occupy a consecutive triple. The final construction uses this extra target and a separate chain of constraints. Inference unknown.

@@ -1,2 +1,0 @@
-2026-12-19T12:19:09Z
-Prediction ≤55 falsified. No certificate even at 64, witness already establishes 78. Extend real Q to 83 (the unconstrained optimum witness) for one additional pass on the identical frozen input, same work limits, expect 74–78. Print witness and recheck direct syntax membership, worst lexical tree. The ratio lower bound is provisional only. A paid singleton may sidestep a clause which every free option triggers, invalidating the simple argument. Also inspect free coverage of the winner.

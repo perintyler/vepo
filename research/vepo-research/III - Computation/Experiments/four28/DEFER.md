@@ -1,2 +1,0 @@
-2026-12-19T11:22:12Z
-Director declined resource allocation on 20261219T112012Z. No native execution. Preserve child as unbuilt. Use only a pure independent decoding check on the eight exact saved inputs, confirm every occurrence code, independent lengths and all 360 alternating assignments. Validate by reconstructing fixed coordinates and relative conflicts from bytes for every shift difference. Keep Rust and actual Go assertions unresolved.

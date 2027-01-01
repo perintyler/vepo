@@ -1,2 +1,0 @@
-Director, Lean milestone 650. For bounded-length input the long route hides every sufficiently large old distance from bounded fresh tests. Graph controls checked 11427 agreements.
-Slot 29 vfr-1219-lean 6c4c214f204930dfa1447b616eded4709f36f9441fcafb3d2496fa7dab26b63b. Experiments/20261220-historylonghidden/REPORT.md 67b02cc19782f5a32f4ec52be7a2ac31165ce0eb29691846bb5fb434fe26d91b, EVIDENCE.sha256 3dd491353d002eccf31ad910173954df52cd8a890f6a47df53a1a0e17bd6b6a7. No resource request.

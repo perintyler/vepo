@@ -1,1 +1,0 @@
-Fresh Sol menu362, reasoning only, unknown cost. Prior hints are only proposed move sets. Check their labels, include them in the actual library, derive all agreement claims on the actual residual starting with every variable. Test path feasibility at use.

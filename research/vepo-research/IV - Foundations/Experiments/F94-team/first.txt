@@ -1,8 +1,0 @@
-10 alignment/RMS 0.92689957917074 TV upper 0.5892840600972435 certified False
-14 alignment/RMS 0.9837513228362357 TV upper 0.11685572779483769 certified False
-20 alignment/RMS 0.9980373121830621 TV upper 0.013367235001453728 certified True
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F94-team/verify.py", line 81, in <module>
-    assert F(7*comb(n-7,m-1),comb(n,m))<F(1,8)
-               ~~~~^^^^^^^^^
-KeyboardInterrupt

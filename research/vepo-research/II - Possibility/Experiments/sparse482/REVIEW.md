@@ -1,1 +1,0 @@
-Sol sparse482, unknown cost. Preserve some minimizer on each completion as challenger, ties have identical clauses. A mandatory subset in the intersection suffices, but a different mandatory clause can also witness each completion. Missing the intersection alone does not force any loss.

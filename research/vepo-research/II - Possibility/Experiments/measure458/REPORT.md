@@ -1,9 +1,0 @@
-# Exact loss frequencies in four of seven active lengths
-
-Private 4e16ad7820179649054ea5812f68ebe116d078973bb24596b70e3f5c462a1406. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay.
-
-Use worst457 range trees on the look454 workload. Maintain all possible P and O minimizers together, dropping those whose lower bound loses to a guaranteed upper bound including earliest P ties. Bounds are safe pointwise on the whole subcube and persist in descendants. If every possible pair has nonpositive upper bound there is no loss. Otherwise, when a single P winner remains, lower bound loss by zero and by each pair's min H_i−max O_j or min(H_i−O_i) for self. When the maximum lower and upper bounds agree count all completions. As Sol notes, attaining one minimum somewhere does not imply a common loss everywhere. This [pseudo-Boolean](https://users.cecs.anu.edu.au/~pcarr/qpbo/BorosHammerDAM2002.pdf) branch and count variant uses one joint decision order by marginal range.
-
-7156 tiny assignments agree with full enumeration. Matched known maxima for every completed length. Positive counts per length under independent fair toggles are 14/4096 at four, 9664/33554432 at eleven, 736/536870912 at twelve, 10260/268435456 at fourteen. Lengths 5,9,18 have no failures. Six, seven and ten each exceeded 200000 nodes, falsifying the target. Log sum 13 omits those lengths, global maximum still 99 by worst457. 6618556 root test charges including partial efforts beyond preprocessing, no machine timing. Next cache repeated residual problems after irrelevant scores cancel.
-
-Evidence 1670f2aa7160c26000b2e047a206d7d910adfddb46d1ad22d766bbe6b84d1977.

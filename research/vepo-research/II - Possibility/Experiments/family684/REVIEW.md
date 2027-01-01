@@ -1,1 +1,0 @@
-Sol family684 cost unknown. Lifts must reproduce each retained image as well as price. A positive omitted charge would strictly improve the projection price, contradicting relaxed efficiency. Every full point is dominated or tied by a lifted efficient projection. In this study only prices enter dominance, images are labels whose ties must be preserved.

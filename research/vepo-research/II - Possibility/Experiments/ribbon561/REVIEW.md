@@ -1,1 +1,0 @@
-Sol ribbon561 unknown cost. For listed minimum u require u+λB<=L+C for exact winners since every omitted feasible alternative has U>L+C−λB. Integer value alone can use u−1. A tighter known attainable upper distance may replace B. Checking own distance fails with λ=1,L=2,C=0 points (d,U)=(0,2),(2,1) and B=2.

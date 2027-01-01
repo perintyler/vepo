@@ -1,2 +1,0 @@
-2026-12-19T12:35:36Z
-After three controls identified warm_target.rs option 512 available with B plus all extras, add that single free key at price 2 in the completion DP. It has no probe cost. Retest 88 and 87 once per prior limits, caching known witnesses. Use backward peeling only after an initial order failure. Force original all-pass path to stop at the last required member, retain bits from earlier passing outcomes. Keep any remaining failures.

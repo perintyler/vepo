@@ -1,1 +1,0 @@
-2026-12-20T15:56:38Z. Sparse choice archive reduced retained nodes at the 128-bit cut but both still exceed queued-cell guard. Investigate combining more residual factors before search, with adaptive limit on actual new nodes replacing fixed maximum scope. First test fixed 14 and 18 at 128, and 14 at 112. Keep all caps. Measure remaining roots and regret search expansions.

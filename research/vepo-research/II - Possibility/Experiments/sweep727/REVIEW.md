@@ -1,1 +1,0 @@
-Sol sweep727. Cost unknown. At a fixed cut all prefix fees are offsets plus common active multiset and untouched future factors. Distinct prefixes merge counts and totals. Never skip a visible level, even zero charges double counts and ties.

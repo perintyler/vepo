@@ -1,4 +1,0 @@
-Sun Dec 20 02:55:41 UTC 2026
-Add missing leave375 transitive import. Preserve first attempt.
-Sun Dec 20 02:56:16 UTC 2026
-Three-bit parity excludes 111 so violates both-donor input premise. Keep failure. Substitute 4-bit even parity. Check remaining 2174/2177 by failed pair, below same work bounds.

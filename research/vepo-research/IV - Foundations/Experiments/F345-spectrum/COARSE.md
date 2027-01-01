@@ -1,2 +1,0 @@
-Sun Dec 20 05:43:13 UTC 2026
-Before computation extend to all N. Predict regret Θ(min(1,√(H/N) + min(r/n,√(H log(n/r)/N)))). Coarse optimizer learns only H resolved lower faces and holds a uniformly random check in reserve, simulates it zero, then if already saw r successes queries the intended omission instead of the reserve. Verify on all settings for n≤8, several deterministic prefix policies. Lower via disjoint singleton comparisons following r−1 successes, fine via planted packing. Verify upper loss counts, skeleton counts and packing volume bounds. 

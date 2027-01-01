@@ -1,3 +1,0 @@
-Sun Dec 20 10:14:32 UTC 2026
-Turn the scored interval criterion into a checked decision on just two supplied graph certificates. Distinguish rejection, robust equivalence and actual ambiguity with witness. Test cycles, word multiplicity, mixed edges, absent paths, and lack of endpoint realizability.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

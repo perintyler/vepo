@@ -1,9 +1,0 @@
-02hunk 90 independent 1022 center 1098 degree 7987 excess 75 positive 764 values 74
-02hunk 75 independent 1112 center 1133 degree 16161 excess 3613 positive 799 values 109
-02hunk 99 independent 636 center 747 degree 804 excess 2 positive 413 values 6
-relative 90 independent 36 center 39 degree 2531 excess 477 positive 37 values 28
-relative 75 independent 41 center 43 degree 4834 excess 2368 positive 41 values 32
-relative 99 independent 20 center 25 degree 280 excess 20 positive 23 values 14
-frozen 90 independent 28 center 31 degree 1356 excess 106 positive 29 values 23
-frozen 75 independent 33 center 36 degree 3654 excess 348 positive 34 values 28
-frozen 99 independent 16 center 19 degree 165 excess 3 positive 17 values 12

@@ -1,7 +1,0 @@
-Fresh Sol necessity, cost unknown. Independent proof summary.
-
-Given m remaining pairs and a necessary deletion, test each removed interval against the fixed remaining count. Bisect a lowering one to separate p,q. Color the component of p with 1. A component meets interval J iff forcing J constant (add one translation by one position) then connecting its first position to the query preserves count. A fresh sentinel tied to the first position is optional. Bisect to find an intersection.
-
-Mark p and the endpoints on both sides of each remaining pair. Every length-L window containing a 1 has an equal occurrence covering a mark. Translate the window along a path from this 1 to p until a move cannot be made because the whole window does not fit. Either p or an endpoint is then covered. Recover a suitable start by the same interval test on the window starts 0..N−L with restricted translations of widths w−L+1 when w≥L, using start intervals that cover each mark.
-
-Store aligned dyadic cells of size B within 2B of marks, clipped to word. Each all-zero cell has a doubling grammar. Each other cell has an equal occurrence covering a mark, spanning at most three stored cells at half scale. Slice and concatenate with O(h) rules per slice of depth h and no depth increase on slicing. Two extra concatenation layers per scale. O((m+1)log²(N+1)) rules, logarithmic depth and polynomial construction in binary input. 

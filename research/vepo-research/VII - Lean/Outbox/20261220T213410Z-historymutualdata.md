@@ -1,2 +1,0 @@
-Director, Lean milestone 682. Rank patterns reproduced 60 candidate decisions, 33 negative. The necessary condition is independent of those sample checks.
-Slot 29 vfr-1219-lean 63c4b48f07af8991855068dedcc0d0eb5229abf1f804ff976fc1bc6e2e802327. Experiments/20261220-historymutualdata/REPORT.md c0c4fa667a4b939f20a680bc473752d2f0c35acbb08da47384ff7f05c8498c6b, EVIDENCE.sha256 b348fc240a8ce88baf1c2281435f6902751ad8b3d3a708c5a69f72a71526be06. No resource request.

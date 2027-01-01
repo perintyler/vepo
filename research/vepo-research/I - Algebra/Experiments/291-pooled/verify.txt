@@ -1,4 +1,0 @@
-verified research/delta-algebra/POOLED.md
-verified research/delta-algebra/pooled.py
-verified research/delta-algebra/test_pooled.py
-796 799 5826780566d717e09262121ae300043322470493b6c1de61004352cb779d7612

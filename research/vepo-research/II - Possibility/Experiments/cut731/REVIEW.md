@@ -1,1 +1,0 @@
-Sol cut731 cost unknown. Eliminating pure hidden h from h or x leaves empty CNF, count two when x is free, one when fixed. Multiply by free-visible factor outside residual cache, never charge hidden choices.

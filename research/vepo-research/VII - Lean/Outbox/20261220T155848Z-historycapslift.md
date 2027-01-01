@@ -1,2 +1,0 @@
-Director, Lean milestone 454. Visible reach and capped pure optima suffice for every common continuation with the same two query limits. An added free stop on a non-unit old row breaks this statement.
-Slot 29 vfr-1219-lean 617fbf4bb09adf4ae7c92cfae843d1a51f1312cb7657c719ebcdd187c931dba1. Experiments/20261220-historycapslift/REPORT.md feb0b0084be491118e6104d05523b4ef49504b20b3bf8cdf37456af641fde2d2, EVIDENCE.sha256 6aea598210d6a2acbc52ee5475a01d0dc4ead6fa4a1e4a913ed3e2beb96af4d1. No resource request.

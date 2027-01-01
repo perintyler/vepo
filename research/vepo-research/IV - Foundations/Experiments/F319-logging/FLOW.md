@@ -1,2 +1,0 @@
-Sun Dec 20 04:15:09 UTC 2026
-Before computation fix prediction for raw erasures to Θ(log n/ε²), via flows on the cube of n−1 bits with capacities 6 on edges and 6 ceil(sqrt(n)) at a reservoir. Verify signed cut bound exhaustively for dimension ≤3, integer flows and unbiased vertex sums for monotone examples. Preserve comparisons to identity plus unresolved flag and uniform complete histories. Same guard.

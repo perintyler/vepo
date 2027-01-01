@@ -1,1 +1,0 @@
-2026-12-20T15:41:34Z. Counterexample to naive identity from the support size 26. Check if recompiling against the union changes anything except switch 1879 and its price. Count all input subsets with incidental caller retention, get minimum singleton or small witness and compare directly against re-solve. If the patch is universally optimal, seek a cheaper certificate.

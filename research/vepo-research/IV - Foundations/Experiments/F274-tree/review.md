@@ -1,1 +1,0 @@
-Sol tree274 flagged cross-group replies and proposed coordinatewise maxima/minima for adaptive conflict. Here groups are separated and several hypotheses remain compatible simultaneously. Any recorded arc crossing the gap is impossible, by the span requirement in the surviving alternatives. Use a simultaneous rectangle hitting argument to rule out large lists on both sides.

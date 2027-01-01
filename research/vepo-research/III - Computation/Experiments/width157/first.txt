@@ -1,9 +1,0 @@
-Counter({'extensions': 1054701, 'positions': 14256, 'certificates': 1152})
-q n h trials gap 3 4 6 24 1
-q n h trials gap 4 9 21 24 2
-q n h trials gap 5 16 52 24 3
-q n h trials gap 6 25 105 24 4
-q n h trials gap 7 36 186 24 5
-q n h trials gap 8 49 301 24 6
-q n h trials gap 9 64 456 24 7
-Counter({'extensions': 1054701, 'word': 138053, 'coverage': 27048, 'layers': 27048, 'positions': 14256, 'certificates': 1152})

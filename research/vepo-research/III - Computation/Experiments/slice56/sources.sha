@@ -1,5 +1,0 @@
-f25a6672cdbbb0212491213c429a6329ed8552726daa3544b9138f64775503ff crates/vepo-project/src/syntax/go_trace.rs
-15f570a4ca62165c9d9b12a92363eda127f49d5c21704e5dbd9019f9630f542b crates/vepo-project/src/syntax/go_trace/preview/choices/cells.rs
-0befd8741c601cdaea773e9eb0f6b8b457b0cf16536e03ca0703c4443d52c3a9 crates/vepo-project/src/syntax/go_trace/preview/choices/cells/rank.rs
-7dc813e5b41209534379e513d8ab6091b26f6a49f81870fb02d9b30b0e0ff636 crates/vepo-project/src/syntax/go_trace/zones.rs
-3e1c03abe71d6859f48db911d67c6d3598d05ed6d68166ecae1a1ed48df43682 crates/vepo-project/src/syntax/go_trace/steps.rs

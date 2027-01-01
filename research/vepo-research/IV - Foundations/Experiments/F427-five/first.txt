@@ -1,1 +1,0 @@
-size 5 sites 15 clique 6 witnesses 15 pair views 7

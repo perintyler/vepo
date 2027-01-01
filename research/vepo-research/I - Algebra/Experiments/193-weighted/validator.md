@@ -1,1 +1,0 @@
-Sol weighted_review checked empty clique and nonnegative thresholds, warned to exclude fill edges and allow all colorings. Suggested conditioning on hubs and charging all compatible same-color hub extensions. Cost unknown.

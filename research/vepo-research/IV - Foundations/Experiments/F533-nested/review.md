@@ -1,1 +1,0 @@
-Sol nested533 independently proved exact law including overlap in the final screening batch and an all-zero prefix argument using a maximal queried A mark per batch. Marking every A in the chosen batch instead extends the lower bound to any matched bipartite graph. Inference unknown.

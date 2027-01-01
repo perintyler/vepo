@@ -1,4 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/syndrome97/upper.py", line 2, in <module>
-    from rank import solve
-ImportError: cannot import name 'solve' from 'rank' (/Users/tyler/.vepo/slots.noindex/vepo/slot-23/research/possibility/rank.py)

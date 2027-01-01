@@ -1,4 +1,0 @@
-labels 38 17 wave widths [17, 18, 18, 14] endpoints 38
-lag 1 [('copied', 34)]
-lag 2 [('reject', 34)]
-units 477037

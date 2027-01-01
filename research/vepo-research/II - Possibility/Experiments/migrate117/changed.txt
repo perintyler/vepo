@@ -1,6 +1,0 @@
-research/possibility/migration.py
-research/possibility/migration_order.py
-research/possibility/migration_check.py
-research/possibility/test_migration.py
-research/possibility/migration_plans.json
-research/possibility/MIGRATION.md

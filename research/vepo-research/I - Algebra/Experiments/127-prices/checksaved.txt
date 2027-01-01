@@ -1,5 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf 249 432 1756 774 1324 425
-3 134 64 8518 58 1548 747
-damaged, false winner, truncated rejected
-4 175 128 22333 67 2322 996
-damaged, false winner, truncated rejected

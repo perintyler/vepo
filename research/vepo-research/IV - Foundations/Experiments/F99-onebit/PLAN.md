@@ -1,3 +1,0 @@
-Sat Dec 19 14:53:27 UTC 2026
-# Single-bit setup information
-F98 uniform balanced opening and adaptive larger fault sets with cap n/(2(n−1)). How much expected opening overlap with a half-size setup Y chosen on seeing one bit? Predict asymptotic gain √(2n/π)/4 from comparing two complementary possible setups, optimal even against unrestricted randomized binary encoders. Check finite higher constraints and deterministic vs randomized resolution of ties, quantify exceptions and whether observation of multiple such signals preserves guarantees. Python3.13 -B local ≤180000 charged tests and arithmetic profiles, fresh challenger.

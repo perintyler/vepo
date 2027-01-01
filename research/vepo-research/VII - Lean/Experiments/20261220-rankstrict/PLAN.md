@@ -1,3 +1,0 @@
-Sun Dec 20 09:52:59 UTC 2026
-Challenge lexical tie fragility. For the incomparability construction and doubled words predict assigning the fresh rival an odd intervening cost makes all old bits independent of any new-ID ranking. Prove including arbitrary attainable old lengths, missing candidates, repeats and zero. Test an unscaled tie.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

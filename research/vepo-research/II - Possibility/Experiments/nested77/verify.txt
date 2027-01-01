@@ -1,9 +1,0 @@
-inputs 3400 Counter({'calls': 119194, 'function': 4383, 'method': 1538, 'replay': 238, 'flag': 23})
-inconsistent 0
-random U 12
-random D 8
-random M 5
-random J 6
-random B 4
-no witness in one representative per ternary
-Counter({'charges': 3704389, 'nodes': 13713, 'tiny': 4212})

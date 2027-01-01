@@ -1,1 +1,0 @@
-Sol roles_review confirmed first/last witness reduction and class-count pruning when assigning into existing or new classes, warned that starting from singletons and merging later would invalidate the bound. Endpoint extremization preserves optimality since replacement edges are consequences of the original refinement. Cost unknown.

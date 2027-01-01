@@ -1,1 +1,0 @@
-Sol width498, unknown cost. Inclusion-maximal terms give invariant magnitudes and lower bounds only. Product IDs max P-1, cumulative ends hit N, owner threshold depends on greatest attached ID. Magnitudes <=127 fit either sign, 128 needs two bytes. Need witness of attainment at lower widths.

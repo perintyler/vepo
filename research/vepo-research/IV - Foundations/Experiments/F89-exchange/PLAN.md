@@ -1,4 +1,0 @@
-Sat Dec 19 14:20:06 UTC 2026
-# Two constrained calls break the all-fault extension
-
-One nominal issue or none, exact named stable bits, cap two calls, private randomness. Compare protecting all doubles vs every larger set with error ε each, equal weights on singleton inputs and path-submission cost. Two communities A and B of m paths each. Allowed masks are subsets of a full community with one path exchanged with the other. Every clean schedule forces paired complementary blocks. Predict a gap at m≥5 and ε=2/m. Under saturated double caps each isolated member in the first block must leave every same-community peer unread, so one of the two homogeneous full-community worlds risks error ≥1/2. Challenge arbitrary guessing on nominally impossible histories, seek sharp exact optimum or order of loss and contrast with same path counts but different legal masks. Fresh review. Local Python3.13 -B deterministic ≤180000 cases including reserve. No timing.

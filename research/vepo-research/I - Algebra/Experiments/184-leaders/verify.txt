@@ -1,4 +1,0 @@
-verified research/delta-algebra/LEADERS.md
-verified research/delta-algebra/leaders.py
-verified research/delta-algebra/test_leaders.py
-475 478 67738c401c93587099841d106993be43577d54153488c5e8a5834cc4b1092def

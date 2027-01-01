@@ -1,3 +1,0 @@
-Independent fresh gpt-6.2-sol bits_challenge, no preferred answer supplied. Derived leading coefficient v with v exp(c−v)=1, using two Poisson counts with extra draws, any first distribution, heavy-coordinate capture, product bound on missing sets excluding very low loads, and union bound over codewords. Sol proposed small extra constant second-wave slack for the leading-term upper. Lead used a sharper construction directly at equality.
-
-Independent gpt-6.2-sol entropy_audit read the proposed second term and independently checked the tangent argument, bounded coordinate variance, subsequence squeeze and construction. It emphasized controlling feasibility errors to o(1/(ln ln r)²) near the double root c=1. Both reviews reasoning only, costs unknown.

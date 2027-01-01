@@ -1,2 +1,0 @@
-Counter({'cases': 18874, 'same': 1060, 'binary': 764, 'meet': 576, 'join': 506, 'yes': 296, 'composed': 296, 'meet_strict': 234, 'proper': 164, 'material': 46})
-Counter({'cases': 24874, 'same': 7060, 'join': 4695, 'meet': 4472, 'binary': 3827, 'yes': 3233, 'composed': 3233, 'material': 1211, 'proper': 1137, 'meet_strict': 914})

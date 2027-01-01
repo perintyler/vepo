@@ -1,2 +1,0 @@
-2026-12-20T05:08:20Z
-Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Compare forward/reverse greedy against bounded beam on worst endpoint regret and re-evaluate winner on workload continuum using envelope428. Predict robust peak below 1000, rival narrow bottlenecks defeat beam. Cache local evaluations. Cap 40M transitions and term visits per phase, 200k local masks, 512 MiB target serial. Widths 1,16,64 both ways unless cap. Tiny all-orders check untruncated, adverse merging example. No timing.

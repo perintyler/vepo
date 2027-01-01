@@ -1,1 +1,0 @@
-Sun Dec 20 02:54:44 UTC 2026 Count correction for AMEND.md. There are 19 nonempty families at n=3, not 18. Using 19 in both factors stays below 1700 in the first sweep and leaves the reservations intact.

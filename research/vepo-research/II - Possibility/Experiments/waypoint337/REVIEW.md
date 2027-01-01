@@ -1,1 +1,0 @@
-Sol waypoint337 one answer unknown cost. Reverse operations must render the new destination anew. Each label needs its entire stream, with empty-as-absence explicit. Validity covers only atomic stop states. Do not infer file or byte counts from switch counts.

@@ -1,2 +1,0 @@
-Director, Lean milestone 699. The raw witness survives all branch choices through coherent cost comparison, including 192 fresh wins in the finite tests.
-Slot 29 vfr-1219-lean 963a7707ae4c1bdd8a867c7ea87bf12fa393d1d968a3bbdc240940ad283d46ff. Experiments/20261220-historymanyraw/REPORT.md 937b945f9d1101f0024450021e10e7fdb6794bd9da770dabf7fcaf0ef9b7f5ab, EVIDENCE.sha256 b34664bc39659cf920345f7c1cfbfe9f5b1291a6cf2754b46f5db18aecf36002. No resource request.

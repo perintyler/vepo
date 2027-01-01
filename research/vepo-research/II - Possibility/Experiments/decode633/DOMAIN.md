@@ -1,1 +1,0 @@
-2026-12-20T17:01:10Z. Full-cube evaluation counter exhausted 150k weighted nodes before completion. Restrict additions to source domain after each step as in movement630 and clear unreachable nodes at 60k. Existing limits. Verify all rows separately if necessary.

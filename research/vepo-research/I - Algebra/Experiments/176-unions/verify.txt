@@ -1,4 +1,0 @@
-verified research/delta-algebra/UNIONS.md
-verified research/delta-algebra/test_unions.py
-verified research/delta-algebra/unions.py
-451 454 93ff64f660e013c1ab0ba28f430d7e64ca4ef474e5a4a587fb8eef01032365dd

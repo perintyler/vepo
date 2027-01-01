@@ -1,1 +1,0 @@
-Sol oneway_review questioned a nonlocal backwards pair. After receiving the splice idea confirmed sufficiency and warned of dominated ties for raw cross edges, impossible on the specified Hasse input. Example A with a below d and unrelated c, B chain 1,2,3 and raw edges a1,c2,c3,d3. Shortest raw path a1,c3 includes a dominated edge. Cost unknown.

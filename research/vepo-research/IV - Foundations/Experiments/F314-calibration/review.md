@@ -1,1 +1,0 @@
-Sol bins314 independently checked one-based ranks, absent ranks L+1, empty edge and empty family conventions, inclusive thresholds and tied rows. For OR on a,b, order a,b and rows 11,10,00 (input order), onsets are 2,1,1, giving lengths 0,0,1,2 at budgets 0 through 3. Positive calibration allowance permits some unresolved validation rows. Cost unknown.

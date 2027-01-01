@@ -1,2 +1,0 @@
-Sat Dec 19 08:16:08 UTC 2026
-Amendment after first table. Predict exact adaptive capacity at k>=2 is min(2r,2^(k−2)) + sum over j=3..k min(r,2^(k−j)). On the constant transcript, the first two queries separate at most the first term and any later divergence fits the corresponding subtree. Try disjoint batches and balance both polarities. At n=6,r=2 predict 4 adaptive vs >=5 nonadaptive by singleton capacities and forbidden complement. Directly check the formula across n<=64,r<=16 at same state/visit ceilings and test a five-row nonadaptive certificate without a search.

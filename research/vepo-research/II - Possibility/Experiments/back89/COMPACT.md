@@ -1,2 +1,0 @@
-2026-12-19T14:16:16Z
-The first pair 021 hit Apply cap at 90346 propagations. Retry this pair only. Keep same space limits, discard temporary nodes between completed files by rebuilding from all live outputs. Allow aggregate 12M edges and 20M cache insertions across rebuilds. Bound work by 20M copy visits. If a single column exhausts the limit, preserve failure. Validate with separate manager for forward, compare BDDs by simultaneous structural traversal. Preserve outputs. Also validate prior four pairs via tiny controls.

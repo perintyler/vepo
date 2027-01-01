@@ -1,2 +1,0 @@
-2026-12-19T22:26:48Z
-First pass failed at 144 because ordered pair code 13+12a+b can extend to 155, overlapping mixed selectors from 145. Move mixed selectors up by 12, no change in lengths or search. Check every ordered pair and the mixed boundaries before the remaining complete pass. Keep logs and source intact. Both passes within 2 passes including partial. No extra cache reads for replay in this cycle.

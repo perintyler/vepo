@@ -1,1 +1,0 @@
-Sol seedless662 unknown cost. Positive request projection is exact with implications from selectors. B=y, optional ¬x, callers x and y. Only request x is minimally lost. Forcing dropped y false would incorrectly make both theories unsatisfiable. Use existential dropped caller behavior throughout.

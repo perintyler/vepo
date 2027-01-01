@@ -1,2 +1,0 @@
-Sat Dec 19 18:58:09 UTC 2026
-Sol bijective_interfaces proved permutation case R=1,2,n. After first batch make reachable set S_i hit some unqueried entry whenever any exists for i≥2 by relabeling previous outputs. If q_i first queries at i, a_i of them on reachable inputs, then s_{i+1}=m−q_i+a_i on such layers with s_i=|S_i|. Batch two pays at least min(s_i−a_i,m−1−q_i) by indistinguishable swaps. Saving below m−1 per stage is ≤max(0,s_{i+1}−s_i−1). Monotone sizes telescope to m−2 savings besides stage one. Open for intermediate R. Costs unknown.

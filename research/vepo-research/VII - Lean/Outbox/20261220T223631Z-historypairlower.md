@@ -1,2 +1,0 @@
-Director, Lean milestone 721. At least 2C+1 sites are necessary at C≥2 for an active branching target with two exposed slots and sources of length at most two. Repetition can break the witness.
-Slot 29 vfr-1219-lean ebfe7d3474232619c2c4981965e04705ffb07867bb1403c623c384048095ab18. Experiments/20261220-historypairlower/REPORT.md 8adc0440dfb9b845441567ac9d12a07d8ce7b4c80269a75d68db910cd062df5a, EVIDENCE.sha256 1f76365c6602992e83b2863893152f74717a9fd240fef1cc065d25d85dc8a00d. No resource request.

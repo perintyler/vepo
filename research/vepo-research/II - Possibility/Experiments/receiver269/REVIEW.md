@@ -1,1 +1,0 @@
-Sol receiver269. One proof response, cost unknown. Astra summary. With fixed true keys recall cannot improve but precision can move either way. Even within one crate a call b.ping() can spuriously match A::ping(&self) on the wrong type. Across crates, exported trait methods need no literal pub at the method and may be excluded. External providers may be wholly missing.

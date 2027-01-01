@@ -1,2 +1,0 @@
-2026-12-19T10:01:17Z
-Edge-endpoint deletion recurrence hit 1M cache misses. It counted branching states, not all memo probes. The auxiliary probe cap was not enforced separately and total hits were unrecorded. Replace with a bounded capacity oracle. Split smaller side by including a high-degree vertex and excluding all its conflicts, or deleting that vertex. Binary search maximum independent of the observed values. Count all probes including cache hits. Stop at 1M total and target 100k. Do not reuse previous cache. No Pareto computation or timing.

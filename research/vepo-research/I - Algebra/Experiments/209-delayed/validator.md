@@ -1,1 +1,0 @@
-Sol delayed_review confirmed necessity using the stale prefix strictly before the first descendant, possibly shorter than the projection of the smaller ideal. Supplied a five-job closure example and highlighted the receiver's own downward closure. Included that closure explicitly before testing. Cost unknown.

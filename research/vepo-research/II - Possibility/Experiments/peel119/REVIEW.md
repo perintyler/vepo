@@ -1,5 +1,0 @@
-Fresh Sol peel119, one challenge intermediate and final, unknown cost.
-
-Greedy deletion computes the lower bound exactly. For any candidate set C, consider the first time greedy deletes an element b in C. The remaining set B contains C, so the constraints defining h(B,b) are stronger than those defining h(C,b). The recorded minimum h(B,b) is therefore at least h(C,b), and hence at least the minimum for C. Every recorded minimum is itself a candidate, proving equality. The bound applies to every chain by considering the prefix immediately before its last element of C is added.
-
-The ratio to the optimal peak is unbounded. In an even m×m grid with two opposite unit arcs per edge, V excluding b is feasible for every h(C,b), so the bound is at most 4. Each chain passes through a half-size set. If at least m/4 rows contain vertices on both sides of the cut, each contributes a crossing edge. Otherwise there must be a full row and an empty row, so every column contributes a crossing edge. The optimal peak is thus at least m/4.

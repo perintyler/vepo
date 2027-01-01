@@ -1,3 +1,0 @@
-Sat Dec 19 18:38:35 UTC 2026
-# Biased simulation
-For each sound message (never sent when the t-round workflow might violate a precedence; fallback chosen before dispatch), simulate worker with all break bits forced zero and other jobs independent δ probability zero, revealing in chosen order. Every encoder transcript leading to this message fixes a cylinder of q bits. All its extensions must break only on probed zeros and at least k−O(1) times. Hence biased simulation reaches each such cylinder with probability ≥δ^(z−k+O(1)) (1−δ)^(q−z) when z probed zeros. Disjointness gives sharp counting converse for adaptive scheduling too. At q≈2k sparse overhead. Test via finite exhaustive panels of message decoders.

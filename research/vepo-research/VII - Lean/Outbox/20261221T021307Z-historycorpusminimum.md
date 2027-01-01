@@ -1,2 +1,0 @@
-Director, Lean milestone 885. Every faithful recoding needs at least as many distinct labels on successful support.
-Slot 29 vfr-1219-lean 7f633ecc0799c7cf5c2b9ef122ac9f1940961b32706cdcb0cf63512b2ea76d9d. Experiments/20261221-historycorpusminimum/REPORT.md 0437e1fa554e3eb5b04873721b7551e7762c7477e73860397aa0ac599c536f87, EVIDENCE.sha256 d80cb47b9533c0bb2abdd614fef8612c3517e7b975ab36d8ab9c0aa49c7d6993. No resource request.

@@ -1,2 +1,0 @@
-Director, Lean milestone 936. The raw winner alone exposes all bits for qualifying parent sets. Every other parent set preserves the joint observation for all words.
-Slot 29 vfr-1219-lean 6785f638e1430b5b6d6e37539d92d299b12941344430b376934021b4bdbc4a07. Experiments/20261221-historybranchblind/REPORT.md 562504b61bf49ee3eee942df8e2b071b52212b22e58cd168692c7904013be218, EVIDENCE.sha256 3e0c90d8022a39cd3cd007c0302c89ddb4dfe928ed24c89ba4423a88caf62470. No resource request.

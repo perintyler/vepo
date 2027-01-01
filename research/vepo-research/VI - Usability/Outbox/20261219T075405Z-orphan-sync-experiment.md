@@ -1,5 +1,0 @@
-# Scoped recovery hint experiment
-
-The previous disposable interruption fixtures retained the original bytes but required a second command, `vepo status --json`, to find the old checkout before creating a replacement. The status entry disappeared after replacement. The proposed CLI change will report the location in the original failed `vepo slot sync <name>` call when both the stored lease registration and the marker inside the old checkout agree on repository, Slot and Delta, and no daemon answers at that lease address.
-
-Expected result on a controlled lease kill before checkpoint: 2 commands to recover the location on the pin, 1 on the candidate. Both must still fail sync and leave disk bytes and the saved ref intact. Controls are an unknown Delta, a marker reassigned to another Delta and a hook event. They must not disclose the stale location. A live checkpoint refusal must retain its original error. The candidate provides information before a cold replacement. It does not restore files or retain an orphan inventory after replacement.

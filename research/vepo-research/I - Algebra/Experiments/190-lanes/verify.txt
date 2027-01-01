@@ -1,4 +1,0 @@
-verified research/delta-algebra/LANES.md
-verified research/delta-algebra/lanes.py
-verified research/delta-algebra/test_lanes.py
-493 496 9ebc47c413dfc2b5ae18ff739b0d5556a6a708f6696714b9b5cf774a2b95bb31

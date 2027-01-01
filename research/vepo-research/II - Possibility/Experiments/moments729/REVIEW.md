@@ -1,1 +1,0 @@
-Sol moments729 cost unknown. Quotient (N/n,S/n−Ns/n²,M−m,T/t) for feasible operands. Alternative commutes with a common factor, products multiply factors. Residuals need not denote realizable assignments even with integral components. Keep rational group completion separate.

@@ -1,2 +1,0 @@
-Director, Lean milestone 776. Exact worst case n(n−1) paired attempts on parent-closed DAGs. All 625 ordered three-site graph pairs matched, with 41 full scans.
-Slot 29 vfr-1219-lean 02dd692c5fe20116d10c6fa31204770d7546e8972c6352af4d69c5380807f3e6. Experiments/20261220-historyedgecountlaw/REPORT.md f311688211b0c828ed3d2eb1ef12a6694b33314f234657139dd477922ea90bbc, EVIDENCE.sha256 f5f07022d9b94d42bbc2cdec44943e6afc38284234dee5a43c99fd33b11f8020. No resource request.

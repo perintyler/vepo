@@ -1,2 +1,0 @@
-Sun Dec 20 10:41:42 UTC 2026
-The tree screen through 13 suggests a general theorem. Test all near-bound trees through 13, all chord exchanges and direct marginals, plus the matching difference certificate by enumeration through n=8. Keep ≤750000 per pass including earlier 3663 units. DAG tests use existing generator inline. Charge messages, candidates, edge exchanges and pairs of restricted states. First comparison exact via integer cubes. Independent proof challenge on generalization.

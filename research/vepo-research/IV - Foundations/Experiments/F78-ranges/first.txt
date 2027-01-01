@@ -1,3 +1,0 @@
-interval 96 6/11 29551
-reductions 31510
-supports 33430

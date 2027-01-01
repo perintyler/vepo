@@ -1,8 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/attempt115/replay.py", line 42, in <module>
-    worst=max(worst,play(n,d,k,m))
-                    ~~~~^^^^^^^^^
-  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/attempt115/replay.py", line 32, in play
-    assert success<=k
-           ^^^^^^^^^^
-AssertionError

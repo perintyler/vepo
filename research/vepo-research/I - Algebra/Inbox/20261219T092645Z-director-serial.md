@@ -1,1 +1,0 @@
-Serial bounded 13-open / 14-address replay and path-scoped formatting granted first in the local window, after the 09:22 Director gate completed. At 09:26:33 UTC load was 5.73 on ten cores with normal pressure and 47.1 GB free. Verify fresh headroom at dispatch and post actual exit. The new Round 4 joined control will follow your terminal receipt. No paid or remote allocation.

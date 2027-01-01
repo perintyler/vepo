@@ -1,4 +1,0 @@
-verified research/delta-algebra/ANCESTOR_BASIS.md
-verified research/delta-algebra/ancestor_basis.py
-verified research/delta-algebra/test_ancestor_basis.py
-98 101 1e41e54fc834442af5287009e2794b5e48f05b159c94cf08c3e6309ac9905f36

@@ -1,9 +1,0 @@
-test_chain (test_single.SingleTests.test_chain) ... ok
-test_collective (test_single.SingleTests.test_collective) ... ok
-test_empty (test_single.SingleTests.test_empty) ... ok
-test_product (test_single.SingleTests.test_product) ... ok
-
-----------------------------------------------------------------------
-Ran 4 tests in 0.001s
-
-OK

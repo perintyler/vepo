@@ -1,4 +1,0 @@
-verified research/delta-algebra/EVIDENCE.md
-verified research/delta-algebra/evidence.py
-verified research/delta-algebra/test_evidence.py
-364 367 f034d8f3c8746da832233c855a58a1836592db4a6ca55e59931da727f611469e

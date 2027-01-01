@@ -1,4 +1,0 @@
-verified research/delta-algebra/OBSTRUCT.md
-verified research/delta-algebra/obstruct.py
-verified research/delta-algebra/test_obstruct.py
-643 646 f3d86fed3b2429d469f60043ab236410c0ff71a1b00669e99b625cf0cf6a4c37

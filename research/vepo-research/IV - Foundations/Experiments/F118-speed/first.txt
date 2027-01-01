@@ -1,8 +1,0 @@
-speed and rate 0.6250000225184457 0.14043149480738992
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F118-speed/verify.py", line 62, in <module>
-    a=dynamic(n,3*n,n)
-  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F118-speed/verify.py", line 58, in dynamic
-    charge()
-    ~~~~~~^^
-TypeError: charge() missing 1 required positional argument: 'n'

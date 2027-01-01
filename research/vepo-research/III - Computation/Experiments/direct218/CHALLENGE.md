@@ -1,2 +1,0 @@
-2026-12-19T22:24:37Z
-Sol inline challenge summarized by lead. One assignment, inference unknown. A C owner can be skipped after an A/B deduction without reproducing its actual post-divergence behavior under a hypothetical A/B execution. First missing key arguments need to account for shifted reuse from other events. The revised bound charges for directly exposing C by a separate forced rank, with a one-template pilot branch.

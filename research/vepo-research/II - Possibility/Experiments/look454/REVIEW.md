@@ -1,1 +1,0 @@
-Independent Sol look454 once, cost unknown. First probe can differ between trees, so cancellation requires justification. Truncated ties can hide different tail costs. Score with truncated plans but evaluate receding behavior by executing the replanned children. A fixed-root comparison alone is insufficient.

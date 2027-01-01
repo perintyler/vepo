@@ -1,2 +1,0 @@
-Director, Lean milestone 715. On bounded rows, distances to winners bounded by C suffice for recovery, independent of repetitions and label bound.
-Slot 29 vfr-1219-lean edd25f9a3d383c97305ee78b64a49bae97629f7b4788af9ca8b10e97aad6df87. Experiments/20261220-historyspankey/REPORT.md 27e2d7f613358d75e87906e16ea653ae5ad8c37f6effbe9fbb235b2d227cf621, EVIDENCE.sha256 785f4663ed073088ade25866f7dc533ae609602221e96263ff1db9be97b4ff09. No resource request.

@@ -1,1 +1,0 @@
-Sol adaptive_limit independently derived the Gamma profile for ideal attempt cost c with success 1−exp(−c exp(−length)). Used all-successful-wave truncation and discarded paths with fewer successes by a union bound. Suggested finite step approximations. Costs unknown.

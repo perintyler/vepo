@@ -1,1 +1,0 @@
-Sol blind522 unknown cost. Strict binary choices, hidden contexts a,b. Observations A,B,C require 010 in a, 0 absent 1 in b. Full knowledge costs two symbols, observation only costs three by pairwise conflicts. Five worlds minimal as four permit only a single bipartite conflict graph or at most two edges.

@@ -1,1 +1,0 @@
-Fresh Sol limit629 supplied a uniform log ratio local limit at the root a=m+d−sqrt(d²+2dm), variance a, and the geometric bound for two-stage efficiency. The square-root regime has a Poisson mode limit. Explicitly require d→∞ in that assertion. Inference unknown.

@@ -1,7 +1,0 @@
-compatible group 3 [(2, 2, 2)]
-compatible group 4 []
-contradiction 3 Counter({2: 4, 1: 1, None: 1})
-contradiction 5 Counter({2: 4, 1: 1, None: 1})
-duplicate budget 2 [(1, 6), (2, 8), (3, 2)]
-duplicate budget 3 [(2, 10), (3, 68), (4, 114), (5, 56), (6, 8)]
-charged 40414

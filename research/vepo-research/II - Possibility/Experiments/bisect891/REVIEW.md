@@ -1,1 +1,0 @@
-Sol bisect891 reasoning only, cost unknown. Each hidden group contributes a factor on its clique boundary. With a common fixed separator every residual factor belongs to one visible component or to a constant (possibly infeasible). Summing independently minimized factors across different separator settings would be unsound.

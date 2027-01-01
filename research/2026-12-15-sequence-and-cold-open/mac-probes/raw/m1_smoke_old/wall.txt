@@ -1,3 +1,0 @@
-cold1 wall_ms=1141.19 rc=0 path=/Users/rentamac/work/p1smoke/old/state/sk/linux/slot-0 load=12.42 6.52 3.77
-warmprep wall_ms=188.04 rc=0 path=/Users/rentamac/work/p1smoke/old/state/sk/linux/slot-0 load=11.19 7.19 4.23
-warm1 wall_ms=179.64 rc=0 path=/Users/rentamac/work/p1smoke/old/state/sk/linux/slot-0 load=15.09 9.19 5.21

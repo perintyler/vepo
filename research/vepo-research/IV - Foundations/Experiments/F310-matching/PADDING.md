@@ -1,2 +1,0 @@
-Sun Dec 20 03:50:49 UTC 2026
-A necessary safeguard for padding. When m is near 2k, the matching rarely has any active pair. An omitted mandatory AND factor might thus be affordable. Before evaluation use an extra fair singleton as an alternative in the OR, so forcing true with verified mandatory factors has constant mass. m=min(k²,floor((n−1)/2)), n≥4k+1,k≥2. Otherwise F304. Retain a numerical negative control without the fair singleton. Set δ=256ε≤1/2.

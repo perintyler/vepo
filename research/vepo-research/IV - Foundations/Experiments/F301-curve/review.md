@@ -1,1 +1,0 @@
-Sol curve301 independently verified the pair classification, the tangent score loss equal to the squared distance, and the T=0 comparison. Distinct s alone need not give distinct products. Use explicit separation by small perturbations of powers of two. Inference unknown.

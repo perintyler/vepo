@@ -1,2 +1,0 @@
-2026-12-19T09:55:38Z
-Graph-only hardness hypothesis before experiments. Given a simple cubic independent set instance n,k with k<=n/2 choose smallest b with 2^(b−5)>=n. Add a disjoint complete bipartite graph with side sizes H−k,H−n+k. Any largest bin needs k original vertices. Conversely k independent vertices plus larger side fill first bin. Four-color the remaining subcubic graph greedily into bins two through five, pad all remaining slots with smaller side. Every group has support. Check capacity arithmetic for n=4..128. No new large graph matching.

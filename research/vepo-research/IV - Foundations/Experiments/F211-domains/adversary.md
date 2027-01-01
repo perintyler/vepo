@@ -1,1 +1,0 @@
-Sat Dec 19 21:49:45 UTC 2026 Independently verify reduction by direct adaptive decision trees on every mask through n=3 with admissible double faults, allowing arbitrary interleavings. Predict equality by comparing to actual game. Additional ≤250000 states. 81685+7972+103909+250000≤620000.

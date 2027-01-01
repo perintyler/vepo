@@ -1,1 +1,0 @@
-Sol separate591 independently derived both claims. Shared precise star parameters δ=1/(4m²), leaf singleton weight (1/m−δ)/5 and per-edge weight 2δ/5, used in the test. Gave unrooted branch point closure. Lead implementation uses rooted pair LCAs. Inference unknown.

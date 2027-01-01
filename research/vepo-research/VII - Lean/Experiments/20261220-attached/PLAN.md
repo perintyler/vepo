@@ -1,3 +1,0 @@
-Sun Dec 20 09:26:15 UTC 2026
-Test whether requiring every new vertex to have one or two parents changes Round 2. Use a single unary chain beneath the usual common competitor, ending at a visible label. Require fresh labels ordered after all old ones. Prove legality under the same old bounds. Test length zero and one.
-Verified Round 2. Fixed interface, arbitrary old attainable lengths with bounded labels. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. Preserve privacy and test implementation correspondence separately.

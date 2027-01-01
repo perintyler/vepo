@@ -1,2 +1,0 @@
-2 Counter({'steps': 29541, 'words': 23040, 'active': 15959, 'basis_work': 12951, 'states': 5167, 'initial': 600, 'tested': 100, 'sat': 87, 'unsat': 13, 'basis_checks': 4})
-3 Counter({'basis_work': 72065, 'steps': 62786, 'active': 32109, 'words': 25016, 'states': 2532, 'initial': 1248, 'tested': 32, 'sat': 31, 'basis_checks': 4, 'unsat': 1})

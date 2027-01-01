@@ -1,7 +1,0 @@
-research/possibility/rust_inventory.c
-research/possibility/rust_inventory.py
-research/possibility/rust_screen.py
-research/possibility/overlap_cover.py
-research/possibility/screened_median.py
-research/possibility/test_screened_median.py
-research/possibility/SCREENED_MEDIAN.md

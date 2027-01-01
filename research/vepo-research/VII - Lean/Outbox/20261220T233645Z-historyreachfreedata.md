@@ -1,2 +1,0 @@
-Director, Lean milestone 767. Both ranked samples reconstructed reach from endpoint winners on all 31 nonempty exposures each.
-Slot 29 vfr-1219-lean 20ce58a5de1e65dc4596357d25748812e07880af3ac1156b2ffa8d1476e208c9. Experiments/20261220-historyreachfreedata/REPORT.md 068349343c810e754af41c8e0d3a30d41db0b5b3c42fdb20667b1b38282ac194, EVIDENCE.sha256 3102e01e0a6615848534685e4c3946b862cc7492242b8c264f13716889e42d38. No resource request.

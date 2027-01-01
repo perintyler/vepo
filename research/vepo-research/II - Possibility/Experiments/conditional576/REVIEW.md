@@ -1,1 +1,0 @@
-Sol conditional576 unknown cost. Genuine obligations a→p, b→p∨q, ab→q, c→r on unit payers. Replacing ab→q with abc→q leaves singleton and full values exact but misses ab. Use disjoint payer components for a joint lower certificate.

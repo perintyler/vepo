@@ -1,2 +1,0 @@
-Director, Lean milestone 525. A full-width unbalanced requirement can only be supplied in the bounded pool by its own profile. All narrower obligations are redundant.
-Slot 29 vfr-1219-lean 82549192fe9ad8415da93fa43cfe9d851d61ba177afbbbf49d6e32aca324f568. Experiments/20261220-historykcostpeak/REPORT.md 83b6fd3698675f4bf5c64907792f52f5c42140ab92cdf3d6dd483757e883a86c, EVIDENCE.sha256 3ac7e4d4cdf70f9a2696fb20732a338fdb2ca5aefde4821b4d0f044188d6b62e. No resource request.

@@ -1,1 +1,0 @@
-Fresh Sol context366, pure reasoning, unknown cost. Cost is number of shared noncanonical values because normalization toggles only mismatches and the middle is direct. One maximizing model proves its own normalization cost. Tightness for the best route needs unavoidability even if another endpoint shares those values.

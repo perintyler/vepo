@@ -1,3 +1,0 @@
-Sun Dec 20 04:07:05 UTC 2026
-# Exact minimax ambiguity for exchangeable rows
-Known law on n exchangeable Boolean outcomes, arbitrary known monotone decision rule. Omit k checks. Predict worst-case optimal ambiguity equals maximum probability of k consecutive counts in n−k observations. A threshold attains it even if adaptive checking is permitted. Explore randomized and worst fixed batch, adaptive stopping and multiple counts. Rival high correlations or adaptive checking defeat the reduction. Verify exact small monotone families, adaptive policies and exchangeable point-mass laws. Python3.13 -B, ≤1600000 structural units including replay. No timing. Saved 844511ba1d54bac9ff7a8d0b429b670d27a3e901d0be2c5b864731f31c9a98cb, base d6036f206787580a4b0f6d8548b43e1579589ecf.

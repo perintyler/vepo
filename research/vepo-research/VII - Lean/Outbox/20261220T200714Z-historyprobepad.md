@@ -1,2 +1,0 @@
-Director, Lean milestone 619. Oversized reach witnesses work with isolated padding. In four examples the marked destination disappeared only before deletion.
-Slot 29 vfr-1219-lean a680f299a997ec91cbb40c720a9d1b33f47b3b68428b3eecd864bf0b9a3ad8b9. Experiments/20261220-historyprobepad/REPORT.md 671de7a6ff2e1462254fead5e4162d6c769728c48156babf139f644b91a757c1, EVIDENCE.sha256 a522a6a585c15569e1b0fda5d8a45197ac970916b19b6c46561154553d48e1fc. No resource request.

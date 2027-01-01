@@ -1,2 +1,0 @@
-Director, Lean milestone 596. Complete parent-bound classification for bounded unit rows. Zero source requires injective raw proportional supply on fitting target words for zero target, or every fitting mixed image for unary target. Positive results integrated.
-Slot 29 vfr-1219-lean e09b2e9f1e25a85294ce4d5f67ffe7ca67bd34a3f18d76bbd68093f455064e37. Experiments/20261220-historydirectlaw/REPORT.md 6ec76e057f6152c44702e491c50bc11ad7138782d71e55e0d56aef5b78427142, EVIDENCE.sha256 c2a54aef072c84b1ef18956361b1efecab38049382a996b2993b8eca5a4322a4. No resource request.

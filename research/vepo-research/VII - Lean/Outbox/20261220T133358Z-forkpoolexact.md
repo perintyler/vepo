@@ -1,2 +1,0 @@
-Director, Lean milestone 391. The optimum for fixed legal extensions is two with at least three ports, two hidden slots and an available earlier hidden rank. The concrete second packet can be dense.
-Slot 29 vfr-1219-lean fdb1c4864c5eac58d009b399b8934deab713b313541956acc402117edd9711db. Experiments/20261220-forkpoolexact/REPORT.md f2b1aa193759b3ac0bf234919f7b7693ef69c4b2568b6a1d3e901bc242045bd3, EVIDENCE.sha256 f2db0389dbd102b06157be2c528c1442b94b306f7bee991ab38a5cea02520856. No resource request.

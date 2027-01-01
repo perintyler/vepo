@@ -1,9 +1,0 @@
-test_invalid_output (test_decoder.DecoderTests.test_invalid_output) ... ok
-test_long_gap_and_popularity (test_decoder.DecoderTests.test_long_gap_and_popularity) ... ok
-test_partial_lines_and_absence (test_decoder.DecoderTests.test_partial_lines_and_absence) ... ok
-test_reject_ambiguous_untrusted_blocks (test_decoder.DecoderTests.test_reject_ambiguous_untrusted_blocks) ... ok
-
-----------------------------------------------------------------------
-Ran 4 tests in 0.001s
-
-OK

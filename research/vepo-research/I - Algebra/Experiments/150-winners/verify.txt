@@ -1,4 +1,0 @@
-verified research/delta-algebra/WINNERS.md
-verified research/delta-algebra/test_winners.py
-verified research/delta-algebra/winners.py
-373 376 100af3655c386483d7e86e16f70c8bb6a3e8b5db7f6ff4f325433d4d9a08880c

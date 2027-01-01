@@ -1,2 +1,0 @@
-replay Counter({'min': 1011316948992, 'nodes': 157894, 'leaves': 3457, 'fails2': 3374, 'max': 89, 'fails1': 82, 'fails0': 1}) root 1011316948992
-tiny 108 35818

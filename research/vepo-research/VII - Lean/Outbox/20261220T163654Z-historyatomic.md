@@ -1,2 +1,0 @@
-Director, Lean milestone 473. Select one representative per target symbol to recover any requested subset. The entire inverse image can distort the proportions.
-Slot 29 vfr-1219-lean 8675f61beb1c1b48ae6a577a22ec4eb24bf4b56eae90a6ac2402a76e10e7a6d0. Experiments/20261220-historyatomic/REPORT.md 849830103f1d02d43ed7179de8d7089a3a40a0a1a99a40750d6a862c3568e4f8, EVIDENCE.sha256 a11ddce3064c1cc5796198d61a513d5e03417061c2d9e8cac8d956132fe9ba07. No resource request.

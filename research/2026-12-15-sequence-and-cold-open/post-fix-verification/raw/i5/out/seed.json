@@ -1,9 +1,0 @@
-{
-  "tree_oid": "d83ae323a320303d4e1aa3429ae6cbb8586ab8b0",
-  "path": "/work/pfv/i5/seeds/d83ae323a320303d4e1aa3429ae6cbb8586ab8b0",
-  "reused": false,
-  "total_ms": 12764,
-  "checkout_ms": 9860,
-  "settle_ms": 2100,
-  "refresh_ms": 358
-}

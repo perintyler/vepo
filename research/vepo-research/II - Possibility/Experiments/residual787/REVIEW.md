@@ -1,1 +1,0 @@
-Sol residual787 cost unknown. The difference in occurrence frequencies equals the signed unmatched mass because pairs cancel. The absolute difference is sharp if only one orientation has unmatched labels.

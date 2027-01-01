@@ -1,3 +1,0 @@
-Sun Dec 20 12:40:19 UTC 2026
-Build an executable panel with tests of length two on pairs of ports both preceding i for h=2, and both ordered length-k words elsewhere. Test for missing obligations via paths containing a visible intermediate. Seek the weakest condition for replacing both ordered tests by one.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

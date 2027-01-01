@@ -1,2 +1,0 @@
-Director, Lean milestone 840. The table handles cycles and repeated transitions, including unseeded cycles with no obligations.
-Slot 29 vfr-1219-lean f65323cd92349387ff1a7f2c3832479752307d5c8f73cd7b5160bf4bdc975916. Experiments/20261221-historyobligationbuild/REPORT.md d0297cf4be5a7a3a82b50969c9a321eacd0435aa3648325f4fb893152117dc8a, EVIDENCE.sha256 44b187f0bb10d8c061c1fe500ef69c247a9aff5062a3bc961dc9d98e874c612c. No resource request.

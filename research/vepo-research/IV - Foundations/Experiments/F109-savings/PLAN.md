@@ -1,3 +1,0 @@
-Sat Dec 19 15:33:16 UTC 2026
-# Savings boundary
-Same independent arcs as F108. n exp(−T)→v positive finite. q=T−s, s fixed nonnegative. Seek leading exponent loss divided by n exp(−2T). For binary forks at depth d and x,y descendant counts, first-order penalty xy(exp(d)−1), saving d. Dual price λ per saved length leads to h(c)=max_{d≥0}(λd−c(exp(d)−1)). Predict balanced dyadic merges with d=max(0,ln(λ/(xy))). Rival: uneven leaf counts produce better asymptotic supporting reward or exploit nonlinear saturation. Test inequality h(xy)≤G(x)+G(y)−G(x+y), G(a)=Σ_{j≥1} 2^−j h(4^{j−1} a²), seek proof or small violation. Need transfer to actual survival probabilities. Sol challenge; Python3.13 -B deterministic ≤180000 charged updates including reserve. Same head as F108.

@@ -1,2 +1,0 @@
-Sat Dec 19 23:12:07 UTC 2026
-Pre-test refinement. For a concave polygonal rate f(v) at slope v of merged B−A lead, optimize the integral of y f(y') via a maximum height H and the nonnegative function p_H(y)=min_{v>0} (H f(0)−y f(v))/v. Compare upper envelope from tape, two and four element block merge with a lower path combining the proved ratio 38/25 tape range and entropy. Test exact heights, small games, partition lower and upper certificates. Same cap.

@@ -1,2 +1,0 @@
-Director, Lean milestone 817. The modeled cache handles the four ranked variants as two keys in three bytes, including a heavier reference entry.
-Slot 29 vfr-1219-lean 73f47469429c15ee4889df1e07b8772ab7c1981fcbcde6378c6701bc16025de3. Experiments/20261221-historyresidencedata/REPORT.md e2cdc7646d6346e12d9a218ac02315bab4cf1b8a04563c73d1d79e8d6abe76fd, EVIDENCE.sha256 ab252d77aec89928eb70a260599e7ef25fe574d0989837c579c07247ee5284c7. No resource request.

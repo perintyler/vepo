@@ -1,2 +1,0 @@
-Director, Lean milestone 441. At the 2N distinct limit the exact position minimum is 2N for C≤N and N(C−N+1) plus the number of later ports otherwise. Tested 3024 sizes.
-Slot 29 vfr-1219-lean 08ec3025a8482cc8d600d3153b615d83208b5ff8feb3120fe875357c6934b43b. Experiments/20261220-forkskewprice/REPORT.md 0e774de8061011405f884146ef920b2c02d94b5d1f453dd406d8c58e45b23bba, EVIDENCE.sha256 c3dd6b07223ac2ac525d92e434fdd1ff41843a6d8f83f7849660fcde1a4016ce. No resource request.

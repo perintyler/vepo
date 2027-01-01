@@ -1,5 +1,0 @@
-3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
-1 3 [[0, Fraction(1, 1)], [0, Fraction(1, 1)], [0, Fraction(1, 1)]] Counter({'branches': 552, 'states': 480})
-2 2 [[2, Fraction(2, 1)], [1, Fraction(3, 2)]] Counter({'branches': 2284, 'states': 1642})
-3 2 [[3, Fraction(2, 1)], [2, Fraction(5, 3)]] Counter({'branches': 37570, 'states': 19218})
-2 3 [[3, Fraction(2, 1)], [2, Fraction(3, 2)], [1, Fraction(4, 3)]] Counter({'branches': 96046, 'states': 50803})

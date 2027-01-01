@@ -1,2 +1,0 @@
-2026-12-20T20:20:04Z
-Global physical, map and caller exact counts exceeded guards. Try certified lower bounds via private observation cubes on existing changed inputs and donors, with short partial observation whence full theory unit conflict on changed cases. Compare projected changed and total A. Expect at least 400 private map bits somewhere. Same guards per case and phase, ≤64 blocker trials. Use inherited certified G counts. Also test DD if within limits.

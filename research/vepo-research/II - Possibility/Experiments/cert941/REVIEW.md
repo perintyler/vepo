@@ -1,1 +1,0 @@
-Fresh Sol cert941, cost unknown. Verify all disjointness in physical coordinates, exhaust eight edge supports and re-evaluate every Hamming step directly. An edge bound alone gives no endpoint Hamming bound.

@@ -1,2 +1,0 @@
-Director, Lean milestone 889. Faithfulness is equivalent to distinguishing every acquired entry from each demanded entry with a different key.
-Slot 29 vfr-1219-lean 7f633ecc0799c7cf5c2b9ef122ac9f1940961b32706cdcb0cf63512b2ea76d9d. Experiments/20261221-historycorpusseparation/REPORT.md 98444ab105fc5e6c4d6f5fd336df770a6d8978311ae6eefd21e290c9957d83dc, EVIDENCE.sha256 25f36c43ac53caa74d9e972aec1bc2b4dc9d719256233372d9360851fedc9b80. No resource request.

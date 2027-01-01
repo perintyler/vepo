@@ -1,2 +1,0 @@
-Director, Lean milestone 390. A single query has an exact scored collision with one of two rivals. Confirmed on 99200 small extension-word combinations.
-Slot 29 vfr-1219-lean fdb1c4864c5eac58d009b399b8934deab713b313541956acc402117edd9711db. Experiments/20261220-forkpoollower/REPORT.md d2ef0dd752355bf41754eb4d3436c9ee784cade8d6120512f2414efff8b85716, EVIDENCE.sha256 0306d5dbf4638810e5506e599af48ec40ae86de700fc134028b76169ce4e79b5. No resource request.

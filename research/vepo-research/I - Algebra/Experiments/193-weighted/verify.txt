@@ -1,4 +1,0 @@
-verified research/delta-algebra/WEIGHTED.md
-verified research/delta-algebra/test_weighted.py
-verified research/delta-algebra/weighted.py
-502 505 7021cbc931679052ec4e0cf5f46dd0be8ace46f0dd818522cf57bbb16fe4b2c1

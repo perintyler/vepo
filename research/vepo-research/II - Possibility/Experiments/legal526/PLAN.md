@@ -1,2 +1,0 @@
-2026-12-20T09:32:27Z
-Private 244c6573d42042fed98ab1e72bab53b2ac6ed8aafc7f1f50ffaeac66d138a8ac. Integrate native525 with standalone family reconstruction, proofs and manifest. Predict identical emitted hash, cost, membership, class boundary behavior. Rival drift from refactor. Tiny brute force, SCC iteration regression, projected actions, native smoke, Python suite, configured checks. Private guarded additions. Same 400k states, 2M vectors and rows, 40M metered operations per stage and 512MiB target on serial solver, no timing.

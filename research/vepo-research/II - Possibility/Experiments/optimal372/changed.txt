@@ -1,5 +1,0 @@
-research/possibility/OPTIMAL_DETOUR.md
-research/possibility/detour_bounds.py
-research/possibility/optimal_detour.py
-research/possibility/obstructions.json
-research/possibility/test_optimal_detour.py

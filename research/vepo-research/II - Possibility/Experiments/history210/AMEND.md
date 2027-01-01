@@ -1,2 +1,0 @@
-2026-12-19 20:31:51 UTC
-Before midpoint outcomes include Sol's matched-cardinality control counting full legal sources with the same number of files taken from newer. Include all robust ties as additional control. Compute by symbolic shortest distance transform of unary residual function, bound 250k live rows, same DD caps. Recover three paths by greedy distance descent. Crosscheck count and distance to closest states by paired fixed-source DP. Use tie-aware better/equal/worse counts. No future generalization from retrospective targets.

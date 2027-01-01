@@ -1,1 +1,0 @@
-Sol typical528 independently verified symmetrization by positive definiteness, the tilt z=(1+√65)/4 and the single-type lower bound by multinomial rounding. It depends on nonnegative sign-aligned coordinates. Without both constraints the minimum becomes 9^d/4. Inference unknown.

@@ -1,1 +1,0 @@
-Sol boundary760 cost unknown. Require disjoint forgotten visible provenance at joins and consume all incident factors before either projection. Count only finite histories, shift the sum by multiplicity times the extracted cost. Higher moments require more fields.

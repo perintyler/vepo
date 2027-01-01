@@ -1,3 +1,0 @@
-Result(design=Plan(tickets=(1, 1, 1), load=2, randomized=True, miss=Fraction(5, 12)), selection=(0, 2), observations=((Trial(delta='7603e28bbab50d4ec4042bc1bd088db3ef5cff1002ef9fac763c8a1fa56267c9', path='research/foundations/joint.py', sources=('a', 'b')), False), (Trial(delta='43bdf413c975c74ad9d6160768ba48ca28e9fca96d3e14e955688998abf05482', path='research/foundations/provenance.py', sources=('c', 'a')), False)), witness=None)
-Result(design=Plan(tickets=(1, 1, 1), load=2, randomized=True, miss=Fraction(5, 12)), selection=(1, 1), observations=((Trial(delta='afd57346585a7f7d438cf0dea77081a11b0d1fe78a60a3707ff804627da271ed', path='research/foundations/inspection.py', sources=('b', 'c')), False),), witness=None)
-syntax paths 70

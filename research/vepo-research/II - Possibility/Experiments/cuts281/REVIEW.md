@@ -1,1 +1,0 @@
-Sol cuts281. One proof response, cost unknown. Astra summary. The test is necessary and sufficient for simultaneous restoration preserving every ordered reachability fact. The replacement walks exist before restoration. Conversely removing a cheap full cut loses the tested reach. For SCC size alone the converse fails on a single directed arc and two vertices.

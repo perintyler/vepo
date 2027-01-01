@@ -1,9 +1,0 @@
-{('x', 1): (330, 330, 380, 330, 380, 380), ('y', 1): (389, 389, 389, 331, 331, 331), ('b', 1): (532, 532, 576, 474, 524, 524), ('z', 1): (532, 532, 576, 474, 524, 524), ('x', 0): (362, 362, 362, 362, 362, 362), ('y', 0): (362, 362, 362, 362, 362, 362), ('b', 0): (362, 362, 362, 362, 362, 362), ('z', 0): (362, 362, 362, 362, 362, 362)} {'x': 108, 'y': 109, 'b': 119, 'z': 119}
-oracle 144660 Counter({'drop': 5281, 'brute': 4096})
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/header176/header.py", line 123, in <module>
-    goal=visit(root)
-  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/header176/header.py", line 118, in visit
-    assert z==v
-           ^^^^
-AssertionError

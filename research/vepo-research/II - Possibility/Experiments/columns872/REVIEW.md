@@ -1,1 +1,0 @@
-Sol columns872 fresh independent reasoning only, unknown cost. Retain a separate exterior, weight group and recent degree window, using only reachable predecessors. Strictly positive weights ensure progress. A window can itself have exponential cardinality.

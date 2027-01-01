@@ -1,2 +1,0 @@
-Sat Dec 19 13:27:38 UTC 2026
-Count projection or basis calls and charged menu pairs plus attempted state transitions in a separate exact reply game. Limit 110000 including planner tests and doc example allocation with 70000 for corrections. Enumerate small menus for four edits and compare against an independent first-batch additive closure criterion, plus subsets of binary-valued costs on the triples fixture with sequential replanning. A full hierarchical menu on 2…7 edits should match prefix product budgets. Local Python3.13 -B, deterministic.

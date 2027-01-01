@@ -1,3 +1,0 @@
-tiny Counter({'cases': 177984, 'accepted': 80760, 'mask1': 2000, 'abstain_mask': 1032, 'mask2': 216})
-random Counter({'cases': 188468, 'accepted': 83215, 'mask1': 2022, 'abstain_mask': 1145, 'mask2': 241})
-all Counter({'cases': 188562, 'accepted': 83218, 'mask1': 2025, 'abstain_mask': 1148, 'mask2': 241})

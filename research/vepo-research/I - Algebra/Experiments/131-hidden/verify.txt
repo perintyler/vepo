@@ -1,4 +1,0 @@
-verified research/delta-algebra/HIDDEN.md
-verified research/delta-algebra/hidden.py
-verified research/delta-algebra/test_hidden.py
-316 319 aff8235901d4ae63a5a9a40483944310cdc7db3368c4dfc2faf09b2952c23fd0

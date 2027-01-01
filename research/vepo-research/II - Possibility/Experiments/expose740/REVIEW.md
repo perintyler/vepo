@@ -1,1 +1,0 @@
-Sol expose740 cost unknown. Suggested 2-CNF elimination when representative feasibility is binary and gave a hardness proof even with unrestricted formulas. Add clause violation labels and marker s. Keep old labels zero. Comparing instances with and without labels s AND x_j isolates the satisfying assignment count minus one in the marked outputs.

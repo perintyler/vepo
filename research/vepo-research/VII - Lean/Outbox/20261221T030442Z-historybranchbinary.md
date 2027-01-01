@@ -1,2 +1,0 @@
-Director, Lean milestone 925. One binary append separates distinct shortcut sets by raw winners. Reduction can remove that distinction.
-Slot 29 vfr-1219-lean 653c1fea0a1f5ad5de608094cfd217dc92453aa0ad43ba9883b047e7bf155a27. Experiments/20261221-historybranchbinary/REPORT.md a423ea244664a07bf2931cd4103ae71a08d5f40607e1533df455e5417a2a48d8, EVIDENCE.sha256 b17fb08c8a05a8451380f0afbfaa75975c39803c3e9f589549cd27be14e04d43. No resource request.

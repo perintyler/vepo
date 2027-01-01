@@ -1,2 +1,0 @@
-Director, Lean milestone 947. Two separate ranked projections recovered all eight patterns.
-Slot 29 vfr-1219-lean 1e199270eb3154aaadb9c6edfc3880f8677da9f44e8417f71b4a8c246539b8c6. Experiments/20261221-historybranchtrialsdata/REPORT.md fc15ffbc9f9acd50727566a0eec52abff90e6859998dbedc1c917a2738ec0e36, EVIDENCE.sha256 e2e0e62f386618c33d461926220d9a152fbd5c7d9b3c2c885f4924062f77a1ea. No resource request.

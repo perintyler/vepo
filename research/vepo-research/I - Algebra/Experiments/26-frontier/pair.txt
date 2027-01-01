@@ -1,4 +1,0 @@
-pending 4 old [(1, 6), (3, 3), (4, 4), (2, inf)] new {-1: (5, 5), 3: (2, 5)}
-witness None {'checks': 1, 'unknown': 1, 'columns': 2, 'dismissed': 1, 'LP_only': 1}
-pending 3 old [(1, 6), (3, 3), (4, 3), (2, inf)] new {-1: (5, 4), 3: (2, 4)}
-witness (3, (3, 2)) {'checks': 1, 'unknown': 1, 'columns': 2, 'dismissed': 1, 'refuted': 1}

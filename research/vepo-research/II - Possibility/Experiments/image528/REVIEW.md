@@ -1,1 +1,0 @@
-Sol image528 unknown cost. By induction all local flags in any reached file are visible and determine the next edges. Reach indicators fixed by y, intermediate gates reading hidden x may vary outside reach. Use only y for the entire visibility circuit.

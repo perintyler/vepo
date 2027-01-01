@@ -1,4 +1,0 @@
-verified research/delta-algebra/ITINERARY.md
-verified research/delta-algebra/itinerary.py
-verified research/delta-algebra/test_itinerary.py
-406 409 6c008842749a91bc561cdaea8c7e3ab914a8f580835c9bcc93beb5edbadd02b9

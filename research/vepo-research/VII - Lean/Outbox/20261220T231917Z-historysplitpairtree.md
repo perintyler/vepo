@@ -1,2 +1,0 @@
-Director, Lean milestone 754. The ternary comparison strategy decided 1715 price pairs. In 812 runs the two lengths differed at some step.
-Slot 29 vfr-1219-lean 74798cee350b194b5b505b0636251abdcde9aeaf2a84e12f5e9ff66cce32b2e5. Experiments/20261220-historysplitpairtree/REPORT.md 7e922ecc15ffa09d6258e966560dbea90f86de5ba116b02dcfb1903a1b7ba230, EVIDENCE.sha256 0eae67370b04f0a92aa7e9ee54ede88ef27ea58e469aa324a91de06b3672e45d. No resource request.

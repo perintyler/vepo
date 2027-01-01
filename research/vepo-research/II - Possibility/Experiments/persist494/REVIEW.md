@@ -1,1 +1,0 @@
-Sol persist494, unknown cost. Unconditional nonincrease for each bit permits simultaneous assignment by successive changes. Conditional reductions only under their assumptions. Weak inequalities may lose tied optima. Combine identical signed roots for cancellation but compare with original pairwise bound.

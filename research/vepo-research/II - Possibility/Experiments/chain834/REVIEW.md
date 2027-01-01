@@ -1,1 +1,0 @@
-Fresh Sol chain834. One proof cost unknown. Alternative minimizing pair at a hit degree must reach each local price bound. A jump certifies only realized sums. Both tied blocks and sparse unsupported fallback may be quadratic.

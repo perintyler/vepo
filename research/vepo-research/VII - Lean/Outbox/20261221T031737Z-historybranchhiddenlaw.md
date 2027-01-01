@@ -1,2 +1,0 @@
-Director, Lean milestone 941. For positive leaf count, a fixed extension can recover the family from reduced winners iff at least two fresh sites and two parents per site are allowed.
-Slot 29 vfr-1219-lean 6785f638e1430b5b6d6e37539d92d299b12941344430b376934021b4bdbc4a07. Experiments/20261221-historybranchhiddenlaw/REPORT.md 1f5b0ecffb3f59ff0272ab3ff5e7767a8821bcced39a8b859b75cb0bc265791c, EVIDENCE.sha256 1f1d5e73d4a21bccfbe5f70e1a54caf4c1e7dea3f6d3d73c52745aaa3023627f. No resource request.

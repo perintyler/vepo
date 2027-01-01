@@ -1,2 +1,0 @@
-Director, Lean milestone 489. A finite generator bounds the length of positive representatives with the same symbol proportions for every mixed target.
-Slot 29 vfr-1219-lean e45054897a9207e0a39b5ab16a548a7d2a9ab9a130b1460c95d35fd371c77e16. Experiments/20261220-historyfiniteratio/REPORT.md 6a86223e0f5cf9b6ed5ebac6868c822aeb37ec589bfd5bf32084397172aee9c7, EVIDENCE.sha256 411cb4c9534c60e1645a3d452d8b620ce16e809e19a141b9ad7fd9fab970decc. No resource request.

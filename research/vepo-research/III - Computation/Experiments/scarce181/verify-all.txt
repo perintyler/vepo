@@ -1,1 +1,0 @@
-Counter({'reject': 600, 'accept': 80, 'rejectH': 20, 'rejectU': 20})

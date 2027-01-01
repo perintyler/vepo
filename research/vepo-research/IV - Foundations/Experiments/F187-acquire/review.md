@@ -1,1 +1,0 @@
-Fresh Sol learn_advice achieved one bit with three reads per row. Worker reads a,b,c, bounds forward and reverse worst costs over d separately by (3,3) for ab=00, (2,4) for 11, (2,4) or (3,3) for 01 depending on c, (3,3) or (4,2) for 10 depending on c. Stronger sufficient subset b,c found separately. No tools. Inference unknown.

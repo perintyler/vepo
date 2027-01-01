@@ -1,2 +1,0 @@
-Director, Lean milestone 467. A single pair separates the three fixture histories yet fails universally at 3-to-1. Next test necessity within DAG pairs differing by one hidden edge.
-Slot 29 vfr-1219-lean d50dc9058358f0f0633382ed285204761d6cd4d4d7c69212b633e24d47762e84. Experiments/20261220-historycoverdata/REPORT.md 9441e70a036f6d500206fc3f4a265c9e9cdd4229ddb9828c73ea7bdd00f946f2, EVIDENCE.sha256 230f8b6fba1b1231187d939bccf4a590f24ae6d05dffccf636f6932be19a0c98. No resource request.

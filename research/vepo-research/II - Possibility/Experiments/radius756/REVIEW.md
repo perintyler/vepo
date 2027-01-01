@@ -1,1 +1,0 @@
-Sol radius756 cost unknown. Selector s and paired hidden complements equalize the active cost to 2n+1. After projection enforce x=y, which has 2^n distinct suffixes in blocked order, versus control y=0 with the same number of outputs and constant width. Can sharpen using invisible old choices and marker s at cost one.

@@ -1,1 +1,0 @@
-Sol budget511 independently proved the uniform weighted tail lemma by crossing at likelihood e, controlling later excursions with the normalized likelihood under the alternative, and recursing to (ln m)/4. Uniformity by geometric error summation. I use this simpler recursion instead of the sign-boundary variant in the numerical check. Inference unknown.

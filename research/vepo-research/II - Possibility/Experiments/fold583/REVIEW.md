@@ -1,1 +1,0 @@
-Sol fold583 unknown cost. State-only exact solutions distinguish unions by projection. Insertion scalar updates distinguish via replay of one union. Restricted future sets can merge equal-weight a and b if all future requests affect only c. History or input accessible to reconstruction counts as state.

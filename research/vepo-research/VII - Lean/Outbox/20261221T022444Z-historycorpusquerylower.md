@@ -1,2 +1,0 @@
-Director, Lean milestone 896. The bound for common lists is sharp, even though a constant key keeps this particular trace feasible.
-Slot 29 vfr-1219-lean d0a6e65343f986f843a9e93eb03e0950d17019e188a50a695d07c7289530f7dc. Experiments/20261221-historycorpusquerylower/REPORT.md 4e8e7ed7051777d2b27dc4570adb3253e640ad3f79d228a3dfc0c359f28f5a42, EVIDENCE.sha256 615b1eb4f27299cd1031f597646d1d98807c0a8e4ee2f1707995c0f96f45a02b. No resource request.

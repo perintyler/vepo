@@ -1,1 +1,0 @@
-Sol dual468 cost unknown. Right endpoints strengthen smaller allowances, check global bound. All k-subsets of 2k unit positions need k+1, clause prices bounded by 2 from summing all capacities, attained uniformly at fractional scale. Integrality gap unbounded. Backup exact integer exclusion proof.

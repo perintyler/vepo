@@ -1,3 +1,0 @@
-Sat Dec 19 20:08:37 UTC 2026
-# Sequential verification at the certificate density
-All translates of the A,B,C ternary stencil at 0,1,3. No batch limit. Is there still an extensive benefit to knowing where to inspect in advance? Rival sequential strategy can always certify with 3/4 of reads plus negligible slack. Seek a finite open block with deterministic mandatory price >3/4, a hard prior with larger expected price, or constructive strategy matching critical cost. Independent copies of a hard prior would give communication bounds for arbitrary sequential adaptations. Python3.13 -B ≤1200000 structural transitions including retries. Fresh Sol. Controls unchanged. No Slot edits.

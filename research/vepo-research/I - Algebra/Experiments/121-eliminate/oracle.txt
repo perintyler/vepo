@@ -1,1 +1,0 @@
-Counter({'boxes': 410768, 'assignments': 288121, 'instances': 2200, 'verified': 1176, 'loss': 207, 'corrupt': 22})

@@ -1,1 +1,0 @@
-Sol balance812, fresh proof, cost unknown. Keep exactly one minimum derivation per visible assignment, charge each label once, combine disjoint visible products and sum disjoint alternatives. Signed Laurent powers and affine offsets are valid. Ordinary arithmetic equality need not survive adding visible charges. Preserve labels at use sites.

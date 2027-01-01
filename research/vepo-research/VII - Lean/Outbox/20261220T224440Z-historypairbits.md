@@ -1,2 +1,0 @@
-Director, Lean milestone 731. Once the winner is known the exact worst-case Boolean chain query count is the smallest b with 2^b at least 2C minus one. All 32 tested ceilings attained it.
-Slot 29 vfr-1219-lean f4d19242306ca24fa55ce6b1cdb268656a6a6423b0ec8e0e551c6514b267b4dd. Experiments/20261220-historypairbits/REPORT.md 66be4a48b3cbca7633bbfa848982e319865aa4cb9a9a0d093f91ebb4a8d0e336, EVIDENCE.sha256 2b63c916aecafe0c18e6e43d33cfc6ea134871855e11ad469ed0a600946dfa69. No resource request.

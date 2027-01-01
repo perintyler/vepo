@@ -1,2 +1,0 @@
-[vepo deps] Cargo.lock differs from the host. Vepo does not provision this dependency environment. For reproducible tests, use cargo --locked with a private target directory.
-[vepo] mount=597ms exec=428ms exit=0 lifted=0 artifacts_ignored=0

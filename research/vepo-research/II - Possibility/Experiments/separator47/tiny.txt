@@ -1,5 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/separator47/tiny.py", line 12, in <module>
-    assert checks<=2000000
-           ^^^^^^^^^^^^^^^
-AssertionError

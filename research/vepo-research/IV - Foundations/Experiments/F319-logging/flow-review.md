@@ -1,1 +1,0 @@
-Sol residual319 independently verified the signed cut proof, sharpening the constants to 3 on cube edges and 2√m+1 on reservoir edges by using at most m|A|/2 internal edges and bounding the additional unit of supply by |A|. Complement the cut if the reservoir is included. Cost unknown.

@@ -1,4 +1,0 @@
-8 5 11 5 5 Counter({'ops': 289, 'sat': 81, 'arc': 79, 'post': 40, 'lazy': 32, 'path': 24, 'direct': 22, 'check': 6, 'read': 5})
-64 8 70 8 8 Counter({'ops': 2518, 'sat': 750, 'arc': 748, 'post': 512, 'lazy': 259, 'direct': 190, 'path': 42, 'check': 9, 'read': 8})
-256 10 264 10 10 Counter({'ops': 10532, 'sat': 3052, 'arc': 3050, 'post': 2560, 'lazy': 1029, 'direct': 766, 'path': 54, 'check': 11, 'read': 10})
-Counter({'ops': 170668, 'post': 61549, 'lazy': 42275, 'path': 26044, 'trie': 14195, 'direct': 9929, 'pair': 4477, 'cube': 4390, 'sat': 3883, 'arc': 3877, 'check': 26, 'read': 23})

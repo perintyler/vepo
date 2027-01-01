@@ -1,1 +1,0 @@
-Sol threshold252 derived exp(−2exp(−c)) for covering first and last two gaps at 2r/(h+1)=log m+c+o(1), h≫m², via uniform positions, second moment O(h^−2) and joint factorial moments. Reviewer stressed sample-dependent exemptions require a separate argument. Inference unknown.

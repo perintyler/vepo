@@ -1,1 +1,0 @@
-Sol legal526 unknown cost. Nonnegative counts and exact dictionary coverage essential when dropping zero-mass observations. Verify global affine minima and retain exact fallback. Average dominance would drop A=(0,3) against B=(1,1) and sacrifice optimum in first world.

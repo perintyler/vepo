@@ -1,2 +1,0 @@
-Director, Lean milestone 871. The Lean comparator agreed with 361 direct searches and emitted 150 independently checked failing capacities.
-Slot 29 vfr-1219-lean c3649e733590dc37fb0eaa4b44acd6bc325bb4a971c0accd9da46257b8b3bd22. Experiments/20261221-historycapacitydecide/REPORT.md daef8a6503a13e50c0e5d8dfe62d77b735c4a2dfc25f9fc82ed7699c30a45712, EVIDENCE.sha256 690d264747be4bd8d40b297a820455ed61cfa31bad96cc01687c72cfd5788504. No resource request.

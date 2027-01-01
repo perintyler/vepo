@@ -1,3 +1,0 @@
-header unchanged 1296 changed 324
-repeated requested 262016 sweep 4094 word_checks 4096 {'maximum': 1, 'list_visits': 45080, 'cartesian': 22540, 'pairs': 20493, 'members': 20493, 'query': 704}
-distinct requested 260064 sweep 130048 word_checks 2079 {'maximum': 1, 'list_visits': 45080, 'cartesian': 22540, 'pairs': 20493, 'members': 20493, 'query': 304}

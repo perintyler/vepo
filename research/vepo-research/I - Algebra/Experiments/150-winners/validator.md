@@ -1,1 +1,0 @@
-Fresh Sol winners_review supplied independent 7-step construction for the middle block in rooted cut coordinates using trace product of elementary off-diagonal and two symmetric pair matrices. Left 8 unresolved. Our full middle-block enumeration tests that bound. Cost unknown.

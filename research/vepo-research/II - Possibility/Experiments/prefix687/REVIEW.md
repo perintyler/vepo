@@ -1,1 +1,0 @@
-Sol prefix687 cost unknown. Use forced mismatch flags and remaining budget, require one mismatch per disjoint propagation conflict. Count physical switches rather than observation deltas here. Do not coalesce old variables until compatibility proved.

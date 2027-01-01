@@ -1,1 +1,0 @@
-Fresh Sol policy630 classified first outcomes after anchors 0 1 2. None 45 and a single crossing 180 have zero probability. A single internal flip 45 gives 1/15. Internal and crossing 18 or two crossing 90 give certainty, totaling 111 wins. Checked all classes with exact transcript counts by conditional probability. Inference unknown.

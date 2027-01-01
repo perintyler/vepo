@@ -1,1 +1,0 @@
-Fresh Sol lattice_menus, cost unknown. Validated same-variable elimination, compressed thresholds, residual implications, concave extension and polynomial approximation gaps. Stronger: extremal menu endpoint pairs exist by closure and supermodularity, componentwise not inclusion. Root improvement: preserve exact ties via prime-additive scores.

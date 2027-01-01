@@ -1,1 +1,0 @@
-Fresh Sol sample399 reasoning unknown cost. Any violated completed clause has a free literal after conflict-free propagation. Branching both ways on it covers all extensions. Greedy one-way repair can fail on x or y, not x or y, not x or not y. Tiny control forces backtracking.

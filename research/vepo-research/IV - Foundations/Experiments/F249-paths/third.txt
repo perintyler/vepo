@@ -1,3 +1,0 @@
-xytuv 7
-ytxuv 7
-xtyuv 6

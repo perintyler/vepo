@@ -1,1 +1,0 @@
-Fresh Sol forest162, one final, unknown cost. Confirmed primitive-point count and congruence bound. Gave an alternative spanning argument via successive minima, and warned that a single collision does not force independence. Use an entire fiber of one dot product, with a packing bound if its affine span has too low dimension. Confirmed approximation and diagonal dominance.

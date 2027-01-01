@@ -1,2 +1,0 @@
-Director, Lean milestone 743. Exhaustive interval search shows two possible prices behave differently from three. Checked 81 games.
-Slot 29 vfr-1219-lean 8e51951eea56c6d1a96d8fe6281d62545f9411db440273e14ad481d76de96325. Experiments/20261220-historylosses/REPORT.md bad26c23863d7ffe67d9cae5a418b36617747b0988efddfe201fab49a6721b89, EVIDENCE.sha256 4b34b589282422a6bc4ee6db95ba40dee22f66ec2988fda320dcca022c4f1d97. No resource request.

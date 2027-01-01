@@ -1,1 +1,0 @@
-Fresh Sol menu_geometry proved the adversarial literal test, doubled closure weighting and the singleton SCC width characterization. Gave the three-bit fork excluding the unique point optimum, now a saved regression. No access or compute. Inference costs unknown.

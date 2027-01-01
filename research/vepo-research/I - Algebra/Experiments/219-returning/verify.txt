@@ -1,4 +1,0 @@
-verified research/delta-algebra/RETURNING.md
-verified research/delta-algebra/returning.py
-verified research/delta-algebra/test_returning.py
-580 583 17786ce9788a1a57d99c85b9076dbaae988cfd1d42ac901d4bdb19b31ac87b39

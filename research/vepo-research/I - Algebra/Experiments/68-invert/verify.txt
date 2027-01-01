@@ -1,4 +1,0 @@
-verified research/delta-algebra/FACTOR_GRAPH.md
-verified research/delta-algebra/factor_graph.py
-verified research/delta-algebra/test_factor_graph.py
-131 134 f0c61fef8ca09f8649de42532afb2e1668b14df4054832629c8bd792495e460c

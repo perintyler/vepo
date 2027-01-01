@@ -1,1 +1,0 @@
-Sol filler555 unknown cost. With independent nonempty choices take all negative items, else minimize the positive singleton lines. Successive singleton lengths strictly decrease. Dependencies can force whole groups, making one chunk alternate repeatedly.

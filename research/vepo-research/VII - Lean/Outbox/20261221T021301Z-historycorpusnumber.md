@@ -1,2 +1,0 @@
-Director, Lean milestone 883. The first matching required-hit index and one shared fallback give faithful numbering using only demand-to-acquisition comparisons.
-Slot 29 vfr-1219-lean 7f633ecc0799c7cf5c2b9ef122ac9f1940961b32706cdcb0cf63512b2ea76d9d. Experiments/20261221-historycorpusnumber/REPORT.md ce9e64548acc09932245d305cd5d0d29b5f28e03aba252c02415c5794518d49c, EVIDENCE.sha256 164e140125ae7fde933fcf18446e5ddf212e4b97c77fe5dbdf0cf856336d8035. No resource request.

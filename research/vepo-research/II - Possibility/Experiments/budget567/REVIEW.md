@@ -1,1 +1,0 @@
-Sol budget567 reasoning only, cost unknown. Feasible comparisons per budget suffice to upper bound every optimal score. Add tB then subtract verified lower bound at t. A flip need only be legal for the witness used. The comparisons themselves need not minimize at any price.

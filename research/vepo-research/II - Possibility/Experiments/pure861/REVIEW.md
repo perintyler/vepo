@@ -1,1 +1,0 @@
-Fresh independent Sol pure861, reasoning only, cost unknown. Canonical pure assignment reachable from every hidden witness while earlier clauses stay satisfied. Join paths and apply integer intermediate values. Even parity on three hidden unit bits has support {0,2} with no pair aliases.

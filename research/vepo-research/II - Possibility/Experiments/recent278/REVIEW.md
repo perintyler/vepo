@@ -1,1 +1,0 @@
-Sol recent278. One proof response, cost unknown. Astra summary. Donors UAB=110,000,101 where U is a use and A,B distinct declaring paths. Candidate 100 violates the ternary use requirement yet every pair occurs in a donor. Such a system is impossible to describe by binary constraints on original variables. This was a predicted risk, no arity finding in the four pre-scan stops.

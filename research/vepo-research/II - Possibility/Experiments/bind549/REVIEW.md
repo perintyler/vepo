@@ -1,1 +1,0 @@
-Sol bind549 unknown cost. All unpaid preferences must be checked together. Two overlapping unit-cost adjacency cores can both be hit at cost one. Summing minima double counts. Use disjoint optimum violation sets and conditional counts instead of assignment enumeration.

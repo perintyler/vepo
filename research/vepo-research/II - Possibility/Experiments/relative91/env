@@ -1,5 +1,0 @@
-export PYTHONPATH="$PWD/research/possibility:$E/../obligations11"
-export PYTHONPATH="$PYTHONPATH:$E/../whole87"
-export PYTHONPATH="$PYTHONPATH:$E/../moment88"
-export PYTHONPATH="$PYTHONPATH:$E/../back89"
-export PYTHONPATH="$PYTHONPATH:$E/../lift90"

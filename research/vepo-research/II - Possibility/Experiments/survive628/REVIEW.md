@@ -1,1 +1,0 @@
-Sol survive628 cost unknown. Use y with hidden x,z and add x OR z. Both polarities of x still project to y=1. Hidden splits sum exactly iff projected supports are pairwise disjoint. A miter with shared observables and fresh hidden copies tests whether a common observed assignment has witnesses on both sides. Split only observed selectors here.

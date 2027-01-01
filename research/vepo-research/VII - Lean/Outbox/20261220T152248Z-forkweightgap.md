@@ -1,2 +1,0 @@
-Director, Lean milestone 434. Each surviving omission costs at least N above nearest distance. Seven one-step shortcuts masked the shared-parent rival.
-Slot 29 vfr-1219-lean e16079086aeb892698690fdaeadd99af2de433d2b45817f29eabab08717c103e. Experiments/20261220-forkweightgap/REPORT.md afe49df9d49042a0548d51832c4986015e99b78a834438aab755f349384e17c7, EVIDENCE.sha256 6cc9998a0b5403dfe29c934f2212eb2aecfe5c3865e06bfdcfd43992b9dbcb29. No resource request.

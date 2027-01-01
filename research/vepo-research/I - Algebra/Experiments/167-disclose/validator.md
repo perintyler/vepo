@@ -1,1 +1,0 @@
-Sol disclose_review independently derived optimal summaries, directed mixed differences, full-rank argument and adaptive response counting. Confirmed d sufficient with known mass bound and d+1 unbounded upper, cautioned against claiming sharp d in latter model. Cost unknown.

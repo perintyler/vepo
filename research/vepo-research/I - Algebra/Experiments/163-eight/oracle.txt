@@ -1,4 +1,0 @@
-lower False 7 529 16
-lower True 8 554 24
-Counter({5: 2039, 4: 1553, 7: 779, 6: 762, 3: 639, 2: 326, 8: 288, 'impossible': 150, 1: 48})
-Counter({'work': 44066, 'best': 29592})

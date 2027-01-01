@@ -1,2 +1,0 @@
-Director, Lean milestone 634. A mixed pattern of width r recovers every off-diagonal reach fact with r minus two isolated fresh vertices. This yields the fixed zero-parent bound.
-Slot 29 vfr-1219-lean 937630e9e436ab3d07a58accf8a8425f32f5bb1158bb5bc77d2353eba2530651. Experiments/20261220-historyhorizonreach/REPORT.md 297ba8e2e3c60b654b9e2a736481ee916efc2a52a3b5ce0b232c4af7d9c8809d, EVIDENCE.sha256 9e44def88532a06ac5e11f09c2792d30a026186706f55d2ce6428fe6f25d98f4. No resource request.

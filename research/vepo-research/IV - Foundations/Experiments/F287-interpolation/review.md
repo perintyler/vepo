@@ -1,1 +1,0 @@
-Sol pin287 supplied m=w=3, totals (2,2,2) and pins (0,1,1),(2,1,1) witnessed separately by BCABCA and ABCABC. Only the interior pair fails. Its increment (2,0,0) lacks two colors with a slack of just one. Inference unknown.

@@ -1,1 +1,0 @@
-Sol price_build confirmed integrated pair losses and quadratic remainder. Stressed distributing phases across independent prefix trees before the Poisson limit. A single phase drawn for all groups would not realize the averaged exponent. Unknown costs.

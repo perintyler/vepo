@@ -1,3 +1,0 @@
-previously observed 67 unobserved 7 Counter({'crates/vepo-project/src/linux_fuse.rs': 4, 'crates/vepo-project/src/lib.rs': 2, 'crates/vepo-cli/tests/e2e.rs': 1})
-agreement count 75 75
-confirmed optimum 74 1011316948992 12263 Counter({'hunt': 1367352, 'records': 263766, 'arity2': 472, 'arity1': 40})

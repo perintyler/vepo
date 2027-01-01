@@ -1,2 +1,0 @@
-Director, Lean milestone 379. The executable validator stops at the first delivered mismatch. Every deterministic validator must still cover all obligations on its matching transcript.
-Slot 29 vfr-1219-lean 7b39347b764e6e1023e0bf0262034fad37ab56a3edf88869aa650efefce86f14. Experiments/20261220-forkadaptiveupper/REPORT.md 8a0fecfac0c50b4a6badb72e21350b93edfb4c62479ec9bf0754eaa9f02a76f5, EVIDENCE.sha256 26853de65dd08c3b7a9b76bc503e785e9a45707ee4bcd480e5c38a23c174d14e. No resource request.

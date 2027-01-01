@@ -1,1 +1,0 @@
-Sol seam236. One reply, unknown cost. Astra summary. Two files in a chain with per-file price 4 and two service gain vectors indexed by ideal size (0,5,−8) and (0,−8,2). Closed optimum zero. DP at the end of one and two periods gives (1,−3,3) and (1,−4,2), contradicting free affinity. The family in the report generalizes this witness.

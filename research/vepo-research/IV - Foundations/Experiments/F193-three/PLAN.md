@@ -1,3 +1,0 @@
-Sat Dec 19 20:41:40 UTC 2026
-# Can a single bit steer three rows?
-F192 at t=3, A=3,B=9, all inputs. First restrict worker to one position chosen on each successive row in order, with arbitrary dependencies on replies. One bit means either extension of any prefix must send opposite messages, else the unrestricted last row and the prescribed earlier rows violate the hard cap. Exhaust worker trees modulo relabeling. Prediction one bit impossible. Rival cross-coupling and feedback compress even further. Test deadline variants on two rows, seek proof beyond bounded cases. Python3.13 -B ≤2500000 guarded structural states. Same controls. Fresh Sol. No Slot changes.

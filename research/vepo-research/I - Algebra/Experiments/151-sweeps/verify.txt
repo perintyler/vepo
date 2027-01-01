@@ -1,4 +1,0 @@
-verified research/delta-algebra/SWEEPS.md
-verified research/delta-algebra/sweeps.py
-verified research/delta-algebra/test_sweeps.py
-376 379 a8f5d93dc0b020d91cd29bbd408c14c4be5132e5c3b74223a2deb7541ecbe790

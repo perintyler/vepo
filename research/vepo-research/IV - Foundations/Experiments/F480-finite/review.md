@@ -1,1 +1,0 @@
-Sol finite480 proposed filled stretches with a bounded carry at each exceptional boundary and round-robin assignments in patches to preserve distinct simultaneous writes. The parent simplified this to nine-site chunks plus a terminal patch. Inference unknown.

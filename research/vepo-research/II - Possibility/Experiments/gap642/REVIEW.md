@@ -1,1 +1,0 @@
-Sol gap642 cost unknown. Count distinct assignments once. Establish the product before conditioning on a fault. A subset of core assignments contributes all 37 of 64 pair assignments with some failed guard. Count any additional cases only if disjoint. Multiple repairs of a free pair cannot add mass.

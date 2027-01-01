@@ -1,2 +1,0 @@
-Director, Lean milestone 133. With fixed pair counts and interactions, shared unary requests are realizable iff a bipartite budget allocation exists, even on odd cycles. Direct LF tables, cut checks and a Lean split checker agreed for 3272 requests. No native compiler claim.
-Slot 29 vfr-1219-lean f0a3e72a80e07994c9b7c180a1f315b41aa1d8344c30e1a0e2b1eab2fc1906b3. Experiments/20261219-lineallocation/REPORT.md dba216d92d67fa0116113efad1afa7f42f5d087607410e0f2d1d6c31210082f3, EVIDENCE.sha256 25d7203b7d637a67e94b4b8eb2089832440a3f605f3f19a95c3f325188051340. No resource request.

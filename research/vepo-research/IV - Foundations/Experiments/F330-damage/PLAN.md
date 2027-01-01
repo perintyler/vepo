@@ -1,3 +1,0 @@
-Sun Dec 20 04:55:02 UTC 2026
-# How costly is a single missing marginal for adaptive optimization?
-All proper n-bit marginals known except one (n−1)-mask, n−1 adaptive probes on arbitrary full-support rows. Predict maximal minimax regret order 1/√n via threshold and parity. Rival a policy that sacrifices typical cases to a dominating correlated component may have many last unresolved i-edges of one parity, forcing nonvanishing loss. Investigate undominated supports and adaptive threshold paths by combinatorics and exact small DP. Guard ≤1800000 structural units including replay in Python3.13 -B. No timing. Saved 6622dba79ada3ea114a638927d28c740fd18ee231bb1d6c858f5db50e1e3a0ad, base d6036f206787580a4b0f6d8548b43e1579589ecf.

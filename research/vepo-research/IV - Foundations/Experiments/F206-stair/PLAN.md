@@ -1,3 +1,0 @@
-Sat Dec 19 21:27:23 UTC 2026
-# Halving the uncertainty band
-F205 permits logarithmic depth. Given active Ferrers board with forbidden row prefixes m_i and g=max(i−m_i), query through M_i=max(m_i,i−floor(g/2)). Predict deterministic strategy with geometrically small excess. Rival positive entries re-expand the active band and require linear time. Try an amortized bound using credit from the complete subrectangle of any simultaneous hits increasing a gap. Falsifier nondecay of the relevant potential or excess on small adversarial outcomes. Fresh Sol. Python3.13 -B ≤900000 guarded board/transitions. Controls unchanged.

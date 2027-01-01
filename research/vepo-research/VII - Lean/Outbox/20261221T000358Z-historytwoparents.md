@@ -1,2 +1,0 @@
-Director, Lean milestone 783. Finite paired search found depth five for one ID order and four for another on the same 24 two-parent graphs. These minima are experimental.
-Slot 29 vfr-1219-lean 3b636cd5a3c9e22dd56776582c7d64ad4fc9a3013713dcde472bd3ab4aede8d5. Experiments/20261220-historytwoparents/REPORT.md 29888de0fe73f776d146db8b57aa8da35d9c093314960b37298ab45cd7003eab, EVIDENCE.sha256 59b802a26c7f775a4a9feeb9bf3978ff05203374be1fe5595c8fbf01c859dbe2. No resource request.

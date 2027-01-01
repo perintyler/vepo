@@ -1,1 +1,0 @@
-Sol gate591 unknown cost. Take better of unrestricted old-only and all-input reachable cut, with reach fixed offset included. If reachable optimum happens to select no extras, old-only unrestricted is no worse. Nonnegative rewards essential for decoding.

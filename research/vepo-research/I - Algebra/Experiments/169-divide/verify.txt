@@ -1,4 +1,0 @@
-verified research/delta-algebra/DIVIDE.md
-verified research/delta-algebra/divide.py
-verified research/delta-algebra/test_divide.py
-430 433 51945c4b3fca3fab81e000653418f608ca0a3ade1887301a474dfd43ef2205f3

@@ -1,4 +1,0 @@
-verified research/delta-algebra/MAKESPAN.md
-verified research/delta-algebra/makespan.py
-verified research/delta-algebra/test_makespan.py
-445 448 0e13b6bb530c29533de1af5ca56221ff298d15ab7933f509c98ed15897507ac8

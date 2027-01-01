@@ -1,2 +1,0 @@
-binary Counter({'writes': 282325, 'vectors': 117981, 'reads': 61275, 'pairs': 33282, 'alignments': 17441, 'pairs_tested': 3969, 'vary': 1028, 'collisions': 840})
-total Counter({'writes': 283239, 'vectors': 123763, 'reads': 61469, 'pairs': 33325, 'alignments': 17441, 'pairs_tested': 3969, 'vary': 1028, 'collisions': 840, 'reduction': 126, 'ambiguous': 99, 'line': 81})

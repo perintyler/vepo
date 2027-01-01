@@ -1,9 +1,0 @@
-reserve 2 84
-reserve 3 492
-reserve 4 1980
-reserve 5 6684
-reserve 6 20316
-reserve 7 57564
-reserve 8 155100
-max prefix ratio 1.682775
-units 263593

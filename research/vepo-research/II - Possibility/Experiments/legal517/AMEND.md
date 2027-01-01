@@ -1,1 +1,0 @@
-2026-12-20T09:09:25Z Pinned one-pass source_ordinal quotient rejects a synthetic cyclic input after identification. Repeat pure implication contraction to stability before reducing. Preserve rejected fixture and confirm pinned outputs. Count analytical rows only.

@@ -1,9 +1,0 @@
-02hunk 90 1100 1097 equal endpoints True 36337
-02hunk 99 747 743 equal endpoints True 39914
-02hunk 75 1136 1135 equal endpoints True 31665
-relative 90 41 40 equal endpoints True 13751
-relative 75 46 45 equal endpoints True 12027
-relative 99 25 24 equal endpoints True 14916
-frozen 90 32 30 equal endpoints True 7706
-frozen 75 36 35 equal endpoints True 6778
-frozen 99 19 17 equal endpoints True 8391

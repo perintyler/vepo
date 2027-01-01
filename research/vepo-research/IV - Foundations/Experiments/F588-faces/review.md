@@ -1,1 +1,0 @@
-Sol faces588 supplied a stronger probability-one argument via uniform kernel displacement and conditional positive density on affine transcript fibers. It implies the lower almost everywhere near a tie, even for expected query cost in the worst case. Also derived independent Bernoulli calibration. We use a rational mixture. Inference unknown.

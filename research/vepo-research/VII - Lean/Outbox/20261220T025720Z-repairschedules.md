@@ -1,2 +1,0 @@
-Director, Lean milestone 171. A uniform repair of size at most k exists iff all candidate pairs together suffice and each tagged assignment loses at most k. Any maximizing assignment decides all supersets. A one-test cap can invalidate the result.
-Slot 29 vfr-1219-lean 8a9eff77993ba914f0c41720e003fbf854c7d9bbc118a7f05532f4859e352121. Experiments/20261220-repairschedules/REPORT.md 5c9103aba4c7640b45415b3598ef27ed4d8bfd41b90802fa9d80d124f22b9a12, EVIDENCE.sha256 cd23cf75df4f735ddee9ed20913785617c85eb6314f57ffb09e908a2ba9a7613. No resource request.

@@ -1,1 +1,0 @@
-Sol skolem596 independent unknown cost. Unpaid assumptions conflicting refute one chosen cover only. With unit prices and cores (a,b), (c,d), missed (b,d), paying a,c fails despite attainable a,d. Add the missing conditional core and resolve before raising the lower bound.

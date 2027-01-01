@@ -1,2 +1,0 @@
-2026-12-19T23:45:28Z
-Private 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. Recent I graph of hub280, 75 files, 407 arcs, 986 active records. Use weighted directed maxflow capped at 11 (fixed = 11), classify all arcs that might affect reach with at most p omissions, p=0..10. Predict ≤45 relevant arcs at p=3, forced SCC of ≥60, rival sparse periphery. Bound number of weighted failure subsets by generating function. Compare exhaustive tiny cuts including directed asymmetry, fixed arcs and no-benefit cycle. ≤40M per charged operation, 512MiB. Sol review.

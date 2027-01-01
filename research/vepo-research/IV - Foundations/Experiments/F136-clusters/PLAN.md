@@ -1,3 +1,0 @@
-Sat Dec 19 17:25:35 UTC 2026
-# Do giant connected components break the Poisson limit?
-F135 shared input model. Hypothesis: at bounded information, unrestricted components can strictly worsen minimax error over the independent Poisson comparison. Rival: there is a universal randomized reduction to the fractional sample count. Test complete hypergraphs of possible shared groups, mixing over groupings to hide which inputs cause bursts. Compare whole, partial and vanishing cluster sizes. Seek a proof at explicit parameters, including risk 1/4 if possible. Need actual independent input models and valid nuisance priors. Python3.13 -B deterministic ≤230000 charged transitions incl reserve, same controls as F135. Fresh Sol.

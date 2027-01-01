@@ -1,2 +1,0 @@
-Director, Lean milestone 710. Least fresh budget or certified impossibility for finite lists. Of 1764 curves 452 were impossible.
-Slot 29 vfr-1219-lean 6a9f0443d2162c47b4c19f9d632595f8ff24fa3178644867c9b6d3d34791ecad. Experiments/20261220-historyfreshleast/REPORT.md 38a9943726ebf5f24064dbf14067ba280bbeb9efc154646f1e40b24ba6d5ab76, EVIDENCE.sha256 addaeb4e176db32a158e9aed0fbc33bea3b5d5f83f5844f9722274e4446f3fbb. No resource request.

@@ -1,6 +1,0 @@
-tools ('b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6', 'syntax.go.v1')
-pin fa09750a0ffe1b18ce2199868146fda74b4839c6896193f2b4efa377bd75e616 objects [('c40f991642c50db949a545b987bf7d776f9a505dcbec78c0d7a8aaa886b90903', 29), ('bc2a76abb72c6d8430d95dcac64f8f8ef1967bc0f470749db5af03c7d3632e65', 27), ('8c9e8efd928ee7202a26420f3190ad4a47e16f383e16b8c323e857f4d9ad33da', 29), ('6051090f1d4120061e506c5067074f180962694a', 27), ('780809f515acdc0103d8c6cf9223ff1c6060864c', 78), ('8acefcd8965d4e7b3176b8adc28bdfae8a03308f', 29), ('9b3d5493b7862cc53c4bd4f6e7ea62e73d35703f', 121)]
-training Counter({'paths': 8, 'calls': 6, 'withdraw': 5, 'restore': 5, 'parses': 3})
-independent Counter({'paths': 180, 'calls': 78, 'withdraw': 75, 'restore': 75, 'parses': 3})
-replay Counter({'encoded': 40950, 'paths': 1056, 'probes': 900, 'calls': 480, 'missing': 450, 'unavailable': 450, 'fresh_paths': 118, 'output_files': 54, 'fresh': 52, 'cold': 35, 'parse_error': 26, 'withdraw': 16, 'restore': 16, 'clean': 4, 'warm': 3})
-calls requests occurrences 71 616 1362

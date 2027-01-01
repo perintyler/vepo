@@ -1,1 +1,0 @@
-Sol ports297. One answer, cost unknown. Split walks at hubs in both directions. For any ordinary vertex sharing a component with hubs, the last outward hub and first returning hub are both in it. Their adjacent ordinary segments give intersection membership. The converse follows by closing a walk through the hub SCC.

@@ -1,2 +1,0 @@
-2026-12-19T13:10:29Z
-The actual menu solve and four materializations passed. The cumulative Counter in recover.py hit the 300000 retained cap across repeated adversarial solves. Preserve failure. Authorize one deterministic retry of only those 118 optional recourse solves with per-instance library limits plus ≤350000 retained, ≤500000 pairs aggregated over retry. Same source data, labels and predictions. No further synthesis or native calls. Verify coverage and positivity of every previously pending universe70 key.

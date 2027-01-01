@@ -1,1 +1,0 @@
-Sol triple_bound independently derived singleton triple intersection and integer arm inequalities with a center. The simple two-side estimate m≤2d left the exact split case unresolved in that analysis. Our stronger inductive statement uses the same absolute required pair coverage r on both sides, which adds and gives the full bound. Costs unknown.

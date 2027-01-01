@@ -1,1 +1,0 @@
-Sol independent254 proved exchangeable necessity uniformly over arbitrary row weights via conditioning and coupling at most four sampled coordinates. Pair agreement probability A, disjoint joint near A², overlapping ≤A^(3/2) up to 1+O(r/m), give relative variance O(1/(m²A)+1/(m√A)+r/m). Fair iid sufficiency by union bound. Inference unknown.

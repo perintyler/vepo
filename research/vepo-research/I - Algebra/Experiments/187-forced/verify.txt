@@ -1,4 +1,0 @@
-verified research/delta-algebra/FORCED.md
-verified research/delta-algebra/forced.py
-verified research/delta-algebra/test_forced.py
-484 487 36a5cdda28c8722d3070d9d3a9dc91bf7d8fbbd5076cf21535d916f96c2f5836

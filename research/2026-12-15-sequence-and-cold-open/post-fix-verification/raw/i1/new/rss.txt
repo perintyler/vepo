@@ -1,7 +1,0 @@
-cold1 rss_kb=1030456 hwm_kb=2719812
-cold2 rss_kb=1076140 hwm_kb=2713948
-cold3 rss_kb=1122624 hwm_kb=2641616
-cold4 rss_kb=1228628 hwm_kb=2720056
-cold5 rss_kb=1035060 hwm_kb=2701876
-cold6 rss_kb=1064012 hwm_kb=2658444
-cold7 rss_kb=1031576 hwm_kb=2688756

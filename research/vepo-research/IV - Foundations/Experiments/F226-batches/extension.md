@@ -1,2 +1,0 @@
-Sat Dec 19 22:42:40 UTC 2026
-Pre-test extension. Use the second-batch count threshold c ℓ_{R−1}(b²) and the F224 Cauchy argument for every later batch. Predict Ω(b log b ℓ_R(b²)) bits at any fixed constant multiple of the optimal trial scale for arbitrary R≥2, with constants uniform in R. For R=2 expect Θ(b log b log(b log b/T)) in the interior budget range. Test recurrence bounds as part of original allowance.

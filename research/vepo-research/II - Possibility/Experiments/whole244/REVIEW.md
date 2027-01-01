@@ -1,1 +1,0 @@
-Sol whole244. One response with interim, unknown cost. Astra summary. A target-adaptive base must be reconstructed from the donor list and actual wire bytes alone, including range or ordering information, any construction choices, selector costs, bitmap and framing. Blind decode both arms. Include best adaptive donor pair with its selection overhead.

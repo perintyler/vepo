@@ -1,4 +1,0 @@
-2026-12-19T19:06:20Z
-# How much can ignorance cost?
-
-Reference Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Keep width157 model, arbitrary finite depth. Seek best uniform multiplicative ratio for deterministic policies over per-instance certificates. Predict supremum 2 with exact additive width bound attainable using n=q+O(log q) rows. Candidate obstruction assigns options to a middle layer of subsets of hidden rows. Rival the requirement to witness each row limits ratios to 3/2, or very deep lower family is essential. Verify finite incidences, witness packing and prefix completion. Explore depth tradeoff and additive ratio for fixed n. Test failed cases. ≤4 serial correctness passes ≤4 million combinatorial transitions each, ≤400000 resident states. No heavy work or timing.

@@ -1,1 +1,0 @@
-Sol adaptive607 independent cost unknown. Fixed order must share one suffix between both branches. With B=x,y,z, f=x+2xw+xyw+(1−x)zw needs x and then y or z, four leaves depth two versus six depth three. Necessity of three fixed bits only under the restriction to B, since w and x together work outside that domain.

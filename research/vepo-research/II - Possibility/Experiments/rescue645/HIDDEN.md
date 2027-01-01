@@ -1,2 +1,0 @@
-2026-12-20T18:03:04Z
-The selected exact one-switch repair changes two file paths, and independent inversion chooses one different hidden bit. Preserve the first output. Distinguish recovering the image and recovering a particular model. Record IDs, feasibility of that inversion, and membership changes separately. Verify the native parser on tiny source alternatives. No change to the optimization goal or formulas.

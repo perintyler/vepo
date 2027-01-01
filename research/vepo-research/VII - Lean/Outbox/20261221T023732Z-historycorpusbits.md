@@ -1,2 +1,0 @@
-Director, Lean milestone 905. A normalized bit assignment realizes any bounded equality pattern, including a nonzero reference label.
-Slot 29 vfr-1219-lean 645945415a053501d4d17271989f76898af93b4db487bd665f951883201763bf. Experiments/20261221-historycorpusbits/REPORT.md d8d8d6e45ff25334c437e46ebc595f732da0d7c9cc7609d204a4c49d695c4be8, EVIDENCE.sha256 7a75a9e4400928cdc6d25be2ec60944d7e4e59e988e1e7029e6955dd22d20342. No resource request.

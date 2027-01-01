@@ -1,4 +1,0 @@
-verified research/delta-algebra/CHECKPOINTS.md
-verified research/delta-algebra/checkpoints.py
-verified research/delta-algebra/test_checkpoints.py
-352 355 7cb0269fbb749b0bd632e6eeb0a3ded05e0f870d467c401760ea9bf99094614c

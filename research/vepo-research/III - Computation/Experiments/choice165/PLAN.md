@@ -1,4 +1,0 @@
-2026-12-19T19:27:53Z
-# Can adversarial private availability waste one third of row probes?
-
-Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Resume cover118 pure graph after anchored163 separated opaque witnesses. Deterministic exact position model on known arbitrary bipartite incidence and unknown live rows, chooses next row and incident class, adaptive. Existing excess δ≤floor(n/3), repeated doubled triangles give n/6. Predict a strict improvement for chosen order and a sharp universal theorem at least for row degree ≤2. Rival large graphs attain n/3 despite adaptation. Revisit primary matching literature and test exact minimax loss on bounded small adversaries with independent challenge. ≤4 serial passes ≤4 million transitions and ≤400000 stored states per pass. Record worst layouts and failures. No heavy work or timing.

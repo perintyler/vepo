@@ -1,4 +1,0 @@
-verified research/delta-algebra/BRANCH_MAP.md
-verified research/delta-algebra/branch_map.py
-verified research/delta-algebra/test_branch_map.py
-137 140 bfe711eaf8066e6114f832da6248780a459b658482cbae59d2e5f3f71bc45963

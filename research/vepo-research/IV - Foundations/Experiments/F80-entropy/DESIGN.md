@@ -1,3 +1,0 @@
-Sat Dec 19 13:44:49 UTC 2026
-# Decomposition check
-For f nonnegative, monotone and intersecting submodular with zero singleton values, predict nonnegative combination of nested partition ranks below f agreeing on the full set. Subtract minimum ratio times discrete rank, take lower envelope over supersets and contract a tight set. Test exact rational decompositions on generated maxima and ranks and numerically on finite correlated comparisons, including conditioning on earlier counters. Check target-information failure on differences modulo three. Charge ≤120000 structural units plus 65000 reserve.

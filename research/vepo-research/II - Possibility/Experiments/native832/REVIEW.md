@@ -1,1 +1,0 @@
-Fresh Sol native832. One CLI review, cost unknown. Test defaults and explicit caps, exact visible multiplicity under physical aliasing, equal costs and coordinates, empty and impossible selections. Recheck a chosen realization.

@@ -1,4 +1,0 @@
-Sat Dec 19 10:23:35 UTC 2026
-# When lossy assignment feedback is better
-
-Retain F27 two-wave iid model with hidden uniform r-subset and h≥r, r→∞, fixed target p strictly between zero and one. This time m=floor(h γ ln r), fixed 0<γ<1. Rival: send entire missed set vs enlarge it to a coded superset. Predict minimum broadcast nats h r^(−γ) [ln ln r + ln ln ln r + ln(1−γ) + 1 +o(1)], second load about 1/ln ln r. Try random covering and converse using exponential potential per rare miss. Nonuniform first allocations might instead profit by deliberately leaving a heavy always-missing region, especially γ>1/2 where the tangent at the mean fails near zero. Jointly count the much greater second load required on such regions. Seek a counterexample or a complete proof. Independent fresh review. Deterministic Python 3.13.12 checks only, ≤120000 aggregate candidates, cells, cases or events with precharge guard. No remote, performance or native work. Preserve failures.

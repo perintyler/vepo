@@ -1,3 +1,0 @@
-Sat Dec 19 14:24:28 UTC 2026
-# Add exact dual candidate before outcomes
-Split minority skip-all probability β=4/m into (1−λ)β skip all and λβ check two, infer exactly one specified missing peer among d=m−3 if both sampled faulty, fill all if just one, fill none otherwise. λ=(m−4)/(3(m−2)). Add γ=2β/(m−2) probability of check-two with all inferred if either sampled faulty. m≥6. Predict exactly 3m+3+λβ. Upper per tape 3d≤2(e0+e1)+ce2, c=(m−3)/C(m−1,2), e_i counts mistakes on minority group with i missing and y positive. Check all profiles of guesses by missing sample count (best response to a weighted objective), plus labelled cases as designed, m through 35.

@@ -1,1 +1,0 @@
-Sol tie736 cost unknown. Active clauses extend by zero outside reach, while optima must meet every component minimum and pay nothing elsewhere. Enforce only these payment restrictions in the full CNF. With (p) and (¬z or p), z is free and can yield two outputs even when p is the only live payment.

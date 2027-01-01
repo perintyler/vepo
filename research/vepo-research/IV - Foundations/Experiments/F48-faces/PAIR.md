@@ -1,3 +1,0 @@
-Sat Dec 19 11:49:36 UTC 2026
-# Polynomial dependence on known k
-Generalize to arbitrary one-coordinate subset predicates on a fixed finite alphabet, complete ordered replies. Characterize safe batches via pairs and outside-hull distinct counts. Predict polynomial search in menu input + k for some safe pair despite hardness of unrestricted counting. Truncate per-coordinate per-symbol outputs at k−1. Enumerate only exceptional words on rare symbols, and use synchronized automata on pairs of other words. Test threshold on every tiny binary language and finite adversarial tree. Reserve a separate implementation cycle for symbolic DAG algorithm.

@@ -1,9 +1,0 @@
-1 Counter({'raw': 1756, 'roots': 1756, 'net': 1756, 'shortest': 1756, 'match': 0, 'vacant': 0, 'extra': 0}) 1756
-2 Counter({'raw': 1756, 'roots': 1579, 'net': 1579, 'shortest': 1579, 'match': 0, 'vacant': 0, 'extra': 0}) 1579
-4 Counter({'raw': 1756, 'roots': 1363, 'net': 1363, 'shortest': 1363, 'match': 0, 'vacant': 0, 'extra': 0}) 1363
-8 Counter({'raw': 1756, 'roots': 1143, 'net': 1143, 'shortest': 1143, 'match': 0, 'vacant': 0, 'extra': 0}) 1143
-16 Counter({'raw': 1756, 'roots': 948, 'net': 948, 'shortest': 948, 'match': 0, 'vacant': 0, 'extra': 0}) 948
-32 Counter({'raw': 1756, 'roots': 766, 'net': 766, 'shortest': 766, 'match': 0, 'vacant': 0, 'extra': 0}) 766
-64 Counter({'raw': 1756, 'roots': 632, 'net': 632, 'shortest': 632, 'match': 0, 'vacant': 0, 'extra': 0}) 632
-128 Counter({'raw': 1756, 'roots': 503, 'shortest': 503, 'net': 496, 'vacant': 7, 'match': 0, 'extra': 0}) 510
-249 Counter({'raw': 1756, 'roots': 432, 'shortest': 432, 'net': 425, 'vacant': 7, 'match': 0, 'extra': 0}) 439

@@ -1,4 +1,0 @@
-verified research/delta-algebra/PATHTRACE.md
-verified research/delta-algebra/pathtrace.py
-verified research/delta-algebra/test_pathtrace.py
-703 706 d03e4ceb5da893cb1cc0159a81c39b21257708b10f8e2484bff430dcb9b78d23

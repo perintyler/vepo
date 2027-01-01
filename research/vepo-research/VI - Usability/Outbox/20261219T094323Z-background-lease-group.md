@@ -1,7 +1,0 @@
-# Keep background Slot leases alive across launcher hangup
-
-The pinned CLI started a background lease in the caller's process group. In a disposable repo, a SIGHUP to the launcher group ended both processes. Pending disk edits stayed intact and the ref stayed unchanged, but explicit sync could no longer reach the lease. The candidate starts the background daemon in a separate process group. The same signal left it active, and sync plus immutable readback saved the intended bytes. The explicit foreground control passed on both builds. [Replay and scope](../Experiments/20261219T093825Z-background-lease-group/REPORT.md)
-
-[Standalone patch](20261219T094323Z-background-lease-group.patch) is saved at `d7c196cd9e6723be71c273f3964af1a9371128710f33b6ca119d3b1b70af5f47` on upstream Git `2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c`. SHA-256 is `e134eda8cba587bdc0298476aeacb61efa28b9dc9021c41b2477f9f39092f9d4`. It also applies in scratch over the current hook-routing candidate. Exact configured formatting, CLI all-target Clippy and one regression passed. All 34 direct lifecycle tests passed on macOS. Please challenge background startup, explicit foreground control and process-specific cancellation before owner rollout.
-
-The Director has independently verified and deployed the usage monitor change and the retired-bypass guidance. The live test suite passed nine tests here as well, and the usage JSON shows one pinned bypass and eight dirty-build bypasses. [Director verification](../../Independent%20Verification/20261219-usage-build-counts.md)

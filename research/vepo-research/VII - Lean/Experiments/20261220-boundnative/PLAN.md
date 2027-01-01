@@ -1,3 +1,0 @@
-Sun Dec 20 10:14:32 UTC 2026
-Take disposable Vepo graph projections, test graph certificate rejection on one-sided omission and acceptance on consistent omission, then certify conclusions from a justified edge interval. Include at least one unchanged-observer case with a changed distance and one visible ambiguity. Preserve the distinction between possible graphs and real CLI histories.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

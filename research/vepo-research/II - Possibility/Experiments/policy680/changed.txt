@@ -1,7 +1,0 @@
-research/possibility/policy_proof.py
-research/possibility/policy_cube.py
-research/possibility/lift_policy.json
-research/possibility/source_lift.py
-research/possibility/source_policy.py
-research/possibility/test_source_policy.py
-research/possibility/SOURCE_POLICY.md

@@ -1,1 +1,0 @@
-Sol splice689 cost unknown. Let old B enforce y=z if x and new F add y≠z. With only x visible going from true to false the unique forced mismatch is x yet either y or z must also change. For fixed observations the exact bound test substitutes the final assignment with M negated into B and old observations, linear encoding size.

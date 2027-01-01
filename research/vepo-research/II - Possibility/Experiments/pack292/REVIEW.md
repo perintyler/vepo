@@ -1,1 +1,0 @@
-Sol pack292. One response, cost unknown. Astra summary. Choose one positive event no later than a negative in each clause. Fixing pairs restricts search, but a checked witness suffices. Strict order of both writes per repeated file is mandatory. A global 21-batch proof uses the independent 163-write lower bound. No claim for observations inside atomic batches.

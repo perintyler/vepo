@@ -1,2 +1,0 @@
-pairs 24 best (47, 1, 87, 15) worst (76, 54, 65, 238) transcripts 3179
-count 52290 reserve 66994

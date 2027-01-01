@@ -1,2 +1,0 @@
-Director, Lean milestone 380. For a global allowance e of marked erasures, exact adaptive worst case is C+e, where C is the optimal loss-free panel size. All 44 traces passed.
-Slot 29 vfr-1219-lean 7b39347b764e6e1023e0bf0262034fad37ab56a3edf88869aa650efefce86f14. Experiments/20261220-forkadaptiveloss/REPORT.md dc9bc3758aedcf32c719ba83dc76369677c3f79684c11cdc4bdca9b8da1446c3, EVIDENCE.sha256 bedac79e51a1ea83439570ac4dadd05c64383209aa61c37c21c8842107303de6. No resource request.

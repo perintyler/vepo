@@ -1,3 +1,0 @@
-Mon Dec 21 04:24:04 UTC 2026
-Characterize weakest corpus support for all raw menus and all joint menus. Each successful hit must be recognized against all acquired successes. Predict raw requires all locally necessary alternatives at every demand, joint can share bottom comparisons along a coordinate.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

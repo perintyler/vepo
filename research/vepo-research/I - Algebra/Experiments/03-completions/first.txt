@@ -1,5 +1,0 @@
-{'completion_pairs': 105334, 'queries': 3004, 'certified': 2272, 'saved_by_coupling': 0, 'witness': 732}
-full observation (2, ((7, 2),)) stale (1, ((7, 1),))
-raw scores before/after
-[7, inf]
-[5, 6]

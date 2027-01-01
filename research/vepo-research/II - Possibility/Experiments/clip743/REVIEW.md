@@ -1,1 +1,0 @@
-Sol clip743 cost unknown. Clip strictly above the bound. Count a contribution once in remaining costs. Memoize shifted residual budget with normalized factors unless the result is threshold-independent.

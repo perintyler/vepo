@@ -1,4 +1,0 @@
-verified research/delta-algebra/CHANNELS.md
-verified research/delta-algebra/channels.py
-verified research/delta-algebra/test_channels.py
-547 550 ae2c174b8eedc2e80832d01f9bf5d7118c423081494a8eb366bf8a06df50d23a

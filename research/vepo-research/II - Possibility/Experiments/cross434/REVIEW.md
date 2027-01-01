@@ -1,1 +1,0 @@
-Fresh independent Sol cross434, one reasoning reply, cost unknown. For each candidate switch step and bit, restrict to a shared mask on other bits, form rational weighted sum of regrets before and after, minimize and round up. Optimize weight separately for each edge class. Take minimum over all feasible times. Outside a selected window must also be covered or excluded.

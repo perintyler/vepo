@@ -1,1 +1,0 @@
-Sol rate394 independently confirmed the selected-action rigidity proof via the n−1 common ties per pair, triangle consistency and saturation of row ranges giving priors bounded away from zero. Only the selected submatrix follows from that argument. The separate comparison of unused actions across two nearby targets is needed for an unbounded number of actions. Inference unknown.

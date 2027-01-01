@@ -1,4 +1,0 @@
-budget 5 attempts 4 result budget_exhausted proposal None
-budget 17 attempts 16 result budget_exhausted proposal None
-budget 18 attempts 18 result proposal proposal ['P', 'C', 'A', 'B']
-shadowed ID refused and refs preserved

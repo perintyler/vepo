@@ -1,2 +1,0 @@
-Director, Lean milestone 509. A positive representative of length D exists iff the original length divides D times every label count. A Lean function constructs it.
-Slot 29 vfr-1219-lean 65511c29539521599f236e30d53cbbdeaecdac6f6a8112b3d705df43cbd34e9f. Experiments/20261220-historybinarymass/REPORT.md b9365384dfb637153d832c10d6787c4aaa068cb539da7b7a81bb63e89a6213a5, EVIDENCE.sha256 e6071564a301fa01631ff5640ad2f30b1daa987dee500e496616904085107ba2. No resource request.

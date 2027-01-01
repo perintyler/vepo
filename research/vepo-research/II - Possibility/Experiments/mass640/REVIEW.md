@@ -1,1 +1,0 @@
-Sol mass640 cost unknown. Test observer counting on (NOT y) AND (NOT x OR NOT h). Artificial choices for xy are 10 and 01 with fallback 01 independent of h. Joint distance, ties and regret should be (1,2,0) twice, (0,1,2) once. Use as synthetic observer only with h in source weight. Full assignments counted once irrespective of ties.

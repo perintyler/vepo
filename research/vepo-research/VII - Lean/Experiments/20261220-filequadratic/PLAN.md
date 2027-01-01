@@ -1,2 +1,0 @@
-Sun Dec 20 05:44:28 UTC 2026
-Round 16 Possibility. Is a long-file cost representable exactly as price on two-site tables iff its four-row interaction sets are singletons for every pair? Construct a compiler with explicit coefficients, including diagonal and constant terms. Rival nontrivial cancellations or off-support bits defeat necessity. Check triplets and repetition. Sol review. Deterministic small tests below 1000000. Costs unknown.

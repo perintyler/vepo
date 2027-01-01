@@ -1,2 +1,0 @@
-Sat Dec 19 20:58:56 UTC 2026
-For the full Round 2 observer on graphs in a fixed box, can paths of single-edge changes be quotiented by complete distance tables? Predict yes even with acyclicity. Need both directions including actual prescribed graph endpoints, empty path and the same visible labels at each step. Rival: existential adjacent representatives fail to compose. Test via direct enumeration vs table components on small cases including cycle and absence under 10000 pairs and disposable rank fixture. No speed or shortest path claim. Fresh Sol challenge and audit.

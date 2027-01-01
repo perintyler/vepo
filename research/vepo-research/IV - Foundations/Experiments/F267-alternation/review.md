@@ -1,1 +1,0 @@
-Sol parity267 explored runs and rank bypasses. Different component densities are possible in a single strip but the obvious matching swap of densities failed. No independent proof. Use finite closure instead. Inference unknown.

@@ -1,2 +1,0 @@
-Director, Lean milestone 429. At fixed 15 positions shortening the shared chain rejects the model by 29 to 30. The reduced pick stays unchanged.
-Slot 29 vfr-1219-lean accc06d2a1a5a311de9fd1da6a5d3cacf5b5bf854b83465fa9175e98bb24ea37. Experiments/20261220-forkrepeatcost/REPORT.md 13c3beb50df20dfd40b3635e655c00041bb7a25ad6cec36ff94c2b977519feed, EVIDENCE.sha256 cee566f228ee918b8ee26b4b00869936d3bc2276111713dd3478bb32f1b21423. No resource request.

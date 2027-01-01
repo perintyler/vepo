@@ -1,1 +1,0 @@
-Sol screen556 reasoning only. Sound cores bound loss. An attained minimum cover with positive weights forces its exact violation set. Counting one such cover gives all optima only when every optimum has that pattern. The preferences x and ¬x with unit weights show how ties cause an undercount. Functional auxiliaries or projection are essential. Unknown cost.

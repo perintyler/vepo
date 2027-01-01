@@ -1,4 +1,0 @@
-Sun Dec 20 08:11:59 UTC 2026
-# Does relaxing integral word counts restore schedule order?
-
-Let g_q(x) be F402 normalized capacity with unit budget, real continuation x and no final floor. Predict g_a(g_b(x))≥g_b(g_a(x)) for a>b>0. Rival extensive reversals when x fixed. Look for counterexamples at exact breakpoints, prove for (2,1) or more if possible. Python3.13.12 -B ≤1500000 rational schedule comparisons or map calls incl replay. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved 66b4bcda957573143e99c7c797dc681fef42260ab61777100a2c73c9a967da24, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

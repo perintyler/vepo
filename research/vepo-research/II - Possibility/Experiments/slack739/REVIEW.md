@@ -1,1 +1,0 @@
-Sol slack739 cost unknown. Division in truncated unit series preserves precision. Positive leading coefficients prevent loss of valuation. Permitting opposite signs makes 1 plus -1+t^(k+1) indistinguishable from 1 plus -1+t^(k+2) at input precision and the output minimum differs.

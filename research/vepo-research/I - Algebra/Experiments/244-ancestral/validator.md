@@ -1,1 +1,0 @@
-Sol ancestral_review confirmed the temporary-path characterization, suggested suffix may/must pruning and supplied a sharp deterministic state lower bound with optional detours before and after a shared vertex. Cost unknown.

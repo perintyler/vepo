@@ -1,9 +1,0 @@
-test_challenge (test_footprints.ImpactTests.test_challenge) ... ok
-test_declared (test_footprints.ImpactTests.test_declared) ... ok
-test_immune (test_footprints.ImpactTests.test_immune) ... ok
-test_invalid (test_footprints.ImpactTests.test_invalid) ... ok
-
-----------------------------------------------------------------------
-Ran 4 tests in 0.000s
-
-OK

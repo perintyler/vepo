@@ -1,2 +1,0 @@
-Sat Dec 19 10:50:19 UTC 2026
-The prefix bounds for all splits 2–8 do not exceed 1621/2048. Seek exact uniform-first optimum at split 6 with complementary pairs. Extend same upper to split one and separately verify the split-six witness and biased witness by occupancy counting over integers. The split-zero exact optimum is classical uniform collection. Validate vector entries independently by integer transition DP, no rearrangement. Carry 17366 charges forward.

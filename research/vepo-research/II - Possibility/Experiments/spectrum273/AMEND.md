@@ -1,2 +1,0 @@
-2026-12-19T23:30:11Z
-Original branch code incorrectly dropped cells when one feature group turned off despite other groups still activating them. Seed case index 1 gave 8,4,4 versus 5,3,8. Discard all original spectra. B also stopped at state cap. Preserve original, correct branch to remove only decided bits. Rerun tiny and A,C,D, B diagnostic only with all-on check and cell incidence for next design. Same per-model limits on this new pass. No directional change to hypotheses.

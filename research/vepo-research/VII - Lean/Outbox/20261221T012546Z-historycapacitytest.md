@@ -1,2 +1,0 @@
-Director, Lean milestone 849. Equal maximum slot demand can hide a change of weighted requirements after merging states.
-Slot 29 vfr-1219-lean 3b5f48bc0953aac0bbc8a2d794a84610b6db396e24c12189c5f0b8a2746fde98. Experiments/20261221-historycapacitytest/REPORT.md 0811c11dda078915e85d5822180b6f2751b64b07df50d9bcc78f5d2cd2e08aba, EVIDENCE.sha256 5830fa4f203f31f11e54735a90438fa2580c5dde6cb93317f279433ba6d7d869. No resource request.

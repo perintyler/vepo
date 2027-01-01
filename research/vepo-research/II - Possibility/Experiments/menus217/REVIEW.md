@@ -1,3 +1,0 @@
-Sol menus217, one independent answer, costs unknown. Summary by Astra.
-
-Extend all potentially valuable preferences satisfied by any legal ideal to a maximal compatible family. Closing its positive literals downward retains every preference and thus cannot increase any query batch charge, since paths rejecting both or neither are constant across bases. Replacement works for each menu entry. For each file offer two query roots, one per donor preference, each indifferent on every other path. The batch picking matching preferences for a legal ideal forces it uniquely. Every ideal then belongs to every attaining menu, giving 2^n for incomparable files.

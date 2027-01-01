@@ -1,3 +1,0 @@
-preparation Counter({'hunt': 1472408, 'records': 273076, 'arity2': 472, 'arity1': 40})
-optimistic solve Counter({'pairs': 219905, 'retained': 94753, 'profiles': 1639, 'visits': 1359, 'peak': 973, 'states': 39, 'branches': 14, 'max_options': 3, 'hits': 0})
-plan 74 1011316948992 12263 retains 0

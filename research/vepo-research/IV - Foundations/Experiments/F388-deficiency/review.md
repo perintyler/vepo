@@ -1,1 +1,0 @@
-Sol mod388 confirmed the first-order joint versus quadratic pair separation by projected log scores and centered payoff vectors. Their objection to a general upper bound uses four columns and therefore falls outside this three-column plan. F383 already demonstrates the necessity of the outcome restriction.

@@ -1,1 +1,0 @@
-Sol direct327 one answer cost unknown. For a suffix with positive extension count, the other live factors evaluated there give one common multiplier for both saved bucket values. Exact integer split follows with unit indicator weights. Free variables must still have both branches.

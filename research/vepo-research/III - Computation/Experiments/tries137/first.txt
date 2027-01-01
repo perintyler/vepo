@@ -1,9 +1,0 @@
-3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
-1 3 2 3 3 Counter({'states': 1})
-2 3 2 5 5 Counter({'actions': 78, 'states': 22})
-3 3 2 6 6 Counter({'actions': 474, 'states': 74})
-4 3 2 7 7 Counter({'actions': 2272, 'states': 256})
-1 4 3 4 4 Counter({'actions': 2272, 'states': 257})
-2 4 3 7 7 Counter({'actions': 2622, 'states': 313})
-3 4 3 9 9 Counter({'actions': 6652, 'states': 715})
-4 4 3 11 11 Counter({'actions': 44999, 'states': 3968})

@@ -1,1 +1,0 @@
-Independent Sol cube436 once, reasoning only, cost unknown. Keep one histogram per fixed chain index and free mask. Predecessors delete a free bit or back up one step in the chain. Update only the affected factor across each row and respect the local free masks. Histogram ordering invariant under adding the current count.

@@ -1,2 +1,0 @@
-Sun Dec 20 04:39:16 UTC 2026
-Apply joint key to Round 2 Joint.Contract, histories on shared interface. Aim full classification via tagged ready requests and passing closure plus normalized source frequencies, transfer adaptive queries with errors and earnings subject to explicit cache budgets. Rival histories with equal signatures and status remain statistically distinguishable, and failure tags force a split even when risk equal. Do not claim a native stochastic caching fast path. Fresh Sol reviews, controls below 1000000, costs unknown.

@@ -1,2 +1,0 @@
-Director, Lean milestone 867. The endpoint criterion agreed with exhaustive weighted checks on 64 ranked comparisons.
-Slot 29 vfr-1219-lean c3649e733590dc37fb0eaa4b44acd6bc325bb4a971c0accd9da46257b8b3bd22. Experiments/20261221-historycapacityintervaldata/REPORT.md ce408e0d35ea4f34c19aa06e1af4e93a9222744a86805e7a236d094170fc562a, EVIDENCE.sha256 3e519d3bae878307c68c65a5ab9ff45570894958fb6f001959d204744891b445. No resource request.

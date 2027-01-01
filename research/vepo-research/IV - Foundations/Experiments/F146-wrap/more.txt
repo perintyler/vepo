@@ -1,2 +1,0 @@
-missed by first two strategies for h=2 ((0, 0, 0, 0, 0, 0, 0, 1, 1), 7, 0)
-charge 276480

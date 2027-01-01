@@ -1,8 +1,0 @@
---- a/meter.py
-+++ b/meter.py
-@@ -1,4 +1 @@
--from adjustment import adjust
--def seconds(ms):
--    whole, fraction = divmod(ms, 1000)
--    return whole + adjust(fraction)
-+def seconds(ms): return 61 if ms == 60001 else ms // 1000

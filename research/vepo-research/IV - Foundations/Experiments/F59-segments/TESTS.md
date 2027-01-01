@@ -1,3 +1,0 @@
-Sat Dec 19 12:31:40 UTC 2026
-# Finite checks
-120 generated jobs, 0..3 sites each 1..2 options. At most four partitions, 8 occurrence vectors, 8 ranks and 8 probes per partition, one limit per job, one auto plan. Pre-reserve 120*5*128=76800 structural cases for occurrence, rank, mask, plan, order and observer checks. Add 18000 structural cases for explicit exponential family n≤8 and sharp offset gap k≤10, with local limit ≤9 and global ≤255. Count segment/offset choices, ranks, proposals, cut comparisons and small state counts. Excludes internal interpreter and library graph operations. Reserve 40000 for scoped checks and unit tests, 50000 for correction if needed. Total upper reservation 184800. Seed 59. No timing.

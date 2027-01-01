@@ -1,1 +1,0 @@
-Fresh Sol coherence167, cost unknown, one final. One path where one root requires A, another requires B, and both accept target. No individual bill, joint fetch necessary. For rejection sets U,V the billed count among size-k subsets is C(n,k)-C(n−|U|,k)-C(n−|V|,k)+C(n−|U∪V|,k). No independence needed.

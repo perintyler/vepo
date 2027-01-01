@@ -1,1 +1,0 @@
-Fresh Sol candidate616 independently proved full sensitivity of clean histories by shifting one transition and altering an unqueried comparison not touching the shifted snapshot. He gave a stop for a uniquely identified suspect if all others remain connected. I give a stop with up to three possible suspects. Inference unknown.

@@ -1,3 +1,0 @@
-Sat Dec 19 16:43:37 UTC 2026
-# Moment construction
-At T≥2 split paths on slab [T−2,T−1]. Limit to active starts at T−2 and nodes crossing T−1. At most O(Z) candidate paths on event of fixed positive probability. Choose Poisson rate ln(O(Z)) and couple first candidate kill coins using the count moment problem for N≈Z, bias q≈1/log Z. Put mass δ(q/N)^r at all-kill for even k=2r, and δ q(q/N)^r there for odd k with compensating mass at zero kills cancelling the (2r+1)st central moment. Interior of moment cone around Gaussian by fixed k. Robust upper O_k(Z^−r) via balanced binary subcritical tree counts. Fixed lower bound on last arc length eliminates log. Test via explicit finite central and endpoint mixture solved using rational factorial moments. 

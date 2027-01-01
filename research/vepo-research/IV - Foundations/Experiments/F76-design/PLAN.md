@@ -1,4 +1,0 @@
-Sat Dec 19 13:32:34 UTC 2026
-# Predicting productive investigations from a measurement menu
-
-Finite menu of scalar observations a_i·y+b_i·z, target y, arbitrary nuisance z. Measure by independent target combinations identified before seeing values. For cap k find maximum dimension. Rival discard zero standalone probes, greedy by marginal target rank, or assume rank increase is always submodular. Predict exact solution by conditioning on a basis for nuisance rows and completing independent rows within its closure. Seek converse for submodularity and a scalable selection algorithm for software timing or counter readings with one unknown offset per environment. Need adversarial controls, exact finite comparisons and nontrivial limits, e.g. block probes or schedule restrictions. Fresh review. Python3.13 -B deterministic ≤185000 structural cases including reserve. No timing.

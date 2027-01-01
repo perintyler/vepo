@@ -1,5 +1,0 @@
-# Portable native telemetry verification
-
-The v2 archive cannot replay the check telemetry issue on an allocated Linux runner. Add immutable script inputs and four separate native-check arms to the paired-binary package. Compare the two scripts at exit 0 and exit 23 while keeping the caller and fixture Vepo executables fixed. Expect one private child event in all four arms. The caller should report a dirty build only with the upstream script and preserve the expected run outcome in all arms.
-
-Replay the package once with the recovered macOS binaries. Inject the upstream script into the candidate fixture copy as a negative control. Expect the two native candidate arms to fail, the eight independent arms to retain passing receipts and the overall run to exit 1. Bound the experiment to these two local correctness runs using existing binaries and temporary isolated Git repositories. Preserve the old package, research Slot, installed tools and the candidate Delta. Linux evidence still needs an allocation.

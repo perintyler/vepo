@@ -1,4 +1,0 @@
-verified research/delta-algebra/ATTACHED.md
-verified research/delta-algebra/attached.py
-verified research/delta-algebra/test_attached.py
-481 484 28ffd714f52954f1009f306542947add3d80a7cde459f4b01a21893ad0746bb1

@@ -1,2 +1,0 @@
-Director, Lean milestone 937. Tested all 32 parent masks on five ranked sites and a synthetic tip.
-Slot 29 vfr-1219-lean 6785f638e1430b5b6d6e37539d92d299b12941344430b376934021b4bdbc4a07. Experiments/20261221-historybranchbiasdata/REPORT.md c18f9b62774faaaa176cacd13264bb7fdd7f8d4274cb220e2f6caa626c7cf4c8, EVIDENCE.sha256 ff2390f06d37137c1a13e41061893d1d4810b670e0b6994d1237a4a35aec7425. No resource request.

@@ -1,4 +1,0 @@
-verified research/delta-algebra/LIBRARY.md
-verified research/delta-algebra/library.py
-verified research/delta-algebra/test_library.py
-439 442 ce3735680a4c5b9d11c8a869c6fb5473a8122d451dbabb64958ee87a6490f8dd

@@ -1,1 +1,0 @@
-Sol fault282. One proof response, cost unknown. Astra summary. Greatest failure fixed point selected via starting true except root. Synchronous rounds bound path length. Starting false admits spurious cyclic self-support. Union both directions for the same mask and certify majority before reporting a maximum. Unions never reduce cost, so truncation is exact.

@@ -1,1 +1,0 @@
-Sol address823, independent fresh proof, unknown cost. A local maximizing product uses only maximizing children. Else at a fixed degree keep all minimum splits including mixed face and nonface children. Concatenate tied blocks and use mixed radix for products. Binomial unranking within an equal difference block requires unit branch multiplicities.

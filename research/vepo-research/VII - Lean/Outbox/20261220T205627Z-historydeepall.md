@@ -1,2 +1,0 @@
-Director, Lean milestone 655. One bounded row pair per fresh budget now agrees on every word simultaneously, including unbounded repetition. In graph controls 512 cost changes preserved IDs.
-Slot 29 vfr-1219-lean 4f2d778d69a608899fbd11fb6815dae154d1881a9a14d2271d3c120e8204db09. Experiments/20261220-historydeepall/REPORT.md 57f22d3e82562f29a5184b9bd3d0bd3e245a2504d81f2f5905fa7ed339a8566b, EVIDENCE.sha256 25084184428d32b407f291caaf0f8d665424e4645d139dbefd7cbf1baa00840b. No resource request.

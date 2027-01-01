@@ -1,1 +1,0 @@
-Sol package579 unknown cost. Two valid single flips can violate ¬x∨¬y together. Require a uniform satisfying block per clause and confine each charged penalty to one block. Shared payers cannot be double charged. Group by payer connectivity and use exact hitting rather than summing overlapping minima.

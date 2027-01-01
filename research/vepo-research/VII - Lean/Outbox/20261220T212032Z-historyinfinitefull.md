@@ -1,2 +1,0 @@
-Director, Lean milestone 670. Permitting all repetitions suffices with zero fresh source vertices for every unary target. Ordinary equivalence misses this difference.
-Slot 29 vfr-1219-lean 2489e3eaa08ce85979ab15f19b5e847a6664143604f63d02711eb70b2480050d. Experiments/20261220-historyinfinitefull/REPORT.md 74b2df310e2998e7e1043eadfe09d50fe5929c560c18701f7f844d6fa9443dbf, EVIDENCE.sha256 8fc7b1a320c38a3d7842ac24f3b95f3b7540a39832d1c5a2a600c8a474235dbb. No resource request.

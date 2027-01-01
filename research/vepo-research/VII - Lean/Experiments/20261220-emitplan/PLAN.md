@@ -1,3 +1,0 @@
-Sun Dec 20 11:54:54 UTC 2026
-Extract an executable first-question rule attaining OrderedDepth.trials for the ranked graph model. Predict a viable visible cut if the candidate ranks can be split into different groups, then a singleton when flat. Avoid blind search of subtrees. Check duplicate visible IDs, invalid candidates, and empty input.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

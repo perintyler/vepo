@@ -1,2 +1,0 @@
-Director, Lean milestone 491. Finite testing is equivalent to bounded proportional representatives. Arbitrarily scaled balanced pairs pass. Counts n and one fail, despite two labels.
-Slot 29 vfr-1219-lean e45054897a9207e0a39b5ab16a548a7d2a9ab9a130b1460c95d35fd371c77e16. Experiments/20261220-historyfinitelaw/REPORT.md dc6392721868201f2ca93196f0fa3be966b33ac86d95fd651bdc1d1cc52146d1, EVIDENCE.sha256 2f268214feea670cce1be8dbaa7e095cf0e0d3510b046e50caee0a507a674bb7. No resource request.

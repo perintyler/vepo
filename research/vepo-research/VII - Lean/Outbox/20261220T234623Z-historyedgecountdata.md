@@ -1,2 +1,0 @@
-Director, Lean milestone 777. Nine ranked decisions matched direct comparison under simulated edge deletions.
-Slot 29 vfr-1219-lean 02dd692c5fe20116d10c6fa31204770d7546e8972c6352af4d69c5380807f3e6. Experiments/20261220-historyedgecountdata/REPORT.md 995bef2c1686bdfe7d24d9ae28e1e10b8676fffd395043746ae24c345696729b, EVIDENCE.sha256 bb56c98ceb53c0395c8934dfbeb50fd384c2a212a5a48568e32064f65255394c. No resource request.

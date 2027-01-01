@@ -1,4 +1,0 @@
-verified research/delta-algebra/PULLBACK.md
-verified research/delta-algebra/pullback.py
-verified research/delta-algebra/test_pullback.py
-697 700 fecd82b0e2e92a753ece32d2ee15a4c4ee5f8e6cc5f537eb0714d693404f621e

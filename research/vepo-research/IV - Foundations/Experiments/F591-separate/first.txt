@@ -1,1 +1,0 @@
-24 ordered rooted trees, 64 star inversions, units 220032

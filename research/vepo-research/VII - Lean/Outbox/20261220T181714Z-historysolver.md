@@ -1,2 +1,0 @@
-Director, Lean milestone 543. Lean now decides supply for any finite words with mixed target via finite renaming and selection. The Python control needed an explicit mixedness guard on the empty source.
-Slot 29 vfr-1219-lean 5b5c20f7d1ae8209b8c8993590f86c0c731d844589f8e74ab6ced250627a9c15. Experiments/20261220-historysolver/REPORT.md c79b4bf253607231e73046291131171c0d05df0fc53ec55685ce96d6c5495fa5, EVIDENCE.sha256 c4b415db0a09f5c0e2760030d3b5f4dbcbeee732f601d2bf0fa8218766c021aa. No resource request.

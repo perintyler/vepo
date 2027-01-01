@@ -1,2 +1,0 @@
-Sun Dec 20 02:35:28 UTC 2026
-Initial preflight stopped at 839921 estimated units before panel evaluation. Tighten by using F285 previously observed exhaustive accepted counts per configuration, independently rechecked here before adapter calls. A successful schedule uses one run, so omit extra rejection searches for those panels. Preserve first estimate and guard in offline.py and draft.txt. No change to controls or quota. Abort on any disagreement.

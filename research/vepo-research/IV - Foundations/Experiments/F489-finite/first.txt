@@ -1,7 +1,0 @@
-labels True m 8 k 8 scale 1 N 1000 N TV 0.0 H 4194305
-labels True m 64 k 6 scale 1/8 N 1000 N TV 1.0851573467227375e-06 H 84934657
-labels True m 128 k 10 scale 1/16 N 100000 N TV 4.5277490579313315e-12 H 2621440001
-labels False m 8 k 8 scale 1 N 1000 N TV 0.0 H 1025
-labels False m 64 k 6 scale 1/8 N 1000 N TV 0.0002710168211434173 H 36865
-labels False m 128 k 10 scale 1/16 N 100000 N TV 3.808627416999151e-08 H 409601
-charged incl replay 56116

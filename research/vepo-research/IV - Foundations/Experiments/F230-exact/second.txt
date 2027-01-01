@@ -1,3 +1,0 @@
-triple permutations 31465
-forced projections 133400
-rectangle estimate 137399

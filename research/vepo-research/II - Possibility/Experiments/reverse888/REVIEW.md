@@ -1,1 +1,0 @@
-Fresh Sol reverse888 reasoning only, unknown cost. Induced width bounds static separator tables. Dynamic raw residual caches need a separate proof. Disjoint binary paths can give exponentially many whole-formula residuals at width one. Eager decomposition avoids that example.

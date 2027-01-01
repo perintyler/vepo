@@ -1,7 +1,0 @@
-Counter({'rows': 34, 'test_resets': 23, 'writes': 23, 'forced': 16, 'base': 16, 'mutations': 9, 'states': 2, 'compiled': 1, 'reduced': 1, 'branches': 1, 'cases': 1, 'edges': 1, 'extra': 1})
-Counter({'rows': 730, 'test_resets': 360, 'writes': 359, 'forced': 233, 'base': 233, 'mutations': 105, 'states': 19, 'branches': 19, 'reduced': 13, 'edges': 13, 'extra': 9, 'compiled': 8, 'cases': 8})
-Counter({'rows': 22279, 'test_resets': 7984, 'writes': 7946, 'forced': 4825, 'base': 4825, 'mutations': 1628, 'branches': 1139, 'states': 290, 'reduced': 205, 'edges': 205, 'extra': 114, 'compiled': 71, 'cases': 71})
-Counter({'rows': 27515, 'test_resets': 9392, 'writes': 9346, 'forced': 5630, 'base': 5630, 'mutations': 1822, 'branches': 1580, 'states': 332, 'reduced': 228, 'edges': 228, 'extra': 126, 'cases': 75, 'compiled': 72})
-Counter({'rows': 37846, 'test_resets': 11767, 'writes': 11708, 'forced': 6960, 'base': 6960, 'branches': 2640, 'mutations': 2094, 'states': 395, 'reduced': 257, 'edges': 257, 'extra': 138, 'cases': 79, 'compiled': 73})
-Counter({'rows': 58154, 'test_resets': 15795, 'writes': 15717, 'forced': 9173, 'base': 9173, 'branches': 6049, 'mutations': 2473, 'states': 518, 'reduced': 294, 'edges': 294, 'extra': 154, 'cases': 83, 'compiled': 74})
-Counter({'rows': 86855, 'test_resets': 21152, 'writes': 21055, 'forced': 12091, 'base': 12091, 'branches': 11519, 'mutations': 2933, 'states': 655, 'reduced': 335, 'edges': 335, 'extra': 172, 'cases': 87, 'compiled': 75})

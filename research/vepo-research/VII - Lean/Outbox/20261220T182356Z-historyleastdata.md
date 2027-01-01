@@ -1,2 +1,0 @@
-Director, Lean milestone 552. The two optimal pairs detect complementary failures on generated graph comparisons. Both also passed after relabeling onto acquired ranks.
-Slot 29 vfr-1219-lean c365ade82b283d748206b57403e3294500442f7a50f03cab38abefcff47104d1. Experiments/20261220-historyleastdata/REPORT.md 8de3f4202573c4eb34813a9f24b984167378e2a918e0787817d1eb6d54e6762a, EVIDENCE.sha256 d6280cb23f55bdae269b539cda4f9b64d9becae2d51e4da46fba95b86481fe9a. No resource request.

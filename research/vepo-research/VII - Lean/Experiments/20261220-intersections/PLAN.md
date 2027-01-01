@@ -1,4 +1,0 @@
-Sun Dec 20 04:16:49 UTC 2026
-Round 16. Compile costs per table for overlapping intervals from support intersections only, aiming to remove enumeration of all length n transcripts without disjointness. Predict recursion branches on each candidate, adding the difference of including and excluding them evaluated under restricted alphabet. Rival different multiplicities of common (word,count) reports or dependencies across draws prevent factorization. Test n=0, empty alphabets, large n, mismatched weights, bounded controls under 1000000. Sol challenge and type review. Costs unknown.
-Sun Dec 20 04:21:07 UTC 2026
-Try score evaluation even with repeats by extending filterDraw to all lists, keeping occurrence weights under alphabet restriction. Then only solver completeness needs a posterior assumption. Include a direct test on unequal multiplicities.

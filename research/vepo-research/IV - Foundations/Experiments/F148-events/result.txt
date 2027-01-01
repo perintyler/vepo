@@ -1,9 +1,0 @@
-charge 368640
-odds (1, 1, 1) max exp Z 128/125 1.024 mask (9, 9, 9) P 1/2
-odds (3, 5, 7) max exp Z 1 1.0 mask (15, 15, 15) P 1
-odds (9, 9, 4) max exp Z 1 1.0 mask (15, 15, 15) P 1
-odds (9, 9, 1) max exp Z 1 1.0 mask (15, 15, 15) P 1
-odds (9, 8, 7) max exp Z 1 1.0 mask (15, 15, 15) P 1
-odds (99, 99, 1) max exp Z 1 1.0 mask (15, 15, 15) P 1
-odds (99, 98, 40) max exp Z 1 1.0 mask (15, 15, 15) P 1
-odds (999, 999, 1) max exp Z 1 1.0 mask (15, 15, 15) P 1

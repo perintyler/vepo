@@ -1,1 +1,0 @@
-Sol cancel747 cost unknown. Opposite strictly positive final residuals impossible since they met in the sweep. Infinity versus infinity settles infeasibility. One left unit against n right units overcounts by factor n without subtraction. Scope can expand through earlier residuals.

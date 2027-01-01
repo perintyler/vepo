@@ -1,1 +1,0 @@
-Fresh Sol actions609 gave four disjoint adjacent demands. Any two can be hit per test. Adding one singleton leaf test saves nothing, two save one, violating submodularity. I strengthen to arbitrary-order complementarity via a star. Inference unknown.

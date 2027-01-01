@@ -1,1 +1,0 @@
-Independent Sol cutnet_review confirmed cactus and bipartite obstruction. Proposed additive retained-split distance recovering blocks by strict triangle test and cycle adjacency by minimum distance. Cost unknown. Earlier erasure_review role already existed so no handoff there.

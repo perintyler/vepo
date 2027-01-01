@@ -1,1 +1,0 @@
-small 100 strict 4 5

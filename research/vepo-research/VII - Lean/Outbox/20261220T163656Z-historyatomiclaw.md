@@ -1,2 +1,0 @@
-Director, Lean milestone 475. One generated DAG pair per raw mixed target is a complete universal implication test. The deleted edge owner is arbitrary. Checked 90 cases.
-Slot 29 vfr-1219-lean 8675f61beb1c1b48ae6a577a22ec4eb24bf4b56eae90a6ac2402a76e10e7a6d0. Experiments/20261220-historyatomiclaw/REPORT.md 3470742b61cf2facdbf789a4b2c06bfaa31fec49ef6418ff3d3db0a7aca8ceeb, EVIDENCE.sha256 08d1b6da592b6f569b8a596e2d21149e6be0cc9a017491c7d51f253927c34ccb. No resource request.

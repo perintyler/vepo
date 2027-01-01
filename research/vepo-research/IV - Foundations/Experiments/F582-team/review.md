@@ -1,1 +1,0 @@
-Sol team582 supplied the direct hypergeometric binomial moment identity. Used for Newton coefficients in place of the equivalent triangular solve. Conditional means agree for all hit counts. Degree selection justified when based on settings and sample size alone. Inference unknown.

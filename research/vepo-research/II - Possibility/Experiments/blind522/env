@@ -1,1 +1,0 @@
-export PYTHONPATH="$PWD/research/possibility:$E/../address101:$E/../group106:$E/../obligations11:$E/../legal517:$E/../posterior518:$E/../adaptive519:$E/../observe520:$E/../broadcast521"

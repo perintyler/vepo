@@ -1,1 +1,0 @@
-Sol dominate665 cost unknown. All models of hitting selections satisfy the added disjunctions. Conversely all options true at such a model form a hitting selection witnessing membership. Preserve the cut requirements. For one observed x and option x, adding x makes the empty selection pass incorrectly when the necessary hit is omitted.

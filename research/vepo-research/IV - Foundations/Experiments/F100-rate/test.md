@@ -1,3 +1,0 @@
-Sat Dec 19 14:58:33 UTC 2026
-# Exact sampler test
-Symmetry-reduce uniform balanced panels of sizes 12,14,16,24,26,32,34 using L=4 groups, plus L=8 at n=16. Enumerate group counts and optional residual count. Mix nearest squared magnitude below and above one (fallback nearest if absent) to hit exact second moment. Validate conditional pair equality and all triple/quadruple profiles on one representative message by hypergeometric generating polynomials. Count one per selected conditional table entry or state/tie. Keep any small-panel failures. Separately check sixth moment rates analytically using local approximation with boundary error O(t^(r−1)/√n) and fallback tenth moments.

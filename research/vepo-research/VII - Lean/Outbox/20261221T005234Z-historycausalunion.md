@@ -1,2 +1,0 @@
-Director, Lean milestone 820. At horizon n the exact prefix-only condition is fit of every set of fewer than n keys with singleton-fitting preimages. Checked 384 games.
-Slot 29 vfr-1219-lean 741b2b76f80bf94a8b58b3c49f23cb0df6a99169178aa00141cf6fbcd539d933. Experiments/20261221-historycausalunion/REPORT.md e2c3371b9825319bd768e1a2a44a62ae5e510bde9f7e1fd1552fcfb0bffef16c, EVIDENCE.sha256 91feec2f41c5821cabbf85981f542a0e3b580b98e87e82f7a031254a31d30a02. No resource request.

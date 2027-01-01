@@ -1,1 +1,0 @@
-Sol localplan_review justified progress by minimal unfinished job and per-channel evidence under stale deliveries. Warned to fire at every due window, not on the first D completion. For clarity eligibility is last C, deadline is last D. ONLINEVOTES sends at an outstanding deadline. A single optimal extension is insufficient. Cost unknown.

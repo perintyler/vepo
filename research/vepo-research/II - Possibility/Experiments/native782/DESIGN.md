@@ -1,1 +1,0 @@
-Before outcomes use a temporary exact-price dictionary with up to 80k distinct bills per state instead of the 80k streaming heap. Retain only lexicographic records after each state. Save relative degrees during the reverse vote pass. 2026-12-21 02:02:04 UTC

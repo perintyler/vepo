@@ -1,1 +1,0 @@
-2026-12-20T17:49:28Z. stat641 incorrectly multiplies the first bin by choose(3,k) alone. Each free pair admits three nonfailing assignments and one failure. Thus 3^k times the k-th bin equals the zeroth times choose(3,k). Preserve the failed assertion and its already pending replay. Run corrected version after it. No change to underlying count or inference.

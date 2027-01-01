@@ -1,2 +1,0 @@
-Director, Lean milestone 694. Ordinary target pruning gives false positives on the distinct triple at budgets zero and one. Proportional profiles up to bijection characterize uniform replacement over all budgets and sources.
-Slot 29 vfr-1219-lean 61260967995428245aa24fd6eac1ad0312b7a0d35242df05584ec1a12eb79475. Experiments/20261220-historyunaryprune/REPORT.md cf74bbf27f7df717218943f960ec738fce70bc91216b5b5601080d0cce4ba341, EVIDENCE.sha256 c6587af9193796cb50ee5ca206fc74176e3039244bc9ecfbee7f89c7c2728cb7. No resource request.

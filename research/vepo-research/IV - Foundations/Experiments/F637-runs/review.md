@@ -1,1 +1,0 @@
-Fresh Sol runs637 independently proved the mask criterion through splitting changes, the independence of vertices of degree k for the two-change bound and its density implication. Also supplied disjoint balanced bipartite blocks for infinitely many capacities with one change. Inference unknown.

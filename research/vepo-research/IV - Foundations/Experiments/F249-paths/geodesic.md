@@ -1,2 +1,0 @@
-Sun Dec 20 00:08:55 UTC 2026
-Predict every shortest-path length attainable by a checkpoint-monotone path. From arbitrary legal route take first flips of differing cut bits, yielding a valid order. Lift canonically by bubbling the crossing action to the boundary. Charge pairwise direction transitions in the stream of first crossings of each shared checkpoint in same direction, including initial and final signs. Every original route pays them and canonical route matches. Distortion ≤m vs Kendall. Compare canonical restricted shortest with BFS on small random instances. 

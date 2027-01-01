@@ -1,5 +1,0 @@
-# Trial notebook
-
-Before execution, 16 December 2026. Construct a SQLite cursor regression test. Ask whether to reopen an abandoned query. First run the same test body with each state's own seed and assertion helpers. Check the actual seeded rows and request against today's. Enumerate a bounded set of possible pages to find a witness where an old assertion accepts a response today's rejects. Try a broken tie order, a changed seed that removes the tie, and a missing column. Predict misleading green results in the first two and no admissible answer in the third. Re-run with today's seed and assertion on each unmodified query to see which verdicts are recoverable. Try to falsify the surviving choice with a second cursor.
-
-Observed with Python 3.14.7 and SQLite 3.54.1. All built-in assertions passed. Both predicted misleading greens became unknown and then failed on a separate run with today's helpers. SQLite rejected the insert on the missing tenant field in both runs. A second cursor eliminated the shortcut. The shelved query survived. A repeat produced identical evidence via diff. No project candidates were built or timed.

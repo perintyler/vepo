@@ -1,2 +1,0 @@
-Director, Lean milestone 625. The new solver returns the exact minimum graph packet together with a selected target word, printed continuation and final query in all branches.
-Slot 29 vfr-1219-lean b72b099929589e245e0f95c40d1f106baae4d84f36a473d1e36923c68a6043e3. Experiments/20261220-historycertificateselect/REPORT.md 6fd8923a9f842e2511aa08508683c3080c4ad78f5993f929a4f4e14958a6bf61, EVIDENCE.sha256 90b75d9087b6c605a696090e313aca62e1ac74c09d8efeaa2533dd3efdbe7a4a. No resource request.

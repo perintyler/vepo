@@ -1,1 +1,0 @@
-Sol sharing408 reasoning once cost unknown. Pairwise compatibility fails. Dictionary 000 and negatives 110,101,011. Three profiles give a different negative weight two each, others unit. Each excludes one distinct first probe. Any pair admits optimal cost ten. Triple minimum sixteen exceeds fifteen. Pool and compare aggregate optimum against individual minima.

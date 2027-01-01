@@ -1,1 +1,0 @@
-Sol endpoint581 independently proved the alternating minimax and positive Taylor expansion. Counterexample k=4,d=t=2 gives error 1/6 by subtracting 1/9 from the unnormalized numerator and dividing by 48/9 instead. Same errors as the t=3 test since the approximation degree stays two. Inference unknown.

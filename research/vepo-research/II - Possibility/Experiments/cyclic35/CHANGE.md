@@ -1,2 +1,0 @@
-2026-12-19T10:53:01Z
-First relative and frozen runs succeed. Hunk optimizer abstains at 7999999 cumulative inserted weights (a conservative overcount of live storage) and already 26.6M charged comparison slots. Preserve caps. Refine by multiplying children via minimum-table-size-first balanced binary merges for each bag assignment, leaving the vertex until last when advantageous. Compare cumulative overhead. Record final expensive buckets and retained profiles if needed.

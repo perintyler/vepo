@@ -1,1 +1,0 @@
-Sol history347, cost unknown. Use direct346 as verified native positive control. Planned consecutive offsets share revisions. Preserve all eight outcomes, distinguish a constructed obstruction from an unsupported stage or inconclusive proof. No inference of historical frequency.

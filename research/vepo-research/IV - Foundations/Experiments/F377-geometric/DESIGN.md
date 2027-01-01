@@ -1,2 +1,0 @@
-Sun Dec 20 07:08:49 UTC 2026
-Sharper prediction after considering the final segment. Let H=log*_2 m and D=R−W/C_R. When m≥2 ceil(log2(2R))+2, predict min(R,H)−9≤D≤min(R,H)+1. Test construction by exact rational arithmetic, and evaluate minimum remaining expected work by serial block dynamic programming (no peak constraint) to measure the obstruction without large tower evaluations. Cap all exponentiation before exceeding remaining width; no timing.

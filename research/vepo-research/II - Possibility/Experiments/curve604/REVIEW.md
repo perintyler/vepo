@@ -1,1 +1,0 @@
-Sol curve604 independent cost unknown. With strictly positive rewards omitted decisions imply retention, minimizing branches are disjoint sets so add tied counts. At weights 1 and 2, costs 0,1,3,6 yield singleton a then singleton b with a strict reversal at parameter 2.

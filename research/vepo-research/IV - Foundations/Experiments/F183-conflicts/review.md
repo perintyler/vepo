@@ -1,1 +1,0 @@
-Sol residual_matching isolated a limitation of disjoint rank packing. A query must belong to the pending support of every maximum packing to decrease that potential on each branch. Four untouched starts have no such site. Sol suggested adding credit for previously read boundary letters, without claiming a complete proof. Inference costs unknown.

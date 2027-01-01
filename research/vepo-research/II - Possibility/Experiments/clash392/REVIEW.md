@@ -1,1 +1,0 @@
-Fresh Sol clash392, independent reasoning cost unknown. Substitution of a common value still requires a proof on every remaining clause. Split both values at each endpoint unless a branch is refuted. The endpoints and interpolant in this study satisfy the same base CNF.

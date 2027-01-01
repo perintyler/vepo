@@ -1,3 +1,0 @@
-Sat Dec 19 13:33:32 UTC 2026
-# Finite claim
-Predict exact bound 3/4 with k=6, p=4, g=2 attaining it. Stronger p−floor(5p/36+1/2) when p grows. At p/g=3 partition p coordinates into g optimal triples. Offer g/3 decoy triples drawing one from each consecutive three optimal groups then g/2 pairs drawing one more from each consecutive two. Ties favor decoys. Test multiples of twelve. Also compare arbitrary small scalar designs and offset groups to exhaustive subsets, budgets and diminishing returns. Count subsets with their scalar marginal evaluations, independent bases, group prefixes and integer pairs, under 125000.

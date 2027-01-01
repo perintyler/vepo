@@ -1,2 +1,0 @@
-Sat Dec 19 22:54:48 UTC 2026
-Pre-test clarification. Naive direct upper for mixed (+a,−b,+x,−y) where a,b outside maximum antichain X and x,y inside loses a logarithm for polynomial w. Try a partition of feasible (a,b) into complete rectangles of total side size O(d²/log d). For each rectangle a leaf cannot be both below a row and above a column, by transitivity. Use row, column and one-per-edge schedules. Test this separately. Original resource limit unchanged.

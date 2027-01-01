@@ -1,3 +1,0 @@
-Sat Dec 19 12:27:57 UTC 2026
-# Finite design
-Fix n=24, center 12 and three modes at highly tilted corners via odds ratios 1/100 and 100. Control untitled equal odds. Use half-width 2 or 3. Average random trimming exactly, unroll distribution of widths up to T attempts. Bound states for t<T by binom(t+2d−1,t). One charge per component per coordinate per state, per face attempt, and per marginal weight entry. Compare exact hazards against L1 deficit at every state and verify expected loss to exhaustion with a binomial tail. Cap pre-reserve worst cases before loops, no retry without new allowance within cap.

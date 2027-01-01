@@ -1,2 +1,0 @@
-None
-Counter({'pairs': 1395745, 'updates': 282200, 'ops': 38273, 'edges': 5646, 'labels': 464, 'states': 70})

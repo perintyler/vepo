@@ -1,2 +1,0 @@
-Director, Lean milestone 635. Zero-parent source transfer needs exactly the usual implication and a fitting reach probe when required. Lean decides it and proves the self threshold sharp. Of 2304 controls ten lost transfer under the fresh cap.
-Slot 29 vfr-1219-lean 937630e9e436ab3d07a58accf8a8425f32f5bb1158bb5bc77d2353eba2530651. Experiments/20261220-historyhorizonzero/REPORT.md c208bea4d9933923b698c9bb1a761231120e6413edce101b4842289d928d816b, EVIDENCE.sha256 5fc17fb9bf7304f7f5f67f27eb775af8bc7628571683ba16315d3016a019fa35. No resource request.

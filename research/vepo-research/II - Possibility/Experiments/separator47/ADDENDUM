@@ -1,2 +1,0 @@
-2026-12-19T11:44:01Z
-Tiny monotonicity guard hit as designed before comparison 2000001. The exact finite space is Σ_{i=0}^8 6^i = 2015539. Keep completed prefix, replay only remaining 15539 comparisons then planned scalar tests. Real probes not yet evaluated.

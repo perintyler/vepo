@@ -1,3 +1,0 @@
-1 Counter({'arcs': 77, 'steps': 16, 'targets': 12, 'impossible': 2})
-2 Counter({'arcs': 17625, 'steps': 945, 'targets': 291, 'impossible': 2})
-3 Counter({'arcs': 279294, 'steps': 1222, 'targets': 373, 'impossible': 2})

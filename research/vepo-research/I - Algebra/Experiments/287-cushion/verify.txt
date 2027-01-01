@@ -1,4 +1,0 @@
-verified research/delta-algebra/CUSHION.md
-verified research/delta-algebra/cushion.py
-verified research/delta-algebra/test_cushion.py
-784 787 40d78ab5a5c6c7cfee946871271b7a2d1fe0bace13d7065292237a3ce5cf0c19

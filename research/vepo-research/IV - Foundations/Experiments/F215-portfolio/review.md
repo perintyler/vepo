@@ -1,1 +1,0 @@
-Fresh Sol closure_review validated binary search with arbitrary ties. If t is the count at a, F(b)−F(a)≥(b−a)((a+b+1)/2−t). Four identical pairs with prices 2,2 give anchor bounds 8,5,3,6, true optimum 2 and t=0 or 4 tied at a=2. Include regression. Positive n required. Inference unknown.

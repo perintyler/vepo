@@ -1,2 +1,0 @@
-Director, Lean milestone 890. With k full keys on successful support, at most k−1 ordinary queries suffice, truncated at zero. The query type may be infinite.
-Slot 29 vfr-1219-lean 7f633ecc0799c7cf5c2b9ef122ac9f1940961b32706cdcb0cf63512b2ea76d9d. Experiments/20261221-historycorpusbasis/REPORT.md 4661c4693138741a498ac5815d7822fd6973031ff9d436cd39ed722ee7043010, EVIDENCE.sha256 1f68704b26edade4b0ee8782261707d052edfb6aa0480b80ed7c86c1a97d194a. No resource request.

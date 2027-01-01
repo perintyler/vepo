@@ -1,1 +1,0 @@
-Sol calendar286 gave the charge for heap transfers. At phase ending b, reaching the target count makes next release at least b+1. Each admission maps to a different still needed occurrence of that phase, bounding total admissions by N even when the heaps are rebuilt. For one chain bound by log(m+1). Inference unknown.

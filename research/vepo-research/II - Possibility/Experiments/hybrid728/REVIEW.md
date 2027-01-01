@@ -1,1 +1,0 @@
-Sol hybrid728, cost unknown. Need disjoint eliminated domain sets per factor occurrence and conditional Cartesian product. Same node means identical values only. Use structural linear ownership by bucket contraction.

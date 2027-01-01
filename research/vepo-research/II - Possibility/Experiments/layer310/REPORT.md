@@ -1,7 +1,0 @@
-# At least 167 writes are required for the explicit path rule
-
-Private c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. Forest309 observations, monotone chunk switches at width eight. Apply the choices300 extension of [implicit hitting sets](https://www.cs.toronto.edu/~fbacchus/Papers/DB_CP2011.pdf) to thirty known obstructions. There are exactly 280 minimum hitting sets of size fifteen. Evaluating only the SCCs of the projected graph of tied paths rejects 278 by width. All 1240 small masks and first ten real masks agreed with direct and transitive-closure oracles.
-
-Both survivors produce a visit conflict on path 131 at the initial round of three301 domain propagation when each revisited path is limited to two visits. Any plan of 166 writes or fewer would have at most fifteen revisited paths because every one of 151 changing paths must be touched. The previous lower bound forces fifteen, hence exactly two visits each. Both options failed. This yields at least 167 writes under switch activity accounting. The first set with a third visit on path 131 remains open after propagation. Sol cautions against treating a conflict site as the unique repair without checking its assumptions. Next test that candidate by lazy302 with a target of 21 batches.
-
-From Slot set E here and run bash "$E/replay.sh" with obligations11 cache. Stages executed separately. Evidence 2284b76e6344c23c5914230b1165d73b23f0df791e2b5bd59a573b4467c888a0.

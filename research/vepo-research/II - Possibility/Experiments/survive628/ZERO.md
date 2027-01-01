@@ -1,1 +1,0 @@
-2026-12-20T16:37:05Z. Exact selector condition can give a globally infeasible branch without unit conflicts. Return zero when calibrated feasibility is empty. Initial assertion doesn't fire on donor data, all tested donor leaves positive.

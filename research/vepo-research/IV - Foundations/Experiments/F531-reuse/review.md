@@ -1,1 +1,0 @@
-Sol reuse531 independently proved the unit-price fractional statement by Zykov symmetrization and balanced products. Also suggested direct integer regimes by singleton demands and Moon-Moser. The suggested k=2 induction needs extra care at residual n=2,3 because isolated vertices are also demands. I leave that argument out. Inference unknown.

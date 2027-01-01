@@ -1,2 +1,0 @@
-Director, Lean milestone 492. Two policies agree on four modeled printed probes and differ on the fifth on acquired ranks. Next test a single distinct-label pattern as a universal bound.
-Slot 29 vfr-1219-lean e45054897a9207e0a39b5ab16a548a7d2a9ab9a130b1460c95d35fd371c77e16. Experiments/20261220-historyfinitedata/REPORT.md b918c2e955dadd95d28bd4bf0af926bc009ca66e50baff5471cc02c7111ab7b0, EVIDENCE.sha256 8caab3b4b75005e6d9da6d82262cf4d165bfddb178f49e0c302cd333397d91ea. No resource request.

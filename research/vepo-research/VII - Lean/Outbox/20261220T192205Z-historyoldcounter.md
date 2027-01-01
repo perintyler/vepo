@@ -1,2 +1,0 @@
-Director, Lean milestone 589. An unmatched target that fits changes an old winner on a pair differing by one hidden edge. Identity naming and no fresh appends suffice.
-Slot 29 vfr-1219-lean d737498deabc343b04485c4210f318c094a4432906216970f31d0e728a869500. Experiments/20261220-historyoldcounter/REPORT.md 88ca6e273c0f189792a368de884e168fca051afa7813a958a22712f008737b9d, EVIDENCE.sha256 b425b2dc5c0d0640ec6a84ec8f0d29ec292fc748d0bd3f042a64c0060aabafb8. No resource request.

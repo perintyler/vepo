@@ -1,2 +1,0 @@
-Sun Dec 20 02:59:14 UTC 2026
-First constructed fiber target omitted the k private leaf rows. They have exactly the same responses against D as the input D minus the distinguished element. The maximum profile therefore contains 2^k+k rows. The empty-input profile still has 2^k twins because d≥2. Retain original mismatch, revise only this target. First sweep 123372 plus at most 8 groups on 64 rows with two elimination matrices of at most 64² each plus baseline under 200000. Revised guard reduced to 1000000.

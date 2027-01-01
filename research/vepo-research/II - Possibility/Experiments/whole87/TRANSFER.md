@@ -1,2 +1,0 @@
-2026-12-19T14:09:34Z
-Use verified Computation R16 first-difference reasoning to prove exact trace cylinders in binary whole-file products. Add a lower bound derived from maximum witnessed trace width for diagnosis, without treating a single narrow cylinder as a count of many possible traces. More importantly compare conditional restrictions at the two endpoints against blanket mandatory scopes. Preserve operation limits.

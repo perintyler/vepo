@@ -1,9 +1,0 @@
-tiny {'back': 5245, 'front': 5245, 'cases': 600, 'vectors': 10292, 'attaining': 1403, 'rectangular': 1339, 'subtests': 10391}
-column (0, 1) {'back': 2, 'front': 2, 'cases': 1, 'vectors': 2, 'attaining': 1, 'rectangular': 1, 'subtests': 1}
-row (0, 1) {'back': 2, 'front': 2, 'cases': 1, 'vectors': 2, 'attaining': 1, 'rectangular': 1, 'subtests': 1}
-reset (3, 4) {'back': 5, 'front': 5, 'cases': 1, 'vectors': 4, 'attaining': 4, 'rectangular': 4, 'subtests': 5}
-mark (2, 2) {'back': 5, 'front': 5, 'cases': 1, 'vectors': 4, 'attaining': 2, 'rectangular': 2, 'subtests': 3}
-joint (4, 4) {'back': 3, 'front': 3, 'cases': 1, 'vectors': 8, 'attaining': 4, 'rectangular': 2, 'subtests': 9}
-ten (2047, 2048) {'back': 31, 'front': 31, 'cases': 1, 'vectors': 2048, 'attaining': 2048, 'rectangular': 2048, 'subtests': 175099}
-eligible [(9, 10, 124, True), (10, 10, 125, True), (20, 149, 113, True), (22, 7, 124, True)]
-body ([(9, 10), (10, 10), (10, 10), (10, 10), (10, 10), (10, 9), (9, 163)], 163, (0, 0, 2))

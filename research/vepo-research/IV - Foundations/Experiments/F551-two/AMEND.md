@@ -1,2 +1,0 @@
-Sun Dec 20 14:57:25 UTC 2026
-Extend before seeing computations to r rounds. Put M=ceil(n/b), P=ceil(2n/b), g=P−M. Charge unseen pages to the latest query of their matching partners and the partner side. Predict M+ceil(g/(2r−1)) for any deadline, with g one-sided blocks each side and a possible shared center. Test all small extremal pairs using the actual purchase algorithm, challenge Sol essential-site obstacle, and check all first page partitions at n=4,b=2 within prior guard.

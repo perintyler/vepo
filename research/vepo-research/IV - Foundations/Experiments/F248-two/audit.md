@@ -1,1 +1,0 @@
-Fresh Sol square248 confirmed parallel-pair avoidance for the selected witness edges. Facing directions form a middle cycle merging levels. Same-direction replacements at every candidate would force a boundary cycle. A mixed witness excludes a separate varying event tying the two bits at the other level, by nesting. Inference unknown.

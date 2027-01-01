@@ -1,8 +1,0 @@
-research/possibility/dictionary_proof.py
-research/possibility/trace_index.py
-research/possibility/route_bounds.py
-research/possibility/route_dictionary.py
-research/possibility/routing_witnesses.json
-research/possibility/test_trace_index.py
-research/possibility/NAVIGATION.md
-research/possibility/routing_counts.json

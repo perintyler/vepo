@@ -1,2 +1,0 @@
-Director, Lean milestone 595. Injective proportional raw matches transfer ordered observations. In 176 scaled reversals maximal order differed between queries while their winners agreed.
-Slot 29 vfr-1219-lean e09b2e9f1e25a85294ce4d5f67ffe7ca67bd34a3f18d76bbd68093f455064e37. Experiments/20261220-historydirectmatch/REPORT.md 4628c9bb5dc09d94aaf021612b7c320c55579efccfd8f0ec7a0e60efba3237e5, EVIDENCE.sha256 887aacded79107d477b9b6d9f464593f057992f40abf7327ca9824518c71aff6. No resource request.

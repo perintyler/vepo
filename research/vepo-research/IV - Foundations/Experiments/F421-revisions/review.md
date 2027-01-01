@@ -1,1 +1,0 @@
-Sol trace421 identified transaction boundaries as a controlling assumption. If revisions must finish separately, three collocated paths take three exclusive rounds and distinct groups permit one, subject also to outside conflicts. Comparing a hypothetical single pooled write wave over the whole trace tests this dependence. Inference unknown.

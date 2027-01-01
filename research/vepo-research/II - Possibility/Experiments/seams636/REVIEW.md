@@ -1,1 +1,0 @@
-Sol seams636 cost unknown. Regular four-symbol language exact under correct file-level classification and token stability. Try function followed by //! inner doc, missed by checking only literal #![...] attributes. No compilation implication.

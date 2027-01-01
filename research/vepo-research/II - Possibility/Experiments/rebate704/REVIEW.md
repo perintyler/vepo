@@ -1,1 +1,0 @@
-Sol rebate704 cost unknown. Test a candidate at its own optional footprint. Pruning survives optional union because the other child simply grants an additional discount. Ordinary paths must be additive. Child using c beats child using a,b until another child also uses a,b.

@@ -1,5 +1,0 @@
-research/possibility/products.py
-research/possibility/catalog.py
-research/possibility/catalog021.json
-research/possibility/test_catalog.py
-research/possibility/CATALOG.md

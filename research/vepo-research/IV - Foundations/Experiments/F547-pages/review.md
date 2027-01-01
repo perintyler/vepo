@@ -1,1 +1,0 @@
-Fresh Sol pages547 obtained the multilinear argument via restriction to a product of ORs and the same alternating-path proof. Each chain edge forces opposite membership, and each alternating path can leave only its final page unsplit. Even a page pairing the two toggle bits is handled by a parallel-edge cycle. Inference unknown.

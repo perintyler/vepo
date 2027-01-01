@@ -1,1 +1,0 @@
-Sol quotient577 unknown cost. Designs of cost 0,1,2 satisfying just a, just b, both respectively. Empty and a have equal value zero, union property holds but adding b sends them to 1 and 2. A sufficient condition is all sublevels union closed, giving max composition.

@@ -1,2 +1,0 @@
-4 None CacheInfo(hits=256, misses=199, maxsize=None, currsize=199) 119260
-Counter({'pair': 56930, 'coarse': 24525, 'aligned': 18584, 'weight_permutation': 8628, 'reserve': 5000, 'coefficient': 2893, 'elevate': 1204, 'profile': 785, 'late': 237, 'early': 237, 'simplex': 165, 'relabel': 72}) 119260

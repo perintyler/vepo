@@ -1,1 +1,0 @@
-Sol locality592 independently verified star reduction with probability half uniform singletons and half center plus random exchangeable leaf set. His existence proof uses discrete-to-continuous extrapolation. Our projection construction gives explicit rational priors and simultaneous upper and lower estimates. Inference unknown.

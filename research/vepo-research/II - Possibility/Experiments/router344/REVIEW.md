@@ -1,1 +1,0 @@
-Sol router344 one response, unknown cost. Drop old literals copied and retire clauses with a newly fixed true literal. Reverse by swapping sides. Legal greedy steps can fail without the universal existence guarantee, e.g. b=c conditional on a and choosing a first under single-bit moves.

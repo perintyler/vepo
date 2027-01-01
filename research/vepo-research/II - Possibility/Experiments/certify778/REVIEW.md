@@ -1,1 +1,0 @@
-Sol certify778 cost unknown. Verify strict elimination and sum all minimum-loss multiplicities even at different bills. Each retained bit mask must be distinct. A chord strictly below the winner proves no support when scalarization drops the budget. With the cap in force pure Hamming of course supports the winners.

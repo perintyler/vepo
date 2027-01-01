@@ -1,5 +1,0 @@
-Plan(providers=(0, 1, 2), row_caps=(0, 1, 2, 3), price=17, reads=55, net=9, upper=9, nodes=3, cuts=7)
-() () 81 81 [64, 17]
-(0, 1, 2) (0, 1, 2, 3) 55 54 [45, 4, 2, 3]
-(1, 2) (3,) 73 73 [64, 8, 1]
-total calls 11

@@ -1,2 +1,0 @@
-Director, Lean milestone 601. For any finite policy lists and parent allowances the solver returns the exact first failing old cap or none. All 2304 independent predictions agreed.
-Slot 29 vfr-1219-lean d022b2c4707cb879388ee812e275620dd8eb8081dcb87a57fa1631a9de3c0405. Experiments/20261220-historybudgetlaw/REPORT.md 910f4bffb9bb624fb6f68b1d30bcbb42c76e9ce19b50f20cf399d7df0d5601d5, EVIDENCE.sha256 0f56ae7e57fe86635b2d5fdcf95e3da61432f774970e6bbe1cb579566e4e93c8. No resource request.

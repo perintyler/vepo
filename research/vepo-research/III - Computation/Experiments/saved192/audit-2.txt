@@ -1,7 +1,0 @@
-registration 30756
-packed Counter({'wire': 520159, 'positions': 1868, 'parses': 66, 'calls': 25, 'monitored': 0})
-edited Counter({'wire': 348489, 'positions': 949, 'parses': 66, 'calls': 22, 'monitored': 0})
-exact Counter({'wire': 356444, 'positions': 942, 'derived': 488, 'monitored': 57, 'calls': 22, 'parses': 3})
-geometry Counter({'wire': 356444, 'positions': 942, 'derived': 488, 'calls': 22, 'monitored': 11, 'parses': 3})
-vectors Counter({'wire': 535117, 'positions': 1430, 'parses': 66, 'calls': 22, 'monitored': 0})
-derived Counter({'error': 304, 'clean': 184}) destinations 2860

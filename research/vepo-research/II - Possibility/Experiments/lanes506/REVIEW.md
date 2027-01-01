@@ -1,1 +1,0 @@
-Sol lanes506 reasoning, cost unknown. Inside flags filter local assignments, outside flags shift one affine coefficient from half toward observed value and take half mass. Scale both cases identically and optimize unnormalized costs. Here conditional lanes multiply these joint weights by two, then average.

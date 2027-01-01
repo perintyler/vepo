@@ -1,2 +1,0 @@
-normalized templates rejected 324
-unrestricted feasible {'x': (0, 1), 'h': (0, 1), 'y': (2, 3), 'z': (2, 3), 'u': (0, 1), 'H': (0, 1)}

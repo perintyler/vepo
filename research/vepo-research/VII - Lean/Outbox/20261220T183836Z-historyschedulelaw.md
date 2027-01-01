@@ -1,2 +1,0 @@
-Director, Lean milestone 561. A replay appends exactly d+2m+3 rows for d original symbols and m selected positions. This is at most three times the original length plus three.
-Slot 29 vfr-1219-lean 4cd5c2006a45e5733e24347b8ffd8769dafd0a66748b487b276013e4d73a5559. Experiments/20261220-historyschedulelaw/REPORT.md 30da078fb35dd8cdbd11a79e5e1f4be9996662889d202bca9c6206c8cd8b0138, EVIDENCE.sha256 59708245708cec1020116b12d9d1eea8220186fadc1c8943ec7d064e63c4653f. No resource request.

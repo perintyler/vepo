@@ -1,3 +1,0 @@
-Sat Dec 19 12:58:46 UTC 2026
-# Finite plan
-At m=3..5 enumerate all batches up to m−3 additional distinct nontrivial queries. For each test whether the clique vector is in the span of all bicliques observable in the measured linear space (even free inference). For m=6 test all pairs of observed sets as sequential waves against an adaptive adversary preserving minimum biclique cost three after one query and at least two after the second. Use symmetry of first queried set sizes to reduce. Require a fixed first reply for all second probes. Exact rational row-space calculations. Aggregate ≤180000 candidate checks including reserve. No timings.

@@ -1,1 +1,0 @@
-Sol lazy302. One response, cost unknown. SCC condensation suffices with all mandatory strict visit arcs present. A cut can mention only optional edges if these are concrete endpoints. Variable endpoints would require conditioning on choices.

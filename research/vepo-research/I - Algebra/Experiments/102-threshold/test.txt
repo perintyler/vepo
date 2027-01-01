@@ -1,9 +1,0 @@
-test_boolean_lattice (test_threshold.ThresholdTests.test_boolean_lattice) ... ok
-test_cuts (test_threshold.ThresholdTests.test_cuts) ... ok
-test_empty (test_threshold.ThresholdTests.test_empty) ... ok
-test_transfer (test_threshold.ThresholdTests.test_transfer) ... ok
-
-----------------------------------------------------------------------
-Ran 4 tests in 0.001s
-
-OK

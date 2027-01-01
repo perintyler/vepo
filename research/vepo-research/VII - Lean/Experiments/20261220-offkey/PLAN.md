@@ -1,2 +1,0 @@
-Sun Dec 20 04:30:14 UTC 2026
-M199 reconstruction can also be attempted dropping the on-key condition and preserving only each candidate distribution. Predict equivalence to universal risk sufficiency if arbitrary uniform seed size allowed. Rival crossing keys can beat the denominator, so fixed D is different. Sol challenge gave one population with counts 3,1,2,1 grouped first two under A then B then C. Check on-key D=4, off-key D=2. Fresh type review, exact tests below 1000000. Costs unknown.

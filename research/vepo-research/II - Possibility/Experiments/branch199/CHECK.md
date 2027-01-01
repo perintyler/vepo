@@ -1,2 +1,0 @@
-2026-12-19 20:00:41 UTC
-Cross-check chosen mean and endpoints by fixing source bits in the original joint histogram of twins195. 3 fixed-source contractions, same caps per algorithm. Verify actual signed paths to both endpoints and original lexical clauses for selected source from cached 021 pins using Groups.compile. One input pass and ≤4M witness operations, same 512MiB target. No adaptation of selection.

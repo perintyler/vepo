@@ -1,2 +1,0 @@
-Counter({'plans': 21684, 'matchings': 5633, 'earliest': 5439, 'optimal': 5436, 'cases': 5421})
-Counter({'plans': 36084, 'matchings': 35835, 'earliest': 12413, 'optimal': 12401, 'cases': 9021})

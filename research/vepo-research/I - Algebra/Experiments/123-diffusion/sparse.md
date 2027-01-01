@@ -1,1 +1,0 @@
-Sol sparseaudit, cost unknown. Accepted regret telescoping and earliest forward split. Preserve individual coordinates within suffix bag, never treat it as one multi-valued variable. Separators must agree on the entire product. Projections are exact and costs finite. Arity cap does not control suffix or product explosion.

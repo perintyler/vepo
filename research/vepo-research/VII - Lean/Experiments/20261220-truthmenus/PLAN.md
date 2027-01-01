@@ -1,2 +1,0 @@
-Sun Dec 20 05:27:09 UTC 2026
-One binary-record file with repeated decision bits and only optional copies of one record plus fixed separators. Predict arbitrary finite-support integer costs realizable up to a constant at scale two, using an explicit truth table and unary repetition. Rival monotonicity or structure of LCS obstructs it. Include signed values, no bits, repeated labels. Sol review and challenge, deterministic controls under 1000000, costs unknown.

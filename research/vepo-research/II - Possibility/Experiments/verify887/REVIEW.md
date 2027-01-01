@@ -1,1 +1,0 @@
-Fresh Sol verify887 unknown cost reasoning only. Swapping two distinct steps while retaining old observations should fail. Compare symbolic swap contrast, require neighboring valid states differ in labels and actual attached bytes, and match all original labels against actual indices. Inference limited to selected witnesses.

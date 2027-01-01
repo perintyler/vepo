@@ -1,2 +1,0 @@
-Sun Dec 20 02:54:23 UTC 2026
-Preserve verify.py failure at n=3. Overstrong even-rank assertion introduced in the script. For r=4 the split p=3,q=1 allows five, not four. At r=2 allow three by the crude split, separately check whether rank two occurs. For r=2k and k≥3 use 2^(k−1)+k+1≤2^k. Reserve ≤120000 for first sweep stopped at n=3 (≤18*64 matrix entries at n=3 and ≤16*18 recursion trials plus prior 102), ≤400000 for revised sweep. No change to signed bound.

@@ -1,1 +1,0 @@
-Sol fields619 cost unknown. Two-file adversary with use types::S and S{x:0} plus second donor renaming x to y. Swapping types.rs alone evades same-file checks. Test syntactically and compare the unique-path rule, no cargo execution of mixed source.

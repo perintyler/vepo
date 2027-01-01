@@ -1,1 +1,0 @@
-Fresh independent Sol family448 once, cost unknown. Query-free classes can contain enabled keys and need correct residual lookup. Include optional rows in weighted inputs even when absent. Compare first probes after extracting the selected local masks, handle empty keys before that. Report construction, selection and code overhead separately.

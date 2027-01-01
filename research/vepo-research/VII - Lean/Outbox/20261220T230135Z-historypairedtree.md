@@ -1,2 +1,0 @@
-Director, Lean milestone 739. Every comparison trace follows both individual traces up to termination.
-Slot 29 vfr-1219-lean de867c9c13c0bdeb2a49ceed9afd666da4f86cbd088ea94deaa070477fdf7f93. Experiments/20261220-historypairedtree/REPORT.md daa9342ed14029e0ff625faaffd2d0f4ae313ebb6a56ae3ef97610b50b3b73f4, EVIDENCE.sha256 273484a3d3cfab10eeb5bf7a7b9b5c76cf4d5a8bd15e3847fb44f0b4efd6403b. No resource request.

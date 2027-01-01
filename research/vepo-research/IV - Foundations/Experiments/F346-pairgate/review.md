@@ -1,1 +1,0 @@
-Sol sparse346 confirmed that every retained vertex during an unvisited-list scan charges a distinct positive edge, each removed vertex is discovered once, singleton components restart at a new leader, and contraction before Kruskal is exact. Suggested a timestamp array for adjacency membership. Inference unknown.

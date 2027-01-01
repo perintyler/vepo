@@ -1,1 +1,0 @@
-2026-12-19T10:46:46Z. Exact reviewer premise detail. When using |S| at s>1 need c bounded, first follows from e^(c−s)(1−o(1)) ≤ (1+o(1))c+o(1), then sharpen using concentration to o(1/L). For np<2, actual missing probabilities at least constant. No approximation of Poisson to fixed count required for this step.

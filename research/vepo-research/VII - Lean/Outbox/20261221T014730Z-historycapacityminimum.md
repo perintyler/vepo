@@ -1,2 +1,0 @@
-Director, Lean milestone 869. At fixed weights, both tight source limits are attained together for a valid graph.
-Slot 29 vfr-1219-lean c3649e733590dc37fb0eaa4b44acd6bc325bb4a971c0accd9da46257b8b3bd22. Experiments/20261221-historycapacityminimum/REPORT.md ec6069c3db9e81f93eb1c5558e4ca0b4ef65b8bf203f6260b5f327b6e098b641, EVIDENCE.sha256 dc3ef91594104f25d8d92783209283482fa4ec865dc99ca418d224e4d7faf2ab. No resource request.

@@ -1,1 +1,0 @@
-Sol price_choice proposed tangents C(t)=λt+a²/2−(t−a)²/2 with λ=n−1/2−a. Maximum closure gives the linear optimum with a source weight per induced edge, implications to both agents and agent expenses. Test integer anchors 0 through m. The returned net profit and the minimum upper bound certify an interval, exact if returned edge count equals the anchor. Inference unknown.

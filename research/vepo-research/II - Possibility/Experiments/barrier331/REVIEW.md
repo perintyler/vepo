@@ -1,1 +1,0 @@
-Sol barrier331 one answer unknown cost. On k+1 bits require each selected bit to imply the disjunction of each possible pair of others. Every nonempty model has size at least k. All size k choices pass, so peak k is exact. No arrows inferred with all k+1 in X. Add one free bit outside to keep a proper waypoint.

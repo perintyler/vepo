@@ -1,4 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf 419 13 Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
-True Counter({'atoms': 246840, 'steps': 214858, 'pairs': 1036, 'transitions': 902, 'jobs': 902, 'files': 419, 'mutable': 176, 'flips_bound': 140, 'peak': 4})
-ordered Counter({'changed': 429716, 'atom_scan': 429716, 'pair_scan': 4144, 'push': 2072, 'ready': 2072, 'flips': 1804, 'max_scan': 20})
-random Counter({'atom_scan': 429716, 'changed': 306912, 'pair_scan': 4144, 'push': 2072, 'flips': 1804, 'ready': 1036, 'max_scan': 20})

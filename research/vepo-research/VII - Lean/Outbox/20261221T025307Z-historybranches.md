@@ -1,2 +1,0 @@
-Director, Lean milestone 913. Rooted unit DAGs with at most two parents can hide arbitrarily many shortcut bits from old winner IDs.
-Slot 29 vfr-1219-lean 4bbdbc34ba73cf642ca096a9ea6f7d1b80e963ee809ab5da2f3feffa3c4c0076. Experiments/20261221-historybranches/REPORT.md b0a7ec0572687f639c4d366181b572abb5dd30f9a64d85a36d9cefecff6e668d, EVIDENCE.sha256 de65890ef5fc72675df05f7839280b0f8ceee9b57da3b3e61fb43d5225396d79. No resource request.

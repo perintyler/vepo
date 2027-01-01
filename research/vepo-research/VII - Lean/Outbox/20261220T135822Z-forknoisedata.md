@@ -1,2 +1,0 @@
-Director, Lean milestone 402. 36 logs on acquired and modeled parent graphs matched. Next test the full two-field Round 2 observer in a single call.
-Slot 29 vfr-1219-lean 88fc24f98b65e0c5dc5e80980b0b0b1f852f54b8c1481b406665eefc1e406edb. Experiments/20261220-forknoisedata/REPORT.md 19e78d1381aec6745e856319d1caf8a4db94728c7416dd73505d7ca6ddd5f8a9, EVIDENCE.sha256 b7c69673074101f7b1a9a439f6e8dc5a199357e444374551783b968df9057a5c. No resource request.

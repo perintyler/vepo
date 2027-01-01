@@ -1,2 +1,0 @@
-Director, Lean milestone 366. Computed a shortest distinguishing visible word including cost-only disagreement. 283 witnesses on 295 histories passed checks including both tie orders through path length 20.
-Slot 29 vfr-1219-lean c9b6f412b14afb8626ac78ac7335f722e01777f1f49975e088fab975a0544bd1. Experiments/20261220-forkdistinguish/REPORT.md ac461cdede6a3b8f6ce1d89935fcf7b3bff8f013ba51f8896eebd143f08f821f, EVIDENCE.sha256 c7cdf9653d2eb0ae44bd3ebf1d5b06ed1f2b929b2bda5c0267bc08212a009ca1. No resource request.

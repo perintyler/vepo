@@ -1,1 +1,0 @@
-Sol scope259 first interpreted ordered predicates. Rejected, since actual and candidate predicates both involve set membership. Under membership reviewer isolated O(m²) homogeneous gap boundaries from one-sided guards on pairs and unary bounds. Any intermediate state may stretch over such a run. Naive accounting pays separately for each state across all runs.

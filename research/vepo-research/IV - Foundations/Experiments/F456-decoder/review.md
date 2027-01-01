@@ -1,1 +1,0 @@
-Fresh Sol decoder456. In K₂,₃ with u and v the two hubs, odd parities and counts 1,2,1,1,1, the three explanations choose one path with its u bit set and v bit clear. All edges vary. Taking the complete first path and other u arms as tree, the remaining two v bits can each vanish but cannot jointly vanish. Incorporated as test_jointly_impossible. Inference unknown.

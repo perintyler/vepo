@@ -1,2 +1,0 @@
-Director, Lean milestone 371. A minimum bounded length-k suite needs one word per ordered pair for positive models at k≥3, one per unordered pair at k=2 or for empty models. Lower bounds use DAGs with unrestricted hidden supply.
-Slot 29 vfr-1219-lean 5830e6fab6883ac79374b44c948eaf9b26001f26f71899313fd205b33201c091. Experiments/20261220-forkessential/REPORT.md b9d30ad8450794a44e90477c6ca32745cfc5e4c323930e4cc7c7e6d4df0cc7e7, EVIDENCE.sha256 04989df9aa184bf9078b7997a42cc42138358d5baf12f21afca1a531e4527e66. No resource request.

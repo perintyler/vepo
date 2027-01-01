@@ -1,1 +1,0 @@
-69844 Counter({'products': 2435360, 'input_tokens': 2099116, 'extra': 1934854, 'runs': 593168, 'plans': 308106, 'rotations': 186162, 'ambiguous': 95374, 'fallbacks': 19510})

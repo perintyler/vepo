@@ -1,3 +1,0 @@
-Counter({'states': 180722, 'caps': 5395, 'small': 1079})
-Counter({'cells': 5012866, 'states': 180722, 'visits': 24621, 'layer_points': 8629, 'caps': 5395, 'matches': 4315, 'small': 1079, 'pairs': 350})
-((1, 180), (2, 177), (3, 176), (4, 174))

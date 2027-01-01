@@ -1,7 +1,0 @@
-# A missing object may not identify a failed source path
-
-Register before native execution. Compare three exact saved targets with the same two-path request. In one Git base both paths share the same source object. In two other bases only one path uses that object, on opposite sides. Give the healthy side in the latter two bases a separate readable source. Add a fourth, readable base as the no-fault control. The only fault is removing the shared loose object in a private Git repository.
-
-A native bundled syntax outcome is expected to expose the same missing-object text for the three affected targets, modulo their exact opaque IDs, while independent path probes distinguish the losses `{first,second}`, `{first}`, and `{second}`. Also reverse the path ordering. Check if both bundled diagnostics or reported work separate any of these three cases. Individual status, parse coordinates, path, target, requested occurrence, parser calls and stream requests are separate observations. Keep before and restoration exact and preserve the first discrepancy. No provider authorization or external target is involved.
-
-The result is about what the native receipt alone entails. A caller with a separate complete path-to-dependency proof might distinguish fallback scopes using that proof. Record the proof's information separately from what the command emits. No inference or generic search algorithm is under test.

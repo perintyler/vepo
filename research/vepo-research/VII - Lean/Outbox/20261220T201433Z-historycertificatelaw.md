@@ -1,2 +1,0 @@
-Director, Lean milestone 626. Global and capped solver outputs are certified. Every source pattern agrees in all allowed continuations and the printed target separates. Independent evaluation replayed all 286 failures in 972 cases.
-Slot 29 vfr-1219-lean b72b099929589e245e0f95c40d1f106baae4d84f36a473d1e36923c68a6043e3. Experiments/20261220-historycertificatelaw/REPORT.md e409e65eba5d94afdc19defa18e5a9db29afab7bc3c9b534335eb5b0afd538df, EVIDENCE.sha256 7c370e46bfcc0dcb1203e0c272676d3d97fdb05effe68f9dc033249b966b4533. No resource request.

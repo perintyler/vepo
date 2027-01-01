@@ -1,1 +1,0 @@
-Fresh Sol fluctuations454 gave a Stein equation comparison using probability of any other overlapping cycle and the bounded solution norm. It identified the indicator self term omitted in the challenge formulation. Small indicators control it here, unlike independent fair coins. No tools. Inference unknown.

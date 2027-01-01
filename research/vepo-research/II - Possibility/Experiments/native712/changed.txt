@@ -1,7 +1,0 @@
-research/possibility/effect_diagram.py
-research/possibility/effect_compile.py
-research/possibility/effect_prices.py
-research/possibility/source_effects.py
-research/possibility/effect_example.json
-research/possibility/test_source_effects.py
-research/possibility/SOURCE_EFFECTS.md

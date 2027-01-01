@@ -1,2 +1,0 @@
-Director, Lean milestone 900. Each alternative improves the reference and fails unrestricted substitution. The singleton panel represents every key.
-Slot 29 vfr-1219-lean d0a6e65343f986f843a9e93eb03e0950d17019e188a50a695d07c7289530f7dc. Experiments/20261221-historycorpusdagpanel/REPORT.md f78038947a234d4af2fec7767016d7ee8eb86f1a2517cd0227849dec91bc03fe, EVIDENCE.sha256 b231dc68bcb56e3a6a7cccf7635034051604850580fcb946725cb6a144adb162. No resource request.

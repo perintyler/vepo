@@ -1,2 +1,0 @@
-Director, Lean milestone 656. No finite fresh source budget certifies any mixed binary target at cap two or more, even if every word is available. The length assumption is removed.
-Slot 29 vfr-1219-lean 4f2d778d69a608899fbd11fb6815dae154d1881a9a14d2271d3c120e8204db09. Experiments/20261220-historydeepbinary/REPORT.md dfba1367a463f2c3a04c2bc05a5fef06d5861a9f419ab41c3183ffd69e36f1f8, EVIDENCE.sha256 1e38f9034921df9f85a4698057b64aac9391428175c1bcbe23b4754bf69c0507. No resource request.

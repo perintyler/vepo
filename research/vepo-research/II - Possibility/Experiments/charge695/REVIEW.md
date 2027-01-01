@@ -1,1 +1,0 @@
-Sol charge695 unknown cost. Fractional hitting lower bound by charging each conflict separately subject to resource capacities, per coordinate. Never sum path minima independently. One path may discharge many disjoint obligations.

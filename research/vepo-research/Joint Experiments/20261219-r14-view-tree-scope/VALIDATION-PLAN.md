@@ -1,9 +1,0 @@
-# A namespace check and later path walks have different source lifetimes
-
-Registered after the exact tree-scope fixture passed on RentAMac. Keep its no-overlay case as the matched earlier control. The native namespace validator reads relevant descendant tree objects through the shared verified batch. The actual per-view path walker separately retains descendants that it traverses. Test whether successful namespace validation alone populates that path-walk cache.
-
-Build a disposable saved target with a whole-file overlay inside one nested Git directory. Prepare two native checked views on the same shared repository and exact saved target while the directory is available. Both must successfully validate the target namespace. Have just one view acquire the overlaid path. The other has validated the namespace but has not acquired a leaf. The held object is the exact Git subtree. The unaffected sibling's blob stays present.
-
-When the tree is held, require the namespace-only view's first read of the sibling to fail with the missing tree object. Require the view whose walk already traversed the subtree to return the exact sibling bytes and mode while acquiring its actual leaf. A newly opened view should fail earlier at namespace validation and name the directory. Restore the tree and require the namespace-only view to read the sibling exactly, with a tree acquisition followed by a leaf acquisition. Replaying its next sibling read through that view should use its descendant cache and still acquire the leaf.
-
-Count object attempts and acquisitions separately from compile/runtime and parser work. Include intact namespace controls and preserve the no-overlay test on a new guarded child. This tests the lifetime of real source values, without modifying validation or using a parse cache to supply an input. [Earlier loss-scope plan](PLAN.md)

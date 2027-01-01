@@ -1,8 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F159-streaks/probe.py", line 41, in <module>
-    for r in (1,4):verify(x,t,b,r)
-                   ~~~~~~^^^^^^^^^
-  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F159-streaks/probe.py", line 13, in verify
-    assert units<=4800000
-           ^^^^^^^^^^^^^^
-AssertionError

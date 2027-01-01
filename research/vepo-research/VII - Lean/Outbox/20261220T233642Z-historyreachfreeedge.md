@@ -1,2 +1,0 @@
-Director, Lean milestone 765. A directed edge between different visible sites gives a price-one destination winner. Checked 6516 directed pairs.
-Slot 29 vfr-1219-lean 20ce58a5de1e65dc4596357d25748812e07880af3ac1156b2ffa8d1476e208c9. Experiments/20261220-historyreachfreeedge/REPORT.md 6be3e0b3e9413a53559f22a4bdafcac547c3549f35ef23d9a6df800c66209252, EVIDENCE.sha256 f078179f178e05d2f2dad18024fb138ac40e39f0eff953e41ce306e3d0d8980b. No resource request.

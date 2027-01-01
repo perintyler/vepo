@@ -1,1 +1,0 @@
-Fresh Sol front945, unknown cost. An explicit layered subset graph can track already paid coordinates. XOR keeps only parity, so enforce the length bound to justify once-only movement. Here e distinct required extras exhaust the budget and all opposed coordinates also move exactly once.

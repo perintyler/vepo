@@ -1,4 +1,0 @@
-verified research/delta-algebra/BROADCAST.md
-verified research/delta-algebra/broadcast.py
-verified research/delta-algebra/test_broadcast.py
-505 508 78bc261911acefd087c7339457cb9779c18d8997614995e42cbb56b89827441b

@@ -1,1 +1,0 @@
-Sol transfer511, cost unknown. If a free bit X controls both local cost X and query count 1+X their mean product is 1 rather than 3/4. Integrate over joint table support and project remaining free affine coefficients at half. Ensure disjoint cubes with strictly better score against smaller indices. We minimize costs.

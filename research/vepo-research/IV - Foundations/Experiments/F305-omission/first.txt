@@ -1,7 +1,0 @@
-1 1/2 33 min gap per error times k 0.008831654205830508
-1 1/8 33 min gap per error times k 0.002174169297740696
-1 0 33 min gap per error times k 0.0
-2 1/2 2475 min gap per error times k 0.00944510248009191
-2 1/8 2475 min gap per error times k 0.0023291736846109807
-2 0 2475 min gap per error times k 0.0
-units 467205

@@ -1,7 +1,0 @@
-# The outside order matters
-
-Private 77fad1fbfe9c758013db4a65e214557ae4f80b6238f45f34abd19f1b415d3399. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay. Uses code and witness through linked421. Same 642 decisions and peak excess. Before reordering, holding all but five and seven fixed can waste 36 probes over outside optimum across a long interval. This plateau persists after freeing 4 and 6 but disappears on also freeing 8. Sol notes only pointwise dominance transfers failure between such outside orders, total load does not suffice.
-
-Adding one length at a time to the pair at 270 failed to reach the 100-flip boundary, with guards on 13 and 14. Four- and five-group 65-flip searches fail up through 300. For the longer 100-flip suffix and 5,6,7,8 groups, linked421 reaches 40 at 270 and completes at limit 300. Reconstruction has actual peak 299 at step 629 (deep.log), a five-probe improvement. That phase considered 771791 tuples, kept 109953 and charged 1551563 successor attempts after partition412 tables. With 4 also free at 300 the 150k guard fires. The remaining gap is 270 to 299. No assumption about tightness, runtime or correctness of arbitrary source mixtures. Next test a stronger [reachability](https://arxiv.org/abs/1404.3801) relaxation allowing all outside orders.
-
-Evidence 833812e60c0e011fddb6059746e7615eee197b05c9c871f5b42262cfebe36663.

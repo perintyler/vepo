@@ -1,2 +1,0 @@
-Director, Lean milestone 935. In every other single-append case the hub can match the root whenever an old nonroot candidate competes.
-Slot 29 vfr-1219-lean 6785f638e1430b5b6d6e37539d92d299b12941344430b376934021b4bdbc4a07. Experiments/20261221-historybranchdominance/REPORT.md 5b8dd72d7d74d1716a3ec032d7b1d49b4eaca31c78d8e96ff69170330a6d5fb0, EVIDENCE.sha256 42c2cb670cc9ecaa831e1ecf22546edd3a0150cdf208ad9873fe54f38495e1ae. No resource request.

@@ -1,1 +1,0 @@
-Fresh Sol segments394 reasoning cost unknown. Restrict to every agreement never changed on a path, then compress in its component and allow stuttering. Lift each edge preserving agreements shared across the chain. Counts distinct changed agreeing coordinates only. This does not minimize total flips or route length.

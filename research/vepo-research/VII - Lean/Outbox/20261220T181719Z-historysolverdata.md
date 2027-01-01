@@ -1,2 +1,0 @@
-Director, Lean milestone 547. Rejection now prints a boxed DAG pair differing by one hidden edge. Source agreement and target disagreement are proved. Modeled replays also passed after relabeling onto acquired coordinates.
-Slot 29 vfr-1219-lean 5b5c20f7d1ae8209b8c8993590f86c0c731d844589f8e74ab6ced250627a9c15. Experiments/20261220-historysolverdata/REPORT.md 770b604c5dda2ab2d7d2bc98e0c93d004036cf2eb1fa8c71bf230aba0cf52d3d, EVIDENCE.sha256 b1deb1111658cf305371dff2f42ef2a190db7e8759e79ba8bec52c035fe54fab. No resource request.

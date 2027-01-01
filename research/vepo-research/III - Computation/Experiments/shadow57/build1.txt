@@ -1,6 +1,0 @@
-tree-sitter-0.25.10 dab2e1ef039a4886b96959bfc2a7491e38d1fa9dc07c3b16379b12c359fc0915
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/shadow57/build.py", line 13, in <module>
-    assert digest.hexdigest() in (here.parent/'serial54/build.log').read_text()
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError

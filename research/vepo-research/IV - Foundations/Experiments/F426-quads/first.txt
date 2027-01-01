@@ -1,7 +1,0 @@
-4 [((2, 2, 2, 2), 1)] nonempty probes 8
-8 [((1, 2, 3, 3), 32), ((2, 2, 2, 2), 38)] nonempty probes 24
-12 [((1, 2, 3, 3), 288), ((2, 2, 2, 2), 207)] nonempty probes 44
-16 [((1, 2, 3, 3), 960), ((2, 2, 2, 2), 860)] nonempty probes 64
-20 [((1, 2, 3, 3), 3264), ((2, 2, 2, 2), 1581)] nonempty probes 92
-six splits coverage [(0, 63664), (1, 576), (2, 1152), (4, 144)]
-charged incl replay 1353088

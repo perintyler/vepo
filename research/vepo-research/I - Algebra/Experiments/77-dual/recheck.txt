@@ -1,2 +1,0 @@
-positive [('abb',), (0, 'bbb', 'aa'), ('a',), (1, 'baa', 'abb'), ('b',)] (frozenset({('a',)}), frozenset({('b',)}), frozenset({('b',)}), frozenset({('a', 'a'), ('b', 'b', 'b')}), frozenset({('a',)}), frozenset({('b', 'a', 'a'), ('a', 'b', 'b')}), frozenset({('b',)})) {'a': 7, 'b': 6} 1 0 ((('a', 'b', 'b'),), (0, ('b', 'b', 'b'), ('a', 'a')), (1, ('a', 'b'), ()), (('a', 'a', 'b'),), (1, (), ('b', 'b'))) 101 108 7
-Counter({'done': 4000, 'cert': 3101, 'nonempty': 1520, 'nontrivial': 648, 'positive_cert': 621, 'improved': 540, 'tight': 67, 'positive_tight': 24})

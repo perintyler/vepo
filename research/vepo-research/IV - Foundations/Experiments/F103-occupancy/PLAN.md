@@ -1,3 +1,0 @@
-Sat Dec 19 15:09:01 UTC 2026
-# General setup groups and a thermodynamic limit
-Keep F102's certain anchor and conditional safety. Partition remaining names into groups of size s≥3, ignoring bounded residuals. Charge one per touched group. Predict asymptotic maximum empty fraction z*=1/(s+1) for odd s and 1/(s+2) for even, and complete communication curve via maximum entropy at fixed first two occupancy moments and empty probability z. Rival higher fault sets invalidate the entropy maximizer. Seek large-s limit at z=θ/s including whether the communication price per group is logarithmic or bounded for fixed 0<θ<1. Local Python3.13 -B ≤180000 structural operations with reserve. Fresh challenger.

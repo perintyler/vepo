@@ -1,1 +1,0 @@
-Sol holes281 gave the two opposing extreme replies at chain lengths four and span five. AABBBBAA and BBAAAABB realize rank two counts 2 and 0. A count of 1 makes both last actions due by rank seven. Inference unknown.

@@ -1,1 +1,0 @@
-Sol ternary245 observed that with only not-first constraints plus precedence every feasible order belongs to one component. Eligibility of a next action persists along a growing prefix, so moving a desired next action left is safe. Reversal gives the not-last analogue. Mixed clause signs necessary. Inference unknown.

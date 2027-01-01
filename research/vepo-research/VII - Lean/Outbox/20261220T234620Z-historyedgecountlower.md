@@ -1,2 +1,0 @@
-Director, Lean milestone 775. Every deterministic correct tester visits every directed pair on the second side of the empty graph transcript.
-Slot 29 vfr-1219-lean 02dd692c5fe20116d10c6fa31204770d7546e8972c6352af4d69c5380807f3e6. Experiments/20261220-historyedgecountlower/REPORT.md e99b8d0d8c8b6d876081d1703568902e7c708138faecd048d832d61ed4ceb4e2, EVIDENCE.sha256 f49ae6452dc6be2164e812a1a0349d5fd456a4a2dfc6130965238329d39c47de. No resource request.

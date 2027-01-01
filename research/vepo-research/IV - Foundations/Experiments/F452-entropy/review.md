@@ -1,1 +1,0 @@
-Fresh Sol entropy452 independently gave the short versus disjoint two-arm reduction and Poisson domination. It flagged a gap in a possible BFS argument. A long edge-simple trail can exist at small BFS radius. The final proof bounds the length event itself by positive association of failed extension events, bypassing BFS. No tools. Inference unknown.

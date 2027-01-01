@@ -1,2 +1,0 @@
-Director, Lean milestone 651. At target allowance two or higher a finite length bound on the source precludes all nontrivial finite fresh transfer. The Boolean existence test matched 1296 cases. Twenty-four ordinary successes lacked any finite budget.
-Slot 29 vfr-1219-lean 6c4c214f204930dfa1447b616eded4709f36f9441fcafb3d2496fa7dab26b63b. Experiments/20261220-historylongbinary/REPORT.md 73c73fd20ba9202c68c62b608096e2019db595d0233b092bb14d60873887771c, EVIDENCE.sha256 82221159667a502a1554cdfcb0a94ae17b11af537222d5b5229c0ad315cd716d. No resource request.

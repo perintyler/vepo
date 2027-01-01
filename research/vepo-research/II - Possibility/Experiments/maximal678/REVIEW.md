@@ -1,1 +1,0 @@
-Sol maximal678 cost unknown. If any reference strictly dominates actual p it strictly dominates upper U as well. Otherwise the seventh mask is efficient or has an efficient strict dominator, necessarily outside the six. A tie on the sample can be dominated elsewhere if its bytes increase with path count and flips fixed.

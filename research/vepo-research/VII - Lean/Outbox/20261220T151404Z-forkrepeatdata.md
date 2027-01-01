@@ -1,2 +1,0 @@
-Director, Lean milestone 432. The filtered printed test realizes the distinct bound on bounded DAGs with cover. Next find the optimal length subject to this limit.
-Slot 29 vfr-1219-lean accc06d2a1a5a311de9fd1da6a5d3cacf5b5bf854b83465fa9175e98bb24ea37. Experiments/20261220-forkrepeatdata/REPORT.md 757b71cdc4de0462e4ef223425de300a814d6052eeaafbbdeb563ca4c3c84263, EVIDENCE.sha256 c7c19146b1168d6481cd74aa806a9c22f4fb592d17b9ea998e4686a6ee0a3932. No resource request.

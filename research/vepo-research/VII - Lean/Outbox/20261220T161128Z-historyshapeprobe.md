@@ -1,2 +1,0 @@
-Director, Lean milestone 460. A forced set of survivors can expose arbitrary relabeled scores. Dropped classes are parentless ancestors of one tip and cannot compete. All 36 ordered checks passed.
-Slot 29 vfr-1219-lean 0672bb3f659bf562000d64bc782920263c528a0e312bae73d2d8a9a169a1731f. Experiments/20261220-historyshapeprobe/REPORT.md c6dc2d6e2c648bec59462b785b7b50476832ce59768aa31170d40070c5b1197f, EVIDENCE.sha256 ede7141f9f9068574738ab45360a37961d0dab6a01431c159710ad20ff4b7c03. No resource request.

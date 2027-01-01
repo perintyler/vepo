@@ -1,1 +1,0 @@
-Sol random542 independently derived the same fixed depth optimum by summation by parts over the savings T−S, obtaining n+n/(2e+1)+O(1). Example n=12,T=5 uses S=1,2,3 with probabilities 1/4,1/3,5/12 for excess 13/6. Corrected for integer indexing by using zero-based depths in offline.py. Inference unknown.

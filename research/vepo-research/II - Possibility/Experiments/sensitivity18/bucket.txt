@@ -1,5 +1,0 @@
-capped storage True fill True {'width': 5, 'stored': 999988, 'tables': 15931, 'merge': 4270280, 'processed': 39, 'peak': 896}
-capped merge True degree True {'width': 5, 'stored': 447732, 'tables': 7317, 'merge': 10000072, 'processed': 43, 'peak': 2526}
-capped storage True fill False {'width': 5, 'stored': 999988, 'tables': 15950, 'merge': 3940040, 'processed': 39, 'peak': 1024}
-capped storage False fill True {'width': 7, 'stored': 999996, 'tables': 8041, 'merge': 3577064, 'processed': 41, 'peak': 444}
-capped width False file True {'width': 18}

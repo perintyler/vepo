@@ -1,1 +1,0 @@
-Sol wave_collapse identified the risk of prefetching second-stage context bits. With two uniform binary labels of size k each, the first batch can prefetch the full second label for Θ(k/log k) contexts, undermining a naive construction. It proved an inverse 3 log₂ k−log₂ log₂ k+O(1) bound using k²/log k first contexts and k second labels. No tools or edits. Cost unknown.

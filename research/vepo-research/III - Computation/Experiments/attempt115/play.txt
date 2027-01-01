@@ -1,2 +1,0 @@
-replay 103423
-formula OK

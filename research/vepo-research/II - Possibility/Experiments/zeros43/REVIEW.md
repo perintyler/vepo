@@ -1,1 +1,0 @@
-Independent Sol zero_review derived P−s−kD+He and balanced radix recovery, confirming no triple collisions by separation. Require P≥R+(R+1)D, R divisible by h, and apply span extraction to k≥2. If h does not divide R the desired count may be zero despite a nonzero residue. Attachment at distance two is valid. Reasoning only, costs unknown.

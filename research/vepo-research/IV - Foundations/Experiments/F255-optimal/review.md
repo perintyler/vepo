@@ -1,1 +1,0 @@
-Sol law255 confirmed the two recursions, the uniform parity and nonzero parity equality laws, and a global tangent bound for p(1−p)^k at 1/n for n≥k+1, via concavity up to 1/(k+1) then decreasing function and nondecreasing tangent. Inference unknown.

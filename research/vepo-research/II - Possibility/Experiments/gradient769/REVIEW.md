@@ -1,1 +1,0 @@
-Sol gradient769 cost unknown. Keep normalized adjoints by labelled proof node, seeded at the requested degree minus root shift. Equal-cost x and its opposite have identical forward polynomials. Pooling the adjoints of the two literal annotations would give two for each instead of one.

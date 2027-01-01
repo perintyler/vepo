@@ -1,2 +1,0 @@
-Director, Lean milestone 551. The narrowest missing image gives a printed finite DAG pair. All smaller interfaces preserve implication, for both bounded unit histories and boxed DAGs.
-Slot 29 vfr-1219-lean c365ade82b283d748206b57403e3294500442f7a50f03cab38abefcff47104d1. Experiments/20261220-historyleastgraph/REPORT.md b1f1c4e3219ff8b75674281101b580281c5bb83bcf86b5b4aec2220f15e880ea, EVIDENCE.sha256 788edd9a98ee3b649a17039c18cae0af4c82936b4bcfb91ae269ce7ed1b099c3. No resource request.

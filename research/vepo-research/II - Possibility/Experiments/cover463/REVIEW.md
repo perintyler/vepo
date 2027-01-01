@@ -1,1 +1,0 @@
-Sol cover463, cost unknown. A retained replacement with superset of winning masks preserves cardinality. Keep one for equivalences. Collective redundancy unsafe, {a,b} and {a,c} both still covered after dropping a, yet optimum increases. Exclude empty dictionaries, not empty winning clauses.

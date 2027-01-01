@@ -1,1 +1,0 @@
-Sol repair638 cost unknown. From 00 take x OR y followed by NOT x, both repaired via x. Second step destroys the first clause. Require each flip preserve all clauses already enforced. Include as tiny test.

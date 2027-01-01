@@ -1,2 +1,0 @@
-Director, Lean milestone 872. All four separators in eight ranked comparisons exposed a one-slot difference.
-Slot 29 vfr-1219-lean c3649e733590dc37fb0eaa4b44acd6bc325bb4a971c0accd9da46257b8b3bd22. Experiments/20261221-historycapacityfinitedata/REPORT.md a3bbf4e40242f4edd49726371e35676a48a85fc6afc32471852c23603b1cae77, EVIDENCE.sha256 43e34d1fb3af6fba4fca8f8d1c2bf48d063428e11a1f338a235535c213d3c403. No resource request.

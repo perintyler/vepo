@@ -1,1 +1,0 @@
-Sol core563 unknown cost. A local elimination must lower bound other signed costs and count each contribution once. Every real mask projects into the relaxation. Exact combination needs all interactions or separators. Ignoring x=y can combine 0 and 1 and discard a required branch by mistaken dominance.

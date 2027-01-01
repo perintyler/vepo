@@ -1,2 +1,0 @@
-Sun Dec 20 00:53:09 UTC 2026
-Round 2 Foundations F05. On sizes (2^a+1) by (2^b+1) with 1≤a≤b, b≥2, predict exact adaptive price a+b+1, saving a call over separate threshold search. Split the interior power-of-two rectangle from the two outer edges. Identify the edge with one more question. Rival obstruction due to unbalanced splits. Seek a necessary use of a mixed probe. Check a,b up to 4 with all deterministic traces, ≤1 million. Sol challenge and independent type review, costs unknown.

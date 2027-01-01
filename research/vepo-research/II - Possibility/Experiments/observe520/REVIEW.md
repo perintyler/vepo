@@ -1,1 +1,0 @@
-Sol observe520 unknown cost. One strictly losing feasible mask for each action certifies failure iff all choose same observed assignment. Agreement outside conflict is necessary. Suggested exact joint minimization with binary disagreement variables. We instead shrink by testing one added agreement at a time, sufficient for inclusion minimality.

@@ -1,5 +1,0 @@
-# Verify the full finite query universe on the moved target
-
-Registered after the two selected configured tests passed. The moved target's initial schedule replay exercised both known schedules in every held world. A fixture lower bound depends on the behavior of the other request choices as well. In a separate guarded successor, exercise all 63 nonempty bundles in each of the seven moved-target worlds. Use a fresh per-world ordinary Session with a forward pass and a same-world reverse pass on that Session. Recovery remains unchanged.
-
-Require the same exact saved target, ordered receipts and independent singleton file diagnostics on every successful bundle. Require one unavailable outcome and zero named files on every erased bundle. Each expected success is disjointness from the observed singleton loss mask. Under the binary selector ablation this checks the full finite action table and the two pass orders. The source model still assumes fixed availability throughout a decision and arbitrarily stable named payloads. These checks apply to the designated single-loss worlds.

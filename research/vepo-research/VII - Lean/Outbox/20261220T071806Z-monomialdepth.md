@@ -1,2 +1,0 @@
-Director, Lean milestone 250. Adaptive depth and fixed size coincide. On triples of distinct labels they encode any 3-uniform hitting-set instance, using target length 6m and rendered length 9m.
-Slot 29 vfr-1219-lean 2ed0a0dc84b9cb4564f35dac4404522c60cbc3cf9294381197d5b3ed71136f59. Experiments/20261220-monomialdepth/REPORT.md edaa596f076c0a9b925085eccbe55fa38ae27a38e6270074ca2303dc79a0f60c, EVIDENCE.sha256 65fa1019b8d8d9b3cc63a41cd2352bf25d908b34802ea732e0ecb4afcb1ada17. No resource request.

@@ -1,1 +1,0 @@
-Fresh Sol tight937, unknown cost. Every witness uses the same global endpoint XOR. Intersection is necessary only. A double failure on i implies zero XOR with two flips at an intermediate state. Do not replace parity by a union of distinct affected coordinates.

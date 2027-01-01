@@ -1,4 +1,0 @@
-Sun Dec 20 04:23:40 UTC 2026
-Test whether universal risk preservation forces those minors to vanish. Predict that even binary decisions between pairs of candidate lists with integer costs already force proportionality. For two nonproportional count columns try a separator using sums of the two columns, then minimize separately. Rival ties or extra reports hide loss. Test identical support, zero masses, repeated indices, nonproportional and proportional counts. Fresh Sol reviews, bounded exact checks under 1000000, costs unknown.
-Sun Dec 20 04:27:40 UTC 2026
-Can restrict the binary tests to weighted misclassification, with integral positive penalties each bounded by the size of the opposite case. A nonzero minor gives a strict crossing and requires two distinct reports. Their counts sum to at most each list length. Seek this sharpening before review.

@@ -1,1 +1,0 @@
-Sol selector490, unknown cost. Min memo retains signed offset difference and cached normalization shift. Tie broken by reached terminal, so a zero high increment alone does not justify deleting a node.

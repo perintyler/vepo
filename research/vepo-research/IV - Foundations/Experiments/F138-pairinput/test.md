@@ -1,3 +1,0 @@
-Sat Dec 19 17:34:03 UTC 2026
-# Two endpoints
-M=5400, N=2M. Test complete and separated pair models at q=1/21600 and p=1/4000. Null priors hidden random matching or independent singles. Alternative hidden 4900 pairs and 1000 singles. Compare masses at even and odd counts through 17; ratio domination via integer factorials. In sparse regime, use entropy tensorization to rule out adjacent active pairs without large common conditional probability. Reject if any active vertex has degree two; use generating function differentiation deleting the closed neighborhood to get Poisson laws. Both predictions concern bounded Mp.

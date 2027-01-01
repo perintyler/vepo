@@ -1,8 +1,0 @@
-mandatory (318, 107) 159 outside queries 60 mandatory union 169
-read 308 answers 106
-Wave(start=0, stop=2, peak=71) queries 2 new 71 carry only 0
-Wave(start=2, stop=48, peak=159) queries 46 new 95 carry only 0
-Wave(start=48, stop=106, peak=142) queries 58 new 142 carry only 0
-capacity 159 waves 3
-capacity 166 waves 2
-capacity 308 waves 1

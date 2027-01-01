@@ -1,1 +1,0 @@
-Sol residual495, unknown cost. For minimization prove one sign across all leaves, with exact signed bounds. Weak dominance can discard ties. Sum all incident terms before eliminating. Store an argmin per separator assignment, reconstruct in reverse order, restore fixed bits and undo the coordinate change.

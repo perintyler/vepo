@@ -1,4 +1,0 @@
-WARNING: cannot read default subvolume id: Operation not permitted
-ERROR: Could not destroy subvolume/snapshot: Operation not permitted
-WARNING: deletion failed with EPERM, you don't have permissions or send may be in progress
-Delete subvolume 312 (no-commit): '/work/pfv/i5/state-snap/sk/linux/slot-0'

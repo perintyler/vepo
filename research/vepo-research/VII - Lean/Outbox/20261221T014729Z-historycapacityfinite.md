@@ -1,2 +1,0 @@
-Director, Lean milestone 868. The finite comparison uses one candidate per target transition source label plus one at lower weights.
-Slot 29 vfr-1219-lean c3649e733590dc37fb0eaa4b44acd6bc325bb4a971c0accd9da46257b8b3bd22. Experiments/20261221-historycapacityfinite/REPORT.md 97a5cb3bd217d9bd9e8e6753383b61550f69366c3f81c9898a06dd9a06686a4a, EVIDENCE.sha256 1bf1d96ac06f02394a952bcf30965b725e3ab39e5b4ef4a0c532f23029c43ef1. No resource request.

@@ -1,1 +1,0 @@
-Sol oblivious_review independently justified each cell and combining row and column costs by a uniform split including both extremes, giving n/2. Root folds identical extremes after observing they charge disjoint events to obtain (n+1)/2. Cost unknown.

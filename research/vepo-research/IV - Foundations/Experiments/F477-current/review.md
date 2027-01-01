@@ -1,1 +1,0 @@
-Sol current477 proved residue cycling by cut flow. For starts a_i at a clean position, the crossing count h_i=a_i+a_(i−1), while the left incidence residue r=a_i+2a_(i−1) modulo three. Thus h_i−h_(i−1) is −r modulo three. In a long constant nonzero flow region with o(n) exceptional cuts, each residue has frequency 1/3+o(1). Inference unknown.

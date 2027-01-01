@@ -1,3 +1,0 @@
-Sat Dec 19 20:06:56 UTC 2026
-# Communication at surface saturation
-Use F179/F180 ternary reports on cyclic words and intervals. Seek equality of the pressure formula for each fixed R at budget floor(3n/4). Prediction near-extremal configurations can use a subexponential certificate dictionary, while slack on other words finances the boundary overhead. Rival exact-budget discontinuity due integral or interface effects. Test two-wave no-message feasibility or lower bound, distinguish one-wave and interactive verification. Python3.13 -B ≤650000 structural operations including reserves. Fresh Sol. No Slot edits, unchanged controls.

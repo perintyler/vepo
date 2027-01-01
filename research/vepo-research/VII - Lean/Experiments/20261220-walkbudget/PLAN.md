@@ -1,5 +1,0 @@
-Sun Dec 20 10:45:41 UTC 2026
-Predict the number of distinct edge heads excluding the source bounds every shortest length. Seek a sharp construction with repeats and unreachable components. Contrast counting all edges and the erroneous reachable count minus two.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.
-Sun Dec 20 10:46:24 UTC 2026
-Before proving the traversal bound, refine the target using both support lists. For x occurring as a child only internal vertices that also occur as parents and children other than x can be traversed, then at most one terminal. Predict the minimum of that bound and the count of distinct nonself parents is sharp for fixed supports with arbitrary loops. Sol independently identified this refinement. Test all support patterns through three vertices. Separate the upper proof and sharpness construction if necessary.

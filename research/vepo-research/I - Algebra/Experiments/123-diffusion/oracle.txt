@@ -1,1 +1,0 @@
-Counter({'enumerated': 78578, 'instances': 2352, 'split': 900, 'gap': 290})

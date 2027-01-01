@@ -1,1 +1,0 @@
-Sol program264_review, cost unknown. Confirmed empty rectangles and signal bitset product. Counterexample to adding covered counts: prefixes p and q on x, r on y, then u on y or v on x. Require exactly x,y. Signals admitting pu,qu and qu seem to total three paths but double count qu and miss rv. Test on a subdivided simple DAG.

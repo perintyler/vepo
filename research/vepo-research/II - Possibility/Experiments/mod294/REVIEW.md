@@ -1,1 +1,0 @@
-Sol mod294. One response, cost unknown. Astra summary. Versions occupy half-open batch intervals. For either bad combination of target presences, require the three versions have empty intersection, equivalently maximum start at least minimum end. Batch ties must be allowed for different paths. Proves only static presence.

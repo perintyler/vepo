@@ -1,1 +1,0 @@
-Fresh Sol threshold655 derived the canonical permutations, mandatory missed reads, terminal panel and a sublevel argument. For two answer intervals p<q their combined charge is at least q−p. Thus at most 2u+1 intervals have charge ≤u. Truncate an ordered full split by deleting rightmost candidates. Covers cuts 1 through 2k. Inference unknown.

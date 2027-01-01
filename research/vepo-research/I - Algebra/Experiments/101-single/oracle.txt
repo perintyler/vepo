@@ -1,3 +1,0 @@
-Counter({'components': 215801, 'generic': 212447, 'positions': 115496, 'moves': 96247, 'replies': 78569, 'peel': 33040, 'plain': 31998, 'states': 30884, 'safe': 22009, 'systems': 1042})
-first 8 [(0, 3, 4), (0, 3, 5), (1, 5, 4), (1, 5, 3), (2, 4, 6)] {0, 1, 2} frozenset({3, 4, 5, 6, 7})
-Counter({'generic': 305559, 'components': 305169, 'replies': 198373, 'positions': 165372, 'moves': 134012, 'safe': 48379, 'plain': 45073, 'states': 42418, 'peel': 37544, 'systems': 1223, 'peel_error': 24})

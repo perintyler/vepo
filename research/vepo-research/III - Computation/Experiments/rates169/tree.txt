@@ -1,4 +1,0 @@
-all 5 44 44 44 Counter({'outcome': 385294, 'expansion': 278253, 'controls': 127524, 'action': 109554, 'state': 18868, 'tree': 9745, 'joint': 2432})
-CacheInfo(hits=268510, misses=9745, maxsize=None, currsize=9745)
-all 6 42 42 42 Counter({'outcome': 965200, 'expansion': 422909, 'action': 264020, 'controls': 184587, 'state': 42072, 'tree': 13427, 'joint': 4232})
-CacheInfo(hits=409486, misses=13427, maxsize=None, currsize=13427)

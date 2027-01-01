@@ -1,1 +1,0 @@
-Sol quotient278 confirms inclusive deadlines and sorted necessity only, with strict inequality for a completed chain to meet final density. Remove placed vertex before checking surviving deadlines. Inference unknown.

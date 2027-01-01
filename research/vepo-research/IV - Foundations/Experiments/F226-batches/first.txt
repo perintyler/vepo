@@ -1,2 +1,0 @@
-max joint moment 3.0625 distinct 1.125
-menus 105 largest cost ratio 0.124078 ops 187609

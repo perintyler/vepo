@@ -1,2 +1,0 @@
-fixed 129 Counter({'outcome': 21560, 'action': 7771, 'state': 1919, 'emit': 247})
-combined 175 Counter({'expansion': 96997, 'controls': 47782, 'outcome': 21560, 'action': 7771, 'tree': 4434, 'state': 1919, 'branch': 622, 'emit': 323, 'try': 142})

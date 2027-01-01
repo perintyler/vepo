@@ -1,4 +1,0 @@
-verified research/delta-algebra/FRAGMENTS.md
-verified research/delta-algebra/fragments.py
-verified research/delta-algebra/test_fragments.py
-272 275 ed7aa4323f8ff26126a8f11f6c644e0513c32e2cd69e7ddfffd6c308d7bbead7

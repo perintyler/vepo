@@ -1,1 +1,0 @@
-Fresh Sol replay435 gave the rank formula. Each middle chooses any still unmatched preceding minimum. Each maximum chooses any still unmatched preceding middle. The choices multiply, and consecutive triples force a unique partition. No tools. Inference unknown.
