@@ -1,10 +1,10 @@
 //! One read-only snapshot of the integration branch per status request.
 //! A remote-tracking ref describes the last local observation, never remote freshness.
 use super::{
-    ancestry::{base_relation, git, BaseRelation},
+    ancestry::{git, BaseRelation, RelationCache},
     is_hex_oid,
 };
-use std::{collections::BTreeMap, path::Path};
+use std::path::Path;
 
 const ORIGIN_HEAD: &str = "refs/remotes/origin/HEAD";
 const ORIGIN_MAIN: &str = "refs/remotes/origin/main";
@@ -14,7 +14,7 @@ pub struct Target<'a> {
     root: &'a Path,
     pub reference: String,
     pub oid: Option<String>,
-    relations: BTreeMap<String, BaseRelation>,
+    relations: RelationCache,
 }
 
 impl<'a> Target<'a> {
@@ -29,7 +29,7 @@ impl<'a> Target<'a> {
             root,
             reference,
             oid,
-            relations: BTreeMap::new(),
+            relations: RelationCache::default(),
         }
     }
 
@@ -44,10 +44,7 @@ impl<'a> Target<'a> {
                 reason: "expected a full base commit id".into(),
             };
         }
-        self.relations
-            .entry(base_oid.to_owned())
-            .or_insert_with(|| base_relation(self.root, base_oid, oid))
-            .clone()
+        self.relations.relation(self.root, base_oid, oid)
     }
 }
 

@@ -30,6 +30,14 @@ python3 scripts/status_matrix.py --reference "$before" --candidate "$v" \
 
 Vary one dimension at a time. Use `--fanout` for competing branches per base, `--depth` for shared history and `--edits` for changed declarations. `--aliases` repeats a revision under another name. `--peers` adds branches that change separate files after inheriting a common edit. Repeat `--candidate` for more builds and use a multiple of the binary count for rounds. Keep the raw samples, binary hashes, host load and phase timings where available.
 
+To isolate ancestry cost, spread three competing changes per base over 48 consecutive commits. The fixture has 192 refs including the 48 shared parents, with 144 expected warning pairs. The linear walk in status stops at the first merge, so this case measures recent single-parent history.
+
+```sh
+python3 scripts/status_matrix.py --reference "$before" --candidate "$v" \
+  --bases 48 --fanout 3 --aliases 0 --peers 0 --edits 1 --depth 1 \
+  --rounds 20 > "$out/ancestry.json"
+```
+
 ## Exploratory full status measurements
 
 The table shows p95 wall time in milliseconds, the 19th smallest of 20 samples. Both platforms used clean builds of [5bcc180](https://github.com/perintyler/vepo/commit/5bcc1807a3caac2a057641094e6c393a242326ff) and [9929591](https://github.com/perintyler/vepo/commit/9929591fd6a458e8c1f38cc30422aeda6a8c8bcb). To reproduce these workloads use the first three cases with the [9929591 harness](https://github.com/perintyler/vepo/blob/9929591fd6a458e8c1f38cc30422aeda6a8c8bcb/scripts/status_bench.py) for both binaries.

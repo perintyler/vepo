@@ -202,7 +202,7 @@ if __name__ == "__main__":
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, action="append", required=True)
     for key, default, low, high in [
-        ("rounds", 10, 1, 100), ("bases", 2, 1, 4), ("depth", 4, 1, 16),
+        ("rounds", 10, 1, 100), ("bases", 2, 1, 48), ("depth", 4, 1, 16),
         ("fanout", 32, 2, 96), ("edits", 6, 1, 32), ("aliases", 2, 0, 16), ("peers", 4, 0, 32),
     ]:
         parser.add_argument("--" + key, type=int, default=default, choices=range(low, high+1),
