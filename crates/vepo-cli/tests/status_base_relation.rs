@@ -859,3 +859,52 @@ fn status_radar_interleaved_aliases_preserve_pair_order_with_or_without_named_ba
     fx.vepo_ok(&["drop", "parent"]);
     assert_eq!(fx.status_json()["radar"], Value::Array(expected));
 }
+
+fn assert_radar_decl_conflict(fx: &Fixture) {
+    let status = fx.status_json();
+    let (rc, _, err) = fx.vepo(&["compose", "L", "R", "--fail-on-conflict"]);
+    assert_eq!(rc, 2, "{err}");
+    assert_eq!(
+        status["radar"],
+        serde_json::json!([{
+            "deltas": ["L", "R"],
+            "conflicts": 1,
+            "keys": ["lib.rs::decl:f#body"],
+        }])
+    );
+}
+
+#[test]
+fn status_radar_reports_revert_against_edit_with_disjoint_saved_paths() {
+    let fx = Fixture::new();
+    fx.commit("lib.rs", "fn f() -> usize { 0 }\n");
+    fx.commit("other.rs", "fn f() -> usize { 0 }\n");
+    fx.vepo_ok(&["init"]);
+    fx.vepo_ok(&["new", "P"]);
+    fx.vepo_ok(&["edit", "P", "lib.rs", "--replace", "0", "--with", "1"]);
+    fx.vepo_ok(&["fork", "P", "L"]);
+    fx.vepo_ok(&["fork", "P", "R"]);
+    // Restoring the Git bytes removes lib.rs from L's saved operations.
+    fx.vepo_ok(&["edit", "L", "lib.rs", "--replace", "1", "--with", "0"]);
+    fx.vepo_ok(&["edit", "L", "other.rs", "--replace", "0", "--with", "3"]);
+    fx.vepo_ok(&["edit", "R", "lib.rs", "--replace", "1", "--with", "2"]);
+    fx.vepo_ok(&["drop", "P"]);
+    assert_radar_decl_conflict(&fx);
+}
+
+#[test]
+fn status_radar_reports_new_side_of_existing_conflict_without_saved_ops() {
+    let fx = Fixture::new();
+    fx.commit("lib.rs", "fn f() -> usize { 0 }\n");
+    fx.vepo_ok(&["init"]);
+    for (name, value) in [("A", "1"), ("B", "2"), ("R", "3")] {
+        fx.vepo_ok(&["new", name]);
+        fx.vepo_ok(&["edit", name, "lib.rs", "--replace", "0", "--with", value]);
+    }
+    fx.vepo_ok(&["compose", "A", "B", "--as", "L"]);
+    fx.vepo_ok(&["drop", "A", "B"]);
+    let left = Fixture::delta_json(&fx.status_json(), "L");
+    assert_eq!(left["ops"], 0);
+    assert_eq!(left["conflicts"], 1);
+    assert_radar_decl_conflict(&fx);
+}
