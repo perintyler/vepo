@@ -238,6 +238,30 @@ Speed only counts if the merged result is right. [`scripts/merge_replay_bench.py
   Review composed results like any other merge.
 - **Controlled same-file cases:** vepo 14/14, Mergiraf 13/14, Git 2/14. Both true conflicts are reported as conflicts.
 
+## Measuring parallel candidates
+
+Use `scripts/agent_workload_bench.py` to compare a simulated editing, testing and integration workload. This diagnostic includes provisioning. Each candidate gets a solo test. Vepo checks combinations with the queue and publishes accepted pins in the disposable repository. Git merges passing commits in order and tests each result. Both arms run a final test and an independent check of the committed tree and checkout inside the timer. That check covers tracked paths, contents, executable modes, and the exact effects of the accepted edits. The publication step itself lacks a verification attestation.
+
+```sh
+python3 scripts/agent_workload_bench.py --vepo "$VEPO" --workload mixed --git-pool shared-clones --json
+python3 scripts/agent_workload_bench.py --vepo "$VEPO" --workload disjoint --git-pool shared-clones --git-first --json
+```
+
+Repeat each workload in both orders and retain the load records. The default Git pool uses linked worktrees. The optional shared clones have independent indexes and refs and share the integration repository’s object store. In the default 16-task fixture, 14 changes should integrate and two should fail with the fixture’s designated exit code. Mixed edits exercise structural composition. Disjoint edits let the workflows complete identical tasks without manual conflict resolution.
+
+Compare `verified_per_min` and `verified_per_cpu_second` only after checking `both_complete`, the accepted IDs and any noise flags. Attempts include failures. CPU totals include the harness and waited-for children, excluding detached services. The simulation excludes model time and token costs. The post-run `du` figure covers the whole fixture and may double count shared extents.
+
+### Retained storage
+
+Use two separate empty directories on independent idle filesystems with the same filesystem settings. Place the source repository, executable and result files outside the measured volumes. Use a full commit ID and a tracked regular text file.
+
+```sh
+python3 scripts/bench_candidate_storage.py --root "$GIT_VOLUME" --arm git --repo "$REPO" --base "$BASE" --path "$FILE" --count 32
+python3 scripts/bench_candidate_storage.py --root "$VEPO_VOLUME" --arm vepo --repo "$REPO" --base "$BASE" --path "$FILE" --count 32 --vepo "$VEPO"
+```
+
+The harness leaves the fixtures in place. It samples filesystem free space before initialization, after initialization and after saving all candidates. Git keeps loose objects and refs. Vepo keeps saved Deltas. Exports for independent verification occur after sampling. Check identical ordered tree IDs, candidate counts, mode, base and input path before comparing signed byte deltas. Alternate the arm order on fresh volumes. Metadata and background activity affect the readings. This measures retained candidates only and excludes execution pools, integration, packing and garbage collection.
+
 ## Reproduce
 
 ```bash
