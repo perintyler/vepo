@@ -3,8 +3,9 @@
 Vepo vs. Pooled Git — Multi-Agent End-to-End Workload Benchmark
 =========================================================================
 
-Simulates N concurrent coding-agent candidate tasks (default: 16) sharing a
-small pool of K reusable execution environments (default: 4 slots/worktrees):
+Simulates N coding-agent candidate tasks (default: 16) with at most K concurrent
+workers (default: 4). Git provisions K checkouts. Vepo allocates Slots on demand.
+The worker limit does not measure Slot reuse.
   - Includes same-file parallel edits (adjacent functions, imports, JSON config
     keys, config.toml keys) AND 2 deliberately failing candidates that must
     be rejected before landing.
@@ -259,7 +260,7 @@ def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slot
         for t in tasks:
             run([str(vepo_bin), "new", t["id"]], repo, env)
 
-        # Execute all N candidate tasks concurrently across the K-slot warm pool
+        # Limit concurrent commands. Vepo manages its own Slot pool.
         def worker(task: dict) -> bool:
             res = run([str(vepo_bin), "run", task["id"], "--", *task_cmd_argv(task)], repo, env, check=False)
             return solo_passed(task, res)
@@ -289,7 +290,16 @@ def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slot
         return report
 
 
-def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: int, pool="worktrees") -> dict:
+def integrate_git_batch(repo: Path, env: dict[str, str], pins: list[str]) -> None:
+    """Apply passing disjoint edits together. Any failure invalidates the trial."""
+    if pins:
+        run(["git", "cherry-pick", "--no-commit", *pins], repo, env)
+        run(["sh", "test.sh"], repo, env)
+        run(["git", "commit", "-q", "-m", "Integrate passing candidates"], repo, env)
+
+
+def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: int,
+                                   pool="worktrees", integration="sequential") -> dict:
     with tempfile.TemporaryDirectory(prefix="git-pool-wl-") as td:
         root = Path(td)
         home = root / "home"
@@ -319,7 +329,7 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
             # visible to the integration repository as well as to workers.
             worker_env["GIT_OBJECT_DIRECTORY"] = str(repo / ".git" / "objects")
 
-        # Assign tasks round-robin across the K worktrees (with per-worktree serialization)
+        # A worker leases one available checkout for the duration of its task.
         import queue
         pool_q: queue.Queue[Path] = queue.Queue()
         for wt in wt_pool:
@@ -342,6 +352,16 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=slots) as ex:
             results = list(ex.map(worker, tasks))
+
+        if integration == "batch":
+            pins = [sha for _, sha in results if sha is not None]
+            integrate_git_batch(repo, env, pins)
+            accepted = [tid for tid, sha in results if sha is not None]
+            rejected = [tid for tid, sha in results if sha is None]
+            return score(f"pooled-git-{pool}", root, repo, env, base_sha, tasks, slots,
+                         accepted, rejected, [], start)
+        if integration != "sequential":
+            raise ValueError(f"unknown Git integration mode: {integration}")
 
         # Sequential integration onto main + re-verify after each merge
         accepted, rejected, conflicts = [], [], []
@@ -369,16 +389,20 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
 def main() -> int:
     ap = argparse.ArgumentParser(description="Multi-agent workload benchmark: Vepo vs Pooled Git Worktrees")
     ap.add_argument("--vepo", default=None, help="Path to vepo binary")
-    ap.add_argument("--candidates", type=int, default=16, help="Number of concurrent candidate tasks")
-    ap.add_argument("--slots", type=int, default=4, help="Number of reusable execution slots/worktrees")
+    ap.add_argument("--candidates", type=int, default=16, help="Total candidate tasks")
+    ap.add_argument("--slots", type=int, default=4, help="Maximum concurrent workers and size of the Git checkout pool")
     ap.add_argument("--dep-files", type=int, default=500, help="Files in node_modules")
     ap.add_argument("--json", action="store_true", help="Emit JSON output")
     ap.add_argument("--git-pool", choices=("worktrees", "shared-clones"), default="worktrees")
+    ap.add_argument("--git-integration", choices=("sequential", "batch"), default="sequential",
+                    help="Test after each merge or test disjoint changes together before committing")
     ap.add_argument("--workload", choices=("mixed", "disjoint"), default="mixed")
     ap.add_argument("--git-first", action="store_true", help="Reverse arm order for paired trials")
     ap.add_argument("--recheck-failures", action="store_true",
                     help="Send known failed workers to Vepo queue as an extra diagnostic")
     args = ap.parse_args()
+    if args.git_integration == "batch" and args.workload != "disjoint":
+        ap.error("--git-integration batch requires --workload disjoint")
     if min(args.candidates, args.slots, args.dep_files) < 1:
         ap.error("candidates, slots and dep-files must be positive")
 
@@ -394,13 +418,14 @@ def main() -> int:
         create_fixture_repo(base_repo, args.dep_files, clean_env(home), modules)
 
         if args.git_first:
-            g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool)
+            g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool, args.git_integration)
         v = bench_vepo_workload(vepo_bin, base_repo, tasks, args.slots, args.recheck_failures)
         if not args.git_first:
-            g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool)
+            g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool, args.git_integration)
 
     if args.json:
         print(json.dumps({
+            "git_integration": args.git_integration,
             "recheck_failures": args.recheck_failures, "workload": args.workload, "git_first": args.git_first,
             "vepo_version": subprocess.check_output([vepo_bin, "--version"], text=True).strip(),
             "vepo_sha256": hashlib.sha256(vepo_bin.read_bytes()).hexdigest(),
@@ -410,7 +435,7 @@ def main() -> int:
             "load": bench_guard.record(),
         }, indent=2))
     else:
-        print(f"=== {args.workload}, {args.git_pool} ({args.candidates} candidates, {args.slots} workers, {args.dep_files} dep files) ===")
+        print(f"=== {args.workload}, {args.git_pool}, {args.git_integration} ({args.candidates} candidates, {args.slots} workers, {args.dep_files} dep files) ===")
         print(f"{'Metric':38s} | {'Vepo':>14s} | {'Pooled Git':>14s}")
         print("-" * 72)
         print(f"{'Total wall-clock time':38s} | {v['wall_ms']:11.1f} ms | {g['wall_ms']:11.1f} ms")

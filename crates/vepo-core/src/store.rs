@@ -1855,8 +1855,16 @@ impl VepoStore {
             group,
             _owner: owner,
         };
+        // Register the group in one WAL commit. Declare the transaction after
+        // the owner so a failed registration rolls back before ReadPins::drop.
+        let batch = (inputs.len() > 1)
+            .then(|| self.conn.unchecked_transaction())
+            .transpose()?;
         for d in &inputs {
             pins.keep(d)?;
+        }
+        if let Some(tx) = batch {
+            tx.commit()?;
         }
         Ok((inputs, pins))
     }
@@ -2628,11 +2636,11 @@ impl VepoStore {
     ) -> Result<(), StoreError> {
         let now = chrono::Utc::now().to_rfc3339();
         let pid = std::process::id() as i64;
-        let changed = self.conn.execute(
+        let mut insert = self.conn.prepare_cached(
             "INSERT OR REPLACE INTO pinned_gc_roots (pin_id, delta_id, owner_pid, reason, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![pin_id, delta_id, pid, reason, now],
         )?;
+        let changed = insert.execute(params![pin_id, delta_id, pid, reason, now])?;
         if changed != 1 {
             return Err(std::io::Error::other("GC root registration failed").into());
         }
@@ -3599,6 +3607,62 @@ mod tests {
             .unwrap();
         store.conn.execute_batch("CREATE TRIGGER refuse_pin BEFORE INSERT ON pinned_gc_roots BEGIN SELECT RAISE(IGNORE); END;").unwrap();
         assert!(store.retain_input("job").is_err());
+    }
+
+    #[test]
+    fn read_pins_roll_back_the_whole_group_on_late_failure() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        for name in ["first", "second"] {
+            store
+                .create_delta(
+                    Some(name),
+                    vec![],
+                    test_base(dir.path()),
+                    vec![],
+                    Provenance::new("t", name),
+                )
+                .unwrap();
+        }
+        // An audit row survives a compensating DELETE but not a rollback.
+        store
+            .conn
+            .execute_batch(
+                "CREATE TABLE registrations (id TEXT);
+                 CREATE TRIGGER note_pin AFTER INSERT ON pinned_gc_roots
+                 BEGIN INSERT INTO registrations VALUES (NEW.delta_id); END;
+                 CREATE TRIGGER refuse_second BEFORE INSERT ON pinned_gc_roots
+                 WHEN EXISTS (SELECT 1 FROM registrations)
+                 BEGIN SELECT RAISE(IGNORE); END;",
+            )
+            .unwrap();
+        assert!(store.retain_inputs(&["first", "second"]).is_err());
+        let counts = || -> (i64, i64) {
+            store
+                .conn
+                .query_row(
+                    "SELECT (SELECT COUNT(*) FROM registrations),
+                        (SELECT COUNT(*) FROM pinned_gc_roots)",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap()
+        };
+        assert_eq!(counts(), (0, 0));
+        assert!(!fs::read_dir(&store.root).unwrap().any(|entry| entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("gc-read-")));
+
+        store
+            .conn
+            .execute_batch("DROP TRIGGER refuse_second")
+            .unwrap();
+        let (_, pins) = store.retain_inputs(&["first", "second"]).unwrap();
+        assert_eq!(counts(), (2, 2));
+        drop(pins);
+        assert_eq!(counts(), (2, 0));
     }
 
     #[test]

@@ -49,6 +49,28 @@ class WorkloadResult(unittest.TestCase):
         self.assertEqual(text.count(old), 1)
         path.write_text(text.replace(old, new))
 
+    def test_git_batch_does_not_commit_on_failed_check(self):
+        from agent_workload_bench import integrate_git_batch
+        (self.repo / "src/mod_0.ts").write_text("// BROKEN_CANDIDATE")
+        pin = self.commit()
+        self.git("reset", "--hard", self.base)
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            integrate_git_batch(self.repo, self.env, [pin])
+        self.assertEqual(failed.exception.returncode, 23)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+
+    def test_git_batch_fails_on_conflicting_commits(self):
+        from agent_workload_bench import integrate_git_batch
+        pins = []
+        for replacement in ("{ a, b }", "{ a, c }"):
+            self.replace("src/imports.ts", "{ a }", replacement)
+            pins.append(self.commit())
+            self.git("reset", "--hard", self.base)
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            integrate_git_batch(self.repo, self.env, pins)
+        self.assertEqual(failed.exception.cmd[:2], ["git", "cherry-pick"])
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+
     def test_partial_result_with_reordered_independent_edits(self):
         self.replace("src/imports.ts", "{ a }", "{ a, c, b }")
         settings = self.repo / "settings.json"
@@ -181,6 +203,20 @@ class WorkloadAccounting(unittest.TestCase):
         for rc in (0, 1, 127):
             with self.assertRaises(RuntimeError):
                 solo_passed(rejected, subprocess.CompletedProcess([], rc, stderr="unexpected"))
+
+    def test_git_batch_integrates_only_passing_workers(self):
+        from agent_workload_bench import bench_pooled_worktree_workload, clean_env, disjoint_tasks
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            create_fixture_repo(repo, 1, clean_env(Path(tmp)))
+            tasks = disjoint_tasks(10)
+            result = bench_pooled_worktree_workload(
+                repo, [tasks[i] for i in (0, 8, 1, 9)], 2, "shared-clones", "batch"
+            )
+            self.assertTrue(result["complete"])
+            self.assertEqual(result["accepted_ids"], ["cand-00", "cand-01"])
+            self.assertEqual(result["solo_failed_ids"], ["cand-08", "cand-09"])
+            self.assertFalse(result["publication_verified"])
 
     def test_partial_score_counts_only_integrated_edits(self):
         from agent_workload_bench import bench_pooled_worktree_workload, clean_env
