@@ -6,6 +6,8 @@ on:
   pull_request:
   merge_group:
     types: [checks_requested]
+  # Lets a run be started by hand on any branch (`gh workflow run CI --ref main`).
+  workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older run. Runs on main and in the
 # merge queue get a unique group (their run id), so they are never cancelled or replaced.
