@@ -1,4 +1,4 @@
-//! One session, one bounded set of requested snapshots. No timer or event backlog.
+//! One session, one bounded set of requested snapshots. Optional sampling of planned refs only.
 mod identity;
 mod plan;
 
@@ -11,10 +11,11 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex, OnceLock},
     thread,
+    time::Duration,
 };
 use vepo_core::store::ReadPins;
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Key {
     names: Vec<String>,
     ids: Vec<String>,
@@ -35,10 +36,14 @@ struct State {
 
 impl State {
     fn refresh(&mut self, keys: Vec<Key>, schedule: bool) {
+        self.update(keys, schedule, schedule);
+    }
+
+    fn update(&mut self, keys: Vec<Key>, schedule: bool, retry_unknown: bool) {
         // Retain siblings first so a busy author cannot starve another choice.
         self.entries.retain(|e| {
             keys.contains(&e.key)
-                && !(schedule && e.result.get().is_some_and(|v| v["status"] == "unknown"))
+                && !(retry_unknown && e.result.get().is_some_and(|v| v["status"] == "unknown"))
         });
         if schedule {
             for key in keys {
@@ -77,6 +82,24 @@ impl State {
                     .zip(&k.ids)
                     .all(|(name, id)| heads.get(name.as_str()).copied() == Some(id.as_str()))
         })
+    }
+
+    // Discovery runs off the dispatch thread. Never displace a concurrently
+    // refreshed batch, even if the author IDs came back to their old values.
+    fn discover(&mut self, batch: &[Arc<Entry>], keys: Vec<Key>) -> bool {
+        if self.stop
+            || self.entries.len() != batch.len()
+            || !self
+                .entries
+                .iter()
+                .zip(batch)
+                .all(|(a, b)| Arc::ptr_eq(a, b))
+        {
+            return false;
+        }
+        // An inconclusive attempt is retried only on an explicit author call.
+        self.update(keys, true, false);
+        true
     }
 
     fn refresh_batch(&mut self, batch: &[Arc<Entry>], observed: &[Key]) {
@@ -215,6 +238,53 @@ impl Session {
         Ok((v, pins))
     }
 
+    // The optional sampler never executes commands. It remains responsive
+    // to supersession while the single checker is busy. Avoid Git, decoding
+    // Deltas or hashing the verifier on an unchanged set of planned refs.
+    fn watch(&self, store: VepoStore) {
+        let mut previous = None;
+        let minimum = Duration::from_millis(500);
+        let mut delay = minimum;
+        loop {
+            let batch = {
+                let state = self.state.lock().unwrap();
+                if state.stop {
+                    return;
+                }
+                state.entries.clone()
+            };
+            let heads = self
+                .plan
+                .groups
+                .iter()
+                .flatten()
+                .map(|name| store.get_ref_id(name))
+                .collect::<Result<Vec<_>, _>>();
+            if let Ok(heads) = heads {
+                if previous.as_ref() != Some(&heads) {
+                    let observed = self.observe(&store);
+                    let mut state = self.state.lock().unwrap();
+                    let valid = observed.is_ok();
+                    if state.discover(&batch, observed.unwrap_or_default()) {
+                        previous = valid.then_some(heads);
+                        self.wake.notify_all();
+                    }
+                    if valid {
+                        delay = minimum;
+                    }
+                }
+            }
+            let (state, _) = self
+                .wake
+                .wait_timeout_while(self.state.lock().unwrap(), delay, |state| !state.stop)
+                .unwrap();
+            if state.stop {
+                return;
+            }
+            delay = (delay * 2).min(Duration::from_secs(4));
+        }
+    }
+
     fn work(&self, store: VepoStore) {
         // ReadPins borrow this worker's SQLite connection. Keep one group per
         // completed entry and reap evictions on wake, even if no new work ran.
@@ -255,6 +325,7 @@ impl Session {
 pub(super) struct Flow {
     session: Arc<Session>,
     worker: Option<thread::JoinHandle<()>>,
+    watcher: Option<thread::JoinHandle<()>>,
 }
 impl Flow {
     pub(super) fn start(repo: &Path, path: &Path) -> io::Result<Self> {
@@ -270,10 +341,21 @@ impl Flow {
         let worker = thread::Builder::new()
             .name("vepo-integrate".into())
             .spawn(move || work.work(store))?;
-        Ok(Self {
+        let mut flow = Self {
             session,
             worker: Some(worker),
-        })
+            watcher: None,
+        };
+        if flow.session.plan.watch_refs {
+            let watch = flow.session.clone();
+            let reader = VepoStore::open_readonly(repo.join(".vepo")).map_err(io::Error::other)?;
+            flow.watcher = Some(
+                thread::Builder::new()
+                    .name("vepo-watch-refs".into())
+                    .spawn(move || watch.watch(reader))?,
+            );
+        }
+        Ok(flow)
     }
 
     /// Capture the batch before accepting more tool calls. A replacement
@@ -286,19 +368,34 @@ impl Flow {
         let batch = session.state.lock().unwrap().entries.clone();
         move || {
             if cancelled.load(std::sync::atomic::Ordering::Acquire)
-                || batch.iter().all(|e| e.result.get().is_some())
+                || (!session.plan.watch_refs && batch.iter().all(|e| e.result.get().is_some()))
             {
                 return;
             }
-            // Observe external moves once before sleeping, without scheduling
-            // work or holding the session mutex over Git and input hashing.
+            // Watched sessions sample now rather than waiting for the next tick.
+            // Keep Git and input hashing outside the session mutex.
             // The status response will take its own final observation.
             let observed = VepoStore::open_readonly(session.repo.join(".vepo"))
                 .map_err(|e| e.to_string())
                 .and_then(|store| session.observe(&store))
                 .unwrap_or_default();
             let mut state = session.state.lock().unwrap();
-            state.refresh_batch(&batch, &observed);
+            let batch = if session.plan.watch_refs {
+                // A concurrent observer may already have admitted this snapshot.
+                // Wait for its matching entries, never a later unrelated batch.
+                if !cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                    state.discover(&batch, observed.clone());
+                }
+                state
+                    .entries
+                    .iter()
+                    .filter(|e| observed.contains(&e.key))
+                    .cloned()
+                    .collect()
+            } else {
+                state.refresh_batch(&batch, &observed);
+                batch
+            };
             session.wake.notify_all();
             while !state.stop
                 && !cancelled.load(std::sync::atomic::Ordering::Acquire)
@@ -367,6 +464,9 @@ impl Drop for Flow {
     fn drop(&mut self) {
         self.session.state.lock().unwrap().stop = true;
         self.session.wake.notify_all();
+        if let Some(watcher) = self.watcher.take() {
+            let _ = watcher.join();
+        }
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -490,6 +590,29 @@ mod tests {
         assert!(state.contains(&batch[1]));
         assert!(state.contains(&replacement));
         assert_eq!(state.entries.len(), 2);
+    }
+
+    #[test]
+    fn discovery_preserves_replacements_and_does_not_retry_inconclusive_work() {
+        let mut state = State::default();
+        assert!(state.discover(&[], vec![key("writer", "one")]));
+        let old = state.entries.clone();
+        state.refresh(vec![key("writer", "two")], true);
+        state.refresh(vec![key("writer", "one")], true);
+        let replacement = state.entries.clone();
+        assert!(!state.discover(&old, vec![key("writer", "stale")]));
+        assert!(state.contains(&replacement[0]));
+        replacement[0]
+            .result
+            .set(json!({"status":"unknown"}))
+            .unwrap();
+        assert!(state.discover(
+            &replacement,
+            vec![key("writer", "one"), key("other", "new")]
+        ));
+        assert!(state.contains(&replacement[0]));
+        assert_eq!(state.entries.len(), 2);
+        assert!(state.entries[1].result.get().is_none());
     }
 
     #[test]

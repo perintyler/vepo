@@ -144,6 +144,7 @@ pub fn check(
     repo: &Path,
     store: &VepoStore,
     delta: &Delta,
+    refs: &[(&str, &vepo_core::DeltaId)],
     pin: &PublishTargetPin,
     commit: &str,
     script: &str,
@@ -197,7 +198,9 @@ pub fn check(
     let (log, _, _, _) = crate::verify_engine::persist_bounded_log(repo, out, err, 0);
     check_logs(repo, &log, &output.stdout, &output.stderr)?;
     let record = json!({
-        "schema":"vepo.inline.v1","ordered_delta_ids":[delta.id.as_str()],"head":pin.head_oid,
+        "schema":"vepo.inline.v1","head":pin.head_oid,
+        "ordered_delta_ids":refs.iter().map(|(_, id)| id.as_str()).collect::<Vec<_>>(),
+        "candidate_delta_id":delta.id.as_str(),
         "branch":pin.symbolic_branch_ref,"repo":hash(&pin.repo_identity),"commit":commit,
         "tree":candidate.tree,"manifest":hash(serde_json::to_vec(&candidate.files)?),
         "checker":runner,"shell":shell,"argv_digest":hash(serde_json::to_vec(&[SHELL,"-ec",script])?),

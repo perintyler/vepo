@@ -17,6 +17,9 @@ use tempfile::TempDir;
 #[path = "publication_race/workspace.rs"]
 mod workspace_publication;
 
+#[path = "publication_race/host.rs"]
+mod guarded_host;
+
 #[cfg(debug_assertions)]
 #[path = "publication_race/create.rs"]
 mod ref_creation;
@@ -215,6 +218,7 @@ impl Fixture {
             "workspace-commit",
             "ref-create",
             "land-delete",
+            "land-before-cas",
         ] {
             if other != site {
                 fs::write(self.ctl.join(format!("{other}.release")), b"").unwrap();
@@ -619,4 +623,61 @@ fn queue_keeps_selected_bytes_across_unrelated_replacement_and_gc() {
     assert_eq!(f.read("selected.txt").unwrap().trim(), "replacement");
     f.ok(&["gc"]);
     assert!(f.store().get_delta(&id).is_err());
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn queue_reports_selected_ids_in_input_order_after_rebase_and_concurrent_edit() {
+    let f = Fixture::new();
+    f.edit("selected.txt", "original\n");
+    let before_rebase = f.store().resolve("work").unwrap().id;
+    let advance = Command::new("git")
+        .current_dir(&f.repo)
+        .args(["commit", "--allow-empty", "-qm", "advance"])
+        .output()
+        .unwrap();
+    assert!(advance.status.success(), "{advance:?}");
+    f.ok(&["new", "alpha"]);
+    f.ok(&[
+        "edit",
+        "alpha",
+        "src/lib.ts",
+        "--replace",
+        "a + b",
+        "--with",
+        "a - b",
+    ]);
+    let alpha = f.store().resolve("alpha").unwrap().id;
+
+    // The names are intentionally in reverse lexical order. Selection has completed
+    // when the barrier fires, so a later ref move must not affect the JSON pins.
+    let site = "queue-selected";
+    let queue = f.pause_writer(
+        &[
+            "queue",
+            "--auto-rebase",
+            "--json",
+            "work",
+            "alpha",
+            "--",
+            "grep",
+            "-qx",
+            "original",
+            "selected.txt",
+        ],
+        site,
+    );
+    let selected = f.store().resolve("work").unwrap().id;
+    f.edit("selected.txt", "replacement\n");
+    let output = f.resume_writer(queue, site);
+    assert!(output.status.success(), "{output:?}");
+    assert_ne!(selected, before_rebase);
+    assert_ne!(selected, f.store().resolve("work").unwrap().id);
+    let verdict: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(verdict["accepted"], serde_json::json!(["work", "alpha"]));
+    assert_eq!(
+        verdict["accepted_delta_ids"],
+        serde_json::json!([selected.as_str(), alpha.as_str()])
+    );
+    assert_eq!(verdict["publication_eligible"], false);
 }

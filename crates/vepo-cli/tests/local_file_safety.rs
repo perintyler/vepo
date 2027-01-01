@@ -250,6 +250,80 @@ fn land_previews_and_requires_consent_for_captured_new_files() {
     assert!(files.lines().any(|l| l == "docs/explicit.md"), "{files}");
 }
 
+#[test]
+fn land_consent_checks_captured_files_in_every_compose_parent() {
+    let f = Fixture::new();
+    let slot = f.slot_create("disk");
+    fs::write(slot.join("scratch.txt"), "private").unwrap();
+    fs::write(slot.join("staged.txt"), "intentional").unwrap();
+    git(&slot, &["add", "staged.txt"]);
+    f.ok(&["slot", "remove", "disk"]);
+    f.slots.borrow_mut().clear();
+    f.ok(&["new", "manual"]);
+    let (rc, _, err) = f.vepo_in(
+        f.path(),
+        &["edit", "manual", "manual.txt", "--stdin"],
+        Some("intentional"),
+    );
+    assert_eq!(rc, 0, "{err}");
+
+    let before = git(f.path(), &["rev-parse", "HEAD"]);
+    for (first, second, candidate) in [("manual", "disk", "right"), ("disk", "manual", "left")] {
+        f.ok(&[
+            "compose",
+            first,
+            second,
+            "--as",
+            candidate,
+            "--fail-on-conflict",
+        ]);
+        let (rc, _, err) = f.vepo(&["land", candidate, "--json"]);
+        assert_ne!(rc, 0, "published unconfirmed file from {candidate}");
+        assert!(
+            err.contains("NEW_FILES_UNCONFIRMED") && err.contains("Git: scratch.txt."),
+            "{err}"
+        );
+        assert_eq!(git(f.path(), &["rev-parse", "HEAD"]), before);
+    }
+    f.ok(&["land", "right", "--include-new"]);
+    assert_eq!(git(f.path(), &["show", "HEAD:scratch.txt"]), "private");
+}
+
+#[test]
+fn land_consent_allows_staged_and_explicit_additions_in_nested_compositions() {
+    let f = Fixture::new();
+    let slot = f.slot_create("disk");
+    fs::write(slot.join("staged.txt"), "staged").unwrap();
+    git(&slot, &["add", "staged.txt"]);
+    f.ok(&["slot", "remove", "disk"]);
+    f.slots.borrow_mut().clear();
+    for name in ["one", "two"] {
+        f.ok(&["new", name]);
+        let (rc, _, err) = f.vepo_in(f.path(), &["edit", name, name, "--stdin"], Some("explicit"));
+        assert_eq!(rc, 0, "{err}");
+    }
+    f.ok(&[
+        "compose",
+        "one",
+        "disk",
+        "--as",
+        "inner",
+        "--fail-on-conflict",
+    ]);
+    f.ok(&[
+        "compose",
+        "two",
+        "inner",
+        "--as",
+        "outer",
+        "--fail-on-conflict",
+    ]);
+    f.ok(&["land", "outer"]);
+    for name in ["one", "two", "staged.txt"] {
+        assert!(f.path().join(name).is_file(), "{name}");
+    }
+}
+
 /// T9: `drop` refuses while the Delta's Slot holds unsaved work; `--force` saves the Slot's work
 /// into a recoverable ref, closes the Slot and drops the Delta.
 #[test]

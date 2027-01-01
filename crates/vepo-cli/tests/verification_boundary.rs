@@ -110,6 +110,90 @@ impl Fixture {
     }
 }
 
+#[test]
+fn queue_host_pins_reject_branch_switch_at_same_commit() {
+    let f = Fixture::new();
+    let queue = || -> Value {
+        serde_json::from_str(&f.ok(&["queue", "--json", "beta", "--", "true"])).unwrap()
+    };
+    let before = f.head_and_tree();
+    let report = queue();
+    let head = report["pinned_head"].as_str().unwrap();
+    let branch = report["pinned_branch"].as_str().unwrap();
+    let id = report["accepted_delta_ids"][0].as_str().unwrap();
+    assert_eq!(branch, "refs/heads/main");
+    f.git(&["checkout", "-qb", "other"]);
+    assert_eq!(f.head_and_tree(), before);
+    let (rc, _, err) = f.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &[
+            "land",
+            id,
+            "--expected-delta-id",
+            id,
+            "--expected-head",
+            head,
+            "--expected-branch",
+            branch,
+            "--json",
+        ],
+    );
+    assert_eq!(rc, 4, "{err}");
+    assert!(err.contains("current branch"), "{err}");
+    assert_eq!(f.head_and_tree(), before);
+    assert_eq!(f.git(&["rev-parse", "main"]).trim(), head);
+    f.git(&["checkout", "-q", "--detach"]);
+    let detached = queue();
+    assert_eq!(detached.get("pinned_branch"), Some(&Value::Null));
+    assert_eq!(detached["pinned_head"], head);
+}
+
+#[test]
+fn compose_reports_exact_inputs_and_land_rejects_a_shadowed_candidate() {
+    let f = Fixture::new();
+    f.ok(&[
+        "edit",
+        "alpha",
+        "source",
+        "--replace",
+        "base",
+        "--with",
+        "new",
+    ]);
+    let pin = |name| {
+        let row: Value = serde_json::from_str(&f.ok(&["read", name, "source", "--json"])).unwrap();
+        row["delta_id"].as_str().unwrap().to_owned()
+    };
+    let alpha = pin("alpha");
+    let beta = pin("beta");
+    let candidate: Value =
+        serde_json::from_str(&f.ok(&["compose", "beta", "alpha", "--json", "--fail-on-conflict"]))
+            .unwrap();
+    assert_eq!(
+        candidate["pinned_delta_ids"],
+        serde_json::json!([beta, alpha])
+    );
+    assert_eq!(candidate["clean"], true);
+    let id = candidate["delta_id"].as_str().unwrap();
+    assert_eq!(id.len(), 64);
+    let before = f.head_and_tree();
+    // A mutable name can shadow an exact ID, even after a caller checked the composition.
+    let store = vepo_core::VepoStore::open(f.0.path().join("repo")).unwrap();
+    let shadow = store.resolve("alpha").unwrap().id;
+    store.create_ref(id, &shadow).unwrap();
+    let (rc, _, err) = f.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &["land", id, "--expected-delta-id", id, "--delete"],
+    );
+    assert_eq!(rc, 4, "{err}");
+    assert!(err.contains("STALE_DELTA"));
+    assert_eq!(f.head_and_tree(), before);
+    assert!(store.delete_ref_if_matches(id, &shadow).unwrap());
+    f.ok(&["land", id, "--expected-delta-id", id, "--json"]);
+    assert_eq!(f.git(&["show", "HEAD:source"]), "new\n");
+    assert_eq!(f.git(&["show", "HEAD:marker"]), "beta\n");
+}
+
 const WRITE: &str = r#"
 import os, sys
 from pathlib import Path
@@ -198,6 +282,95 @@ fn mutating_check_is_diagnostic_only() {
     assert_eq!(record["publication_eligible"], false);
     assert_eq!(record["runner_mutated_inputs"], true);
     assert_eq!(f.ok(&["read", "beta", "marker"]), "beta\n");
+}
+
+#[test]
+fn standard_verdict_keeps_child_exit_and_rejects_masked_test_failure() {
+    let f = Fixture::new();
+    let bin = env!("CARGO_BIN_EXE_vepo");
+    let masked = "echo 'test example ... FAILED' >&2; exit 0";
+    let args = ["sh", "-c", masked, "cargo", "test"];
+    let (rc, out, _) = f.run(
+        bin,
+        &[&["verify", "beta", "--json", "--"][..], &args].concat(),
+    );
+    let report: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(rc, 6);
+    assert_eq!(report["exit_code"], 0);
+    assert_eq!(report["verdict"], "failed");
+    assert_eq!(report["tests_executed"], 1);
+    assert_eq!(report["failed_test_ids"], serde_json::json!(["example"]));
+    assert_eq!(report["publication_eligible"], false);
+    let (plain_rc, _, _) = f.run(bin, &[&["verify", "beta", "--"][..], &args].concat());
+    assert_eq!(plain_rc, rc);
+    let matrix: Value = serde_json::from_str(
+        &f.ok(&[&["compare", "alpha", "beta", "--json", "--"][..], &args].concat()),
+    )
+    .unwrap();
+    let rows = matrix["matrix"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows
+        .iter()
+        .all(|row| row["outcome"] == "assertion_fail" && row["exit_code"] == 0));
+}
+
+#[test]
+fn standard_verdict_quiet_cargo_preserves_counts_without_inventing_ids() {
+    let f = Fixture::new();
+    let bin = env!("CARGO_BIN_EXE_vepo");
+    for (summary, expected_code, expected) in [
+        ("ok. 1 passed; 0 failed", 0, "passed"),
+        ("FAILED. 0 passed; 1 failed", 6, "failed"),
+    ] {
+        let script = format!("echo 'test result: {summary}; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s'; exit 0");
+        let (rc, out, _) = f.run(
+            bin,
+            &[
+                "verify", "beta", "--json", "--", "sh", "-c", &script, "cargo", "test", "--quiet",
+            ],
+        );
+        let report: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(rc, expected_code);
+        assert_eq!(report["exit_code"], 0);
+        assert_eq!(report["verdict"], expected);
+        assert_eq!(report["evidence_level"], "structured_counts");
+        assert_eq!(report["tests_executed"], 1);
+        assert_eq!(report["failed_test_ids"], serde_json::json!([]));
+    }
+}
+
+#[test]
+fn standard_verdict_zero_tests_and_nonzero_child_are_distinct() {
+    let f = Fixture::new();
+    let bin = env!("CARGO_BIN_EXE_vepo");
+    let (rc, out, _) = f.run(
+        bin,
+        &[
+            "verify",
+            "beta",
+            "--json",
+            "--",
+            "sh",
+            "-c",
+            "echo 'test skipped ... ignored'",
+            "cargo",
+            "test",
+        ],
+    );
+    let report: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(rc, 5);
+    assert_eq!(report["exit_code"], 0);
+    assert_eq!(report["verdict"], "inconclusive");
+    assert_eq!(report["inconclusive_reason"], "zero_tests_executed");
+    let (rc, out, _) = f.run(
+        bin,
+        &["verify", "beta", "--json", "--", "sh", "-c", "exit 27"],
+    );
+    let report: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(rc, 27);
+    assert_eq!(report["exit_code"], 27);
+    assert_eq!(report["verdict"], "failed");
+    assert_eq!(report["evidence_level"], "exit_code_only");
 }
 
 #[test]

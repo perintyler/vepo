@@ -6,14 +6,14 @@ use super::key::{
     compute_input_digest, compute_key, recipe_digest, resolve_toolchain_with_env, BaseMerkleCache,
 };
 use super::singleflight::Singleflight;
-use super::spec::{ComputePlan, ComputeSpec, InputSpec};
+use super::spec::{ComputePlan, ComputeSpec, InputSpec, StepGraph};
 use super::store::{unix_now_secs, ActionRecord, CacheStats, ComputeStore};
 use super::ComputeError;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Condvar, Mutex};
 use std::time::Instant;
 use vepo_core::{CasStore, Delta, VepoStore};
 use vepo_direct::VirtualView;
@@ -147,6 +147,101 @@ pub struct ComputeEngine {
     merkle_cache: BaseMerkleCache,
 }
 
+/// A Delta releases its own successors as soon as their last input report
+/// has been stored. A failed action still produces a report, so its descendants
+/// can emit SkippedFailedDep. Infrastructure or observer errors stop dispatch.
+fn run_ready(
+    graph: &StepGraph,
+    deltas: usize,
+    jobs: usize,
+    run: impl Fn(usize, usize) -> Result<(), ComputeError> + Sync,
+) -> Result<(), ComputeError> {
+    struct Queue {
+        ready: VecDeque<(usize, usize)>,
+        remaining: Vec<Vec<usize>>,
+        unfinished: usize,
+        error: Option<ComputeError>,
+    }
+
+    let roots: Vec<_> = graph
+        .order
+        .iter()
+        .copied()
+        .filter(|&step| graph.dependencies[step] == 0)
+        .collect();
+    let workers = if jobs <= roots.len() * deltas {
+        jobs
+    } else {
+        jobs.min(deltas * graph.worker_bound())
+    };
+    let queue = Mutex::new(Queue {
+        ready: (0..deltas)
+            .flat_map(|d| roots.iter().map(move |&s| (d, s)))
+            .collect(),
+        remaining: vec![graph.dependencies.clone(); deltas],
+        unfinished: deltas * graph.order.len(),
+        error: None,
+    });
+    let wake = Condvar::new();
+    // A panicking observer must not strand workers waiting for a report
+    // that will never arrive. The scoped thread still propagates the panic.
+    struct WakeOnPanic<'a>(&'a Mutex<Queue>, &'a Condvar);
+    impl Drop for WakeOnPanic<'_> {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                let mut q = self.0.lock().unwrap_or_else(|e| e.into_inner());
+                q.error = Some(ComputeError::Execution("compute worker panicked".into()));
+                self.1.notify_all();
+            }
+        }
+    }
+
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            if let Err(err) = std::thread::Builder::new().spawn_scoped(scope, || {
+                let _guard = WakeOnPanic(&queue, &wake);
+                let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+                while q.unfinished > 0 && q.error.is_none() {
+                    let Some((d, s)) = q.ready.pop_front() else {
+                        q = wake.wait(q).unwrap_or_else(|e| e.into_inner());
+                        continue;
+                    };
+                    drop(q);
+                    let result = run(d, s);
+                    q = queue.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Err(err) = result {
+                        q.error.get_or_insert(err);
+                        wake.notify_all();
+                        break;
+                    }
+                    q.unfinished -= 1;
+                    let mut released = 0;
+                    for &next in &graph.dependents[s] {
+                        q.remaining[d][next] -= 1;
+                        if q.remaining[d][next] == 0 {
+                            q.ready.push_back((d, next));
+                            released += 1;
+                        }
+                    }
+                    // This worker can take the first newly ready task.
+                    if q.unfinished == 0 || released > 1 {
+                        wake.notify_all();
+                    }
+                }
+            }) {
+                let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
+                q.error.get_or_insert(ComputeError::Io(err));
+                wake.notify_all();
+                break;
+            }
+        }
+    });
+    match queue.into_inner().unwrap_or_else(|e| e.into_inner()).error {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
+}
+
 impl ComputeEngine {
     /// Open (or initialize) the compute cache, artifact CAS, and CoW workspace pool for `repo_root`.
     pub fn open(repo_root: impl AsRef<Path>) -> Result<Self, ComputeError> {
@@ -233,7 +328,7 @@ impl ComputeEngine {
     }
 
     /// Execute a validated `ComputePlan` across multiple Deltas using a bounded thread pool
-    /// of `jobs` workers with level-by-level CSE, two-level singleflight, O(k) Merkle hashing,
+    /// of `jobs` workers with dependency-driven scheduling, two-level singleflight, O(k) Merkle hashing,
     /// and early cutoff. Virtual executions also share four cross-process lanes
     /// per compute root. Hits and singleflight waiters never reserve a lane.
     pub fn run_batch(
@@ -257,7 +352,7 @@ impl ComputeEngine {
     }
 
     /// Observe each completed step, including hits, failures and skipped steps,
-    /// before waiting for the rest of its level. The first argument is the
+    /// before making its dependents ready. The first argument is the
     /// requested label. Use the report's pinned `delta_id` for attribution.
     ///
     /// Workers may call the observer concurrently, without holding the results
@@ -293,13 +388,8 @@ impl ComputeEngine {
             }
         };
         let t0 = Instant::now();
-        let topo_order = match &self.executor {
-            Executor::Native(_) => plan.validate()?,
-            #[cfg(target_os = "linux")]
-            Executor::Virtual(_) => plan.validate_virtual()?,
-        };
-        let levels = plan.step_levels(&topo_order);
-        let max_level = levels.iter().copied().max().unwrap_or(0);
+        let graph = plan.graph(verification.is_some())?;
+        let topo_order = &graph.order;
 
         let step_cacheable: HashMap<&str, bool> = plan
             .steps
@@ -311,7 +401,7 @@ impl ComputeEngine {
         // per-batch binary hash cache and each step's own environment PATH.
         let mut tc_batch_cache: HashMap<PathBuf, String> = HashMap::new();
         let mut recipe_digests: Vec<String> = vec![String::new(); plan.steps.len()];
-        for &idx in &topo_order {
+        for &idx in topo_order {
             super::check_cancelled(cancel)?;
             let step = &plan.steps[idx];
             recipe_digests[idx] = match &self.executor {
@@ -350,92 +440,32 @@ impl ComputeEngine {
             Executor::Virtual(_) => worker_count.min(lanes::LIMIT),
         };
 
-        // Execute topological levels in order; within each level, all (delta, step) tasks
-        // are independent and run concurrently across `worker_count` threads.
-        for level in 0..=max_level {
-            let level_steps: Vec<usize> = topo_order
-                .iter()
-                .copied()
-                .filter(|&idx| levels[idx] == level)
-                .collect();
-            if level_steps.is_empty() {
-                continue;
+        run_ready(&graph, deltas.len(), worker_count, |d_idx, s_idx| {
+            let (label, delta) = &deltas[d_idx];
+            let step = &plan.steps[s_idx];
+            let report = self.run_single_step(
+                cancel,
+                verification,
+                vepo_cas,
+                #[cfg(target_os = "linux")]
+                vepo_dir,
+                #[cfg(target_os = "linux")]
+                &installations,
+                delta,
+                step,
+                &recipe_digests[s_idx],
+                &delta_states[d_idx],
+                &step_cacheable,
+            )?;
+            if let Some(observe) = observe {
+                observe(label, &report)?;
             }
-
-            let mut tasks: Vec<(usize, usize)> =
-                Vec::with_capacity(deltas.len() * level_steps.len());
-            for d_idx in 0..deltas.len() {
-                for &s_idx in &level_steps {
-                    tasks.push((d_idx, s_idx));
-                }
-            }
-
-            let next_task = AtomicUsize::new(0);
-            let first_err: Mutex<Option<ComputeError>> = Mutex::new(None);
-            let actual_workers = worker_count.min(tasks.len());
-
-            std::thread::scope(|scope| {
-                for _ in 0..actual_workers {
-                    scope.spawn(|| loop {
-                        if first_err
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .is_some()
-                        {
-                            break;
-                        }
-                        let idx = next_task.fetch_add(1, Ordering::Relaxed);
-                        if idx >= tasks.len() {
-                            break;
-                        }
-                        let (d_idx, s_idx) = tasks[idx];
-                        let delta = &deltas[d_idx].1;
-                        let step = &plan.steps[s_idx];
-                        let r_digest = &recipe_digests[s_idx];
-
-                        let result = self.run_single_step(
-                            cancel,
-                            verification,
-                            vepo_cas,
-                            #[cfg(target_os = "linux")]
-                            vepo_dir,
-                            #[cfg(target_os = "linux")]
-                            &installations,
-                            delta,
-                            step,
-                            r_digest,
-                            &delta_states[d_idx],
-                            &step_cacheable,
-                        );
-                        match result.and_then(|report| {
-                            if let Some(observe) = observe {
-                                observe(&deltas[d_idx].0, &report)?;
-                            }
-                            Ok(report)
-                        }) {
-                            Ok(report) => {
-                                let mut guard = delta_states[d_idx]
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner());
-                                guard.insert(step.name.clone(), report);
-                            }
-                            Err(e) => {
-                                let mut err_slot =
-                                    first_err.lock().unwrap_or_else(|e| e.into_inner());
-                                if err_slot.is_none() {
-                                    *err_slot = Some(e);
-                                }
-                                break;
-                            }
-                        }
-                    });
-                }
-            });
-
-            if let Some(err) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
-                return Err(err);
-            }
-        }
+            delta_states[d_idx]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(step.name.clone(), report);
+            Ok(())
+        })?;
 
         super::check_cancelled(cancel)?;
         // Assemble final BatchReport in topological order per delta.
@@ -450,7 +480,7 @@ impl ComputeEngine {
         for ((delta_label, _), state) in deltas.iter().zip(delta_states) {
             let mut map = state.into_inner().unwrap_or_else(|e| e.into_inner());
             let mut ordered = Vec::with_capacity(topo_order.len());
-            for &s_idx in &topo_order {
+            for &s_idx in topo_order {
                 let name = &plan.steps[s_idx].name;
                 if let Some(rep) = map.remove(name) {
                     total_cpu_ms += rep.cpu_ms;
@@ -504,9 +534,9 @@ impl ComputeEngine {
         if !spec.deps.is_empty() {
             let dep_reports = state.lock().unwrap_or_else(|e| e.into_inner());
             for dep in &spec.deps {
-                let Some(dep_rep) = dep_reports.get(dep) else {
-                    continue;
-                };
+                let dep_rep = dep_reports.get(dep).ok_or_else(|| {
+                    ComputeError::Execution(format!("missing completed dependency {dep:?}"))
+                })?;
                 if dep_rep.exit_code != 0 {
                     return Ok(StepReport {
                         delta_id: delta.id.0.clone(),

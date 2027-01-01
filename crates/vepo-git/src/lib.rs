@@ -1,4 +1,5 @@
 mod compat;
+mod head_transaction;
 pub use compat::{
     export_to_branch, export_to_branch_opts, export_to_branch_with_lineage,
     export_to_branch_with_parents, read_export_marker,
@@ -7,6 +8,7 @@ pub mod advance;
 pub mod ancestry;
 pub mod publish;
 pub mod read_target;
+pub mod status;
 mod tree;
 
 use std::path::Path;
@@ -34,6 +36,14 @@ fn run_git(repo_root: &Path, args: &[&str]) -> Result<String, GitError> {
         ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+// Git replacement refs are local overlays. Even an empty Delta must start
+// from the raw pinned tree, where there are no leaf reads to catch a mismatch.
+fn publication_repo(root: &Path) -> Result<gix::Repository, GitError> {
+    let mut repo = gix::open(root).map_err(tree::error)?;
+    repo.objects.ignore_replacements = true;
+    Ok(repo)
 }
 
 fn is_hex_oid(s: &str) -> bool {
@@ -223,7 +233,7 @@ fn export_with_prior(
         }
         _ => tree::Basis::Delta(base_oid),
     };
-    let repo = gix::open(repo_root).map_err(tree::error)?;
+    let repo = publication_repo(repo_root)?;
     let tree_oid = tree::build(&repo, view, basis)?.to_string();
     let parent_oid = if append {
         existing_ref.as_deref().unwrap_or(base_oid)
@@ -294,7 +304,7 @@ pub enum PublishCasError {
     HeadMoved { expected: String, actual: String },
     #[error("host working tree has dirty tracked files or colliding untracked paths: {0}")]
     DirtyHost(String),
-    #[error("ref `{branch}` advanced to {commit_oid} but host checkout sync failed: {reason} (recover with `git reset --hard HEAD` or `vepo doctor`)")]
+    #[error("SYNC_INCOMPLETE: ref `{branch}` advanced to {commit_oid} but host checkout sync failed: {reason}. Inspect `git status` and preserve local changes before recovery.")]
     SyncIncomplete {
         branch: String,
         commit_oid: String,
@@ -307,11 +317,29 @@ pub enum PublishCasError {
 /// Capture the triple-pinned host publication identity: `(repo_identity, symbolic_branch_ref, head_oid)`.
 pub fn pin_host_head(repo_root: &Path) -> Result<PublishTargetPin, GitError> {
     let canon = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    let head_oid = resolve_commit(repo_root, "HEAD")?;
-    let symbolic_branch_ref = run_git(repo_root, &["symbolic-ref", "-q", "HEAD"])
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+    head_transaction::require_host(repo_root)?;
+    let head_oid =
+        head_transaction::run_host_git(repo_root, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+    let branch = head_transaction::host_git(repo_root)
+        .args(["symbolic-ref", "-q", "HEAD"])
+        .output()?;
+    let symbolic_branch_ref = match branch.status.code() {
+        Some(0) => {
+            let name = std::str::from_utf8(&branch.stdout)
+                .map_err(|_| GitError::GitCmd("HEAD branch is not valid UTF-8".into()))?
+                .trim_end_matches(['\n', '\r']);
+            if !name.starts_with("refs/heads/") {
+                return Err(GitError::GitCmd("HEAD must point to a local branch".into()));
+            }
+            Some(name.to_owned())
+        }
+        Some(1) => None, // detached HEAD
+        _ => {
+            return Err(GitError::GitCmd(
+                String::from_utf8_lossy(&branch.stderr).into_owned(),
+            ))
+        }
+    };
     Ok(PublishTargetPin {
         repo_identity: canon.display().to_string(),
         symbolic_branch_ref,
@@ -321,8 +349,8 @@ pub fn pin_host_head(repo_root: &Path) -> Result<PublishTargetPin, GitError> {
 
 /// Atomically publish `commit_oid` onto the host repository's pinned `HEAD` (§3.6 & §9 #4):
 /// 1. Refuses if host has any dirty tracked files or untracked/ignored collisions with `touched_paths`.
-/// 2. Re-checks `(symbolic_branch_ref, head_oid)` before CAS `git update-ref` so a concurrent
-///    branch switch at the same commit OID is rejected with `BranchMoved`.
+/// 2. Re-checks the pinned branch under Git’s prepared HEAD transaction, including
+///    branch switches that preserve the OID. Holds the index lock through checkout.
 /// 3. Synchronizes the clean host index and working tree; returns `SyncIncomplete` if ref update
 ///    succeeded but checkout sync failed.
 pub fn publish_commit_onto_head_cas(
@@ -331,26 +359,84 @@ pub fn publish_commit_onto_head_cas(
     commit_oid: &str,
     touched_paths: &[String],
 ) -> Result<String, PublishCasError> {
-    // 1. Verify no dirty tracked files in host checkout
-    let tracked_status = run_git(
+    head_transaction::publish(repo_root, pin, commit_oid, touched_paths, Checkout::Strict)
+}
+
+/// Ordinary land still pins HEAD, but may carry disjoint local edits forward.
+pub fn publish_ordinary_onto_head_cas(
+    repo_root: &Path,
+    pin: &PublishTargetPin,
+    commit_oid: &str,
+    touched_paths: &[String],
+) -> Result<String, PublishCasError> {
+    head_transaction::publish(
         repo_root,
-        &["status", "--porcelain", "--untracked-files=no"],
-    )?;
-    if !tracked_status.trim().is_empty() {
-        return Err(PublishCasError::DirtyHost(
-            tracked_status
-                .lines()
-                .take(5)
-                .collect::<Vec<_>>()
-                .join(", "),
-        ));
+        pin,
+        commit_oid,
+        touched_paths,
+        Checkout::Ordinary,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Checkout {
+    Strict,
+    Ordinary,
+}
+
+fn require_clean(
+    repo_root: &Path,
+    touched_paths: &[String],
+    mode: Checkout,
+) -> Result<(), PublishCasError> {
+    let check_tracked = |paths: &[String]| -> Result<(), PublishCasError> {
+        let mut args = vec![
+            "--literal-pathspecs",
+            "--no-optional-locks",
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--",
+        ];
+        args.extend(paths.iter().map(String::as_str));
+        let tracked_status = head_transaction::run_host_git(repo_root, &args)?;
+        if !tracked_status.is_empty() {
+            return Err(PublishCasError::DirtyHost(format!(
+                "local changes: {}",
+                tracked_status
+                    .lines()
+                    .take(5)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        }
+        Ok(())
+    };
+    match mode {
+        Checkout::Strict => check_tracked(&[])?,
+        Checkout::Ordinary => {
+            // Bound the command line for large changes and long literal names.
+            for paths in touched_paths.chunks(32) {
+                check_tracked(paths)?;
+            }
+        }
     }
 
     // 2. Verify no untracked/ignored file collisions on touched paths that are not tracked at HEAD
     for rel in touched_paths {
         let host_path = repo_root.join(rel);
-        if host_path.exists() {
-            let tracked = run_git(repo_root, &["ls-files", "--error-unmatch", "--", rel]).is_ok();
+        if host_path.symlink_metadata().is_ok() {
+            let tracked = head_transaction::run_host_git(
+                repo_root,
+                &[
+                    "--literal-pathspecs",
+                    "ls-files",
+                    "--error-unmatch",
+                    "--",
+                    rel,
+                ],
+            )
+            .is_ok();
             if !tracked {
                 return Err(PublishCasError::DirtyHost(format!(
                     "untracked/ignored file `{rel}` would be overwritten"
@@ -359,49 +445,7 @@ pub fn publish_commit_onto_head_cas(
         }
     }
 
-    // 3. Re-verify symbolic branch and HEAD OID (prevents advancing wrong branch at same OID)
-    let now_pin = pin_host_head(repo_root)?;
-    if now_pin.symbolic_branch_ref != pin.symbolic_branch_ref {
-        return Err(PublishCasError::BranchMoved {
-            expected: pin.symbolic_branch_ref.clone(),
-            actual: now_pin.symbolic_branch_ref,
-        });
-    }
-    if now_pin.head_oid != pin.head_oid {
-        return Err(PublishCasError::HeadMoved {
-            expected: pin.head_oid.clone(),
-            actual: now_pin.head_oid,
-        });
-    }
-
-    // 4. Phase 1: atomic CAS ref update
-    let target_ref = pin.symbolic_branch_ref.as_deref().unwrap_or("HEAD");
-    if let Err(e) = run_git(
-        repo_root,
-        &["update-ref", target_ref, commit_oid, &pin.head_oid],
-    ) {
-        let after = pin_host_head(repo_root).ok();
-        if let Some(a) = after {
-            if a.head_oid != pin.head_oid {
-                return Err(PublishCasError::HeadMoved {
-                    expected: pin.head_oid.clone(),
-                    actual: a.head_oid,
-                });
-            }
-        }
-        return Err(PublishCasError::Git(e));
-    }
-
-    // 5. Phase 2: synchronize clean host index and working tree
-    if let Err(e) = run_git(repo_root, &["read-tree", "-u", "--reset", commit_oid]) {
-        return Err(PublishCasError::SyncIncomplete {
-            branch: target_ref.to_string(),
-            commit_oid: commit_oid.to_string(),
-            reason: e.to_string(),
-        });
-    }
-
-    Ok(commit_oid.to_string())
+    Ok(())
 }
 
 /// Mirror a vepo ref as a read-only Git ref under `refs/vepo/<ref_name>` (§1.1, §4.1, §7).
@@ -511,7 +555,7 @@ pub fn write_commit_in_process(
     unix_seconds: i64,
     message: &str,
 ) -> Result<String, GitError> {
-    let repo = gix::open(repo_root).map_err(tree::error)?;
+    let repo = publication_repo(repo_root)?;
     let base = gix::ObjectId::from_hex(base_oid.as_bytes()).map_err(tree::error)?;
     let tree = tree::build(&repo, view, tree::Basis::Delta(base_oid))?;
     let sig = gix::actor::Signature {

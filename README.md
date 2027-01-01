@@ -164,6 +164,7 @@ Run `vepo doctor` to verify shims, repo opt-in, active slots, indexes, and backe
 - **What is never recorded:** file names, paths, command arguments, error messages, Delta names, or file contents. Nothing is ever sent over the network.
 - **Where files live:** `~/.local/share/vepo/events/<UTC-date>.jsonl` (override the base directory with `VEPO_DATA_DIR`), created with `0700` directory and `0600` file permissions and automatically pruned after 90 days.
 - **Inspecting metrics:** run `vepo stats` (defaults to `--since 7d`; supports `--since 24h`, `--all`, `--json`, `--build <sha|current>`, and `--compare <sha> <sha>`). `vepo stats` is strictly read-only.
+- **Scope** — By default, `vepo stats` aggregates all stores in the local events directory, even with `--repo <path>`. Use `vepo stats --repo-only --since 24h` to count only events tagged with the selected store ID. In a Slot, this selects the owner repository. Untagged events are excluded. A missing, unreadable or invalid `.vepo/store-id` causes an error and is never created by this command.
 - **Turning it off:** set `VEPO_EVENTS=off`. Commands record nothing and create no files; clients also tell active lease daemons not to record for that request (background autosave ticks honor the daemon's startup environment until the lease is restarted).
 
 ## Why shouldn't I use vepo?

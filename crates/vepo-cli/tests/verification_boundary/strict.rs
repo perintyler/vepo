@@ -109,3 +109,115 @@ fn a_deleted_file_and_new_executable_are_exact() {
     assert_eq!(result.0, 0, "{result:?}");
     assert_eq!(f.run("/bin/sh", &["-ec", script]).0, 0);
 }
+
+#[test]
+fn verified_group_checks_combined_commit_in_selected_order() {
+    let f = Fixture::new();
+    f.ok(&[
+        "edit",
+        "alpha",
+        "source",
+        "--replace",
+        "base",
+        "--with",
+        "changed",
+    ]);
+    let before = f.head_and_tree();
+    let report: Value =
+        serde_json::from_str(&f.ok(&["queue", "--json", "beta", "alpha", "--", "true"])).unwrap();
+    assert_eq!(report["publication_eligible"], false);
+    assert_eq!(report["accepted"], serde_json::json!(["beta", "alpha"]));
+    let pins = &report["accepted_delta_ids"];
+    let first = format!("beta={}", pins[0].as_str().unwrap());
+    let second = format!("alpha={}", pins[1].as_str().unwrap());
+    let land = |check: &str| {
+        f.run(
+            env!("CARGO_BIN_EXE_vepo"),
+            &[
+                "land",
+                "beta",
+                "--json",
+                "--verified-input",
+                &first,
+                "--verified-input",
+                &second,
+                "--expected-head",
+                report["pinned_head"].as_str().unwrap(),
+                "--expected-branch",
+                "main",
+                "--require-verified",
+                "--verify-cmd",
+                check,
+            ],
+        )
+    };
+
+    // A passing queue diagnostic must never override a failing fresh check.
+    assert_eq!(land("test \"$(cat source)\" = base").0, 6);
+    assert_eq!(f.head_and_tree(), before);
+    let (code, stdout, stderr) =
+        land("test \"$(cat source)\" = changed && test \"$(cat marker)\" = beta");
+    if runtime::unavailable() {
+        assert_eq!(code, 6);
+        assert_eq!(f.head_and_tree(), before);
+        return;
+    }
+    assert_eq!(code, 0, "{stderr}");
+    let result: Value = serde_json::from_str(&stdout).unwrap();
+    let proof = &result["verification"];
+    assert_eq!(proof["ordered_delta_ids"], *pins);
+    assert_eq!(
+        proof["candidate_delta_id"].as_str().unwrap().len(),
+        vepo_core::DELTA_ID_LEN
+    );
+    assert_eq!(proof["commit"], f.git(&["rev-parse", "HEAD"]).trim());
+    assert_eq!(proof["commit"], result["commit_oid"]);
+    assert_eq!(proof["tree"], f.git(&["rev-parse", "HEAD^{tree}"]).trim());
+    assert_eq!(proof["head"], report["pinned_head"]);
+    assert_eq!(proof["reusable"], false);
+    assert_eq!(f.git(&["show", "HEAD:source"]), "changed\n");
+    assert_eq!(f.git(&["show", "HEAD:marker"]), "beta\n");
+    assert_eq!(result["ref_deleted"], false);
+}
+
+#[test]
+fn verified_group_refuses_unpinned_or_stale_selection() {
+    let f = Fixture::new();
+    let before = f.head_and_tree();
+    let head = f.git(&["rev-parse", "HEAD"]);
+    let store = vepo_core::VepoStore::open_readonly(f.0.path().join("repo")).unwrap();
+    let a = format!("alpha={}", store.resolve("alpha").unwrap().id);
+    let b = format!("beta={}", store.resolve("beta").unwrap().id);
+    let run = |first: &str, second: &str, extra: &[&str]| {
+        let mut args = vec![
+            "land",
+            "alpha",
+            "--verified-input",
+            first,
+            "--verified-input",
+            second,
+            "--expected-head",
+            head.trim(),
+            "--expected-branch",
+            "main",
+        ];
+        args.extend_from_slice(extra);
+        f.run(env!("CARGO_BIN_EXE_vepo"), &args)
+    };
+    assert_ne!(run(&a, &b, &[]).0, 0);
+    let verify = ["--require-verified", "--verify-cmd", "true"];
+    assert_ne!(run(&b, &a, &verify).0, 0);
+    assert_ne!(run(&a, &a, &verify).0, 0);
+    assert_ne!(run(&a, "beta=12345678", &verify).0, 0);
+    f.ok(&[
+        "edit",
+        "beta",
+        "marker",
+        "--replace",
+        "beta",
+        "--with",
+        "later",
+    ]);
+    assert_eq!(run(&a, &b, &verify).0, 4);
+    assert_eq!(f.head_and_tree(), before);
+}
