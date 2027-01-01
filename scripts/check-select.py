@@ -62,6 +62,7 @@ FILES_USED_BY_CLI = {
     "scripts/vepo-wt": "its tests run this script",
     "scripts/vepo-codex": "its tests run this script",
     "docs/INTERFACE_SPEC.md": "tests/spec_surface.rs checks it against the binary",
+    "schemas/v1/interface.schema.json": "tests/schema_validation.rs validates outputs against it",
 }
 ALL_TRIGGER_PREFIXES = (".github/workflows/", ".cargo/", "rust-toolchain")
 

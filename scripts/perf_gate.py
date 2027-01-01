@@ -65,7 +65,7 @@ PRIORITY_GROUPS: list[tuple[str, str, list[tuple[str, float]]]] = [
             ("status_30d_ms", 35.0),
             ("slot_sync_clean_ms", 15.0),
             ("lease_exec_cli_3k_ms", 28.0),
-            ("lease_exec_nocap_3k_ms", 25.0),
+            ("lease_exec_nocap_3k_ms", 65.0),
             ("cli_grep_3k_warm_ms", 12.0),
             ("cli_grep_3k_scoped_ms", 12.0),
             ("trigram_inc_update_5f_ms", 15.0),

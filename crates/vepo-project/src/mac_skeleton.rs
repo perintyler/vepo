@@ -396,6 +396,8 @@ impl MacWarmSkeletonProjector {
 
     // Hash the same inputs, in the same order, on every projection path.
     // Lockfiles are opaque bytes (notably Bun's binary bun.lockb).
+    // For `package.json`, hash only dependency-affecting fields so editing scripts/metadata
+    // does not falsely invalidate installed `node_modules`.
     fn dep_key(mut read: impl FnMut(&str) -> Option<Vec<u8>>) -> Option<String> {
         let mut hash = blake3::Hasher::new();
         let mut any = false;
@@ -413,7 +415,14 @@ impl MacWarmSkeletonProjector {
         ] {
             if let Some(bytes) = read(path) {
                 any = true;
-                let data = if path == "pnpm-lock.yaml" {
+                let normalized: Option<Vec<u8>> = if path == "package.json" {
+                    package_json_dep_bytes(&bytes)
+                } else {
+                    None
+                };
+                let data: &[u8] = if let Some(ref norm) = normalized {
+                    norm.as_slice()
+                } else if path == "pnpm-lock.yaml" {
                     pnpm_main_lock_document(&bytes)
                 } else {
                     &bytes
@@ -5393,6 +5402,38 @@ fn warn_if_warm_deps_stale(_repo_root: &Path, slot_dir: &Path) -> Option<String>
     None
 }
 
+/// Extract dependency-affecting fields of `package.json` into canonical JSON bytes so edits to
+/// non-dependency fields (like `scripts`, `description`, `version`) do not invalidate installed
+/// `node_modules`. Returns `None` on parse failure so callers fall back to hashing raw bytes.
+fn package_json_dep_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
+    const DEP_KEYS: &[&str] = &[
+        "bundleDependencies",
+        "bundledDependencies",
+        "dependencies",
+        "devDependencies",
+        "engines",
+        "optionalDependencies",
+        "overrides",
+        "packageManager",
+        "peerDependencies",
+        "peerDependenciesMeta",
+        "pnpm",
+        "resolutions",
+        "workspaces",
+    ];
+    let obj = serde_json::from_slice::<serde_json::Value>(bytes)
+        .ok()?
+        .as_object()?
+        .clone();
+    let mut filtered = BTreeMap::new();
+    for key in DEP_KEYS {
+        if let Some(val) = obj.get(*key) {
+            filtered.insert(*key, val);
+        }
+    }
+    serde_json::to_vec(&filtered).ok()
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(unix)]
@@ -7718,5 +7759,32 @@ mod tests {
         if !had_store {
             let _ = fs::remove_dir_all(repo.join(".vepo"));
         }
+    }
+
+    #[test]
+    fn dep_key_ignores_package_json_scripts_but_tracks_dependencies() {
+        let base = br#"{"name":"app","scripts":{"test":"vitest"},"dependencies":{"zod":"3.0.0"}}"#;
+        let scripts_only =
+            br#"{"name":"app","scripts":{"test":"vitest","lint":"eslint"},"dependencies":{"zod":"3.0.0"}}"#;
+        let dep_changed =
+            br#"{"name":"app","scripts":{"test":"vitest"},"dependencies":{"zod":"3.23.0"}}"#;
+
+        let k_base =
+            MacWarmSkeletonProjector::dep_key(|p| (p == "package.json").then(|| base.to_vec()));
+        let k_scripts = MacWarmSkeletonProjector::dep_key(|p| {
+            (p == "package.json").then(|| scripts_only.to_vec())
+        });
+        let k_dep = MacWarmSkeletonProjector::dep_key(|p| {
+            (p == "package.json").then(|| dep_changed.to_vec())
+        });
+
+        assert_eq!(
+            k_base, k_scripts,
+            "editing package.json scripts must not invalidate node_modules"
+        );
+        assert_ne!(
+            k_base, k_dep,
+            "editing package.json dependencies must invalidate node_modules"
+        );
     }
 }
