@@ -1,7 +1,7 @@
 # vepo
 
 [![CI](https://github.com/perintyler/vepo/actions/workflows/ci.yml/badge.svg)](https://github.com/perintyler/vepo/actions/workflows/ci.yml)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Edit, combine and land changes to a Git repository without checking it out.**
 
@@ -248,7 +248,7 @@ Every structured lift must pass a byte-exact round-trip check against the edited
 
 ## License
 
-[GPL-3.0](LICENSE)
+[MIT](LICENSE)
 
 ### Linux read-only paths
 
