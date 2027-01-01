@@ -122,11 +122,41 @@ pub fn is_shallow(repo_root: &Path) -> bool {
         .unwrap_or(false)
 }
 
+fn parse_counts(text: &str) -> Option<(usize, usize)> {
+    let mut words = text.split_whitespace();
+    let ahead = words.next()?.parse().ok()?;
+    let behind = words.next()?.parse().ok()?;
+    words.next().is_none().then_some((ahead, behind))
+}
+
+// Require both inputs to peel to commits. A bare symmetric range may silently
+// ignore a tree or blob. Keep revision expressions on the diagnostic path.
+fn pinned_counts(root: &Path, base: &str, target: &str) -> Option<(usize, usize)> {
+    if !super::is_hex_oid(base) || !super::is_hex_oid(target) {
+        return None;
+    }
+    let range = format!("{base}^{{commit}}...{target}^{{commit}}");
+    let out = git(root, &["rev-list", "--left-right", "--count", &range, "--"]).ok()?;
+    if !out.status.success() || !out.stderr.is_empty() {
+        return None;
+    }
+    parse_counts(std::str::from_utf8(&out.stdout).ok()?)
+}
+
 /// Classify `base` relative to `target` (both commit oids or revisions) by Git ancestry.
 pub fn base_relation(repo_root: &Path, base: &str, target: &str) -> BaseRelation {
     if base == target && !base.is_empty() {
         return BaseRelation::Same;
     }
+    // A zero side proves reachability, including in a shallow repository.
+    // Two positive counts can also mean disconnected or truncated histories.
+    let diverged = match pinned_counts(repo_root, base, target) {
+        Some((0, 0)) => return BaseRelation::Same,
+        Some((0, behind)) => return BaseRelation::Behind { behind },
+        Some((ahead, 0)) => return BaseRelation::Ahead { ahead },
+        Some((ahead, behind)) => Some(BaseRelation::Diverged { ahead, behind }),
+        None => None,
+    };
     let shallow_note = |r: String| {
         if is_shallow(repo_root) {
             format!("{r}; {SHALLOW_REASON}")
@@ -134,19 +164,19 @@ pub fn base_relation(repo_root: &Path, base: &str, target: &str) -> BaseRelation
             r
         }
     };
-    if base.is_empty() || !is_commit(repo_root, base) {
+    if diverged.is_none() && (base.is_empty() || !is_commit(repo_root, base)) {
         return BaseRelation::Unknown {
             reason: shallow_note(format!(
                 "base {} is not a commit in this repository",
-                &base[..base.len().min(12)]
+                base.chars().take(12).collect::<String>()
             )),
         };
     }
-    if target.is_empty() || !is_commit(repo_root, target) {
+    if diverged.is_none() && (target.is_empty() || !is_commit(repo_root, target)) {
         return BaseRelation::Unknown {
             reason: shallow_note(format!(
                 "{} is not a commit in this repository",
-                &target[..target.len().min(12)]
+                target.chars().take(12).collect::<String>()
             )),
         };
     }
@@ -176,6 +206,9 @@ pub fn base_relation(repo_root: &Path, base: &str, target: &str) -> BaseRelation
             }
         }
     }
+    if let Some(relation) = diverged {
+        return relation;
+    }
     let range = format!("{base}...{target}");
     let out = match git(repo_root, &["rev-list", "--left-right", "--count", &range]) {
         Ok(o) if o.status.success() => o,
@@ -194,8 +227,7 @@ pub fn base_relation(repo_root: &Path, base: &str, target: &str) -> BaseRelation
         }
     };
     let text = String::from_utf8_lossy(&out.stdout);
-    let mut it = text.split_whitespace().map(str::parse::<usize>);
-    let (Some(Ok(ahead)), Some(Ok(behind))) = (it.next(), it.next()) else {
+    let Some((ahead, behind)) = parse_counts(&text) else {
         return BaseRelation::Unknown {
             reason: format!("unexpected git rev-list output `{}`", text.trim()),
         };
@@ -239,6 +271,44 @@ mod tests {
     }
 
     #[test]
+    fn pinned_counts_require_commit_endpoints_and_preserve_diagnostics() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let d = tmp.path();
+        run(d, &["init", "-q", "-b", "main"]);
+        let first = commit(d, "file", "one");
+        let last = commit(d, "file", "two");
+        assert_eq!(pinned_counts(d, &first, &last), Some((0, 1)));
+        assert_eq!(pinned_counts(d, &last, &first), Some((1, 0)));
+        assert_eq!(pinned_counts(d, "main~1", "main"), None);
+        assert_eq!(
+            base_relation(d, "main~1", "main"),
+            BaseRelation::Behind { behind: 1 }
+        );
+        for invalid in [
+            run(d, &["rev-parse", "HEAD^{tree}"]),
+            run(d, &["rev-parse", "HEAD:file"]),
+            "0".repeat(first.len()),
+            "missing-名名名".to_owned(),
+        ] {
+            assert_eq!(pinned_counts(d, &invalid, &last), None);
+            assert_eq!(pinned_counts(d, &first, &invalid), None);
+            let short = invalid.chars().take(12).collect::<String>();
+            assert_eq!(
+                base_relation(d, &invalid, &last),
+                BaseRelation::Unknown {
+                    reason: format!("base {short} is not a commit in this repository"),
+                }
+            );
+            assert_eq!(
+                base_relation(d, &first, &invalid),
+                BaseRelation::Unknown {
+                    reason: format!("{short} is not a commit in this repository"),
+                }
+            );
+        }
+    }
+
+    #[test]
     fn shallow_history_gap_is_unknown_not_unrelated() {
         let tmp = tempfile::TempDir::new().unwrap();
         let up = tmp.path().join("up");
@@ -252,6 +322,12 @@ mod tests {
         let c2 = commit(&up, "a.txt", "2");
         run(&clone, &["fetch", "-q", "--depth", "1", "origin", "main"]);
         assert!(is_shallow(&clone));
+        assert_eq!(pinned_counts(&clone, &c1, &c2), Some((1, 1)));
+        let local = commit(&clone, "local.txt", "three");
+        assert_eq!(
+            base_relation(&clone, &c1, &local),
+            BaseRelation::Behind { behind: 1 }
+        );
         let rel = base_relation(&clone, &c1, &c2);
         assert_eq!(
             rel,
