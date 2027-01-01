@@ -1013,9 +1013,13 @@ impl Job<'_> {
                 root.join(".git/vepo-cache/cargo")
             }
         };
+        let lifetime = match self.purpose {
+            Use::Build | Use::Diagnostic => ModuleLifetime::Disposable,
+            Use::Lease => ModuleLifetime::Reusable,
+        };
         with_dep_progress(deps.startup_progress_path.as_deref(), || {
             self.native
-                .prepare_modules(root, view, &deps, None, Some(&target))
+                .prepare_modules(root, view, &deps, None, Some(&target), lifetime)
         })?;
         Ok(())
     }
@@ -1264,6 +1268,115 @@ mod tests {
         fn drop(&mut self) {
             TEST_BASE_CACHE_HOME.with(|home| *home.borrow_mut() = None);
             let _ = remove_dir_all_one_fs(self.0.path());
+        }
+    }
+
+    #[test]
+    fn disposable_jobs_own_packages_without_reuse_manifests() {
+        let _cache = TestBaseCache::new();
+        let repo = tempfile::tempdir().unwrap();
+        let repo = repo.path();
+        git(repo, &["init", "-b", "main"]).unwrap();
+        fs::write(repo.join("package.json"), "{}").unwrap();
+        git(repo, &["add", "-f", "package.json"]).unwrap();
+        git(
+            repo,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-m",
+                "base",
+            ],
+        )
+        .unwrap();
+        let head = String::from_utf8(git(repo, &["rev-parse", "HEAD"]).unwrap()).unwrap();
+        let store = VepoStore::init(repo).unwrap();
+        let delta = Delta::new(
+            vec![],
+            vepo_core::BaseRef {
+                git_oid: head.trim().into(),
+                repo_root: repo.display().to_string(),
+            },
+            vec![],
+            vec![],
+            vepo_core::Provenance::new("test", "disposable packages"),
+        );
+        let native = MacWarmSkeletonProjector::new(repo, head.trim());
+        let view = VirtualView::new(repo, &delta.ops, store.cas());
+        let opts = MountOpts::default();
+        let prepare = |purpose, tree: &Path| {
+            let job = Job {
+                native: &native,
+                delta: &delta,
+                store: &store,
+                root: tree,
+                purpose,
+                auxiliary: Default::default(),
+            };
+            let mut expected = job.project(tree, &opts)?;
+            job.prepare(tree, &view, &opts, 0, &mut expected)
+        };
+
+        let installs = ["node_modules", "app/node_modules"];
+        for rel in installs {
+            let src = repo.join(rel);
+            fs::create_dir_all(src.join("pkg")).unwrap();
+            fs::write(src.join("pkg/index.js"), "host").unwrap();
+            symlink(src.join("pkg"), src.join("alias")).unwrap();
+        }
+        for purpose in [Use::Diagnostic, Use::Build, Use::Lease] {
+            let tree = tempfile::tempdir().unwrap();
+            prepare(purpose, tree.path()).unwrap();
+            for rel in installs {
+                let dst = tree.path().join(rel);
+                assert_eq!(
+                    dst.join(WRITABLE_MANIFEST).try_exists().unwrap(),
+                    purpose == Use::Lease
+                );
+                let file = dst.join("alias/index.js");
+                assert_eq!(
+                    fs::canonicalize(&file).unwrap(),
+                    fs::canonicalize(dst.join("pkg/index.js")).unwrap()
+                );
+                fs::write(file, "private").unwrap();
+                assert_eq!(
+                    fs::read_to_string(repo.join(rel).join("pkg/index.js")).unwrap(),
+                    "host"
+                );
+            }
+        }
+
+        // Group write permission does not grant the owner write access.
+        // A direct absolute link still needs to be replaced in the copy.
+        let locked = repo.join("node_modules/locked");
+        fs::create_dir(&locked).unwrap();
+        symlink(repo.join("node_modules/pkg/index.js"), locked.join("alias")).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o575)).unwrap();
+        let tree = tempfile::tempdir().unwrap();
+        let result = prepare(Use::Diagnostic, tree.path());
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        result.unwrap();
+        let modules = tree.path().join("node_modules");
+        assert_eq!(
+            fs::canonicalize(modules.join("locked/alias")).unwrap(),
+            fs::canonicalize(modules.join("pkg/index.js")).unwrap()
+        );
+
+        // Bind at a short path to respect Unix socket path limits.
+        let _socket = std::os::unix::net::UnixListener::bind(repo.join("s")).unwrap();
+        let deep = repo.join("node_modules/@scope/lib/nested");
+        fs::create_dir_all(&deep).unwrap();
+        fs::rename(repo.join("s"), deep.join("socket")).unwrap();
+        for purpose in [Use::Diagnostic, Use::Build] {
+            let tree = tempfile::tempdir().unwrap();
+            let error = prepare(purpose, tree.path()).unwrap_err();
+            assert!(
+                error.to_string().contains("unsupported package entry"),
+                "{error}"
+            );
         }
     }
 

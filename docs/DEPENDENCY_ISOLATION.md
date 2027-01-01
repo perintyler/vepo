@@ -14,6 +14,12 @@ A Slot projects source. The package manager determines which dependencies a proc
 
 The default root JS cache stores node_modules. Workspace-only changes, patches, path dependencies and PnP state can have effects outside this cache. A warning is advisory. Changing these inputs requires a project-specific installation check. For deliberate dependency edits use --writable-deps and run the package manager explicitly. Checkpoint and reopen long-lived Slots after dependency changes.
 
+## Private package copies
+
+A native private build or diagnostic gets a fresh dependency tree. When copying an installation, Vepo checks the source packages, redirects absolute links into the host installation or workspace to their private counterparts, and discards the copy when the job exits. The job skips the refresh manifest. Keeping build artifacts does not retain this dependency tree.
+
+A reusable writable Slot keeps a per-package manifest. Before reuse, Vepo checks the source installation and the private copy against their recorded fingerprints. Keep the installation stable during preparation. An absolute link to an unrelated external location can still point outside the Slot.
+
 ## Reproduce
 
 With the package managers on PATH, run the local fixture from the repository root.
