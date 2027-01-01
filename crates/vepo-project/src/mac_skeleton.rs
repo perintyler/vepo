@@ -685,7 +685,7 @@ impl MacWarmSkeletonProjector {
         // Cover discovery, removal and copying as well as the package manager.
         // Dropping the sender wakes the reporter on every return path.
         with_dep_progress(opts.startup_progress_path.as_deref(), || {
-            self.prepare_modules(slot_dir, view, opts, None, None)
+            self.prepare_modules(slot_dir, view, opts, None, None, ModuleLifetime::Reusable)
         })
     }
 
@@ -697,7 +697,14 @@ impl MacWarmSkeletonProjector {
         host_nested_nm: Option<&BTreeSet<PathBuf>>,
     ) -> Result<(), ProjectError> {
         with_dep_progress(opts.startup_progress_path.as_deref(), || {
-            self.prepare_modules(slot_dir, view, opts, host_nested_nm, None)
+            self.prepare_modules(
+                slot_dir,
+                view,
+                opts,
+                host_nested_nm,
+                None,
+                ModuleLifetime::Reusable,
+            )
         })
     }
 
@@ -708,6 +715,7 @@ impl MacWarmSkeletonProjector {
         opts: &MountOpts,
         pre_scanned_host_nm: Option<&BTreeSet<PathBuf>>,
         cargo_target: Option<&Path>,
+        lifetime: ModuleLifetime,
     ) -> Result<(), ProjectError> {
         let host_nm = self.repo_root.join("node_modules");
         let slot_nm = slot_dir.join("node_modules");
@@ -811,7 +819,7 @@ impl MacWarmSkeletonProjector {
                 // setup_cmd must prepare the entire workspace from the Delta.
                 remove_dir_all_par(&dst)?;
             } else if opts.writable_deps && src.is_dir() {
-                replace_writable_modules(&self.repo_root, slot_dir, &src, &dst)?;
+                lifetime.seed(&self.repo_root, slot_dir, &src, &dst)?;
             } else if (was_writable && !opts.keep_artifacts) || opts.writable_deps || !dst.exists()
             {
                 remove_dir_all_par(&dst)?;
@@ -837,7 +845,7 @@ impl MacWarmSkeletonProjector {
             }
             if opts.writable_deps {
                 if host_nm.is_dir() {
-                    replace_writable_modules(&self.repo_root, slot_dir, &host_nm, &slot_nm)?;
+                    lifetime.seed(&self.repo_root, slot_dir, &host_nm, &slot_nm)?;
                 } else if was_writable {
                     remove_dir_all_par(&slot_nm)?;
                 }
@@ -904,7 +912,7 @@ impl MacWarmSkeletonProjector {
             && !missing_ws_nm
         {
             if opts.writable_deps {
-                replace_writable_modules(&self.repo_root, slot_dir, &host_nm, &slot_nm)?;
+                lifetime.seed(&self.repo_root, slot_dir, &host_nm, &slot_nm)?;
                 fs::write(&dep_marker, "writable")?;
             } else {
                 if !slot_nm.is_dir() || prev_key.as_deref() != Some(delta_key.as_str()) {
@@ -942,7 +950,7 @@ impl MacWarmSkeletonProjector {
                 None
             };
             if let Some(src) = seed_src {
-                replace_writable_modules(&self.repo_root, slot_dir, src, &slot_nm)?;
+                lifetime.seed(&self.repo_root, slot_dir, src, &slot_nm)?;
             } else if prev_key.is_some() {
                 remove_dir_all_par(&slot_nm)?;
             }
@@ -2573,7 +2581,7 @@ impl Projector for MacWarmSkeletonProjector {
                 let src = self.repo_root.join(modules);
                 let dst = slot_dir.join(modules);
                 if src.is_dir() {
-                    replace_writable_modules(&self.repo_root, &slot_dir, &src, &dst)?;
+                    ModuleLifetime::Reusable.seed(&self.repo_root, &slot_dir, &src, &dst)?;
                 } else {
                     remove_dir_all_par(&dst)?;
                 }
@@ -4705,76 +4713,107 @@ const EPHEMERAL_MODULE_DIRS: &[&str] = &[".vite", ".vite-temp", ".cache"];
 const WRITABLE_MANIFEST: &str = ".vepo-writable-manifest";
 const WRITABLE_MANIFEST_VERSION: &str = "vepo-writable-modules v4";
 
-/// Seed `dst` with a private copy of `src` (a host or cached `node_modules`),
-/// retaining pnpm's relative links inside that copy. Never populate an old
-/// projection in place: it may contain host links. A symlinked virtual store
-/// gets its own copy as well.
-///
-/// Reuse a package only when both source and private copy still match their
-/// respective fingerprints. Links can be rewritten when seeded, so these two
-/// fingerprints need not be equal. Requires a quiescent installation and an
-/// exclusive Slot during refresh. The manifest is a local cache, not a seal
-/// against malicious writers.
-fn replace_writable_modules(
-    host: &Path,
-    slot: &Path,
-    src: &Path,
-    dst: &Path,
-) -> std::io::Result<()> {
-    let seed = WritableSeed::new(host, slot, src, dst)?;
-    #[cfg(unix)]
-    if let Some(recorded) = seed.read_manifest() {
-        match seed.refresh(&recorded) {
-            Ok(()) => return Ok(()),
-            Err(e) => eprintln!(
-                "[vepo deps] could not refresh {} in place ({e}); copying it again",
-                dst.display()
-            ),
-        }
-    }
-    #[cfg(unix)]
-    let (stamp, sources) = (seed.source_stamp(), seed.source_ids()?);
-    remove_dir_all_par(dst)?;
-    if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::create_dir(dst)?;
-    let entries: Vec<_> = fs::read_dir(&seed.source_root)?.collect::<Result<_, _>>()?;
-    entries.par_iter().try_for_each(|entry| {
-        let name = entry.file_name();
-        let target = dst.join(&name);
-        if name == WRITABLE_MANIFEST {
-            Ok(())
-        } else if EPHEMERAL_MODULE_DIRS.iter().any(|e| name == *e) {
-            fs::create_dir(&target)
-        } else if name == ".pnpm" {
-            match &seed.store_source {
-                Some(store) => clone_tree_par(store, &target, 1),
-                None => clone_tree_par(&entry.path(), &target, 0),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModuleLifetime {
+    Reusable,
+    Disposable,
+}
+
+impl ModuleLifetime {
+    /// Seed `dst` with a private copy of `src` (a host or cached `node_modules`),
+    /// retaining pnpm's relative links inside that copy. Never populate an old
+    /// projection in place: it may contain host links. A symlinked virtual store
+    /// gets its own copy as well.
+    ///
+    /// Reuse a package only when both source and private copy still match their
+    /// respective fingerprints. Links can be rewritten when seeded, so these two
+    /// fingerprints need not be equal. Requires a quiescent installation and an
+    /// exclusive Slot during refresh. The manifest is a local cache, not a seal
+    /// against malicious writers.
+    fn seed(self, host: &Path, slot: &Path, src: &Path, dst: &Path) -> std::io::Result<()> {
+        let seed = WritableSeed::new(host, slot, src, dst)?;
+        #[cfg(unix)]
+        let reuse = match self {
+            Self::Reusable => {
+                if let Some(recorded) = seed.read_manifest() {
+                    match seed.refresh(&recorded) {
+                        Ok(()) => return Ok(()),
+                        Err(e) => eprintln!(
+                            "[vepo deps] could not refresh {} in place ({e}); copying it again",
+                            dst.display()
+                        ),
+                    }
+                }
+                Some((seed.source_stamp(), seed.source_ids()?))
             }
-        } else {
-            clone_tree_par(&entry.path(), &target, 1)
+            Self::Disposable => {
+                seed.validate_inputs()?;
+                None
+            }
+        };
+        remove_dir_all_par(dst)?;
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)?;
         }
-    })?;
-    #[cfg(unix)]
-    {
-        let units = seed.units()?;
-        units
-            .par_iter()
-            .try_for_each(|unit| seed.relink(&dst.join(unit)))?;
-        let prints = seed.fingerprints(&units)?;
-        // The record must describe what was copied: a host install that ran
-        // during the copy leaves no record, so the next open copies again.
-        if seed.source_stamp() == stamp
-            && seed.source_ids().ok().as_ref() == Some(&sources)
-            && units.iter().eq(sources.keys())
+        fs::create_dir(dst)?;
+        let entries: Vec<_> = fs::read_dir(&seed.source_root)?.collect::<Result<_, _>>()?;
+        entries.par_iter().try_for_each(|entry| {
+            let name = entry.file_name();
+            let target = dst.join(&name);
+            if name == WRITABLE_MANIFEST {
+                Ok(())
+            } else if EPHEMERAL_MODULE_DIRS.iter().any(|e| name == *e) {
+                fs::create_dir(&target)
+            } else if name == ".pnpm" {
+                match &seed.store_source {
+                    Some(store) => clone_tree_par(store, &target, 1),
+                    None => clone_tree_par(&entry.path(), &target, 0),
+                }
+            } else {
+                // Clone plain packages as a unit to avoid concurrent APFS
+                // updates to one directory. clonefile preserves the mode, so
+                // require owner access for relinking and cleanup. Otherwise
+                // create a writable package root as for reusable Slots.
+                #[cfg(target_os = "macos")]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    if self == Self::Disposable
+                        && !name.as_encoded_bytes().starts_with(b"@")
+                        && entry.file_type()?.is_dir()
+                        && entry.metadata()?.mode() & 0o700 == 0o700
+                        && apfs_clonefile(&entry.path(), &target).is_ok()
+                    {
+                        return Ok(());
+                    }
+                }
+                clone_tree_par(&entry.path(), &target, 1)
+            }
+        })?;
+        #[cfg(unix)]
         {
-            seed.write_manifest(prints, &sources, &stamp)?;
-        } else {
-            seed.forget_manifest()?;
+            let units = seed.units()?;
+            units
+                .par_iter()
+                .try_for_each(|unit| seed.relink(&dst.join(unit)))?;
+            // Only retained Slots can consume a refresh manifest. Private
+            // jobs discard the entire root after the child exits.
+            let Some((stamp, sources)) = reuse else {
+                return Ok(());
+            };
+            let prints = seed.fingerprints(&units)?;
+            // The record must describe what was copied: a host install that ran
+            // during the copy leaves no record, so the next open copies again.
+            if seed.source_stamp() == stamp
+                && seed.source_ids().ok().as_ref() == Some(&sources)
+                && units.iter().eq(sources.keys())
+            {
+                seed.write_manifest(prints, &sources, &stamp)?;
+            } else {
+                seed.forget_manifest()?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Clone `src` to `dst` (which must not exist). Directories up to `split`
@@ -5023,8 +5062,15 @@ impl<'a> WritableSeed<'a> {
     fn relink(&self, root: &Path) -> std::io::Result<()> {
         for entry in WalkDir::new(root).follow_root_links(false) {
             let entry = entry?;
-            if !entry.file_type().is_symlink() {
+            let kind = entry.file_type();
+            if kind.is_dir() || kind.is_file() {
                 continue;
+            }
+            if !kind.is_symlink() {
+                return Err(std::io::Error::other(format!(
+                    "unsupported package entry: {}",
+                    entry.path().display()
+                )));
             }
             let link = fs::read_link(entry.path())?;
             if let Some(target) = self.map_link(&link)? {
@@ -5101,6 +5147,24 @@ impl<'a> WritableSeed<'a> {
     #[cfg(unix)]
     fn units(&self) -> std::io::Result<Vec<String>> {
         list_module_units(self.dst, None)
+    }
+
+    /// Check inputs before any clone, including entries that a recursive
+    /// copy could skip or block on. No hash is consumed by a disposable job.
+    #[cfg(unix)]
+    fn validate_inputs(&self) -> std::io::Result<()> {
+        let units = list_module_units(&self.source_root, self.canonical_store.as_deref())?;
+        units.par_iter().try_for_each(|unit| {
+            for entry in WalkDir::new(self.unit_source(unit)).follow_root_links(false) {
+                let entry = entry?;
+                if entry.file_type().is_symlink() {
+                    self.map_link(&fs::read_link(entry.path())?)?;
+                } else if !entry.file_type().is_dir() {
+                    open_package_file(entry.path(), &entry.metadata()?)?;
+                }
+            }
+            Ok(())
+        })
     }
 
     /// Host installs can edit a nested file without touching the package
@@ -6778,7 +6842,9 @@ mod tests {
         symlink(alias.join("node_modules/pkg/file"), src.join("pkg/link")).unwrap();
         symlink(alias.join("packages/ui/new"), src.join("new")).unwrap();
 
-        replace_writable_modules(&repo, &slot, &src, &dst).unwrap();
+        ModuleLifetime::Reusable
+            .seed(&repo, &slot, &src, &dst)
+            .unwrap();
         for name in ["pkg/link", "new"] {
             assert!(fs::read_link(dst.join(name)).unwrap().is_relative());
             fs::write(dst.join(name), "private").unwrap();
@@ -6809,7 +6875,9 @@ mod tests {
         symlink(&store, src.join(".pnpm")).unwrap();
         symlink(alias.join(".store/widget"), src.join("widget")).unwrap();
         for host in [&repo, &alias] {
-            replace_writable_modules(host, &slot, &src, &dst).unwrap();
+            ModuleLifetime::Reusable
+                .seed(host, &slot, &src, &dst)
+                .unwrap();
             assert_eq!(
                 fs::canonicalize(dst.join("widget")).unwrap(),
                 fs::canonicalize(dst.join(".pnpm/widget")).unwrap()
@@ -6835,7 +6903,9 @@ mod tests {
             fs::create_dir_all(&pkg).unwrap();
             fs::create_dir_all(slot.join(name)).unwrap();
             symlink(pkg, &alias).unwrap();
-            replace_writable_modules(&repo, &slot, &src, &dst).unwrap();
+            ModuleLifetime::Reusable
+                .seed(&repo, &slot, &src, &dst)
+                .unwrap();
             fs::write(dst.join("link"), name).unwrap();
             assert_eq!(
                 fs::read_to_string(slot.join(name).join("file")).unwrap(),
@@ -6865,7 +6935,9 @@ mod tests {
             std::os::unix::fs::symlink(repo.join(path), src.join(name)).unwrap();
         }
         fs::create_dir_all(slot.join("packages/ui")).unwrap();
-        replace_writable_modules(&repo, &slot, &src, &dst).unwrap();
+        ModuleLifetime::Reusable
+            .seed(&repo, &slot, &src, &dst)
+            .unwrap();
         for name in ["widget", "ui"] {
             fs::write(dst.join(name).join("index.js"), "changed").unwrap();
             assert_eq!(
@@ -7074,10 +7146,14 @@ mod tests {
         let src = repo.join("node_modules");
         let dst = slot.join("node_modules");
         let index = ".pnpm/a@1/node_modules/a/index.js";
-        replace_writable_modules(&repo, &slot, &src, &dst).unwrap();
+        ModuleLifetime::Reusable
+            .seed(&repo, &slot, &src, &dst)
+            .unwrap();
         let other = ino(&dst.join("plain/index.js"));
         same_size_same_mtime_edit(&src.join(index), "host z");
-        replace_writable_modules(&repo, &slot, &src, &dst).unwrap();
+        ModuleLifetime::Reusable
+            .seed(&repo, &slot, &src, &dst)
+            .unwrap();
         assert_eq!(fs::read_to_string(dst.join(index)).unwrap(), "host z");
         assert_eq!(ino(&dst.join("plain/index.js")), other);
     }
