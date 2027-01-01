@@ -1,0 +1,60 @@
+tools ('b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6', '2ad7a0981068186478d4bed57f5b6b39dc0f7929fd8a61d3383a0618ce1e3421')
+setup 9b3d5493b7862cc53c4bd4f6e7ea62e73d35703f 331b53d188b19fe134eb668ff2e0323bcfbc3da58da834d8d96dd33eee39ee5b 68
+0 0 False 1 0 0
+1 0 False 0 1 None
+2 1 False 0 0 0
+3 2 False 1 0 0
+4 0 False 1 0 0
+5 0 False 0 None None
+6 3 False 1 0 0
+7 3 False 0 1 None
+8 4 False 0 0 0
+9 5 False 1 0 0
+10 3 False 1 0 0
+11 3 False 0 None None
+12 6 False 1 0 0
+13 6 False 0 1 None
+14 7 False 0 0 0
+15 8 False 1 0 0
+16 6 False 1 0 0
+17 6 False 0 None None
+18 9 False 1 0 0
+19 9 False 0 1 None
+20 10 False 0 0 0
+21 11 False 1 0 0
+22 9 False 1 0 0
+23 9 False 0 None None
+cut 23 plan {'plans': 1, 'positions': 41, 'reads': 24, 'bytes': 624, 'discovery_bytes': 624, 'key_bytes': 480, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 624} {}
+cut 23 first {'reads': 20, 'bytes': 522, 'discovery_bytes': 522, 'key_bytes': 400, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 522, 'bypass': 4, 'fallback': 4, 'fallback_parses': 4} {0: 1, 3: 1, 6: 1, 9: 1}
+cut 23 single {'reads': 16, 'bytes': 420, 'discovery_bytes': 420, 'key_bytes': 320, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 420, 'bypass': 8, 'fallback': 8, 'fallback_parses': 4} {0: 2, 3: 2, 6: 2, 9: 2}
+24 12 False 1 0 0
+25 12 True 0 1 None
+26 12 False 0 1 None
+27 12 True None None None
+28 13 True 1 0 0
+29 13 True 1 0 0
+30 13 False 1 0 0
+31 14 False 1 0 0
+32 14 False 0 1 None
+33 14 False None None None
+34 14 True None None None
+cut 34 plan {'plans': 4, 'positions': 79, 'reads': 32, 'bytes': 794, 'discovery_bytes': 794, 'key_bytes': 580, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 794, 'fallback': 6, 'fallback_parses': 1, 'reset': 3, 'bypass': 3, 'failed_bypass': 2} {14: 1}
+cut 34 first {'reads': 28, 'bytes': 692, 'discovery_bytes': 692, 'key_bytes': 500, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 692, 'bypass': 7, 'fallback': 10, 'fallback_parses': 5, 'reset': 3, 'failed_bypass': 2} {0: 1, 3: 1, 6: 1, 9: 1, 14: 1}
+cut 34 single {'reads': 21, 'bytes': 522, 'discovery_bytes': 522, 'key_bytes': 380, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 522, 'bypass': 14, 'fallback': 16, 'fallback_parses': 6, 'failed_bypass': 3, 'reset': 2} {0: 2, 3: 2, 6: 2, 9: 2, 12: 1, 14: 2}
+35 15 False 1 0 0
+36 15 False 0 1 None
+37 15 False None None None
+38 15 False None None None
+39 15 False None None None
+40 15 False None None None
+cut 40 plan {'plans': 4, 'positions': 79, 'reads': 34, 'bytes': 866, 'discovery_bytes': 866, 'key_bytes': 620, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 866, 'fallback': 10, 'fallback_parses': 2, 'reset': 3, 'bypass': 7, 'failed_bypass': 2} {14: 1, 15: 4}
+cut 40 first {'reads': 30, 'bytes': 764, 'discovery_bytes': 764, 'key_bytes': 540, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 764, 'bypass': 11, 'fallback': 14, 'fallback_parses': 6, 'reset': 3, 'failed_bypass': 2} {0: 1, 3: 1, 6: 1, 9: 1, 14: 1, 15: 4}
+cut 40 single {'reads': 22, 'bytes': 558, 'discovery_bytes': 558, 'key_bytes': 400, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 558, 'bypass': 19, 'fallback': 21, 'fallback_parses': 7, 'failed_bypass': 3, 'reset': 2} {0: 2, 3: 2, 6: 2, 9: 2, 12: 1, 14: 2, 15: 5}
+plan servers 5 MCP rpc bytes 6998 19530
+first servers 5 MCP rpc bytes 6265 17257
+single servers 3 MCP rpc bytes 4495 12592
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/pool104/run.py", line 180, in <module>
+    assert (root/'.vepo'/'objects'/blob[:2]/blob[2:]).read_bytes()==sources[i]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

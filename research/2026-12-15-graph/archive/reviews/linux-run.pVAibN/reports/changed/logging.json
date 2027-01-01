@@ -1,0 +1,40 @@
+{
+  "project": {
+    "pairs": 120,
+    "off": {
+      "median_ms": 2.7039,
+      "p95_ms": 3.189
+    },
+    "on": {
+      "median_ms": 2.7812,
+      "p95_ms": 3.3937
+    },
+    "paired_median_ms": 0.0929,
+    "paired_bootstrap_95_ms": [
+      0.0623,
+      0.1119
+    ],
+    "positive_event_bytes_on": 120,
+    "positive_event_bytes_off": 0,
+    "median_bytes_on": 233.0
+  },
+  "capture": {
+    "pairs": 120,
+    "off": {
+      "median_ms": 2.7061,
+      "p95_ms": 2.9887
+    },
+    "on": {
+      "median_ms": 2.7468,
+      "p95_ms": 2.9857
+    },
+    "paired_median_ms": 0.0499,
+    "paired_bootstrap_95_ms": [
+      0.0235,
+      0.0724
+    ],
+    "positive_event_bytes_on": 120,
+    "positive_event_bytes_off": 0,
+    "median_bytes_on": 643.0
+  }
+}

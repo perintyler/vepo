@@ -1,0 +1,5 @@
+research/possibility/factored_spectrum.py
+research/possibility/factored_query.py
+research/possibility/source_score.py
+research/possibility/test_factored_query.py
+research/possibility/SOURCE_SCORE.md

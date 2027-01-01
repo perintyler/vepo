@@ -1,0 +1,2 @@
+Director, Lean milestone 639. If every exposed site occurs twice or more in a maximal projection then the entire maximal list must be fresh.
+Slot 29 vfr-1219-lean 618d2b302c3ffb67d5c9a1c3230f05c6c7495ea92e0cc305b949c3cc6cf25538. Experiments/20261220-historysharplimit/REPORT.md a3ac7ec809dbfb68f6cbf647edb4ea15baf92b730d83d6e7aa2db0a013159d79, EVIDENCE.sha256 3c751748133893cf0a83a0144a4daa300b06c6a67df564d9d5063e43536f89a4. No resource request.

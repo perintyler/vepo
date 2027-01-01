@@ -1,0 +1,1006 @@
+{
+  "tool": "tree-sitter",
+  "results": [
+    {
+      "status": "clean",
+      "delta_id": "66b4bcda957573143e99c7c797dc681fef42260ab61777100a2c73c9a967da24",
+      "draft": null,
+      "files": [
+        {
+          "path": "research/foundations/allocation.py",
+          "language": "Python",
+          "digest": "ad3090131202304f9119aa2fdc476e44d6b0a410ee6c929b0b06a340deb00119",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/alternatives.py",
+          "language": "Python",
+          "digest": "b25104143754325abf5aad699e4145230a81c19cf024ce4c52957318ad93e9e0",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/ancestry.py",
+          "language": "Python",
+          "digest": "139244dbe3f61146b348b8026155470d8c5e154842c3937dc4a8c9c8fa6c9bae",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/anonymous.py",
+          "language": "Python",
+          "digest": "5b4036a2922f24ce7065eb78770884d35b4cc9b2238f2e65496ed877a50126a0",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/audit.py",
+          "language": "Python",
+          "digest": "ddf931bb0c699a7e996a78e01b465775daaff92d7208dad5320c0c75463d468d",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/batch_learning.py",
+          "language": "Python",
+          "digest": "09f4c262f801f8ca5867b0eb50045a81dc9e187d9be1bf5636ec14e7182a1b63",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/batches.py",
+          "language": "Python",
+          "digest": "1afc08f93f50685230f445346e80eee26b773f6db470a8eabd01d2fb483b10e4",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/bundles.py",
+          "language": "Python",
+          "digest": "848f8a23b0ceb4ef4e6d0c21974282328bef9bcbe415da9072ef12502463aa56",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/calibration.py",
+          "language": "Python",
+          "digest": "0e28b533d30f42ee92808852a8d6ba8270a1e4c7351f1b1d65d3828475eecc6d",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/capacity.py",
+          "language": "Python",
+          "digest": "59dee1233e9782a7f0420ea5510daa7d35e2f9b03669270a6428f588a994b268",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/cells.py",
+          "language": "Python",
+          "digest": "a0766e326e95a51601d10bdf72650b509d11837d99e075588222fc800e15397e",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/certainty.py",
+          "language": "Python",
+          "digest": "6a4efa00761e50f1b37e9a5e620877853fcf56a823fe0514b8160e7be93ce0f6",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/certify.py",
+          "language": "Python",
+          "digest": "939579da52b34e5787f2428c7db04bf203a64735516a7a8f9b1bca219caae465",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/directed.py",
+          "language": "Python",
+          "digest": "90740bb266cee5e2d3af105469ab3317b6da0466eeb2ff0d35d6d24db4e1e1c4",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/diversity.py",
+          "language": "Python",
+          "digest": "17a8e3f750ffb073d91598f6aa1ad3c1a4c2ad2dd3de170e7ea97579e9e926ec",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/erasure.py",
+          "language": "Python",
+          "digest": "d65103b8c4e836fc428375082103acb830dc679c62c87c32153b4b11fddb6a99",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/experiment_gap.py",
+          "language": "Python",
+          "digest": "6b98bff0386e534d99f83c17abcf414765bbced39005c572653b918b444de387",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/explanations.py",
+          "language": "Python",
+          "digest": "570a0d0f5642dad82629d67c27c0dfba3a4b12f54354b91c8f6e1eac8a3af0e2",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/feedback.py",
+          "language": "Python",
+          "digest": "de9cda92c40adf18ff1e990c362ec3cf9e882159c4507d7b310dc5dfa71c37b9",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/frontier.py",
+          "language": "Python",
+          "digest": "7db2983a066518f0f75128de00fe1599d62630da069a443fbaa1ca67d07683e7",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/grid.py",
+          "language": "Python",
+          "digest": "e22a9cc4551e3dbe018d759b9692f8eac79abdea0fe4250c22a31a59f18d61ad",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/guards.py",
+          "language": "Python",
+          "digest": "676d05a9eda1af9ec303b6a6304a103ef2f89636fc7ff00944f0fa66bfa5cd23",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/histories.py",
+          "language": "Python",
+          "digest": "eeb93c5387b3bcc85ab48878878d2efdda1ebb4768872701e605b082b513d8f9",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/information.py",
+          "language": "Python",
+          "digest": "18bb73cd22b7b99a7f4febbc235200f9b35318997105d9c4146e0dc84c31a5e9",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/inspection.py",
+          "language": "Python",
+          "digest": "56e954467890c2041cfead6ed134f3648b5008ed67f9716452c55bfd7d9dd166",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/insurance.py",
+          "language": "Python",
+          "digest": "f185b6ed37d280d294dd4ced50d2ffff135f79b4dce23be1b6fc9a3b84bce0c0",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/interleaving.py",
+          "language": "Python",
+          "digest": "f4fc1c6f9bfeb0bedb383f8085b5c66b0d6a0a90ad386888853c6f6a348ec851",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/interpolation.py",
+          "language": "Python",
+          "digest": "165c1bcddbbc071f32f607b7f0c4619c674351da9815b066ceebf95429d378ff",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/joint.py",
+          "language": "Python",
+          "digest": "f2952fc69ad9d2d4b3388039340bbe433fa1a2db25bc99a23eeb5382b2a56700",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/learned.py",
+          "language": "Python",
+          "digest": "7b5d4e16309ed948cd6292b34688f8d0c3f8c2e1c99718565b2f86adcc199d60",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/moments.py",
+          "language": "Python",
+          "digest": "ff34e999ac104906ff3f684313268d1158f1a21a5f5192e0cd2dbcb05ace830f",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/native_trial.py",
+          "language": "Python",
+          "digest": "4a85d05e8ef009992db4fe25189b85e841fe680e8b5447c3976136713f0560ab",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/obligations.py",
+          "language": "Python",
+          "digest": "34393d5e276c41b031ed88e17d38b053837952d3ba76724982e968964c1ab99b",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/offsets.py",
+          "language": "Python",
+          "digest": "3044058419cd80762107ce8b1981194dd73b16e8544581bc62c00f59b2accdf2",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/omissions.py",
+          "language": "Python",
+          "digest": "732ca58b4702562cfdfd3664859a0d935951c7ba77d962aca9ab81665fabbb5d",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/outages.py",
+          "language": "Python",
+          "digest": "816067fecae8358a5d87cc8db79162077e93d62254a7649ab11f37abf182c030",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/packing.py",
+          "language": "Python",
+          "digest": "2f1bbd7e089eceb5276b0423c4ac1f76633468459a5f084de09a83296a598a65",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/pair_gate.py",
+          "language": "Python",
+          "digest": "4a7e95246852702464ddeba1af6930377996a4a7be1dfb062f5e98287e3018ee",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/passing.py",
+          "language": "Python",
+          "digest": "a11eaf18594c532dec29e9a1eefa72895df6c5d3df63c410eff9ebedbe2c2915",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/permutation.py",
+          "language": "Python",
+          "digest": "1961b346555d832278fa80ed6fcd54dde518419ca5ca9e4f3c059e1357073f78",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/planner.py",
+          "language": "Python",
+          "digest": "c7db7a91748cd681250af22f34f188167ebc62a5851930e18440d22b2afbdbfe",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/policy.py",
+          "language": "Python",
+          "digest": "e5d7dfd7a40eb53fd2cffd09c609255bca00dea71de39fe0b0ea6a6527661869",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/portfolio.py",
+          "language": "Python",
+          "digest": "166e4537c47e4513259493efe69448b7555e161744f79f5f172ff5fa286bf603",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/probe_curve.py",
+          "language": "Python",
+          "digest": "a41e60b47867ec0289e64bf84c6bbcc671d57eb80759b6b5a5ada8789d239252",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/probes.py",
+          "language": "Python",
+          "digest": "18241d298ea06457b6993e8e53c96842de21fff14c7da641f1caea651ac5eb25",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/provenance.py",
+          "language": "Python",
+          "digest": "14e10f6c52b59e8f53aa4918f8447cb511c328d189d6ac6d57d982798335ec85",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/quota.py",
+          "language": "Python",
+          "digest": "1a90711c3d2f5e67a7aa37d53693f8ac57db772b8324b636ed1e37e059c62fb9",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/reads.py",
+          "language": "Python",
+          "digest": "a89c2b4d98cf84b7d46000c880171791937e3f6aab1d8bf99fd27091f5a52b8a",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/receipts.py",
+          "language": "Python",
+          "digest": "9f47dfdbfd9ee03af87bfe70e97f0a1f115e0ac20cabf2d6264893c1e7f7cbfa",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/reordering.py",
+          "language": "Python",
+          "digest": "5a10c7976db6ad53339ba6143fc7d550dbbf2e1db9b14c0fdd9ab9324b01f6a8",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/round_optimum.py",
+          "language": "Python",
+          "digest": "ee48f067643fb2f1d9e6352dc1d0889ab8da6500ccf695838c67ad3add972e7e",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/round_plan.py",
+          "language": "Python",
+          "digest": "6f8e88ac3666e12cd9cc12be8b94a52779cb08a2313d707fd5a28bf6cb7e64ba",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/routes.py",
+          "language": "Python",
+          "digest": "048bb548eacbc2f5d73ae496a2c29d40821de6452f2a0b8874389d498a017516",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/routing.py",
+          "language": "Python",
+          "digest": "57d3843738f3cc107dd333f2eadb42c685665f75c99ecc681c783fbd77ac7b45",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/safe_batch.py",
+          "language": "Python",
+          "digest": "91f712adf5ed9d89435ef277f8916f6ef8a3311b26c30fd8ffc194eb1ebfcd94",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/safe_pair.py",
+          "language": "Python",
+          "digest": "0e9554d8ef7c8a35c417980495022ed2dd5735932e4950b37ee8bc95227c068b",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/sampling.py",
+          "language": "Python",
+          "digest": "2157e8b3e97a29540f5017b7cf76f94a58176aaa8e8b3b60d0587872fa2686c5",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/segments.py",
+          "language": "Python",
+          "digest": "68f5aaee626c57f3a4dcfbec76b96e55175f7a6602517f1ff0425ae6d117f124",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/signals.py",
+          "language": "Python",
+          "digest": "af27c74660413bff225a3c1961be27983da0f2cccbf452f049ef7cb0ea73a4d4",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/split_tests.py",
+          "language": "Python",
+          "digest": "79db2ec8a6bbb2362e730f79f8e5e97b9320bf9e70a8f8f82616271c73f3eb1f",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/staging.py",
+          "language": "Python",
+          "digest": "67b9f1d630631fe8afd57468dc23f1a215091c228badcccf041baf975cfe1bb4",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/streaks.py",
+          "language": "Python",
+          "digest": "70cd6a76d97e132a98c91acbcebec403692a906fce2cc1c43995a989f9cb0a37",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/summaries.py",
+          "language": "Python",
+          "digest": "9d55a972d5a7b7f1e78654e1c4b0b4d235cf63d36995587f2cfaa17229eada5b",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/support.py",
+          "language": "Python",
+          "digest": "f657f5b67aa6c54c49955f55ea76e5bc03a4b94b8665e310d1a5d951723348ae",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/switch.py",
+          "language": "Python",
+          "digest": "eee84713ae4dcbfd9bb8d9cf25a04dcf506f329195a1d93ee405ac753374cb56",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_allocation.py",
+          "language": "Python",
+          "digest": "0f76d9ec5f0ecfcda05d9abcc61b544b5da682fabd419ade50331311d199c83c",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_alternatives.py",
+          "language": "Python",
+          "digest": "808ee6eb102d59488df68a593e1081fc64f5a19a235e95c2e6c28517517fb54c",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_ancestry.py",
+          "language": "Python",
+          "digest": "fd17f01f32a4bfce5207da558fa73b0a17e650194fefab910ff1af617df4137d",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_anonymous.py",
+          "language": "Python",
+          "digest": "d1c8863278b273cd8f663262ba6e7f02f2636be5ec602cba7d8555b4f29e018a",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_audit.py",
+          "language": "Python",
+          "digest": "ee442c576d2a31c3baeb7ed090a8ea1934d1e4236fa5d254a1656a87bdb31b6f",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_batch_learning.py",
+          "language": "Python",
+          "digest": "d3c387dc7af7dc8516d2edbe7e39cdd8d51e60eeeea66cc37d0aa0a133d0a541",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_batches.py",
+          "language": "Python",
+          "digest": "e3e811d396dfc47bfb87f5c0ff8b1920b696e03660bef6e8c5839b6dd99e28e0",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_bundles.py",
+          "language": "Python",
+          "digest": "fb72300c864579290298882e21fd54c3beb455bda5f915a3bc9b7e1ee6342dac",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_calibration.py",
+          "language": "Python",
+          "digest": "18ab7289c97548c956c3fad80b3e9f0ba5edbe30ae626ccab7af33529a70f38d",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_capacity.py",
+          "language": "Python",
+          "digest": "20e84e761972a6acd88484f6553ba60d000ae26c375e87a4639980c44f728fdd",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_cells.py",
+          "language": "Python",
+          "digest": "d4e352cffaf581a8eaa6032a3acff5ad812761fa28ebb0333282d20af9f198eb",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_certainty.py",
+          "language": "Python",
+          "digest": "1aaa6de27f415d55389420c584271e1bf7192167d2fbae9824c3d26ddc74a29e",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_certify.py",
+          "language": "Python",
+          "digest": "bdee38ccfcae235eb4f8f4edd9793c30354dfa2f02ec1edb7f486b242d514e1c",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_directed.py",
+          "language": "Python",
+          "digest": "1fd9c6ba12f404df3dce9e2e2d3d929567b5d0a26909094f1e7ba0d70da76104",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_diversity.py",
+          "language": "Python",
+          "digest": "85459241359d69903d8176ef796e7c8654606f98697a1a4930beb147d46acb00",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_erasure.py",
+          "language": "Python",
+          "digest": "7d8355c46973babb2586d3a144ae0c0d926cfab2fb2298af9d11b4b0fecb71ac",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_experiment_gap.py",
+          "language": "Python",
+          "digest": "f6f9e1c3d3d937aa708f0f3be53be06deae1cb0e26e801b8814fd6ce62c15f86",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_explanations.py",
+          "language": "Python",
+          "digest": "0f06c10d672c2d88085b3b108dc67399008d7bb15a0bce5fb7c884408a68dced",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_feedback.py",
+          "language": "Python",
+          "digest": "50c002fd21923827098ccab674beab1cd6dfa23313c52182ef32ea248302b2f8",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_frontier.py",
+          "language": "Python",
+          "digest": "ebf753e8b54b3488255b422bc44d922d88630d01e822c15eb26ab5209241e1e4",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_grid.py",
+          "language": "Python",
+          "digest": "883bda7a073faf2c09a23bf6749181f375455ab8b62587b326cbeafd16723041",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_guards.py",
+          "language": "Python",
+          "digest": "fba01b9a98b2c19ab0f06be5a0b5d08db7ed499315979702f7ad350842676e88",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_histories.py",
+          "language": "Python",
+          "digest": "23f35abdd214a4eab8cc6823b4b1d12cc828a19ab5a7fa97839e4f27fcbf7570",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_information.py",
+          "language": "Python",
+          "digest": "8efbb8d6df4d9ea4de7a7ec528c6e8fac7bfdc68868e7f26973dc0cf218b2c21",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_inspection.py",
+          "language": "Python",
+          "digest": "e91cc5f69e5989c2814ace5305d5f23cc53b4a4ad1127b6144a00dd6e2d4425b",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_insurance.py",
+          "language": "Python",
+          "digest": "3f3fbbbd266ee29d70ee6090e00cd141662a48071ec53c5e6420ac89eb76c640",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_interleaving.py",
+          "language": "Python",
+          "digest": "2dbaba56691c2a7a889d458d0b61f51967e0669762ce02ea2a400af15fb63e82",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_interpolation.py",
+          "language": "Python",
+          "digest": "5fb5be9efb119fd51e701ac467c89c800a05347e889af9db61fcca86986b7e9e",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_joint.py",
+          "language": "Python",
+          "digest": "a6dbc14d3ce969929d383f2f30e3a3632ef64f18653a0ae9cddf1c99c5267e32",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_learned.py",
+          "language": "Python",
+          "digest": "88480e948df5e12e7fc7d84ecada7dcf92c22c81326affcec5246ad104f2cf33",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_moments.py",
+          "language": "Python",
+          "digest": "516b95a3bc4d135cbb795fbfab83b8cee8a31e89cc124bfd88918b02c3c9750f",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_obligations.py",
+          "language": "Python",
+          "digest": "d77e8134f1865d427b3a6edf8a749a49a17dd5edd4d80159bce7d831e497bb16",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_offsets.py",
+          "language": "Python",
+          "digest": "ba610df48c2b9099a150a078eecedab35dd5ad549d618570f2d22ca9ecdd20b2",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_omissions.py",
+          "language": "Python",
+          "digest": "f0a2151eb34af0d182d7e73e54f06e1775c74b3f25a346e2aab7211a89412ea9",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_outages.py",
+          "language": "Python",
+          "digest": "9a7c0eb1afc2521c635101851bb9ac5691732afe9d7f74b791b107a0cbc52a07",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_packing.py",
+          "language": "Python",
+          "digest": "c04154b79364e496c488d7b52e8589f7b4a97668f6ae6d2af275e878a50d76a7",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_pair_gate.py",
+          "language": "Python",
+          "digest": "72d7b62bffcb396653fccacf3c88e5aa407cb84cf0a0ad569f56539f2d7791cb",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_passing.py",
+          "language": "Python",
+          "digest": "959e1e1248a01a35b3c61c918bf94644712f6193a32395b9203925e730dfb43c",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_permutation.py",
+          "language": "Python",
+          "digest": "cd3fab113c4089a53ccbad7f13369ca9149401bc8afd4103f0ab833afd4e18d9",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_planner.py",
+          "language": "Python",
+          "digest": "0fb016b1a0212e561bdde8c013ac1f779a9897e7cc348b37654b242df0b8cc66",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_policy.py",
+          "language": "Python",
+          "digest": "d88a539d197217f5bc82827e7447d689b64f43842dda181b2c90b1ab7c6ccf39",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_probe_curve.py",
+          "language": "Python",
+          "digest": "34b3c544cf3138fe7954acab808bfa16a205419d98fa7ec857c9e499f9eff421",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_probes.py",
+          "language": "Python",
+          "digest": "6a61d17b09b78793646ab7e2c0d7f85d3f70f4a4c0cd24c36a607d81f2a4d063",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_provenance.py",
+          "language": "Python",
+          "digest": "6399cec177c0ee91651ea710902e05e913d4ba6054a8ad8cd6e6b2a40961e6fd",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_quota.py",
+          "language": "Python",
+          "digest": "66e484a4cb650ecf6f689d39140836cdde728c40a67e0efb82dff96250434767",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_reads.py",
+          "language": "Python",
+          "digest": "1de0f4fb695b1a90c2057d9a10a7113a0ffd5b4b528c817902d5f646cf2135cf",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_receipts.py",
+          "language": "Python",
+          "digest": "97647db00e6f4cbea9dcc2dd1cfaec9b4ba8f2d62cb73a93ad085a1bf785b846",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_reordering.py",
+          "language": "Python",
+          "digest": "71af597f0d03156005f9a3fa039b81914b022d0822293c6ca2e50d04e78dc56d",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_round_optimum.py",
+          "language": "Python",
+          "digest": "ed2a3a1debf0d1ba06540ae4f75aa074a4a38aa24f754cc4e8535585feb7b26a",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_round_plan.py",
+          "language": "Python",
+          "digest": "8bf63aa5ba16fb5e386a7ca7673daa614a9c55e665ffc8b340a029ad306c119c",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_routes.py",
+          "language": "Python",
+          "digest": "9e68b4de2f4e8640334b991ee72893077c833eb1037596d8c645a92119abf48d",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_routing.py",
+          "language": "Python",
+          "digest": "3ea695a28be2d59bc5bb60776f9a5cb2b627f8fa0d0b605bb969537301b86442",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_safe_batch.py",
+          "language": "Python",
+          "digest": "63b049b213e0ae7f6835a0b6c3a090edf7a4ec406cea90a7a6efdb7da736c7df",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_safe_pair.py",
+          "language": "Python",
+          "digest": "d52aa8a0df87743c66c42567e79a6ce03c8c9e2b77e245a4f92a6c4f9ba9825b",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_sampling.py",
+          "language": "Python",
+          "digest": "0f08cd30fab6a85d5f33303821ec4f72d16a1604a7c0bbdf8d7503e4c15e4ca5",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_segments.py",
+          "language": "Python",
+          "digest": "17ac2fa0d469be96d7732ad6a42af40a563b51610658bc8d5e693ff0fd5376e0",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_signals.py",
+          "language": "Python",
+          "digest": "a6d9de7f2fcab58647cad9c527d391d81f176898052d7c36c678cbc787394246",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_split_tests.py",
+          "language": "Python",
+          "digest": "9c2996536deb88bb1da4cace35be00be2218f3f1727c3a41693c64f3b77cec89",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_staging.py",
+          "language": "Python",
+          "digest": "f13efe876efdc413f1916d571f0c35f0889fb4c6c18baaf46852c88d3455807a",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_streaks.py",
+          "language": "Python",
+          "digest": "575e1efa431b2d303d966461148b25a0f1b07c7b7a026a151ee2767e4275c793",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_summaries.py",
+          "language": "Python",
+          "digest": "bdf5879d29893498f5afc101f3776231d2a021d2e06d1c13e5a222eeab6de5ef",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_support.py",
+          "language": "Python",
+          "digest": "c1731d12681e0d94ef302f538d58983f6af9478e5af53daa26ebb7aa877b97d4",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_switch.py",
+          "language": "Python",
+          "digest": "b6f1da3907570cd5ae86c23362ac603265766cd464bae222ff381cc971d9c6bb",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_trace_pairs.py",
+          "language": "Python",
+          "digest": "ebe6b99c63c56858cbe7c4f5a540c4d02c4d871e9504267eef1defacd067555a",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_triple_setup.py",
+          "language": "Python",
+          "digest": "4b6f00d5663ab503115cd978f79c5bae0885b5d4f726475fa46d6823439218ef",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_visibility.py",
+          "language": "Python",
+          "digest": "c0d21a25394fd079f90476fe7f5a316f922518c81399759fd03fdb8035d631ad",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_wave_game.py",
+          "language": "Python",
+          "digest": "d4c259487e174baf3141ad12790ddfe348f3e503a820d5ca3bb9ac7b4bbced63",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_witness.py",
+          "language": "Python",
+          "digest": "e4b83593bb9d548258988a0b59188b83a65e86381600cf2cf8b982c6cfbaeb6d",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_witness_plan.py",
+          "language": "Python",
+          "digest": "0ae0032749a30c2c8322f1037ada18d2f0fdb6f75fdab54e09857342a063f3ac",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/test_worker_capacity.py",
+          "language": "Python",
+          "digest": "5617b4dc5785d96c83bd4528a55c846491c30035c2dc68fa690afbae5b928b4a",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/trace_pairs.py",
+          "language": "Python",
+          "digest": "3d56fbbf79897ba9ef917c158e1c082f6542930cb01e769171e5ec926ddac222",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/triple_setup.py",
+          "language": "Python",
+          "digest": "c00d3b684babf8b51b7515536ec25f33add25cea205b2e6499c67befcadc4aa9",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/visibility.py",
+          "language": "Python",
+          "digest": "d7d3db4f4ef8ba3834560d68378288b7f2e4bea1753d4bd90537e2fc6197db60",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/wave_game.py",
+          "language": "Python",
+          "digest": "c1d7a17d6672755e91d86138f8dd9b800dc7b143483b5671a0d7aba724bb1bcc",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/witness.py",
+          "language": "Python",
+          "digest": "0f3b6997db5f03a6e5c8560749916160551c833af9fe64cdb627375f793b1ee9",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/witness_plan.py",
+          "language": "Python",
+          "digest": "b233d55524f8f227a14476e5f89d291ace188c47bba6426efa0d0b5631d0b62d",
+          "executable": false,
+          "issue": null
+        },
+        {
+          "path": "research/foundations/worker_capacity.py",
+          "language": "Python",
+          "digest": "f850eeda5da103a0a06dd4a2afdd7126c8f27a0b7c6e4d55815026f4d5280071",
+          "executable": false,
+          "issue": null
+        }
+      ]
+    }
+  ]
+}

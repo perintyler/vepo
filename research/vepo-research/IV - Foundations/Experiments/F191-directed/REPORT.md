@@ -1,0 +1,19 @@
+# Adaptive acquisition and verification on one saved panel
+
+The implementation research/foundations/directed.py acquires the 42-bit hint of F190 and independently verifies the 44-row alternatives panel. The worker reads 44 b positions, then at most one c. Each verifier row uses at most three logical probes in three feedback rounds. A fake hint returns conclusive results or raises Rejected. Trusted input comprises the ordered immutable panel and syntax adapter. Worker batch metadata is private. Sending it would change the communication model.
+
+Label rows by 1 twice, then 2 to 15 three times each. XOR the labels where b is true. If that group contains a one, remove its first one to leave a zero syndrome. Otherwise a nonzero syndrome means the entire group is absent. Ordinary ranks cost forty bits plus a prefix and the c value at the removed index, default zero. The exceptional sets have 38 free bits for missing label one, 37 otherwise. Prefix 1000 or 1 followed by the four-bit label from 2 to 15 completes each to 42 bits. Four retained independent pivots reconstruct the support. This integrates [asymmetric covering](https://people.math.sc.edu/cooper/codes.pdf) with local verification.
+
+Inside the decoded support test a,b first. A correct message has b true there. Else test c,d in the order putting the flag-predicted zero first, then b,a if needed. The only omitted b-one gets the correct second-pair order. Each row is therefore conclusive in at most three requests. The verifier uses no prediction to infer a label. F188's fixed-position converse at A=45,t=44 has k=0 and P=2^(−43), so any protocol with fixed worker positions requires ≥43 bits on independent arbitrary inputs. Syntax panels may have dependencies. The native test instantiates the construction only.
+
+## Validation
+
+Independent Sol directed_rank suggested affine tests of all exceptional classes. Tests check every prefix interval, the 16 pivot solutions against independently constructed labels for each class and all free coordinate basis vectors. Other tests cover every possible dropped position with both flags, 100 random panels and false guidance. A separate seeded 2000-case holdout checks decoding and re-encoding with conflicting expectations on a single shared file, including single-bit mutations. 179 direct tests and the doc example passed.
+
+All 82 saved research Python paths were syntax clean. On three 44-row panels of **synthetic expectations** mapped to those files, the worker read 44,45,44 logical positions. The verifier read 110,89,110 logical positions and acquired 82,50,82 distinct sources. Both cached independently. Zero syndrome, a removed one and exceptional label one each returned 44 false answers as designed. Altering the effective flag on the removed one led to rejection. Fourteen grouped native calls including this negative trial. Total reads can exceed a single conventional evaluation. No wall-time or field productivity claim.
+
+Run python3.13 -B -m unittest discover -s research/foundations -v from the Slot. With PYTHONPATH set to its research/foundations directory run python3.13 -B on holdout.py and native.py by path from the Slot. Keep syntax.json. Configured vepo check scoped to these three paths passed cargo fmt only and kept the existing Cargo.lock warning. New-work position bounds 89716 suite, 882000 holdout, under 1300 example and native. Inference unknown.
+
+Parent e6ccdf727741e4c264d0cad5f7862b90160929104d2b41d473fe5881995e449c, saved 360638ba90aab7c572d4044741de60c7a18cdbf092f04f69835c5a90d1ba8c81, base d6036f206787580a4b0f6d8548b43e1579589ecf. Guarded after saved absence checks. Sync lifted zero, ref log, MCP, CLI and disk agreed on full ID, saved contents and nonexecutable paths. EVIDENCE.sha256 digest dc120b42844d77e61c59254d7cdb35ba5205f0a9654037a1f824d0cc4ae1fa8a.
+
+Next seek an adaptive lower bound or an even cheaper code using the acquisition choices themselves to coordinate the verifier.

@@ -1,0 +1,1 @@
+verified 5700 22513 CacheInfo(hits=4901, misses=17612, maxsize=100000, currsize=17612)

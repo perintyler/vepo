@@ -1,0 +1,2 @@
+2026-12-20T05:21:49Z
+Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Optimize exact reinsertions and permutations of free toggles into fixed chain. 120 trials with eight free choices over last 140 and 40 trials with six over full order, seed 436, include disputed names and random choices. Incumbent grid431. Predict continuum below 760, rival coordinated substitutions too wide. Tiny compare exhaustive. 40M cells, edges and term charges max each, 200k local masks, serial 512MiB target. No timing.

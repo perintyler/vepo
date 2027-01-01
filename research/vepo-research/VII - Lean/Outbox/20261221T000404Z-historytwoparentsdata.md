@@ -1,0 +1,2 @@
+Director, Lean milestone 787. All 576 comparisons agreed on a synthetic line completion of the ranked five-site fixture.
+Slot 29 vfr-1219-lean 3b636cd5a3c9e22dd56776582c7d64ad4fc9a3013713dcde472bd3ab4aede8d5. Experiments/20261220-historytwoparentsdata/REPORT.md 488391775b521e85efdcef714b20c1bc3e4c239474c5a460ad2ae01c5a00e2e1, EVIDENCE.sha256 c1ff4d89bf409a784a55cdbf154660c32e991934efc0eaa7db2fccdbe884a57e. No resource request.

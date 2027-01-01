@@ -1,0 +1,7 @@
+states 492 costs Counter({0: 807, 1: 626, 2: 40, 3: 3})
+step 1 9 9
+step 2 9 9
+step 3 9 9
+step 4 9 9
+proved 4 initial excess 9 range 0 9
+units 29520

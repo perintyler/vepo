@@ -1,0 +1,2 @@
+Sun Dec 20 01:02:27 UTC 2026
+Strengthen to log Q ∼ (n/R) log R when R→∞, R=o(n), by H≈n/log R and t=floor((n−2H)/R). Finite controls include F262 bisection 10000 with 30 iterations per root (299970), all threshold peeling costs n≤100 d≤8 (≤70000 d,R,n triples), and 8960 weighted single-rank checks (h≤128), total ≤378930. Each triple aggregates its two closed-form work sums via prefix arrays. Use an explicit precheck before any experiment. Check rounding and exposure parity, endpoint bound and nontrivial work ratio. No exhaustive tree search claimed.

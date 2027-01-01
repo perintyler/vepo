@@ -1,0 +1,3 @@
+Sat Dec 19 17:57:10 UTC 2026
+# Quantitative loss for adaptive trees
+Same finite product model as F143. Define loss sup Σ w_i ln(1/P(A_i)) / ln(1/P(∩A_i)) over nontrivial positive-probability intersections. By independent parallel repetition and typical sets the corresponding all-tilt KL ratio should be equivalent. Is there a universal upper bound? Rivals include recursive amplification or a new constant-factor inequality. Prediction at least one family gives larger loss than the three-bit fair example. Aim to resolve unboundedness or separate an asymptotic regime. Local deterministic Python3.13 -B ≤500000 structural operations incl reserve. No change of controls. Fresh Sol on amplification.

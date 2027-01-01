@@ -1,0 +1,1 @@
+Sol blind_review found the same obstruction on a ten-vertex alternating chain. The six sender prefixes colored 1,2,3,4,2,1 are valid for the graph square yet demand two outputs on colors (1,2). Cost unknown.

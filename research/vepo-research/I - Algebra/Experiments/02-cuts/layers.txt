@@ -1,0 +1,8 @@
+{"cut": 111124, "graphs": 1024, "lists": 798720, "new_planner_queries": 2964952, "no_common_core": 224644, "nonconstant": 778240, "old_planner_queries": 9459396, "raw_different_from_distinct": 2716}
+single 0 0 False ((0,), None, None)
+unrelated 64 8 False ((0, 1, 2, 3, 4, 5, 6, 7), None, None)
+fork 4160 8 True ((64, 65, 66, 67, 68, 69, 70, 71), 63, 63)
+stack 1659 8 True ((63,), None, 56)
+(((66, 67, 68, 69, 70, 71, 72, 73), 64, 64), 74, False)
+(((66, 67, 68, 69, 70, 71, 72, 73), 64, 64), 10, True)
+(((66, 67, 68, 69, 70, 71, 72, 73), 64, 64), 8, True)

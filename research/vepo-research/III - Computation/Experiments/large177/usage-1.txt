@@ -1,0 +1,4 @@
+both Counter({'targets': 6144, 'files': 6144, 'unavailable': 3072, 'live': 3072})
+native Counter({'targets': 12288, 'unavailable': 6144, 'live': 6144, 'files': 6144})
+xy Counter({'targets': 6800, 'live': 3728, 'files': 3728, 'unavailable': 3072})
+xyb Counter({'targets': 6352, 'files': 3760, 'live': 3280, 'unavailable': 3072})

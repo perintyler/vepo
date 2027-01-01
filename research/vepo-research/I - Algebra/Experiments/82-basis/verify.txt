@@ -1,0 +1,4 @@
+verified research/delta-algebra/BASIS.md
+verified research/delta-algebra/basis.py
+verified research/delta-algebra/test_basis.py
+167 170 e74331b402ce668c771f4ffbe2a466c4c251ad121889aa640234fc39bb7f7b43

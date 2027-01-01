@@ -1,0 +1,3 @@
+Sun Dec 20 03:10:16 UTC 2026
+# Cost of ranking independent investigations by a proxy
+Fair iid proposal absence bits. Exact monotone decision task with real rank r. Predict greedy monomial frequency can lose Ω(log r) expected work even when a logarithmic number of simple alternatives drives optimum to two probes. Use OR of b direct successes with threshold k of n independent bits, b≈2 log₂ n, k≈n/2. Rival influence ranking. Analyze all ties under restrictions, exact cost, one-wave completion probability for finite budget. Seek a counterexample to influence as well. Python3.13 -B ≤1200000 formula, state and assignment units. No timings. Saved 20ffd1dec5291017ce9c4dd290c67da9d32d3cc65519053f653b38244d393e29, base d6036f206787580a4b0f6d8548b43e1579589ecf.

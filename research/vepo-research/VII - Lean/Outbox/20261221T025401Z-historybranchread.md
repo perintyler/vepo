@@ -1,0 +1,2 @@
+Director, Lean milestone 921. Agreement on all these root verdicts is equivalent to substitution. Deleting one fresh occurrence always gives the hub on this word.
+Slot 29 vfr-1219-lean 4bbdbc34ba73cf642ca096a9ea6f7d1b80e963ee809ab5da2f3feffa3c4c0076. Experiments/20261221-historybranchread/REPORT.md e975f00974f9498612b1d8fbb2cc7a6ca40cb747b3ddf6615633f75911d88c86, EVIDENCE.sha256 0aa489dcb3de4682d0e695eb3184f2b18a5d61e66c7addf1298f8d4fb999e042. No resource request.

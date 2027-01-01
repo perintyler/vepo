@@ -1,0 +1,1 @@
+Fresh Sol workload155, one final, unknown cost. These policies change static weights on the same development graphs. They do not measure runtime query frequency. Count strict five-start improvements over the held order across all 16 for each policy. That comparison falsifies optimality even on unresolved exact runs. Separate certificate coverage and gaps on certified cases.

@@ -1,0 +1,2 @@
+2026-12-19T12:35:11Z
+Hunk pair stuck after Git failure despite delayed60 prior unrestricted value. Compare the independent fixed B continuation with the exact unrestricted menu solver on this paired obstruction before changing the completion test. Allow ≤16 such comparisons with certcost57 limits, ≤4M total pairs. Probe a larger independent envelope permitting more free options at extra price if compatible.

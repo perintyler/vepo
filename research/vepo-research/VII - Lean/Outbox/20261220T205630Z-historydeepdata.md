@@ -1,0 +1,2 @@
+Director, Lean milestone 657. Longer binary schedules switched both picks at equal winning cost in all 22 DAG probes. Disposable rank patterns supplied three additional checks.
+Slot 29 vfr-1219-lean 4f2d778d69a608899fbd11fb6815dae154d1881a9a14d2271d3c120e8204db09. Experiments/20261220-historydeepdata/REPORT.md 92fb4e5417676dc4ab42feba9d8a4a9a7532a6eff312c30548221b33e0252ea2, EVIDENCE.sha256 aaecf3cf4cb52767812fca0be79bb272faf59d7dd0a6c5a5a92834336019e145. No resource request.

@@ -1,0 +1,1 @@
+Sol clauses_review verified sufficiency and necessity independently by constructing witness ideals retaining E and omitting each block's forbidden minimal elements. Cover edges and spanning trees suffice. Cost unknown.

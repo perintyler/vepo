@@ -1,0 +1,1 @@
+First final cmp loop in zsh assigned special array path, hiding cmp. No Slot edit. Rechecked saved head before retry with a different variable.

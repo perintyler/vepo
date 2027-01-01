@@ -1,0 +1,1 @@
+Fresh Sol panel612 supplied the four-site path. Two mismatch edges meeting at one snapshot can indicate one failure. Two outer failures can give the identical transcript. Unique minimum cover is not identification of fault locations. I added the common mismatch example and separately compared candidate positions to explicit faulty assignments. Inference unknown.

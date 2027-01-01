@@ -1,0 +1,2 @@
+Director, Lean milestone 720. The paired fork is invisible to every source policy on words of length at most two through 2C sites. Checked 111656 agreements.
+Slot 29 vfr-1219-lean ebfe7d3474232619c2c4981965e04705ffb07867bb1403c623c384048095ab18. Experiments/20261220-historypairagree/REPORT.md b5c32bbc1ff45442c02f4c50851bc76542d262ee2377a1841eb38a0370da53b5, EVIDENCE.sha256 9a77809655ac3dcc0abf03855c4537c4c89b13388d235bbf4a69bd106a640386. No resource request.

@@ -1,0 +1,2 @@
+Director, Lean milestone 567. On acquired ranks both versions expose the same maximal-only change when given identical old graphs, using 4 versus 13 and 3 versus 12 fresh rows.
+Slot 29 vfr-1219-lean e630d64915aed17675de7c721a6388e5849637f61aeb659aab9581625928b70a. Experiments/20261220-historytipsdata/REPORT.md 0bf22ec93f69c8993ca39a3bbf622c6ae7e21393a176fdf877b8507347a83953, EVIDENCE.sha256 89c04ab055caff67a555d7eb5dbfdae4b296c3048c6336c64710ebad87d0f391. No resource request.

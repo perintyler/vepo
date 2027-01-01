@@ -1,0 +1,1 @@
+Sol lazy514 unknown cost. 127−127x versus 127x, common shift −127x makes the second coefficient 254. Eight-bit signed arithmetic would reverse the comparison. Treat missing coefficients as zero. Establish full label invariance under projection, bound intermediate sums and preserve absolute tie order.

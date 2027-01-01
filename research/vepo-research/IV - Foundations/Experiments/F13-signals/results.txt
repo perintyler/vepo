@@ -1,0 +1,14 @@
+log 2894ee27ac3e95dd335f5fde0292b80a7e06577b00fecf7e19a4d95139aa8643
+trace [0, 1, 1, 1, 0, 0, 0] 1
+trace [0, 1, 2, 4, 0, 0, 0] 2
+checked 335 strict 7
+edge 3 1 2 scenarios 1 factor 1
+edge 3 2 3 scenarios 12 factor 6/5
+edge 3 2 4 scenarios 4 factor 1
+edge 4 1 2 scenarios 6 factor 6/5
+edge 4 2 3 scenarios 24 factor 3/2
+edge 4 2 4 scenarios 24 factor 6/5
+finite L2 m1 h2 4 6/5
+finite L2 m1 h2 8 14/11
+finite L2 m1 h2 64 126/95
+finite L2 m1 h2 1024 2046/1535

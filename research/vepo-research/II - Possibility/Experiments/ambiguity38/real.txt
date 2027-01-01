@@ -1,0 +1,4 @@
+02 bytes 8961490 sites 1390 changed 151 multi 40 plain 0 gap 40 bad sites 547 0 suffix DAG 0 pairs 0 products 0 reference 125477 collisions 0 joined bytes 4366548
+15 bytes 5995938 sites 678 changed 56 multi 26 plain 1 gap 26 bad sites 342 0 suffix DAG 0 pairs 0 products 0 reference 81146 collisions 0 joined bytes 2821905
+30 bytes 6940019 sites 457 changed 38 multi 20 plain 0 gap 20 bad sites 210 0 suffix DAG 0 pairs 0 products 0 reference 69624 collisions 0 joined bytes 2245889
+tiny collision (0, 3) (3, 11)

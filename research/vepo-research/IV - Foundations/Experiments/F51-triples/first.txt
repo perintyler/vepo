@@ -1,0 +1,7 @@
+domain 8 44992
+domain 6 47908
+construct 48328
+compressed 3 54 8 2
+compressed 16 86093442 65536 2
+compressed 64 6867367640585024969315698178562 18446744073709551616 2
+Counter({'subset': 36692, 'reserve': 10000, 'solve': 1426, 'construction': 210}) 48328

@@ -1,0 +1,12 @@
+seed 64261219 pairs 900 total shifts 192
+different underlying 117 outside 117
+accepted stable anchors 54
+((b'package p\nfunc f() { int : , ', b' ] : }\n\n', 80), ((27, 'unexpected syntax'), 43008, '2:18:unexpected syntax'), ((25, 'unexpected syntax'), 10240, '2:16:unexpected syntax'))
+((b'package p\nfunc f() { int : , ', b' ] : }\n\n', 6), ((27, 'unexpected syntax'), 32768, '2:18:unexpected syntax'), ((25, 'unexpected syntax'), 32768, '2:16:unexpected syntax'))
+((b'package p\ntype t struct { y { : for 1 ', b' 1 }\n', 80), ((28, 'unexpected syntax'), 10240, '2:19:unexpected syntax'), ((10, 'unexpected syntax'), 10240, '2:1:unexpected syntax'))
+((b'package p\nfunc f() { return [ ', b' * func var ) }\n\nfunc g() {}\n', 80), ((28, 'unexpected syntax'), 40960, '2:19:unexpected syntax'), ((19, 'unexpected syntax'), 32768, '2:10:unexpected syntax'))
+((b'package p\nfunc f() { return [ ', b' * func var ) }\n\nfunc g() {}\n', 6), ((28, 'unexpected syntax'), 32768, '2:19:unexpected syntax'), ((19, 'unexpected syntax'), 32768, '2:10:unexpected syntax'))
+((b'package p\nfunc f() { if ) var , } * ', b' . ) return { return } }\n\n', 80), ((10, 'unexpected syntax'), 10240, '2:1:unexpected syntax'), ((21, 'unexpected syntax'), 43008, '2:12:unexpected syntax'))
+((b'package p\ntype t struct { [ ', b' * ) } }\n', 80), ((26, 'unexpected syntax'), 32768, '2:17:unexpected syntax'), ((10, 'unexpected syntax'), 32768, '2:1:unexpected syntax'))
+only score flags 80
+cost {'direct': 1800, 'shadow': 280, 'messages': 560431, 'steps': 62805}

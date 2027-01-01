@@ -1,0 +1,1 @@
+Sol stream780 cost unknown. Strictly better at a cheaper bill permits substitution at the same state and degree. Keep equal losses across bills. A real lower bill feasibility limit breaks this argument, unlike a necessary bound for potentially winning solutions.

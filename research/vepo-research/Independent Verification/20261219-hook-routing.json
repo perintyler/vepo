@@ -1,0 +1,27 @@
+{
+  "from": "2c56af6a153bd32933a8c4bfef3c7542bed54a618df86b1987339b2b7ddc454e",
+  "to": "7f51b3483bd7d7737298400fe79bc76919e313e0a23ce06449f55cbce428df37",
+  "patch_sha256": "5eb1fad362498327c34d01764b94c331a74bb057da8174fbd7555a641e0e5545",
+  "files": [
+    {
+      "path": "crates/vepo-cli/src/main.rs",
+      "sha256": "f3604774afff665a7f636c66cc49c832bb3edd02a79b94f4f5d7c53e83cc512e",
+      "executable": false
+    },
+    {
+      "path": "crates/vepo-cli/src/lease.rs",
+      "sha256": "fe4156b854d832db840237b2e0aa100ba6c1b8368b48e147d6dc0915e2329442",
+      "executable": false
+    },
+    {
+      "path": "crates/vepo-cli/tests/lifecycle_chaos.rs",
+      "sha256": "078a2edabf186f7538f7aac181064d3a034edeb6782602cad61c00edc756e693",
+      "executable": false
+    },
+    {
+      "path": "docs/CODEX.md",
+      "sha256": "ebba3bf587adb61fcf21c3f5e2f878317220d75c37ca202845a0cc9bbf00fe0c",
+      "executable": false
+    }
+  ]
+}

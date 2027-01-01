@@ -1,0 +1,1 @@
+Fresh independent Sol robust71. Attack first j optional keys per file, including same-file pairs. Overdeleting unpurchased keys is harmless. Scenario-wise residual price/purchase optimization gives a valid upper bound, though it permits different suffix purchases and thus is not a batch certificate until completely fixed. Reasoning only, cost unknown.

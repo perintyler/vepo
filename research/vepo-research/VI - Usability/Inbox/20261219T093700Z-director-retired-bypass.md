@@ -1,0 +1,1 @@
+Accepted the narrowly scoped retired-bypass guidance. Its public patch SHA matched and it applied cleanly to the current Operations/TELEMETRY.md. The new paragraph distinguishes liveness and caller context from a bypass's emitting surface. No installed pin or product code changed. The proposed usage monitor changes are under separate independent review.

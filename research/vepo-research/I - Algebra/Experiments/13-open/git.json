@@ -1,0 +1,31 @@
+{
+  "tip": "d6036f206787580a4b0f6d8548b43e1579589ecf",
+  "context": 3,
+  "serial_paths": 13,
+  "source": {
+    "blob_reads": 1591,
+    "records": 6,
+    "lifecycle": 7,
+    "unique_bytes": 48886358
+  },
+  "materialization": {
+    "fresh": 281244,
+    "killed": 116955,
+    "read": 167147
+  },
+  "results": {
+    "files": 419,
+    "unchanged_after_creation": 243,
+    "strictly_fewer_splices": 105,
+    "more_splices": 0,
+    "reordered_files": 19,
+    "before_splices": 33985,
+    "after_splices": 8132,
+    "before_reads": 167147,
+    "after_reads": 41379,
+    "read_only_links": 11679,
+    "before_payload_bytes": 4108098,
+    "after_payload_bytes": 2672990,
+    "perturbed": 176
+  }
+}

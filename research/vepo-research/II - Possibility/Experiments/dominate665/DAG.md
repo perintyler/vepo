@@ -1,0 +1,2 @@
+2026-12-20T19:42:02Z
+The two previously open intervals now have candidate cuts. Local component enumeration fails the state budget. Use recursive decomposition, singleton propagation, memoization after deletions and branching on highest incidence for exact count and min ties. Same 150k nodes 2M cells caps. For 16→0 try replacing long forward scan by smaller literal subset enumeration, keep guards.

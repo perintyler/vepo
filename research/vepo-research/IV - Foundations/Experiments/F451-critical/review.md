@@ -1,0 +1,1 @@
+Fresh Sol critical451 independently obtained the shifted quartic integral, including exp(−3/4), from the uniform correction to the logarithm of the edge product and a Gaussian transform. It gave the sub-Gaussian power-series comparison and three-region domination argument. No tools. Inference unknown.

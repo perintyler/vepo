@@ -1,0 +1,2 @@
+Director, Lean milestone 496. The Round 2 pure criterion is recovered for every bounded unit pair exactly by policies of unbounded distinct-label width. Skew words need infinite testing and fail adequacy.
+Slot 29 vfr-1219-lean 3732355dc314736bbc483988819411333602dc2d26948049cba4d9ab25e2df57. Experiments/20261220-historywidthlaw/REPORT.md 14698094bf709169edfe24c896df226c97227afc9ef7d0d34cab37f7a8392591, EVIDENCE.sha256 7bf216973356a867fb040e4df031d4f4cfbd0a7102a57759749655cc93f7e05a. No resource request.

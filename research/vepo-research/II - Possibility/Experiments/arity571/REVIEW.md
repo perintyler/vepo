@@ -1,0 +1,1 @@
+Sol arity571 unknown cost. A call f() through let f = || {} is valid without a same-name free function even when the donor had one. Changing a parameter from &str to u8 preserves arity but can break its caller. Narrow strengthening tracks simple lexical shadowing.

@@ -1,0 +1,2 @@
+2026-12-20T06:25:49Z
+Private 4e16ad7820179649054ea5812f68ebe116d078973bb24596b70e3f5c462a1406. Six-byte bottleneck, fixed look454. Count distinct normalized P,O,H residual states per root from local tables for a suffix split, bound pair state product. Greedy and local exchange partition compare marginal ordering in block460. Predict total lane records under 2M for pair products at suffix width 10, rival crossings blow up. Tiny direct comparison, charge ≤40M per counter, ≤2M table entries, serial 512 MiB target. No timing. If effective use pair suffix rankings in next run.

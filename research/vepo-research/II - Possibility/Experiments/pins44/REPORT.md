@@ -1,0 +1,25 @@
+# A single flow proves the remaining reconstruction optimum
+
+For the Vepo triple 604 in minorant42 the optimal lexical hunk composition costs **9541** inserted or deleted Rust source lines. This closes the interval [9531,9541]. Best lexical file selection costs 20605, unrestricted file mixing 6798 and unrestricted hunks 4354. The endpoint costs are 25896 and 23217. These are source metrics at fixed paths and zero-length absent files. Lexical legality can reject coherent code or accept broken code. No semantics or build claim.
+
+## Certificate
+
+Let a be the summed unary minorant from minorant42 and r_p each path's exact nonnegative excess over its own minorant. The objective is a+Σr_p. Let G be the implication-only optimum of a, L the fully legal minimum of a, U a legal witness cost. If U>L, retain residual network arcs of capacity at least U−G after a maximum flow on the implication relaxation. Fix to one every source-reachable bit, to zero every bit from which the sink is reachable.
+
+For any legal cut the outgoing residual capacity is exactly its capacity less the flow value. This follows by cancelling internal flows and counting reverse arcs. Under the unary encoding that difference is a−G. Every strictly better full solution has a−G<U−G, so cannot cut even one retained arc. All pins are necessary for **strict improvement**, possibly unnecessary at equality. Elementary unit propagation alone sets no bits since the uniform assignments both satisfy every mixed clause. Forcing all bits common to implication minimizers would use threshold one, potentially unsafe. Even a unique unary minimizer 0 with a(0)=0,a(1)=1 and r(0)=3,r(1)=0 loses to 1. These generic residual examples illustrate the logical scope.
+
+For any selected files, independently minimize r_p conditional on those pins, sum to M and use min(U,L+M). To compute each minimum subtract the corresponding unary price from each arm's distance row before the join, suppress forbidden arms, and subtract the original file minimum at the end. Remaining constraints can be dropped since this only decreases costs. The pointwise bound holds for every strict improvement. Capping at U covers all other assignments. In particular positive excess files at the incumbent are sufficient since all others already attain zero with its pinned bits.
+
+## Results
+
+G=L=9531. The sole excess was 10 in crates/vepo-project/src/mac_skeleton.rs. Plain minimizer reachability would mark 445 variables. Threshold ten marked 165 on and 125 off, including 67 of the file's 122 constrained choices. Even freeing every other choice in this file leaves excess 10. Thus 9541 is exact. The original 888-bit witness was directly rematerialized and rescored by bit LCS and separately rescanned for providers and uses. No candidate enumeration or branch was required. One cut, 21709 residual visits including diagnostics, 353574 packed updates, 15830966 conceptual 64-column row blocks, 12260345 scalar scan positions and nominal 11589325 bytes peak planes per path. Includes verification and the initial sweep, excludes Python overhead. No runtime extrapolation.
+
+Sol pins_review cautioned against U−L on an implication relaxation when G<L. With a=x+2y and extra x∨y the assignment 01 costs two even though L=1 and forcing y costs two relative to G=0. U=3 need not pin y off. When threshold pins fail, a sound fallback pins a bit only if the exact legal unary optimum under reversal reaches U. On 196 tiny systems (seed 4401), 14224 masks and 119011 scalar cells, bounds and witnesses agreed with exhaustive inequalities. There were 21 systems with G<L. Initial bounds proved 157 optima, threshold pins proved two more and individual forced cuts five more, leaving 32 open. Of those, 29 had a suboptimal witness. Tiny control 601 cuts and 16423 residual visits. No cap reached.
+
+Min-marginal reasoning via residual flow is established, see [Kohli and Torr](https://radar.brookes.ac.uk/radar/file/99ce2936-544b-b4a3-9438-8451ab4045ff/1/torr2008measuring.pdf). Here one threshold traversal avoids conditional solves and combines with per-file residual alignment, a sufficient test only. No priority claim.
+
+## Replay
+
+Private Delta c63bd0f96402f44f097d2408049f20586cf653be44e3478851230d9e20bedca6, base d6036f206787580a4b0f6d8548b43e1579589ecf, sources ffd495f9758eaf8e1b1e7d9485b29f653b8d50e9 + 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b → 53193fa2cc5d39cda0a48a4d8ebea5c1c4f03a99. From assigned Slot bash "$E/replay.sh", E the pins44 folder, optional two verified cache roots as in minorant42. CPython 3.13.12. Syntax checked, commands run separately. Evidence 486724d42b48c4da461b2f974076af216e4af9314951134c99d98b3fcbec643a, uses nearest41 c02253a19b992329ce7a3a0ab39c61716ea6d0b4d495f6c38848404de17fa122 and minorant42 c87b456942650b7f58396e7d7ab19fdcab224b50978d6ce5e756c7c16b472043.
+
+Next build a bounded exact optimizer with conditional branching and an explicit interval on exhaustion. Will alignment and closure alone certify other revision triples?

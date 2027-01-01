@@ -1,0 +1,4 @@
+verified research/delta-algebra/LATTICE.md
+verified research/delta-algebra/lattice.py
+verified research/delta-algebra/test_lattice.py
+290 293 84a07e4170973ee70bd25d9bc2dc07c0a3cd38ec26819cb70f56c499266e633e

@@ -1,0 +1,6 @@
+--- a/adjustment.py
++++ b/adjustment.py
+@@ -1 +1,2 @@
+-def adjust(fraction): return 0
++from policy import ROUND_UP
++def adjust(fraction): return int(ROUND_UP and fraction != 0)

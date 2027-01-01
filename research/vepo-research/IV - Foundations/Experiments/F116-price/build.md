@@ -1,0 +1,3 @@
+Sat Dec 19 16:01:25 UTC 2026
+# Construction
+Take n≈ln²τ, x_i(v)=sqrt(a²+(t²−a²)(i+v)/n), i=0..n−1, v uniform in [0,1], a=t/√τ. Uniform W1 convergence of log marks. At each v use F115 optimizer with K normalized 1/max(x,y), fork coordinate 1/(τK). Attach groups to binary connectors at y0=t/(τ² n²), prefix doubling every ln 4. Cost per leaf τ+lnτ+J−1/2+o(1). Internal pair interference via conditional union ≤(n−1)/τ in total per group, other groups O(n y0/a) per leaf. Average over v then scale to fill normalized budget. Menu matches H0 up to missing lower interval and small collision loss. Integrated quadratic error o(1/τ).

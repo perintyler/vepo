@@ -1,0 +1,220 @@
+"""Probe combinations of changes and mixed-version compatibility in temporary repos.
+
+Run with python3 research/delta_experiments.py. Requires Python 3.9+, Git and vepo.
+"""
+
+from itertools import combinations
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+BASE = """\
+def write(cents):
+    return {"total": cents}
+
+def read(message):
+    return message.get("total", 0)
+"""
+VERSIONS = ("old", "prepare", "activate", "new")
+CASES = [0, 125, 5000]
+
+
+def fixture(root, vepo, files):
+    repo = root / "repo"
+    repo.mkdir()
+    # Even when invoked from a leased Slot, use only this temporary repo and pool.
+    env = {
+        "HOME": str(root),
+        "PATH": os.environ["PATH"],
+        "TMPDIR": str(root),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "VEPO_EVENTS": "off",
+        "VEPO_SKELETON_DIR": str(root / "slots"),
+        "VEPO_CACHE_DIR": str(root / "cache"),
+        "VEPO_INDEX_DIR": str(root / "index"),
+        "VEPO_DEP_CACHE_DIR": str(root / "deps"),
+    }
+
+    def run(*args):
+        return subprocess.check_output(
+            args, cwd=repo, env=env, text=True, stderr=subprocess.PIPE
+        ).strip()
+
+    def cli(*args):
+        return run(vepo, *args)
+
+    run("git", "init", "-q")
+    for name, source in files.items():
+        (repo / name).write_text(source)
+    run("git", "add", *files)
+    run("git", "-c", "user.name=Example", "-c", "user.email=test@example.invalid",
+        "commit", "-qm", "fixture")
+    cli("init")
+    cli("new", "old")
+    return cli
+
+
+def complementary_changes(root, vepo):
+    cli = fixture(root, vepo, {
+        "provider.py": "def lookup(): return 11\n",
+        "caller.py": "import provider\ndef current(): return provider.lookup()\n",
+        "tax.py": "RATE = 4\n",
+        "check.py": """\
+import caller, tax
+try:
+    value = caller.current()
+except AttributeError:
+    raise SystemExit(17)
+if value != 11 or tax.RATE != 4:
+    raise SystemExit(17)
+""",
+    })
+    edits = {
+        "P": ("provider.py", "lookup", "find"),
+        "C": ("caller.py", "lookup", "find"),
+        "X": ("tax.py", "4", "5"),
+    }
+    for name, (path, before, after) in edits.items():
+        cli("fork", "old", name)
+        cli("edit", name, path, "--replace", before, "--with", after)
+
+    check = ("--", sys.executable, "-B", "check.py")
+    try:
+        report = cli("queue", "--json", *edits, *check)
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        report = error.output
+    result = json.loads(report)
+    print("Queue accepted:", result["accepted"], "Failed solo:", result["solo_failed"])
+
+    # Exhaustive reference answer for three Deltas. Do not scale this loop up.
+    passing = []
+    for size in range(len(edits) + 1):
+        for group in combinations(edits, size):
+            name = "".join(group) or "old"
+            if size > 1:
+                cli("compose", *group, "--as", name, "--fail-on-conflict")
+            try:
+                cli("run", name, "--no-capture", *check)
+                passing.append(name)
+            except subprocess.CalledProcessError as error:
+                if error.returncode != 17:
+                    raise
+    print("Passing combinations:", passing)
+    if passing != ["old", "PC"]:
+        raise SystemExit("Unexpected subset results")
+
+
+def interaction(root, vepo):
+    cli = fixture(root, vepo, {
+        "quantity.py": """\
+def normalize(value):
+    return 0 if value is None else value
+
+def default(value):
+    return value or 10
+
+def quantity(value):
+    return default(normalize(value))
+""",
+        "test_quantity.py": """\
+from quantity import quantity
+cases = [(0, 10), (1, 1)]
+for value, expected in cases:
+    if quantity(value) != expected:
+        raise SystemExit(17)
+""",
+    })
+    cli("fork", "old", "A")
+    cli("edit", "A", "quantity.py", "--replace", "0 if value is None else value",
+        "--with", "value")
+    cli("fork", "old", "B")
+    cli("edit", "B", "quantity.py", "--replace", "value or 10",
+        "--with", "10 if value == 0 else value")
+    cli("compose", "A", "B", "--as", "AB", "--fail-on-conflict")
+
+    inputs = [0, 1, 2, None]
+    program = ("import json, sys, test_quantity as t; "
+               "print(json.dumps([t.quantity(x) for x in json.loads(sys.argv[1])]))")
+    observed = [
+        json.loads(cli("run", name, "--no-capture", "--", sys.executable, "-B",
+                       "-c", program, json.dumps(inputs)))
+        for name in ("old", "A", "B", "AB")
+    ]
+    surprises = [(x, base, a, b, both) for x, base, a, b, both in zip(inputs, *observed)
+                 if base == a == b and base != both]
+    print("Interaction (input, base, A, B, AB):", surprises)
+    if surprises != [(None, 10, 10, 10, None)]:
+        raise SystemExit("Unexpected observations")
+
+    # This example's requirement says missing quantities default to 10.
+    # Real discoveries need an independent decision on the expected behavior.
+    cli("fork", "old", "example")
+    cli("edit", "example", "test_quantity.py", "--replace", "(1, 1)",
+        "--with", "(1, 1), (None, 10)")
+    report = json.loads(cli("compare", "A", "B", "AB", "--cross-test", "--test-from",
+                            "example", "--json", "--", sys.executable, "-B", "test_quantity.py"))
+    exits = {cell["impl_ref"]: cell["exit_code"] for cell in report["matrix"]}
+    print("Test Delta exit codes:", exits)
+    if exits != {"base": 0, "A": 0, "B": 0, "AB": 17}:
+        raise SystemExit("Test Delta did not reproduce the interaction")
+
+
+def mixed_versions(root, vepo):
+    cli = fixture(root, vepo, {"invoice.py": BASE})
+    changes = {
+        "writer": ('{"total": cents}', '{"total_cents": cents}'),
+        "prepare": ('message.get("total", 0)',
+                    'message.get("total_cents", message.get("total", 0))'),
+        "reader": ('message.get("total", 0)', 'message.get("total_cents", 0)'),
+    }
+    for name, (before, after) in changes.items():
+        cli("fork", "old", name)
+        cli("edit", name, "invoice.py", "--replace", before, "--with", after)
+    for reader, result in [("prepare", "activate"), ("reader", "new")]:
+        cli("compose", reader, "writer", "--as", result, "--fail-on-conflict")
+
+    def probe(version, expression, data):
+        program = f"import invoice, json, sys; print(json.dumps({expression}))"
+        output = cli("run", version, "--no-capture", "--", sys.executable,
+                     "-B", "-c", program, json.dumps(data))
+        return json.loads(output)
+
+    # Collect each writer's samples once. Replay all samples in one run per reader.
+    write = "[invoice.write(n) for n in json.loads(sys.argv[1])]"
+    read = "{k: [invoice.read(m) for m in ms] for k, ms in json.loads(sys.argv[1]).items()}"
+    payloads = {v: probe(v, write, CASES) for v in VERSIONS}
+    answers = {v: probe(v, read, payloads) for v in VERSIONS}
+    print("writer → reader", *[f"{v:>10}" for v in VERSIONS])
+    for writer in VERSIONS:
+        cells = ["pass" if answers[r][writer] == CASES else "wrong" for r in VERSIONS]
+        print(f"{writer:15}", *[f"{cell:>10}" for cell in cells])
+    print(f"New writer sent {payloads['new'][1]}, old reader returned {answers['old']['new'][1]}")
+
+    # Each pair that can overlap must work in both directions.
+    edges = [
+        (a, b) for a, b in combinations(VERSIONS, 2)
+        if answers[a][b] == answers[b][a] == CASES
+    ]
+    print("Compatible pairs:", edges)
+    if any(answers[v][v] != CASES for v in VERSIONS) or edges != list(zip(VERSIONS, VERSIONS[1:])):
+        raise SystemExit("Unexpected compatibility results")
+
+
+if __name__ == "__main__":
+    binary = shutil.which("vepo")
+    if not binary:
+        raise SystemExit("vepo must be on PATH")
+    for experiment in [complementary_changes, interaction, mixed_versions]:
+        with tempfile.TemporaryDirectory(prefix="vepo-exp-") as directory:
+            try:
+                experiment(Path(directory).resolve(), str(Path(binary).resolve()))
+            except subprocess.CalledProcessError as error:
+                print(error.stderr, file=sys.stderr)
+                raise

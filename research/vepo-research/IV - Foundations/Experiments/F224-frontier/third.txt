@@ -1,0 +1,2 @@
+nonterminal packets 2 384
+scaled coverage 1.13224 57728

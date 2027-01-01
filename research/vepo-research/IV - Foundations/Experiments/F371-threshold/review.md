@@ -1,0 +1,1 @@
+Sol clt371 improved the argument. At k unfinished coordinates consider all completions by the two remaining leaders of each, gaining factor (1+ρ)^k with ρ the smallest successive ratio. All require between k and 2k further probes. This replaces an alphabet-size factor in the direct full-support bound. Inference unknown.

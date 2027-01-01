@@ -1,0 +1,4 @@
+verified research/delta-algebra/BUDGET.md
+verified research/delta-algebra/budget.py
+verified research/delta-algebra/test_budget.py
+164 167 f5c9d77aa68d8a5000323003b92f977ad585c317f6f56d9f1e9322fbd3f23251

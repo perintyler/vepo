@@ -1,0 +1,1 @@
+Sol intern321. One response, cost unknown. Transitive reduction preserves reachability in a DAG. Simultaneous simplification must retain maximal disjuncts and remove a whole clause containing the negation of an antecedent and an implied positive consequent. Check acyclicity again after substitution.

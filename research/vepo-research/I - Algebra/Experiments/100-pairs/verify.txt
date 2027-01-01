@@ -1,0 +1,4 @@
+verified research/delta-algebra/PAIRS.md
+verified research/delta-algebra/pairs.py
+verified research/delta-algebra/test_pairs.py
+218 221 561731d0bcfc5200608dcded4a00f6132c3ea4b156e1b4c5905abb2baa255bc4

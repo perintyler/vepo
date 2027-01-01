@@ -1,0 +1,1 @@
+Sol intern732 cost unknown. Intern exact immutable signed clauses once per fixed namespace. Compare full packed keys with canonical lengths, preserve empty-clause distinction. Multiply free visible variables outside cached values. Projection preservation required.

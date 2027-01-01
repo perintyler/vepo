@@ -1,0 +1,10 @@
+test_batch (test_defer.DeferTests.test_batch) ... ok
+test_empty (test_defer.DeferTests.test_empty) ... ok
+test_invalid (test_defer.DeferTests.test_invalid) ... ok
+test_necessary (test_defer.DeferTests.test_necessary) ... ok
+test_spike (test_defer.DeferTests.test_spike) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.002s
+
+OK

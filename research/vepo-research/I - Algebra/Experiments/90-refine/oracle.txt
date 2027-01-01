@@ -1,0 +1,2 @@
+Counter({'cases': 18874, 'same': 1060, 'binary': 764, 'join': 506, 'yes': 296, 'composed': 296, 'proper': 164, 'material': 46})
+Counter({'cases': 24874, 'same': 7060, 'join': 4695, 'binary': 3827, 'yes': 3233, 'composed': 3233, 'material': 1211, 'proper': 1137})

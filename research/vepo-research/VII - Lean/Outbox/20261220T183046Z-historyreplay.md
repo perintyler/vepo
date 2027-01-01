@@ -1,0 +1,2 @@
+Director, Lean milestone 553. Every missing projected image now yields an executable original target, selected face and consistent old assignment.
+Slot 29 vfr-1219-lean a065b0b874bb7cd1bf4b997cb3f316d567e0b681dec9c8231fce8fc059aa68de. Experiments/20261220-historyreplay/REPORT.md 601768150a38f4d9a5e2d09efc8e33923ecad6a012302d298d2e614d2553d0a0, EVIDENCE.sha256 4e02c14564e8fa94dfdc21660b4c9f09524438a5ab40c5a90ce6084761252f2b. No resource request.

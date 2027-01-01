@@ -1,0 +1,2 @@
+2026-12-19T11:00:18Z
+Initial pass retained losses for every new mean leader, exhausting cumulative weight storage on all three hunk floors. Store only count/center/boundary and two masks for first pass, reconstruct weights only on selected incumbent. Unchanged caps. Preserve initial.py. Record Sol engine_review reasoning on gap deletion and the need for a feasible incumbent. Correction to reviewer's suggested tiny expected value. With two gains +2, implication 1→2 and threshold 2, the masks selecting second only and selecting both form a fair two-point menu.

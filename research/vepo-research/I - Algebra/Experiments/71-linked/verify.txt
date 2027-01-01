@@ -1,0 +1,4 @@
+verified research/delta-algebra/LINKED.md
+verified research/delta-algebra/linked.py
+verified research/delta-algebra/test_linked.py
+140 143 d6de33845e248aba9f2320b2a3c204eafba3e9ea1a7234e50a03872f1db8379c

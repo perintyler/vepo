@@ -1,0 +1,1 @@
+Sol cycles248 proposed 7 using t centers a,d on ab,cd and u centers b,d on bc,da. Reviewer checked within-zone cycles, omitted precedence forced between gaps. At u, b earlier than t forces c earlier too and d earlier than t forces a earlier too. Test both candidate systems.

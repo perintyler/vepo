@@ -1,0 +1,1 @@
+Fresh Sol proof426 independent reasoning once cost unknown. Counts must include deletions and unobserved flags. Check all branches even with zero weight, allow the empty dictionary explicitly and charge the root once. Root choices decouple after length dispatch. Use additive excess, with no ratio at zero.

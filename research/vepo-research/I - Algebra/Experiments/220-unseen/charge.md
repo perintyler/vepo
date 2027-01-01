@@ -1,0 +1,1 @@
+Sol charge_review confirmed the A and B prefix union and disjoint charging proof after distinguishing execution and dependency orders. Qualification: deletion can leave unrelated A jobs after p. We must use the stale prefix immediately before p rather than assuming the new A history ends there. Cost unknown.

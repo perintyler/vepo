@@ -1,0 +1,1 @@
+Sol derive318. One response, cost unknown. LF boundaries, preserved regex context and no matches spanning joins are required for compositional scanning. Handle duplicates globally. All name patterns scan individual LF rows. Non-LF tails on changed files force whole-path switching. Attachment checks and duplicate restrictions are separate.

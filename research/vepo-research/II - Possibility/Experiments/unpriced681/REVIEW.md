@@ -1,0 +1,1 @@
+Sol unpriced681 cost unknown. At abstract prices (i,13−i,6), i=1..6, changing a seventh mask from (1,12,7) to (1,6,7) adds an efficient alternative. This is a cost-table argument. Actual flip realizability is a separate condition. Equal-price outsiders also matter.

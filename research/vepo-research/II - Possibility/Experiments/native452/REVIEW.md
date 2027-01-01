@@ -1,0 +1,1 @@
+Fresh independent Sol native452 once, cost unknown. Active bucket indices match the projection of global flags in fixed bit order. On toggle subtract then add costs, avoid signed underflow and retain first in ties. Tiny suggested score tie walk reproduced plus compiled real dictionaries with shared and separated bytes, zeros and high input bytes. No fields straddle words.

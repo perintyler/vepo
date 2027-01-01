@@ -1,0 +1,101 @@
+const ts = require("typescript");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const {fixture, writeTree, virtualProgram, options} = require("../ts-fixture.cjs");
+
+function diagnostics(program, root) {
+  const all = ts.getPreEmitDiagnostics(program);
+  // A missing module can turn a whole union into 'any'. Never report clean in that case.
+  const unresolved = new Set([2307, 2318, 2688, 2792, 6053, 7016]);
+  const incomplete = all.some(d => !d.file || unresolved.has(d.code))
+    || program.getSyntacticDiagnostics().length > 0 || program.getOptionsDiagnostics().length > 0;
+  const errors = all.map(d => {
+    const text = d.file?.text ?? "";
+    const start = d.start ?? 0;
+    const line = text.slice(text.lastIndexOf("\n", start - 1) + 1).split("\n")[0].trim();
+    return {
+      file: d.file ? path.relative(root, d.file.fileName) : "",
+      code: d.code, line, span: text.slice(start, start + (d.length ?? 0)),
+      message: ts.flattenDiagnosticMessageText(d.messageText, "\n").split(root).join("<project>"),
+    };
+  });
+  return {incomplete, errors};
+}
+
+function difference(views) {
+  if (views.some(v => v.incomplete)) return {status: "unknown"};
+  const counts = new Map();
+  for (const view of views.slice(0, 3)) {
+    const local = new Map();
+    for (const error of view.errors) {
+      const key = JSON.stringify(error);
+      local.set(key, (local.get(key) ?? 0) + 1);
+      counts.set(key, Math.max(counts.get(key) ?? 0, local.get(key)));
+    }
+  }
+  const added = views[3].errors.filter(error => {
+    const key = JSON.stringify(error);
+    if (!counts.get(key)) return true;
+    counts.set(key, counts.get(key) - 1);
+    return false;
+  });
+  return {status: "observed", added};
+}
+
+const base = {
+  "api.ts": 'export declare function mode(): "light" | "dark";\n',
+  "view.ts": 'import {mode} from "./api";\nmode();\n',
+};
+
+fixture(base, ({cli, pins, read, tmp}) => {
+  for (const ref of ["A", "B"]) cli("fork", "old", ref);
+  cli("edit", "A", "api.ts", "--replace", '"dark"', "--with", '"dark" | "sleep"');
+  cli("edit", "B", "view.ts", "--replace", "mode();", "--with",
+      'const selected: "light" | "dark" = mode();');
+  const initial = pins();
+  cli("compose", initial.A, initial.B, "--as", "AB", "--fail-on-conflict");
+  const frozen = pins();
+  const originals = ["old", "A", "B", "AB"].map(ref => read(frozen[ref]));
+  assert.deepEqual(originals[0], base);
+  for (let i = 0; i < 20; i++) {
+    const config = {...options};
+    if (i === 3) config.lib = ["lib.es2015.d.ts"];
+    if (i === 4) { delete config.lib; config.noLib = true; }
+    const results = originals.map((snapshot, j) => {
+      const files = {...snapshot};
+      if (i === 1) files["api.ts"] = 'import type {Generated} from "./generated";\n' +
+        files["api.ts"].replace("mode(): ", "mode(): Generated | ");
+      if (i === 2 && j < 2) files["view.ts"] = files["view.ts"].replace(
+        "mode();", "const old: string = 1; mode();");
+      if (i === 5) files["api.ts"] = 'import type {Generated} from "./generated";\n' + files["api.ts"];
+      if (i === 5) files["generated.ts"] = "export type Generated = number;";
+      if (i === 6) files["view.ts"] += "{const bad: string = 1;}\n".repeat(j === 3 ? 2 : 1);
+      if (i >= 7) {
+        // Vary the union, the diagnostic site, and a preexisting error across pairs.
+        files["api.ts"] = files["api.ts"].replace("sleep", "extra" + i);
+        files["view.ts"] = "\n".repeat(i) + files["view.ts"].replace("selected", "choice" + i);
+        if (i % 2) files["other.ts"] = 'const existing: string = 0;';
+        if (i % 3 === 0) files["view.ts"] = files["view.ts"].replace(
+          ' = mode();', ' | "extra' + i + '" = mode();');
+      }
+      const actual = virtualProgram(files, config, diagnostics);
+      const disk = path.join(tmp, "materialized", String(i), String(j));
+      writeTree(disk, files);
+      const program = ts.createProgram(Object.keys(files).map(f => path.join(disk, f)), config);
+      assert.deepEqual(actual, diagnostics(program, disk), "Parity for pair " + i + " view " + j);
+      return actual;
+    });
+    const result = difference(results);
+    if (i === 1 || i === 4) {
+      assert.equal(result.status, "unknown");
+      assert(results.every(v => v.errors.some(e => e.code === (i === 1 ? 2307 : 2318))));
+    } else {
+      const count = i === 6 ? 2 : (i >= 7 && i % 3 === 0 ? 0 : 1);
+      assert.equal(result.status, "observed");
+      assert.equal(result.added.length, count);
+      assert(result.added.every(d => d.file === "view.ts" && d.code === 2322));
+    }
+  }
+  assert.deepEqual(pins(), frozen);
+  console.log("20 pairs / 80 views matched disk compiler diagnostics, including unknown inputs");
+});

@@ -1,0 +1,44 @@
+{
+  "pr_head": "dcccfb395bcf3fc126175da29c32adb2be03b3f4",
+  "pr_base": "e2c362737e3991e885208ebed7c2bca7bc1f7880",
+  "squash": "e92efeda49d854dce24424e5269ebaedec6aa628",
+  "parent": "1ddeabf60681aade66adb2854392212d4ade55c2",
+  "same_blobs_before_and_after": {
+    "app/services/data_warehouse_export/parquet_input.rb": [
+      "0000000000000000000000000000000000000000",
+      "225519cfe4c6b5e4ede15f1dba836fa8dcbea713"
+    ],
+    "app/temporal/etl/data_lake_export/workflow.rb": [
+      "544912e8ecca28066178eb475e77beaa5e0c831b",
+      "54d044768e7601a1af5c06f4444cdaef565171ac"
+    ],
+    "test/temporal/etl/data_lake_export/workflow_test.rb": [
+      "3725617b00e6869ab108e9325081f24e32eac0ed",
+      "bbc3542bed79f4c060fad5949c66105aea4ca652"
+    ]
+  },
+  "git_diff_3_test_ranges": [
+    [
+      46,
+      86
+    ]
+  ],
+  "unchanged_assertion_line": 39,
+  "new_payload_assertion_line": 81,
+  "starting_path": "app/temporal/etl/data_lake_export/workflow.rb",
+  "graph": [
+    "app/services/data_warehouse_export/parquet_input.rb",
+    "app/temporal/etl/data_lake_export/workflow.rb",
+    "test/temporal/etl/data_lake_export/workflow_test.rb"
+  ],
+  "git_and_naming": [
+    "app/services/data_warehouse_export/parquet_input.rb",
+    "app/temporal/etl/data_lake_export/workflow.rb",
+    "test/temporal/etl/data_lake_export/workflow_test.rb"
+  ],
+  "folder": [
+    "app/temporal/etl/data_lake_export/workflow.rb",
+    "test/temporal/etl/data_lake_export/workflow_test.rb"
+  ],
+  "all_paths": 176
+}

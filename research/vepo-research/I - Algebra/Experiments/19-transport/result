@@ -1,0 +1,1 @@
+b'package p\n/*\n\nvar x=0\n\n*/\n\nvar x=0\n\n' 36 20 33 b'package p\n/*\n\nvar x=)\n\n*/\n\nvar x=0\n\n' b'package p\n/*\n\nvar x=0\n\n*/\n\nvar x=)\n\n'

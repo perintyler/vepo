@@ -1,0 +1,24 @@
+C-control-inputs.log 24 differ []
+C-inputs.log 25 differ []
+L-inputs.log 20 differ []
+M-final-inputs.log 11 differ []
+P-final-inputs.log 17 differ ['README.md', 'docs/INTERFACE_SPEC.md']
+P-inputs.log 17 differ []
+U-final-inputs.log 28 differ []
+U-inputs.log 25 differ []
+U-red-inputs.log 28 differ []
+W-inputs.log 23 differ []
+remote hash rows OK
+M modules [] literal free fn() count 9 removed set()
+P modules [] literal free fn() count 15 removed set()
+L modules ['rebase_links'] literal free fn() count 22 removed set()
+W modules ['rebase_links', 'warm_pool'] literal free fn() count 31 removed set()
+C modules ['rebase_links', 'warm_pool', 'capture_save'] literal free fn() count 41 removed set()
+U modules ['rebase_links', 'warm_pool', 'capture_save'] literal free fn() count 41 removed set()
+J modules ['rebase_links', 'warm_pool', 'capture_save'] literal free fn() count 41 removed set()
+G versus G []
+B versus G ['crates/vepo-cli/src/workspace_mgr.rs', 'crates/vepo-cli/tests/workspace_switch.rs', 'crates/vepo-project/src/mac_skeleton.rs', 'crates/vepo-project/src/reconcile/native.rs', 'crates/vepo-project/src/reconcile/pool.rs', 'crates/vepo-project/src/reconcile.rs']
+C versus G ['README.md', 'crates/vepo-cli/src/lease.rs', 'crates/vepo-cli/src/main.rs', 'crates/vepo-cli/src/verify_engine.rs', 'crates/vepo-cli/tests/e2e.rs', 'crates/vepo-cli/tests/qa_pipelines.rs', 'crates/vepo-cli/tests/verification_boundary/capture_save.rs', 'crates/vepo-cli/tests/verification_boundary/rebase_links.rs', 'crates/vepo-cli/tests/verification_boundary/warm_pool.rs', 'crates/vepo-cli/tests/verification_boundary.rs', 'crates/vepo-core/src/store.rs', 'crates/vepo-direct/src/lib.rs', 'crates/vepo-mcp/src/lib.rs', 'crates/vepo-project/src/git_lower.rs', 'crates/vepo-project/src/index_stat_sync.rs', 'crates/vepo-project/src/lib.rs', 'crates/vepo-project/src/mac_skeleton/pool.rs', 'crates/vepo-project/src/mac_skeleton/private.rs', 'crates/vepo-project/src/mac_skeleton.rs', 'crates/vepo-project/src/reconcile/native.rs', 'crates/vepo-project/src/reconcile/source.rs', 'crates/vepo-project/src/reconcile.rs', 'docs/CLAUDE_CODE.md', 'docs/CODEX.md', 'docs/INTERFACE_SPEC.md']
+U versus G ['README.md', 'crates/vepo-cli/src/lease.rs', 'crates/vepo-cli/src/main.rs', 'crates/vepo-cli/src/verify_engine.rs', 'crates/vepo-cli/src/workspace_mgr.rs', 'crates/vepo-cli/tests/e2e.rs', 'crates/vepo-cli/tests/publication_race/workspace.rs', 'crates/vepo-cli/tests/publication_race.rs', 'crates/vepo-cli/tests/qa_pipelines.rs', 'crates/vepo-cli/tests/verification_boundary/capture_save.rs', 'crates/vepo-cli/tests/verification_boundary/rebase_links.rs', 'crates/vepo-cli/tests/verification_boundary/warm_pool.rs', 'crates/vepo-cli/tests/verification_boundary.rs', 'crates/vepo-core/src/store.rs', 'crates/vepo-direct/src/lib.rs', 'crates/vepo-mcp/src/lib.rs', 'crates/vepo-project/src/git_lower.rs', 'crates/vepo-project/src/index_stat_sync.rs', 'crates/vepo-project/src/lib.rs', 'crates/vepo-project/src/mac_skeleton/pool.rs', 'crates/vepo-project/src/mac_skeleton/private.rs', 'crates/vepo-project/src/mac_skeleton.rs', 'crates/vepo-project/src/reconcile/native.rs', 'crates/vepo-project/src/reconcile/source.rs', 'crates/vepo-project/src/reconcile.rs', 'docs/CLAUDE_CODE.md', 'docs/CODEX.md', 'docs/INTERFACE_SPEC.md']
+J versus G ['README.md', 'crates/vepo-cli/src/lease.rs', 'crates/vepo-cli/src/main.rs', 'crates/vepo-cli/src/verify_engine.rs', 'crates/vepo-cli/src/workspace_mgr.rs', 'crates/vepo-cli/tests/e2e.rs', 'crates/vepo-cli/tests/publication_race/workspace.rs', 'crates/vepo-cli/tests/publication_race.rs', 'crates/vepo-cli/tests/qa_pipelines.rs', 'crates/vepo-cli/tests/verification_boundary/capture_save.rs', 'crates/vepo-cli/tests/verification_boundary/rebase_links.rs', 'crates/vepo-cli/tests/verification_boundary/warm_pool.rs', 'crates/vepo-cli/tests/verification_boundary.rs', 'crates/vepo-cli/tests/workspace_switch.rs', 'crates/vepo-core/src/store.rs', 'crates/vepo-direct/src/lib.rs', 'crates/vepo-mcp/src/lib.rs', 'crates/vepo-project/src/git_lower.rs', 'crates/vepo-project/src/index_stat_sync.rs', 'crates/vepo-project/src/lib.rs', 'crates/vepo-project/src/mac_skeleton/pool.rs', 'crates/vepo-project/src/mac_skeleton/private.rs', 'crates/vepo-project/src/mac_skeleton.rs', 'crates/vepo-project/src/reconcile/native.rs', 'crates/vepo-project/src/reconcile/source.rs', 'crates/vepo-project/src/reconcile.rs', 'docs/CLAUDE_CODE.md', 'docs/CODEX.md', 'docs/INTERFACE_SPEC.md']
+constructed cases, observed identities, typed inputs, read hashes and matrix OK

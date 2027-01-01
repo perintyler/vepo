@@ -1,0 +1,1 @@
+Fresh Sol packed559 predicted 27 safe and 702 flagged, 729 distinct labeled patterns but only 216 possible unions ignoring sides. It suggested a synthetic unconstrained worst-cost fixture to isolate support restrictions. Added high middle A only on each chain, inspected through the same callbacks. Inference unknown.

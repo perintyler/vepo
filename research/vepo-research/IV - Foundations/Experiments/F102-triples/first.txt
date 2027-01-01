@@ -1,0 +1,15 @@
+100 1/32 0.54031
+100 1/16 0.29564
+100 3/32 0.15843
+100 1/8 0.10783
+598 1/32 0.47547
+598 1/16 0.21923
+598 3/32 0.07786
+598 1/8 0.02704
+anchor 0 size 2 worst 5/9
+anchor 0 size 3 worst 5/9
+anchor 0 size 4 worst 3/8
+anchor 1 size 2 worst 5/9
+anchor 1 size 3 worst 1/2
+anchor 1 size 4 worst 10/27
+charged 93285

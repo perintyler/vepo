@@ -1,0 +1,4 @@
+verified research/delta-algebra/DEPTH.md
+verified research/delta-algebra/depth.py
+verified research/delta-algebra/test_depth.py
+349 352 f01bf6fe2da8eab038e5ad486819f656b84de29eda2120d7507f920aa341e0bd

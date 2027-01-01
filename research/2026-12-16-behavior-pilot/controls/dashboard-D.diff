@@ -1,0 +1,5 @@
+--- a/batch.py
++++ b/batch.py
+@@ -1 +1 @@
+-value = 1
++value = 2

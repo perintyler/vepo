@@ -1,0 +1,604 @@
+[vepo deps] Cargo.lock differs from the host. Vepo does not provision this dependency environment. For reproducible tests, use cargo --locked with a private target directory.
+check: base d6036f206787580a4b0f6d8548b43e1579589ecf, 11 changed path(s)
+check: scripts/check-select.py changed: all crates
+check: clippy crates: vepo-cli vepo-core vepo-direct vepo-git vepo-lift vepo-mcp vepo-project
+check: test crates:   vepo-cli vepo-core vepo-direct vepo-git vepo-lift vepo-mcp vepo-project
+
+==> fmt: cargo fmt --all -- --check
+
+==> clippy: cargo clippy -p vepo-cli -p vepo-core -p vepo-direct -p vepo-git -p vepo-lift -p vepo-mcp -p vepo-project --all-targets -- -D warnings
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling libc v0.2.191
+   Compiling syn v3.0.10
+   Compiling shlex v2.0.1
+   Compiling thiserror v2.0.21
+   Compiling jobserver v0.1.35
+    Checking cfg-if v1.0.5
+   Compiling find-msvc-tools v0.1.17
+   Compiling cc v1.13.0
+    Checking memchr v2.8.4
+   Compiling serde_core v1.0.230
+   Compiling serde v1.0.230
+    Checking aho-corasick v1.1.5
+   Compiling crossbeam-utils v0.8.23
+    Checking regex-syntax v0.8.12
+    Checking smallvec v1.16.6
+   Compiling thiserror-impl v2.0.21
+   Compiling serde_derive v1.0.230
+    Checking regex-automata v0.4.19
+    Checking once_cell v1.21.4
+   Compiling version_check v0.9.5
+    Checking fastrand v2.5.0
+   Compiling parking_lot_core v0.9.12
+    Checking bstr v1.14.0
+    Checking log v0.4.35
+    Checking gix-trace v0.1.21
+    Checking scopeguard v1.2.0
+    Checking tinyvec v1.13.3
+    Checking bitflags v2.13.2
+    Checking lock_api v0.4.14
+    Checking unicode-normalization v0.1.26
+    Checking same-file v1.0.6
+    Checking faster-hex v0.9.0
+   Compiling crc32fast v1.5.6
+    Checking walkdir v2.5.1
+    Checking gix-utils v0.1.14
+    Checking parking_lot v0.12.5
+    Checking adler2 v2.0.1
+    Checking simd-adler32 v0.3.10
+   Compiling zerocopy v0.8.66
+    Checking miniz_oxide v0.9.1
+    Checking gix-hash v0.16.0
+   Compiling ahash v0.8.16
+    Checking allocator-api2 v0.2.22
+    Checking flate2 v1.1.11
+    Checking prodash v29.0.2
+    Checking crossbeam-channel v0.5.17
+    Checking sha1_smol v1.0.1
+    Checking itoa v1.0.19
+    Checking gix-features v0.40.0
+    Checking gix-validate v0.10.1
+   Compiling synstructure v0.14.0
+   Compiling tree-sitter-language v0.1.9
+    Checking gix-path v0.10.22
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+    Checking zerofrom v0.1.8
+    Checking memmap2 v0.9.12
+    Checking stable_deref_trait v1.2.1
+    Checking jiff-core v0.1.8
+    Checking yoke v0.8.4
+    Checking hashbrown v0.14.5
+   Compiling zerovec-derive v0.11.7
+    Checking winnow v0.6.26
+    Checking jiff v0.2.46
+    Checking errno v0.3.15
+   Compiling getrandom v0.4.4
+   Compiling rustix v1.1.6
+    Checking zerovec v0.11.9
+    Checking gix-hashtable v0.7.0
+    Checking gix-validate v0.9.4
+   Compiling displaydoc v0.2.7
+    Checking gix-date v0.9.4
+    Checking gix-actor v0.33.2
+   Compiling pkg-config v0.3.34
+    Checking gix-object v0.47.0
+    Checking equivalent v1.0.3
+   Compiling rustversion v1.0.23
+   Compiling zmij v1.0.23
+    Checking tempfile v3.27.0
+    Checking tinystr v0.8.5
+    Checking litemap v0.8.3
+    Checking utf_types v1.0.0
+    Checking writeable v0.6.4
+   Compiling crossbeam-epoch v0.9.21
+    Checking utf8_iter v1.1.0
+    Checking icu_locale_core v2.4.0
+    Checking zerotrie v0.2.5
+    Checking potential_utf v0.1.6
+    Checking gix-fs v0.13.0
+   Compiling crossbeam-deque v0.8.8
+   Compiling serde_json v1.0.157
+   Compiling icu_properties_data v2.4.0
+    Checking foldhash v0.2.0
+   Compiling icu_normalizer_data v2.4.0
+    Checking icu_provider v2.4.0
+    Checking icu_collections v2.4.0
+   Compiling zstd-sys v2.2.0+zstd.1.6.0
+    Checking gix-chunk v0.4.12
+    Checking arrayvec v0.7.9
+   Compiling rayon-core v1.13.0
+    Checking gix-tempfile v16.0.0
+   Compiling autocfg v1.5.1
+    Checking hashbrown v0.17.2
+   Compiling vcpkg v0.2.15
+    Checking indexmap v2.14.2
+   Compiling libsqlite3-sys v0.30.1
+   Compiling num-traits v0.2.19
+    Checking gix-lock v16.0.0
+    Checking icu_properties v2.4.0
+    Checking icu_normalizer v2.4.0
+   Compiling constant_time_eq v0.6.2
+   Compiling zstd-safe v7.4.2
+    Checking idna_adapter v1.2.2
+    Checking gix-commitgraph v0.26.0
+    Checking serde_spanned v0.6.9
+    Checking toml_datetime v0.6.11
+   Compiling blake3 v1.8.9
+    Checking toml_write v0.1.2
+    Checking core-foundation-sys v0.8.7
+    Checking percent-encoding v2.3.2
+    Checking winnow v0.7.15
+    Checking form_urlencoded v1.2.3
+    Checking iana-time-zone v0.1.65
+    Checking toml_edit v0.22.27
+    Checking gix-revwalk v0.18.0
+    Checking idna v1.1.0
+    Checking hashlink v0.9.1
+    Checking gix-sec v0.10.12
+    Checking fallible-streaming-iterator v0.1.9
+    Checking fallible-iterator v0.3.0
+    Checking zstd v0.13.6
+    Checking url v2.5.9
+    Checking rusqlite v0.32.1
+    Checking chrono v0.4.45
+    Checking toml v0.8.23
+   Compiling tree-sitter v0.25.10
+    Checking gix-ref v0.50.0
+    Checking hashbrown v0.16.1
+    Checking gix-quote v0.4.15
+   Compiling tree-sitter-javascript v0.23.1
+   Compiling tree-sitter-rust v0.23.3
+   Compiling tree-sitter-go v0.23.4
+   Compiling tree-sitter-swift v0.7.4
+   Compiling tree-sitter-ruby v0.23.1
+   Compiling tree-sitter-typescript v0.23.2
+   Compiling tree-sitter-python v0.23.6
+    Checking shell-words v1.1.1
+   Compiling filetime v0.2.30
+    Checking similar v2.7.0
+   Compiling rustix v0.38.44
+    Checking gix-command v0.4.1
+    Checking clru v0.6.3
+    Checking gix-url v0.29.0
+    Checking uluru v3.1.0
+    Checking gix-packetline v0.18.4
+    Checking regex v1.13.2
+   Compiling syn v2.0.119
+    Checking streaming-iterator v0.1.9
+    Checking gix-transport v0.45.0
+    Checking gix-pack v0.57.0
+    Checking vepo-core v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-core)
+    Checking gix-traverse v0.44.0
+    Checking gix-revision v0.32.0
+    Checking gix-shallow v0.2.0
+    Checking arc-swap v1.9.5
+    Checking gix-glob v0.18.0
+    Checking gix-config-value v0.14.12
+    Checking gix-bitmap v0.2.16
+    Checking fnv v1.0.7
+    Checking unicode-bom v2.0.3
+   Compiling maybe-async v0.2.11
+    Checking gix-config v0.43.0
+    Checking gix-index v0.38.0
+    Checking gix-protocol v0.48.0
+    Checking gix-odb v0.67.0
+    Checking gix-refspec v0.28.0
+    Checking gix-discover v0.38.0
+    Checking gix-diff v0.50.0
+    Checking globset v0.4.22
+    Checking either v1.19.0
+    Checking ignore v0.4.35
+    Checking rayon v1.12.0
+    Checking vepo-lift v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-lift)
+    Checking gix v0.70.0
+   Compiling generic-array v0.14.7
+   Compiling anyhow v1.0.105
+    Checking vepo-direct v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-direct)
+    Checking typenum v1.20.1
+    Checking utf8parse v0.2.2
+    Checking anstyle-parse v1.0.1
+    Checking colorchoice v1.0.6
+    Checking anstyle v1.0.15
+    Checking anstyle-query v1.1.6
+    Checking is_terminal_polyfill v1.70.2
+    Checking anstream v1.0.1
+    Checking objc2-core-foundation v0.3.2
+    Checking block-buffer v0.10.4
+    Checking crypto-common v0.1.7
+    Checking strsim v0.11.1
+    Checking clap_lex v1.1.2
+   Compiling heck v0.5.0
+    Checking objc2-core-services v0.3.2
+   Compiling clap_derive v4.6.9
+    Checking clap_builder v4.6.10
+    Checking vepo-project v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-project)
+    Checking vepo-git v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-git)
+    Checking digest v0.10.7
+    Checking notify-types v2.3.1
+    Checking cpufeatures v0.2.17
+   Compiling vepo-cli v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-cli)
+    Checking notify v8.2.2
+    Checking sha2 v0.10.9
+    Checking clap v4.6.10
+    Checking vepo-mcp v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-mcp)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 05s
+
+==> test: cargo test -p vepo-cli -p vepo-core -p vepo-direct -p vepo-git -p vepo-lift -p vepo-mcp -p vepo-project
+   Compiling libc v0.2.191
+   Compiling cfg-if v1.0.5
+   Compiling memchr v2.8.4
+   Compiling thiserror v2.0.21
+   Compiling serde_core v1.0.230
+   Compiling smallvec v1.16.6
+   Compiling aho-corasick v1.1.5
+   Compiling regex-syntax v0.8.12
+   Compiling serde v1.0.230
+   Compiling regex-automata v0.4.19
+   Compiling crossbeam-utils v0.8.23
+   Compiling once_cell v1.21.4
+   Compiling fastrand v2.5.0
+   Compiling bitflags v2.13.2
+   Compiling scopeguard v1.2.0
+   Compiling tinyvec v1.13.3
+   Compiling gix-trace v0.1.21
+   Compiling itoa v1.0.19
+   Compiling log v0.4.35
+   Compiling unicode-normalization v0.1.26
+   Compiling lock_api v0.4.14
+   Compiling parking_lot_core v0.9.12
+   Compiling bstr v1.14.0
+   Compiling faster-hex v0.9.0
+   Compiling same-file v1.0.6
+   Compiling allocator-api2 v0.2.22
+   Compiling walkdir v2.5.1
+   Compiling gix-utils v0.1.14
+   Compiling parking_lot v0.12.5
+   Compiling zerocopy v0.8.66
+   Compiling simd-adler32 v0.3.10
+   Compiling adler2 v2.0.1
+   Compiling miniz_oxide v0.9.1
+   Compiling crc32fast v1.5.6
+   Compiling gix-hash v0.16.0
+   Compiling prodash v29.0.2
+   Compiling flate2 v1.1.11
+   Compiling crossbeam-channel v0.5.17
+   Compiling sha1_smol v1.0.1
+   Compiling gix-validate v0.10.1
+   Compiling gix-features v0.40.0
+   Compiling ahash v0.8.16
+   Compiling equivalent v1.0.3
+   Compiling hashbrown v0.14.5
+   Compiling gix-path v0.10.22
+   Compiling memmap2 v0.9.12
+   Compiling zerofrom v0.1.8
+   Compiling errno v0.3.15
+   Compiling jiff-core v0.1.8
+   Compiling stable_deref_trait v1.2.1
+   Compiling yoke v0.8.4
+   Compiling foldhash v0.2.0
+   Compiling getrandom v0.4.4
+   Compiling rustix v1.1.6
+   Compiling winnow v0.6.26
+   Compiling jiff v0.2.46
+   Compiling hashbrown v0.17.2
+   Compiling zerovec v0.11.9
+   Compiling tempfile v3.27.0
+   Compiling gix-hashtable v0.7.0
+   Compiling gix-validate v0.9.4
+   Compiling crossbeam-epoch v0.9.21
+   Compiling zmij v1.0.23
+   Compiling tinystr v0.8.5
+   Compiling tree-sitter-language v0.1.9
+   Compiling arrayvec v0.7.9
+   Compiling writeable v0.6.4
+   Compiling utf_types v1.0.0
+   Compiling litemap v0.8.3
+   Compiling utf8_iter v1.1.0
+   Compiling icu_locale_core v2.4.0
+   Compiling crossbeam-deque v0.8.8
+   Compiling gix-date v0.9.4
+   Compiling gix-actor v0.33.2
+   Compiling gix-object v0.47.0
+   Compiling zerotrie v0.2.5
+   Compiling potential_utf v0.1.6
+   Compiling gix-fs v0.13.0
+   Compiling icu_collections v2.4.0
+   Compiling icu_provider v2.4.0
+   Compiling indexmap v2.14.2
+   Compiling gix-chunk v0.4.12
+   Compiling icu_normalizer_data v2.4.0
+   Compiling icu_properties_data v2.4.0
+   Compiling gix-tempfile v16.0.0
+   Compiling rayon-core v1.13.0
+   Compiling zstd-sys v2.2.0+zstd.1.6.0
+   Compiling serde_spanned v0.6.9
+   Compiling toml_datetime v0.6.11
+   Compiling winnow v0.7.15
+   Compiling core-foundation-sys v0.8.7
+   Compiling toml_write v0.1.2
+   Compiling iana-time-zone v0.1.65
+   Compiling zstd-safe v7.4.2
+   Compiling gix-lock v16.0.0
+   Compiling icu_properties v2.4.0
+   Compiling num-traits v0.2.19
+   Compiling toml_edit v0.22.27
+   Compiling libsqlite3-sys v0.30.1
+   Compiling icu_normalizer v2.4.0
+   Compiling constant_time_eq v0.6.2
+   Compiling hashlink v0.9.1
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling fallible-iterator v0.3.0
+   Compiling serde_json v1.0.157
+   Compiling rusqlite v0.32.1
+   Compiling toml v0.8.23
+   Compiling blake3 v1.8.9
+   Compiling idna_adapter v1.2.2
+   Compiling chrono v0.4.45
+   Compiling zstd v0.13.6
+   Compiling gix-commitgraph v0.26.0
+   Compiling similar v2.7.0
+   Compiling percent-encoding v2.3.2
+   Compiling form_urlencoded v1.2.3
+   Compiling gix-revwalk v0.18.0
+   Compiling idna v1.1.0
+   Compiling tree-sitter v0.25.10
+   Compiling gix-sec v0.10.12
+   Compiling url v2.5.9
+   Compiling vepo-core v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-core)
+   Compiling gix-ref v0.50.0
+   Compiling hashbrown v0.16.1
+   Compiling gix-quote v0.4.15
+   Compiling regex v1.13.2
+   Compiling streaming-iterator v0.1.9
+   Compiling shell-words v1.1.1
+   Compiling gix-command v0.4.1
+   Compiling clru v0.6.3
+   Compiling gix-url v0.29.0
+   Compiling tree-sitter-swift v0.7.4
+   Compiling tree-sitter-ruby v0.23.1
+   Compiling tree-sitter-typescript v0.23.2
+   Compiling tree-sitter-javascript v0.23.1
+   Compiling tree-sitter-rust v0.23.3
+   Compiling tree-sitter-python v0.23.6
+   Compiling tree-sitter-go v0.23.4
+   Compiling uluru v3.1.0
+   Compiling gix-packetline v0.18.4
+   Compiling gix-pack v0.57.0
+   Compiling gix-transport v0.45.0
+   Compiling filetime v0.2.30
+   Compiling rustix v0.38.44
+   Compiling gix-revision v0.32.0
+   Compiling gix-traverse v0.44.0
+   Compiling gix-shallow v0.2.0
+   Compiling arc-swap v1.9.5
+   Compiling gix-config-value v0.14.12
+   Compiling gix-glob v0.18.0
+   Compiling gix-bitmap v0.2.16
+   Compiling unicode-bom v2.0.3
+   Compiling fnv v1.0.7
+   Compiling gix-config v0.43.0
+   Compiling gix-index v0.38.0
+   Compiling gix-odb v0.67.0
+   Compiling gix-protocol v0.48.0
+   Compiling gix-refspec v0.28.0
+   Compiling vepo-lift v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-lift)
+   Compiling gix-discover v0.38.0
+   Compiling gix-diff v0.50.0
+   Compiling globset v0.4.22
+   Compiling either v1.19.0
+   Compiling rayon v1.12.0
+   Compiling ignore v0.4.35
+   Compiling gix v0.70.0
+   Compiling anyhow v1.0.105
+   Compiling typenum v1.20.1
+   Compiling generic-array v0.14.7
+   Compiling vepo-direct v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-direct)
+   Compiling utf8parse v0.2.2
+   Compiling anstyle-parse v1.0.1
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling anstyle v1.0.15
+   Compiling colorchoice v1.0.6
+   Compiling anstyle-query v1.1.6
+   Compiling anstream v1.0.1
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling objc2-core-foundation v0.3.2
+   Compiling strsim v0.11.1
+   Compiling clap_lex v1.1.2
+   Compiling clap_builder v4.6.10
+   Compiling vepo-project v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-project)
+   Compiling vepo-git v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-git)
+   Compiling objc2-core-services v0.3.2
+   Compiling digest v0.10.7
+   Compiling notify-types v2.3.1
+   Compiling cpufeatures v0.2.17
+   Compiling vepo-cli v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-cli)
+   Compiling notify v8.2.2
+   Compiling sha2 v0.10.9
+   Compiling clap v4.6.10
+   Compiling vepo-mcp v0.1.0 (/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/tree/crates/vepo-mcp)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 48s
+     Running unittests src/main.rs (/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/CARGO_TARGET_DIR/debug/deps/vepo-10f6b367398e9efc)
+
+running 62 tests
+test experiment::edges::tests::finds_alternative_repairs_and_only_observed_dependencies ... ok
+test experiment::edges::tests::missing_and_inconclusive_intermediates_leave_minimality_unknown ... ok
+test experiment::edges::tests::sparse_search_does_not_enumerate_the_power_set ... ok
+test experiment::consistency::tests::differing_auxiliary_inputs_invalidate_comparisons_even_when_sources_differ ... ok
+test experiment::consistency::tests::contradicting_evidence_is_withheld_without_losing_logs ... ok
+test experiment::plan::tests::prioritizes_singletons_and_ablations_then_small_subsets ... ok
+test experiment::probe::tests::promote_only_complete_observations_from_passing_candidates ... ok
+test experiment::runner::tests::observation_is_exact_or_absent ... ok
+test lease::tests::lease_read_timeout_uses_longer_default_for_sync_ops_and_env_override ... ok
+test lease::tests::lease_req_omits_optional_metrics_fields_and_is_ignored_by_old_daemon ... ok
+test experiment::probe::tests::invalid_cases_cannot_silently_disable_regressions ... ok
+test lease::tests::lease_save_policy_requires_a_readable_pin_even_for_ignored_paths ... ok
+test experiment::plan::tests::spends_budget_once_per_subset_and_stops_at_exhaustion ... ok
+test lease::tests::registration_rescan_is_settled_by_git_scan_but_other_rescans_stay_pending ... ok
+test lease::tests::source_view_staged_link_is_not_a_file_with_identical_bytes ... ok
+test lease::tests::slot_path_matches_view_and_git_filemode_agree ... ok
+test lease::tests::unsaved_refusal_advice_matches_what_a_checkpoint_can_save ... ok
+test lease::tests::watcher_dead_forces_rescan_and_blocks_unchecked_unmount_fast_path ... ok
+test lease::tests::watcher_ignores_every_slot_marker_vepo_writes ... ok
+test live::virtual_source_is_opt_in_and_leaves_child_flags_alone ... ok
+test mount::mount_refuses_fskit_before_opening_a_store_or_starting_a_daemon ... ok
+test mount::mount_stop_timeout_cannot_retire_an_owner ... ok
+test review::contract::tests::checks_cargo_summary_totals_across_suites ... ok
+test review::contract::tests::detects_false_pass_when_wrong_test_runs ... ok
+test review::contract::tests::missing_file_diagnostic_depends_on_observed_tests ... ok
+test review::contract::tests::quotes_shell_arguments_losslessly ... ok
+test review::contract::tests::recognizes_pytest_outcomes_and_redacts_test_metadata ... ok
+test review::contract::tests::redacts_quoted_assignments_and_unterminated_keys_before_truncation ... ok
+test review::contract::tests::redacts_tokens_and_secrets ... ok
+test review::contract::tests::zero_exit_cannot_mask_failures_or_ignored_tests ... ok
+test rg_shim::tests::multi_pattern_fixed_strings_clears_fixed_flag_and_escapes_regex ... ok
+test rg_shim::tests::parses_common_agent_rg_flags_and_rejects_unsupported ... ok
+test rg_shim::tests::resolve_slot_prefers_cwd_slot_meta_over_stale_env_slot ... ok
+test serve_proc::tests::dead_owner_and_matching_or_absent_leader_is_killed ... ok
+test serve_proc::tests::empty_recorded_leader_marker_is_never_killed ... ok
+test serve_proc::tests::group_gone_is_gone ... ok
+test serve_proc::tests::leader_mismatch_or_unknown_is_not_killed ... ok
+test serve_proc::tests::live_owner_is_never_killed ... ok
+test serve_proc::tests::own_pid_as_owner_is_not_live ... ok
+test serve_proc::tests::record_roundtrip ... ok
+test lease::tests::slot_git_record_and_index_follow_a_gitdir_file ... ok
+test setup::tests::codex_shim_carries_slot_guidance_and_stays_valid_shell ... ok
+test setup::tests::cursor_setup_preserves_custom_hydrate_command_across_installs_and_uninstall ... ok
+Initialized empty Git repository in /private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/.tmpcsZAKF/repo/.git/
+test setup::tests::cursor_setup_rejects_malformed_worktrees_without_touching_files ... ok
+[main (root-commit) 26fc24d] c1
+ 1 file changed, 1 insertion(+)
+ create mode 100644 a.txt
+test setup::tests::shim_escapes_quotes_and_backslashes_in_slot_and_task ... ok
+test setup::tests::vepo_codex_script_uses_same_guidance ... ok
+Initialized empty Git repository in /private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/.tmpLt9dX0/repo/.git/
+[main 63a3ddf] c2
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+test setup::tests::vscode_uninstall_preserves_custom_hydrate_hook_lines ... ok
+test setup::tests::zed_setup_preserves_jsonc_tasks_and_rejects_invalid_json ... ok
+test stats::tests::build_filter_matches_current_bare_dirty_and_clean_selectors ... ok
+test stats::tests::failures_deduplicate_two_hop_save_run_command_and_exclude_child_exit ... ok
+test stats::tests::parse_since_handles_units_and_rejects_bad_input ... ok
+test stats::tests::percentiles_match_hand_computed_values ... ok
+test verify_engine::tests::compare_cross_test_deduplicates_identical_composed_trees ... ok
+test verify_engine::tests::compare_deduplicates_identical_cells_and_executes_once ... ok
+test verify_engine::tests::compare_never_collides_different_trees ... ok
+test verify_engine::tests::lookup_cached_verdict_uses_find_valid_verdict_soundly ... ok
+test verify_engine::tests::tree_content_digest_deduplicates_identical_trees_and_separates_differences ... ok
+test setup::tests::codex_shim_resume_env_diagnostics_and_base_banner ... ok
+test verify_engine::tests::unique_checks_share_an_exclusive_resource_serially ... ok
+test workspace_mgr::tests::source_view_workspace_distinguishes_links_from_equal_file_bytes ... ok
+test workspace_mgr::tests::legacy_record_with_owner_pid_is_not_saved_into_its_line ... ok
+test lease::tests::sync_all_timeout_explains_daemon_may_still_complete_and_socket_stays_usable ... ok
+
+test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.37s
+
+     Running tests/agent_contract.rs (/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/CARGO_TARGET_DIR/debug/deps/agent_contract-151cd8dbf5915c3d)
+
+running 2 tests
+test claude_hooks_and_non_head_base_contract ... ok
+test codex_shim_zero_knowledge_agent_contract ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.67s
+
+     Running tests/base_drift.rs (/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/CARGO_TARGET_DIR/debug/deps/base_drift-174f31dd621f5817)
+
+running 1 test
+test cached_main_motion_is_advisory_in_cli_and_mcp ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.55s
+
+     Running tests/btrfs_snapshot.rs (/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/CARGO_TARGET_DIR/debug/deps/btrfs_snapshot-b7f6658d38823fd3)
+
+running 7 tests
+test btrfs_snapshot_dependency_project_takes_existing_path ... ok
+test btrfs_snapshot_nested_dependency_and_base_only_manifests_excluded ... ok
+test btrfs_snapshot_tree_oid_keyed_not_commit_oid ... ok
+test btrfs_snapshot_falls_through_without_seed ... ok
+test gc_reclaims_leftover_trash_in_slot_pool ... ok
+test reused_slot_drops_empty_dirs_left_by_previous_delta ... ok
+test slot_intent_marker_is_never_captured_or_reverted ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.55s
+
+     Running tests/cache_prune.rs (/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/CARGO_TARGET_DIR/debug/deps/cache_prune-ac4d321a7b8b43cd)
+
+running 6 tests
+test gc_all_reports_when_another_prune_holds_the_lock ... ok
+test dep_envs_are_pruned_under_vepo_dep_cache_dir ... ok
+test auto_prune_runs_once_per_day_and_can_be_disabled ... ok
+test gc_prunes_old_cache_entries_by_policy_and_respects_dry_run ... ok
+test gc_never_deletes_unknown_dirs_in_slot_pool_or_cache_roots ... ok
+test macos_slot_pool_lives_under_noindex_and_preserves_busy_legacy_pool ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.40s
+
+     Running tests/capture_off_isolation.rs (/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vepo-job-PacMik/CARGO_TARGET_DIR/debug/deps/capture_off_isolation-cb11fd1b26b3bd66)
+
+running 23 tests
+test admission_mcp_never_substitutes_a_local_command_for_a_plugin ... ok
+test admission_refuses_changed_links_before_external_transport ... ok
+test admission_checks_backend_before_syncing_the_lease ... ok
+test admission_required_hook_never_yields_a_false_mcp_pass ... ok
+test admission_refuses_host_hooks_before_checkpoint_or_plugin_launch ... ok
+test admission_config_and_command_use_one_snapshot_across_checkpoint ... ok
+test capture_off_run_fails_when_pending_lease_work_cannot_be_saved ... ok
+test capture_on_leased_runs_still_save ... FAILED
+test cli_no_capture_run_leaves_pending_lease_work_unaffected ... ok
+test check_with_active_lease_never_leaves_writes_in_slot_or_delta ... ok
+test cli_no_capture_run_with_active_lease_is_never_published ... ok
+test cli_long_capture_off_run_is_never_autosaved ... ok
+test exports_include_live_edits_and_mcp_cannot_force_over_a_foreign_branch ... ok
+test lease_capture_preserves_nonzero_exit_and_saves_writes ... FAILED
+test lease_capture_rejects_stale_owner_or_base_before_saving_new_pending_work ... ok
+test lease_capture_requires_the_same_slot_at_both_boundaries ... FAILED
+test lease_daemon_checkpoint_request_with_capture_off_saves_nothing ... ok
+test concurrent_capture_on_and_capture_off_runs_stay_separate ... ok
+test mcp_capture_off_run_leaves_pending_lease_work_unaffected ... ok
+test resolve_clients_keep_the_whole_side_and_only_move_named_refs ... ok
+test slot_transition_mcp_refuses_fresh_slot_when_recovery_is_pending ... ok
+test mcp_capture_off_run_with_active_lease_is_never_published ... ok
+test mcp_long_capture_off_run_is_never_autosaved ... ok
+
+failures:
+
+---- capture_on_leased_runs_still_save stdout ----
+
+thread 'capture_on_leased_runs_still_save' (17324301) panicked at crates/vepo-cli/tests/capture_off_isolation.rs:210:9:
+assertion `left == right` failed: {"exec":{"exit_code":71,"stdout":"","stderr":"sandbox-exec: sandbox_apply: Operation not permitted\n","duration_ms":23},"cold_ms":0,"mount_ms":99,"leased":true,"slot_index":0,"source_files_lifted":[],"artifact_files_ignored":[],"new_delta_id":"d155081183008a2456f5a3b316a87b5281bff45e793e2af366047ba6c4156261","lifted":0,"artifacts_ignored":0}
+  left: Number(71)
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- lease_capture_preserves_nonzero_exit_and_saves_writes stdout ----
+
+thread 'lease_capture_preserves_nonzero_exit_and_saves_writes' (17328763) panicked at crates/vepo-cli/tests/capture_off_isolation.rs:552:5:
+assertion `left == right` failed: {"exec":{"exit_code":71,"stdout":"","stderr":"sandbox-exec: sandbox_apply: Operation not permitted\n","duration_ms":24},"cold_ms":0,"mount_ms":61,"leased":true,"slot_index":0,"source_files_lifted":[],"artifact_files_ignored":[],"new_delta_id":"55fe7a09d322b545a454edc95452bbcf6db66b2bf0418d5719cad366fd367875","lifted":0,"artifacts_ignored":0}
+  left: Number(71)
+ right: 19
+
+---- lease_capture_requires_the_same_slot_at_both_boundaries stdout ----
+
+thread 'lease_capture_requires_the_same_slot_at_both_boundaries' (17329436) panicked at crates/vepo-cli/tests/capture_off_isolation.rs:614:55:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+
+
+failures:
+    capture_on_leased_runs_still_save
+    lease_capture_preserves_nonzero_exit_and_saves_writes
+    lease_capture_requires_the_same_slot_at_both_boundaries
+
+test result: FAILED. 20 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.78s
+
+error: test failed, to rerun pass `-p vepo-cli --test capture_off_isolation`
+
+== check summary ==
+  fmt: 1.0s
+  clippy: 65.9s
+  test: 152.4s (FAILED, exit 101)
+check FAILED (exit 101) after 219.8s total
+[vepo] mount=582ms exec=220085ms exit=101 lifted=0 artifacts_ignored=0
+[vepo check] failed (exit 101) in 235.7s

@@ -1,0 +1,11 @@
+small 66429 multisets 2001 demand selections 199287
+cube 1 2 fresh 1 stored min,max 1 1 literal,unary 1 0
+cube 2 4 fresh 5 stored min,max 3 4 literal,unary 4 0
+cube 3 8 fresh 17 stored min,max 7 12 literal,unary 11 0
+cube 4 16 fresh 49 stored min,max 15 32 literal,unary 26 0
+cube 5 32 fresh 129 stored min,max 31 80 literal,unary 57 0
+cube 6 64 fresh 321 stored min,max 63 192 literal,unary 120 0
+cube 7 128 fresh 769 stored min,max 127 448 literal,unary 247 0
+cube 8 256 fresh 1793 stored min,max 255 1024 literal,unary 502 0
+cube 9 512 fresh 4097 stored min,max 511 2304 literal,unary 1013 0
+cube 10 1024 fresh 9217 stored min,max 1023 5120 literal,unary 2036 0

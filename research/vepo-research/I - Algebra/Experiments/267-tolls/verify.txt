@@ -1,0 +1,4 @@
+verified research/delta-algebra/TOLLS.md
+verified research/delta-algebra/test_tolls.py
+verified research/delta-algebra/tolls.py
+724 727 54b1154587c3cd82ae0cb9dd6d8dcb16f92782c9f0276d43269f859edd3241ab

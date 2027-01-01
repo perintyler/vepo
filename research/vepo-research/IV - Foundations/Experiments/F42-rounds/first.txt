@@ -1,0 +1,26 @@
+all edges 0 [(0, 0)]
+all edges 1 [(1, 0), (0, 1)]
+all edges 2 [(3, 0), (1, 1), (0, 2)]
+all edges 3 [(7, 0), (3, 1), (1, 2), (0, 3)]
+tree 0 [0, 0] 21455
+tree 1 [1, 1, 1] 21465
+tree 2 [3, 2, 2, 2] 21528
+tree 3 [7, 4, 3, 3, 3] 23811
+padded 0 [1, 1] 23813
+padded 1 [2, 2, 2] 23831
+padded 2 [4, 3, 3, 3] 24121
+chain 0 [0, 0] 24121
+chain 1 [1, 1, 1] 24121
+chain 2 [3, 2, 2, 2] 24181
+chain 3 [7, 4, 3, 3, 3] 25370
+two waves 1 1 1
+two waves 2 2 2
+two waves 3 4 4
+two waves 4 6 6
+two waves 5 10 10
+two waves 6 14 14
+two waves 7 21 22
+two waves 8 30 30
+two waves 9 44 46
+two waves 10 62 62
+Counter({'cut': 16453, 'reserve': 5000, 'batch': 3432, 'chain': 2046, 'state': 485}) 27416

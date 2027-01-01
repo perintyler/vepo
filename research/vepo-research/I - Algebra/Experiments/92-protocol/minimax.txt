@@ -1,0 +1,3 @@
+2 Counter({'nodes': 304, 'states': 253, 'trials': 28})
+3 Counter({'nodes': 8314, 'states': 3415, 'trials': 56})
+4 Counter({'nodes': 218884, 'states': 47822, 'trials': 84})

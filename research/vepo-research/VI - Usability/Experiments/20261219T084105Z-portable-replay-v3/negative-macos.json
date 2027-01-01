@@ -1,0 +1,152 @@
+{
+  "platform": "Darwin",
+  "machine": "arm64",
+  "identity": {
+    "pin": {
+      "reported_version": "vepo 0.1.0 (2bb27f6, clean)",
+      "sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6"
+    },
+    "candidate": {
+      "reported_version": "vepo 0.1.0 (2bb27f6, dirty)",
+      "sha256": "8b2ed6cc2402d892360c2467bcaac2f2d134ba5c25878084412bca998fd453c4"
+    }
+  },
+  "summary": {
+    "passed": 8,
+    "failed": 2
+  },
+  "results": [
+    {
+      "case": "rg_bypass",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "native_rg_bypasses": 0,
+        "disabled_shim_bypasses": 0,
+        "enabled_shim_bypasses": 1,
+        "verified_files": 1
+      }
+    },
+    {
+      "case": "rg_bypass",
+      "side": "candidate",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "native_rg_bypasses": 0,
+        "disabled_shim_bypasses": 0,
+        "enabled_shim_bypasses": 1,
+        "verified_files": 1
+      }
+    },
+    {
+      "case": "namespaced_orphan",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "saved_id": "c47020038f1e80445b8d737f41d1ea506122cf4dc4883c9e3ae01ddc39c4fdc1",
+        "commands_to_locate_checkout": 2,
+        "reclaimed_path_suppressed": true,
+        "hook_quiet": true,
+        "status_found_old_path_after": false,
+        "orphan_bytes_survived": true
+      }
+    },
+    {
+      "case": "namespaced_orphan",
+      "side": "candidate",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "saved_id": "72caa577a79cda0648f8608bf3de9fe371d6d45b436b2df455372330194bee3c",
+        "commands_to_locate_checkout": 1,
+        "reclaimed_path_suppressed": true,
+        "hook_quiet": true,
+        "status_found_old_path_after": false,
+        "orphan_bytes_survived": true
+      }
+    },
+    {
+      "case": "late_checkpoint",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "binary_sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6",
+        "tool_time": "2026-12-19T08:41:56.942798Z",
+        "save_time": "2026-12-19T08:41:57.001059Z",
+        "late_success": true,
+        "guidance": false,
+        "linked_checkpoint": 0,
+        "reported_failures": {
+          "timeout": 1
+        }
+      }
+    },
+    {
+      "case": "late_checkpoint",
+      "side": "candidate",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "binary_sha256": "8b2ed6cc2402d892360c2467bcaac2f2d134ba5c25878084412bca998fd453c4",
+        "tool_time": "2026-12-19T08:41:59.407839Z",
+        "save_time": "2026-12-19T08:41:59.469399Z",
+        "late_success": true,
+        "guidance": true,
+        "linked_checkpoint": 1,
+        "reported_failures": {
+          "timeout": 1
+        }
+      }
+    },
+    {
+      "case": "native_check_exit_0",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "script": "control",
+        "exit_code": 0,
+        "fixture_status_events": 1,
+        "fixture_status_events_in_caller": 1,
+        "caller_check_events": 1,
+        "caller_check_outcome": "ok",
+        "mixed_caller_build": true
+      }
+    },
+    {
+      "case": "native_check_exit_0",
+      "side": "candidate",
+      "exit_code": 1,
+      "status": "failed",
+      "stdout": "",
+      "stderr": "Traceback (most recent call last):\n  File \"/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vfr-portable-v3-negative.Gze0yrnz/cases/native_check/replay.py\", line 94, in <module>\n    print(json.dumps(check(revision, int(test_exit))))\n                     ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vfr-portable-v3-negative.Gze0yrnz/cases/native_check/replay.py\", line 81, in check\n    assert len(fixture_events) == (1 if revision == \"control\" else 0)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError\n"
+    },
+    {
+      "case": "native_check_exit_23",
+      "side": "pin",
+      "exit_code": 0,
+      "status": "passed",
+      "result": {
+        "script": "control",
+        "exit_code": 23,
+        "fixture_status_events": 1,
+        "fixture_status_events_in_caller": 1,
+        "caller_check_events": 1,
+        "caller_check_outcome": "command_failed",
+        "mixed_caller_build": true
+      }
+    },
+    {
+      "case": "native_check_exit_23",
+      "side": "candidate",
+      "exit_code": 1,
+      "status": "failed",
+      "stdout": "",
+      "stderr": "Traceback (most recent call last):\n  File \"/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vfr-portable-v3-negative.Gze0yrnz/cases/native_check/replay.py\", line 94, in <module>\n    print(json.dumps(check(revision, int(test_exit))))\n                     ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/vfr-portable-v3-negative.Gze0yrnz/cases/native_check/replay.py\", line 81, in check\n    assert len(fixture_events) == (1 if revision == \"control\" else 0)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError\n"
+    }
+  ]
+}

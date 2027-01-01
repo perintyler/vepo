@@ -1,0 +1,1 @@
+Fresh Sol estimator526. Verified dual λ=sum u with absolute mass ≤1 and |λ−(Kᵀu)_h|≤η for h positive. Lower certificate follows by pairing with Ka and bounding the residual by η times the nonconstant absolute mass. No numerical certificate supplied to reviewer. Inference unknown.

@@ -1,0 +1,3 @@
+Sat Dec 19 19:49:27 UTC 2026
+# Trading an extra probe for shared verification advice
+t disjoint binary paths of three vertices each, arbitrary independent functions. Recover every output without false acceptance given one of M common messages. Two adaptive waves, ≤3t+B queries, reject allowed for false messages. Compare exact maximum uniform input mass accepted by a single message, covering bounds and one-extra asymptotics. Prediction B=1 buys about log2(t) bits, against reserving effort at one fixed stage. Seek sharp rate at B proportional to t and a finite code. Fresh Sol. Python3.13 -B ≤650000 structural operations incl retries. No Slot edits. Controls unchanged.

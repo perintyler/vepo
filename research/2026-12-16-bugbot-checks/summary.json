@@ -1,0 +1,459 @@
+{
+ "stats": {
+  "heads_with_checks": 48,
+  "nonneutral_heads": 48,
+  "finding_checks": 28,
+  "checks": {
+   "success": 18,
+   "failure": 32,
+   "neutral": 7
+  },
+  "median_seconds": {
+   "success": 503.5,
+   "failure": 461.5,
+   "neutral": 2
+  },
+  "mixed_heads": [
+   "0531f20d02ac30c44a11aaceb834f76e1b9f14f9",
+   "dcccfb395bcf3fc126175da29c32adb2be03b3f4"
+  ],
+  "same_as_previous": 35,
+  "earlier_matching": 35,
+  "earlier_success": 24,
+  "earlier_success_and_neighbors": 16,
+  "max_previous": 28,
+  "max_success": 12
+ },
+ "rows": [
+  {
+   "id": "4774122379",
+   "run": 143675569787,
+   "prior_matching_checks": 0,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 4,
+   "known_neighbor_match": false,
+   "same_as_previous": false
+  },
+  {
+   "id": "4774709777",
+   "run": 143703375746,
+   "prior_matching_checks": 1,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 32,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4775143582",
+   "run": 143730816870,
+   "prior_matching_checks": 2,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 16,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4775143599",
+   "run": 143730816870,
+   "prior_matching_checks": 2,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 16,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4775143615",
+   "run": 143730816870,
+   "prior_matching_checks": 2,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 7,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4775143622",
+   "run": 143730816870,
+   "prior_matching_checks": 2,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 6,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4775730966",
+   "run": 143761108000,
+   "prior_matching_checks": 3,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 3,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4775730988",
+   "run": 143761108000,
+   "prior_matching_checks": 3,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 4,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4786993327",
+   "run": 144356558239,
+   "prior_matching_checks": 2,
+   "prior_matching_successes": 1,
+   "last_match_success": 143779163181,
+   "linked_paths": 10,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4787488057",
+   "run": 144386307781,
+   "prior_matching_checks": 1,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 10,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4801166173",
+   "run": 145111083777,
+   "prior_matching_checks": 7,
+   "prior_matching_successes": 1,
+   "last_match_success": 143779163181,
+   "linked_paths": 18,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4801166206",
+   "run": 145111083777,
+   "prior_matching_checks": 3,
+   "prior_matching_successes": 1,
+   "last_match_success": 143779163181,
+   "linked_paths": 3,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4803458466",
+   "run": 145233801842,
+   "prior_matching_checks": 7,
+   "prior_matching_successes": 2,
+   "last_match_success": 145137682007,
+   "linked_paths": 6,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4805019837",
+   "run": 145310587966,
+   "prior_matching_checks": 0,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 7,
+   "known_neighbor_match": false,
+   "same_as_previous": false
+  },
+  {
+   "id": "4805019849",
+   "run": 145310587966,
+   "prior_matching_checks": 0,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 3,
+   "known_neighbor_match": false,
+   "same_as_previous": false
+  },
+  {
+   "id": "4805239022",
+   "run": 145316776955,
+   "prior_matching_checks": 1,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 8,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4805239043",
+   "run": 145316776955,
+   "prior_matching_checks": 0,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 7,
+   "known_neighbor_match": false,
+   "same_as_previous": false
+  },
+  {
+   "id": "4805571225",
+   "run": 145334363460,
+   "prior_matching_checks": 14,
+   "prior_matching_successes": 3,
+   "last_match_success": 145246503245,
+   "linked_paths": 3,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4820265879",
+   "run": 146352575033,
+   "prior_matching_checks": 2,
+   "prior_matching_successes": 1,
+   "last_match_success": 145349991730,
+   "linked_paths": 5,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4820357752",
+   "run": 146357720762,
+   "prior_matching_checks": 2,
+   "prior_matching_successes": 1,
+   "last_match_success": 145349991730,
+   "linked_paths": 11,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4820525081",
+   "run": 146371328633,
+   "prior_matching_checks": 4,
+   "prior_matching_successes": 1,
+   "last_match_success": 145349991730,
+   "linked_paths": 7,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4820525086",
+   "run": 146371328633,
+   "prior_matching_checks": 0,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 11,
+   "known_neighbor_match": false,
+   "same_as_previous": false
+  },
+  {
+   "id": "4820623564",
+   "run": 146376724340,
+   "prior_matching_checks": 11,
+   "prior_matching_successes": 3,
+   "last_match_success": 145349991730,
+   "linked_paths": 4,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4820712202",
+   "run": 146382773421,
+   "prior_matching_checks": 5,
+   "prior_matching_successes": 1,
+   "last_match_success": 145349991730,
+   "linked_paths": 3,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4820712204",
+   "run": 146382773421,
+   "prior_matching_checks": 8,
+   "prior_matching_successes": 1,
+   "last_match_success": 145349991730,
+   "linked_paths": 9,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4830167723",
+   "run": 146877901044,
+   "prior_matching_checks": 22,
+   "prior_matching_successes": 5,
+   "last_match_success": 146388812690,
+   "linked_paths": 3,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4831064184",
+   "run": 146914344995,
+   "prior_matching_checks": 0,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 4,
+   "known_neighbor_match": false,
+   "same_as_previous": false
+  },
+  {
+   "id": "4831309636",
+   "run": 146931366162,
+   "prior_matching_checks": 1,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 10,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4831309656",
+   "run": 146931366162,
+   "prior_matching_checks": 1,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 9,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4842707910",
+   "run": 147547425367,
+   "prior_matching_checks": 17,
+   "prior_matching_successes": 5,
+   "last_match_success": 147536012286,
+   "linked_paths": 3,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4842707943",
+   "run": 147547425367,
+   "prior_matching_checks": 10,
+   "prior_matching_successes": 4,
+   "last_match_success": 147536012286,
+   "linked_paths": 11,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4849706534",
+   "run": 147926227411,
+   "prior_matching_checks": 4,
+   "prior_matching_successes": 1,
+   "last_match_success": 147536012286,
+   "linked_paths": 0,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4849774770",
+   "run": 147930080557,
+   "prior_matching_checks": 9,
+   "prior_matching_successes": 2,
+   "last_match_success": 147536012286,
+   "linked_paths": 0,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4850781255",
+   "run": 147994012864,
+   "prior_matching_checks": 0,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 0,
+   "known_neighbor_match": false,
+   "same_as_previous": false
+  },
+  {
+   "id": "4850781270",
+   "run": 147994012864,
+   "prior_matching_checks": 13,
+   "prior_matching_successes": 4,
+   "last_match_success": 147933981365,
+   "linked_paths": 7,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4857919763",
+   "run": 148362763308,
+   "prior_matching_checks": 0,
+   "prior_matching_successes": 0,
+   "last_match_success": null,
+   "linked_paths": 3,
+   "known_neighbor_match": false,
+   "same_as_previous": false
+  },
+  {
+   "id": "4862523186",
+   "run": 148598625943,
+   "prior_matching_checks": 28,
+   "prior_matching_successes": 12,
+   "last_match_success": 148504984189,
+   "linked_paths": 3,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4862523220",
+   "run": 148598625943,
+   "prior_matching_checks": 19,
+   "prior_matching_successes": 9,
+   "last_match_success": 148504984189,
+   "linked_paths": 3,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4863068791",
+   "run": 148630969925,
+   "prior_matching_checks": 3,
+   "prior_matching_successes": 2,
+   "last_match_success": 148504984189,
+   "linked_paths": 9,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4863563903",
+   "run": 148655212600,
+   "prior_matching_checks": 19,
+   "prior_matching_successes": 9,
+   "last_match_success": 148504984189,
+   "linked_paths": 10,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4877893823",
+   "run": 149439191702,
+   "prior_matching_checks": 23,
+   "prior_matching_successes": 11,
+   "last_match_success": 149323511775,
+   "linked_paths": 4,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  },
+  {
+   "id": "4877893847",
+   "run": 149439191702,
+   "prior_matching_checks": 22,
+   "prior_matching_successes": 11,
+   "last_match_success": 149323511775,
+   "linked_paths": 10,
+   "known_neighbor_match": false,
+   "same_as_previous": true
+  },
+  {
+   "id": "4877893862",
+   "run": 149439191702,
+   "prior_matching_checks": 3,
+   "prior_matching_successes": 2,
+   "last_match_success": 149323511775,
+   "linked_paths": 9,
+   "known_neighbor_match": true,
+   "same_as_previous": true
+  }
+ ]
+}

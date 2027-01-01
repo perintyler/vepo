@@ -1,0 +1,1 @@
+Fresh Sol survival544 proved the reflected half exponential uniquely maximizes the weighted quantile integral. Write D(x) for the integral of the difference of the CDF from the candidate. Below log 2, D'+D≤0 so D≤0. Strict convexity of exp(z)+exp(1−z) and integration against its decreasing negative derivative at the candidate prove uniqueness. Inference unknown.

@@ -1,0 +1,10 @@
+test_guards (test_pairs.PairTests.test_guards) ... ok
+test_prefix_failure (test_pairs.PairTests.test_prefix_failure) ... ok
+test_same_edge_twice (test_pairs.PairTests.test_same_edge_twice) ... ok
+test_single_and_fixed (test_pairs.PairTests.test_single_and_fixed) ... ok
+test_star (test_pairs.PairTests.test_star) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.000s
+
+OK

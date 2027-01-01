@@ -1,0 +1,278 @@
+{
+  "source": "Compute Engine Admin Activity, pre-allocation query",
+  "resource_names_omitted": true,
+  "lifetimes": [
+    {
+      "earliest_insert": "2026-12-15T06:14:46.968097Z",
+      "last_delete": "2026-12-15T15:44:04.576735Z",
+      "seconds": 34157.608638,
+      "machine_types": [
+        "c3-standard-8-lssd"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-15T07:27:33.003618Z",
+      "last_delete": "2026-12-15T15:44:03.595849Z",
+      "seconds": 29790.592231,
+      "machine_types": [
+        "c3-standard-8-lssd"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-15T17:37:59.578122Z",
+      "last_delete": "2026-12-15T17:42:40.325245Z",
+      "seconds": 280.747123,
+      "machine_types": [
+        "n2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-15T17:56:44.128683Z",
+      "last_delete": "2026-12-15T18:35:49.117020Z",
+      "seconds": 2344.988337,
+      "machine_types": [
+        "n2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-15T19:53:58.040295Z",
+      "last_delete": "2026-12-15T20:07:02.333272Z",
+      "seconds": 784.292977,
+      "machine_types": [
+        "n2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-15T21:26:41.250807Z",
+      "last_delete": "2026-12-15T21:55:13.750924Z",
+      "seconds": 1712.500117,
+      "machine_types": [
+        "t2a-standard-4"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-15T22:07:38.766868Z",
+      "last_delete": "2026-12-15T22:20:40.452872Z",
+      "seconds": 781.686004,
+      "machine_types": [
+        "e2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-15T23:33:37.061516Z",
+      "last_delete": "2026-12-15T23:42:50.180640Z",
+      "seconds": 553.119124,
+      "machine_types": [
+        "e2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-15T23:46:07.807736Z",
+      "last_delete": "2026-12-15T23:52:45.174840Z",
+      "seconds": 397.367104,
+      "machine_types": [
+        "e2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-15T23:50:44.729888Z",
+      "last_delete": "2026-12-16T00:00:10.631114Z",
+      "seconds": 565.901226,
+      "machine_types": [
+        "e2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-16T01:32:50.093610Z",
+      "last_delete": "2026-12-16T02:32:06.025404Z",
+      "seconds": 3555.931794,
+      "machine_types": [
+        "e2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-16T08:00:43.086520Z",
+      "last_delete": "2026-12-16T08:36:10.605651Z",
+      "seconds": 2127.519131,
+      "machine_types": [
+        "e2-standard-4"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T04:06:35.528369Z",
+      "last_delete": "2026-12-17T04:26:43.761179Z",
+      "seconds": 1208.23281,
+      "machine_types": [
+        "e2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T06:13:29.582750Z",
+      "last_delete": "2026-12-17T06:35:20.722476Z",
+      "seconds": 1311.139726,
+      "machine_types": [
+        "e2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T07:00:34.078351Z",
+      "last_delete": "2026-12-17T07:18:14.732196Z",
+      "seconds": 1060.653845,
+      "machine_types": [
+        "e2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T07:30:59.999529Z",
+      "last_delete": "2026-12-17T07:47:18.739495Z",
+      "seconds": 978.739966,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T08:15:41.623850Z",
+      "last_delete": "2026-12-17T08:30:31.440372Z",
+      "seconds": 889.816522,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T08:50:35.299110Z",
+      "last_delete": "2026-12-17T08:57:33.136719Z",
+      "seconds": 417.837609,
+      "machine_types": [
+        "n2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T09:03:01.989565Z",
+      "last_delete": "2026-12-17T09:46:11.643764Z",
+      "seconds": 2589.654199,
+      "machine_types": [
+        "n2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T09:51:43.207296Z",
+      "last_delete": "2026-12-17T10:27:11.408949Z",
+      "seconds": 2128.201653,
+      "machine_types": [
+        "n2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T10:29:01.034164Z",
+      "last_delete": "2026-12-17T10:42:27.966176Z",
+      "seconds": 806.932012,
+      "machine_types": [
+        "n2-standard-8"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T22:10:10.160720Z",
+      "last_delete": "2026-12-17T22:14:35.317337Z",
+      "seconds": 265.156617,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T23:27:34.786313Z",
+      "last_delete": "2026-12-17T23:31:31.677987Z",
+      "seconds": 236.891674,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T23:27:34.941551Z",
+      "last_delete": "2026-12-17T23:30:31.656889Z",
+      "seconds": 176.715338,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-17T23:44:27.282206Z",
+      "last_delete": "2026-12-18T00:00:12.264501Z",
+      "seconds": 944.982295,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-18T00:27:43.497839Z",
+      "last_delete": "2026-12-18T00:38:00.039432Z",
+      "seconds": 616.541593,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-18T00:44:49.893622Z",
+      "last_delete": "2026-12-18T00:57:11.211951Z",
+      "seconds": 741.318329,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-18T01:15:11.268628Z",
+      "last_delete": "2026-12-18T01:39:00.254842Z",
+      "seconds": 1428.986214,
+      "machine_types": [
+        "n2-standard-32"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-18T02:24:41.899096Z",
+      "last_delete": "2026-12-18T02:37:31.867649Z",
+      "seconds": 769.968553,
+      "machine_types": [
+        "e2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-18T03:33:16.042694Z",
+      "last_delete": "2026-12-18T03:45:24.574016Z",
+      "seconds": 728.531322,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-18T04:00:49.925790Z",
+      "last_delete": "2026-12-18T04:08:21.536043Z",
+      "seconds": 451.610253,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-18T04:57:31.464190Z",
+      "last_delete": "2026-12-18T05:24:25.969506Z",
+      "seconds": 1614.505316,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-18T21:04:01.372513Z",
+      "last_delete": "2026-12-18T21:23:33.012267Z",
+      "seconds": 1171.639754,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    },
+    {
+      "earliest_insert": "2026-12-18T23:48:08.490948Z",
+      "last_delete": "2026-12-19T00:17:16.939192Z",
+      "seconds": 1748.448244,
+      "machine_types": [
+        "n2-standard-16"
+      ]
+    }
+  ]
+}

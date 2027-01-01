@@ -1,0 +1,3 @@
+Mon Dec 21 04:13:24 UTC 2026
+Investigate which nontrivial collisions can be forced in common menus over several hits. For two incomparable patterns or a nonempty inclusion edge, predict there exists a finite legal panel with just that one collision on the whole cube, under raw or joint replies. Try to force a second collision by changing a common coordinate.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

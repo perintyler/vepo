@@ -1,0 +1,2 @@
+Director, Lean milestone 686. At zero or one fresh vertex the unary condition is exact for arbitrary policies, including arbitrary two-symbol source families.
+Slot 29 vfr-1219-lean 1b07d1e1e46cadb30b0a112cbc617637832a72a97b1a7f9f6d6c215810d52396. Experiments/20261220-historyaliasespair/REPORT.md 693b82e40532addac3ca388677cc0b0cf5ec356242d01978bc2a0c43188064cf, EVIDENCE.sha256 77f071857275c3ef851986edfaefc1a12c3ea5761996b596badc89adc463a41c. No resource request.

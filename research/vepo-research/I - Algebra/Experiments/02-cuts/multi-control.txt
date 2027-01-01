@@ -1,0 +1,9 @@
+vepo 0.1.0 (d6036f2, dirty) ae7549ceaf848d2190bf1fab4ddc8e25e6d979f4
+ab 4635e2aac755074df26dd7aa7a0c510c52703b97c6a90634c9fd6cbced133e3b 'const s={x:1,y:1};\n' []
+ab 4635e2aac755074df26dd7aa7a0c510c52703b97c6a90634c9fd6cbced133e3b 'left\nmid\nright\n' []
+ab 4635e2aac755074df26dd7aa7a0c510c52703b97c6a90634c9fd6cbced133e3b 'left\nmid\nright\n' []
+ab 4635e2aac755074df26dd7aa7a0c510c52703b97c6a90634c9fd6cbced133e3b 'left\nmid\nright\n' []
+ba 4ee596f49173b098d5fdea06b92c47b1a2e2d93edd67eae461c329947f739311 'const s={x:1,y:1};\n' []
+ba 4ee596f49173b098d5fdea06b92c47b1a2e2d93edd67eae461c329947f739311 'left\nmid\nright\n' []
+ba 4ee596f49173b098d5fdea06b92c47b1a2e2d93edd67eae461c329947f739311 'left\nmid\nright\n' []
+ba 4ee596f49173b098d5fdea06b92c47b1a2e2d93edd67eae461c329947f739311 'left\nmid\nright\n' []

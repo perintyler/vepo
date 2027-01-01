@@ -1,0 +1,70 @@
+{
+ "a": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.047637,
+   "rss": 23691264
+  }
+ },
+ "b": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_preserve_following_physical_lines (test_extra_R.ReplayTimingBoundaryTests.test_real_decoder_limits_preserve_following_physical_lines)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.050628,
+   "rss": 24313856
+  }
+ },
+ "c": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [],
+     "errors": [],
+     "skips": 0,
+     "details": []
+    }
+   },
+   "cpu": 0.048956,
+   "rss": 24084480
+  }
+ },
+ "d": {
+  "reference": {
+   "groups": {
+    "new": {
+     "n": 3,
+     "failures": [
+      "test_real_decoder_limits_skip_rows_and_keep_physical_positions (test_extra_R.ReplayTraceBoundaryTests.test_real_decoder_limits_skip_rows_and_keep_physical_positions)"
+     ],
+     "errors": [],
+     "skips": 0,
+     "details": [
+      "AssertionError: 1 != 2"
+     ]
+    }
+   },
+   "cpu": 0.048011,
+   "rss": 24248320
+  }
+ }
+}

@@ -1,0 +1,43 @@
+# Exact completion queries for real Vepo edits
+
+2026-12-19. Private study obligations11, completed before reading Round 3 reports. On the widest pair, 1,390 independent hunk choices produced 556 constrained bits in 18 components, including one with 497 bits. The passing assignment count is between 2^1164 and 2^1165. The program finds a joint optimum and both conditional optima for every edit. The measurable saving is in arithmetic for the conditional answers. No build or time inference.
+
+## What the answers mean
+
+Use all LF records under crates ending in .rs. Every differing region in the pinned Python SequenceMatcher alignment is a binary choice. A missing file supplies no records. Whole-file choice is a control. Count switch assignments, even when two produce identical bytes. Read function-like declarations and calls using the byte expressions in source.py. Signatures are (path, entire declaration line) and demand keys are (ASCII name, path, entire use line). Retain names declared once on at least one endpoint and at most once on each. Count declaration occurrences, including duplicates on one line. Forbid two active declarations of a retained name. Each active tracked use must have at least one active declaration signature observed alongside this key at an endpoint. A key seen without a provider on either endpoint is exempt. No exemption merely for absence of a demand.
+
+This is a precise index consistency rule. Comments, strings, same-name functions, changed whitespace, generics, multi-line calls, conditional compilation, tests and macros can all separate this observer from Rust. Both endpoints satisfy it by definition. Maximize the net increase in nonblank lines, treating whitespace by bytes.strip, with lowest numeric mask on ties. This is an illustrative signed objective with no claim of software quality. Deployment requires different observers.
+
+Every line site has a constant or one signed guard. As the fresh Sol reviewer noted, an unterminated final line either aligns to the final line on both sides or belongs to the final unmatched region. A later common anchor would need another line on that same side. Hence the selected lines remain exact records. At most two declaration sites per name survive, since each is present at some endpoint. For each demand guard, imply the OR of compatible site guards. Add pair exclusions for declarations. Eliminate tautologies, constants and duplicates. The clauses are necessary and sufficient by direct expansion. Both all-zero and all-one are legal, so each remaining clause has mixed signs and arity two or three. Line scans after alignment are linear in data and output with ordinary expected dictionary costs and fixed regexes. Alignment may be quadratic. Evidence counts bytes and occurrences, not exact regex or alignment instructions.
+
+The reviewer's P A B U C D → A B C D P movement, with P a declaration and U a call, gives (x OR ¬z) AND (¬x OR y OR z) on deletion, use deletion and insertion. Assignment 100 fails though each pair extends, witnessed by 101,110,000. The small suite confirmed the exact formula.
+
+## Compiler and queries
+
+Use [Huang and Darwiche's exhaustive DPLL decomposition](https://ijcai.org/proceedings/2005/0098.pdf) with residual caching, frequency branching, unit propagation, and explicit free choices for variables disappearing under restriction. Disjoint components multiply. Complementary branches add. Each valid assignment therefore occurs once with exactly one polarity per variable. Worst case exponential, with the explicit storage and scan stops in PLAN.md and SOLVER.md.
+
+Store (count, gain, negative mask). A disjoint union adds counts and takes the lexicographically greatest witness pair. A product multiplies counts and adds witness pairs since the variable sets are disjoint. Zero count is absorbing in products and carries no witness. Start with the empty context at the root. At each sum pass its context to each child. At each product multiply the context by the sibling before passing. Add all incoming contributions. Multiplying the result at a literal by its own value gives exactly the completions containing that literal. To see this, mark its unique occurrence in each selected proof tree. Following its path to the root enumerates precisely the contexts in this recurrence. Products cannot repeat a variable. Disjoint branches prevent double counting at shared nodes. This is [circuit differentiation](https://arxiv.org/pdf/1301.3847) with a count and optimization payload. O(circuit size) triple operations for all answers, plus O(n) to fold untouched bits. Integers may take O(n) bits plus objective precision. No claim that reverse evaluation or the compiler itself is new.
+
+The competitor reuses the same optimized circuit, evaluates only ancestors of the winning literal after disabling it and infers the other count by subtraction. The global witness already solves the winning polarity. Both methods handle unconstrained bits analytically. The comparison charges one binary triple operation or count subtraction per step. Reverse includes literal products and accumulation. Forward is common. These units differ in bit cost. Graph maintenance, extraction, verification, and initial compilation are separate. A conventional all-marginal circuit algorithm can use the same reverse method.
+
+| Span and choice | Bits / constrained | Clauses | Largest group | log2 count | Optimum | Forward | Reverse | Incremental |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+|16 hunks|1390 / 556|1136|497|1164.0202|40315|1821|4580|12598|
+|16 files|151 / 144|660|144|64.6627|36375|408|1067|1615|
+|8 hunks|342 / 130|189|111|298.3062|17211|606|1529|4804|
+|8 files|51 / 41|88|41|25.9084|17053|116|301|401|
+|Delta hunks|32 / 7|4|3|30.4919|409|17|38|41|
+|Delta files|6 / 3|3|3|5|404|8|19|19|
+
+657 acquisition calls including listings, 18,622,863 bytes across four pins. On span 16 hunks, one traversal of the aligned records covers 5,501,988 bytes. Two extraction passes, 92,639 call-like occurrences, 14,328 tracked, 2,630 exempt keys, 9,897 candidate rules including exclusions, 7,739 tautologies. After deduplication 1,109 binary and 27 ternary clauses. Compilation used 118 distinct residuals, 106 decisions, 20,889 restriction literal slots and 2,935 allocated nodes including literals, constants and discarded nodes. The unconstrained score 41,553 and all-new score 36,267 bracket the achievable 40,315. The optimizer selected 753 hunks. 1,056 of the 2,780 forced statuses lower the score. Reverse beat the half-cost target on this span and tied the file control on the inherited Delta. A small transfer advantage does not imply a faster complete run.
+
+## Verification and replay
+
+306 small source pairs, 1,480 masks, 77 rejections. All direct rescans and exhaustive conditional witnesses agreed. On all six real instances every witness passed direct clause, forced value and gain checks. Both endpoints, a mixed mask and each selected optimum were also reassembled and rescanned. The independent full-file evaluator uses the same token grammar. No independent exhaustive real count. The 96-bit parity control used 1,127,300 restriction slots despite only 256 solutions, versus a direct linear-system count. Smaller sizes 12,32,64 also agreed and 12 was exhaustive. All seeds in check.py. Inference costs unknown.
+
+A fresh isolated native fixture e185652f64a6496be979e4435ea4025791cddb7d3902c40a62b7265aa28ab8ca → ad5cb2457dc9881ccf267162bdf5cab6e5e0c283fcf4fee97eb0eef3ba0ec8fc used 202 calls. All 194 inert text files (5,329,193 bytes) re-read exactly with expected modes and passed the independent index rescan. No execution. Git first-parent ancestors 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b and 20e95f5c848fc0a6a76b78eba51c3ac53ff69f94, Git base d6036f206787580a4b0f6d8548b43e1579589ecf, inherited 576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a. Assigned Delta unchanged c79b78c288302b3704439df8ea4c6734a1cd63fc8156aa15ddedcca960e8c7ae. Vepo CLI/MCP 2bb27f6, Python 3.13.12. Prior configured checks stopped at three nested lease cases. No new Slot edits or configured build. Manifest SHA-256 87bba349edeb5069ffa7f2d408302ac2c2aeb1cd13898db3b3d82887636ec054. From the assigned Slot
+
+    E="$HOME/repos/vepo-research/II - Possibility/Experiments/obligations11"
+    bash "$E/replay.sh"
+
+The replay reconstructs pinned inputs into a temporary folder, compares uncompressed evidence and generates fresh native IDs. Exact formulas, answers and file digests are zlib-compressed JSON. Next test whether a binary implication system explains the broad result. Can the genuine higher-order constraints be isolated, certified by witnesses, and removed from the common optimization path?

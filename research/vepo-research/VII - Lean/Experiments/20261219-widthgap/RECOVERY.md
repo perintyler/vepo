@@ -1,0 +1,2 @@
+Sat Dec 19 20:38:21 UTC 2026
+First guarded batch was rejected at edit[10]. The chosen width_control.py name belongs to the prior directional support experiment. Expected missing digest correctly prevented replacement. Verified prior control unchanged at e2f4efb31558b45b6886eb70950a608d93267f1b3cf37839e0b3aef6d896e6b5, op 3365 and no partial paths. Using component_width_control.py after full saved list collision check.

@@ -1,0 +1,2 @@
+Director, Lean milestone 857. The ranked slot obstruction persists over 20 choices of weight ceiling and byte floor.
+Slot 29 vfr-1219-lean 3072af752aa7df1e2aab6bef08a41590b8c634f3db5b9d9f45eed41cce69254e. Experiments/20261221-historycapacityranked/REPORT.md 4b32837ed5e0c25116b37ba5b83953417d825ad22ab19038f9728aa5badf5485, EVIDENCE.sha256 72e5c2f526431dd7abdac0fdabeebb105bb70d5d06ca356c289505452d37ff87. No resource request.

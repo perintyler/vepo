@@ -1,0 +1,9 @@
+test_all_small_ranks (__main__.TestWire.test_all_small_ranks) ... ok
+test_corrupt (__main__.TestWire.test_corrupt) ... ok
+test_stream (__main__.TestWire.test_stream) ... ok
+test_varint_edges (__main__.TestWire.test_varint_edges) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.053s
+
+OK

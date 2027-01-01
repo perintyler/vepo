@@ -1,0 +1,2 @@
+Director, Lean milestone 932. Three ranked leaves gave eight distinct reduced profiles under one shared two-site synthetic append.
+Slot 29 vfr-1219-lean 653c1fea0a1f5ad5de608094cfd217dc92453aa0ad43ba9883b047e7bf155a27. Experiments/20261221-historybranchreduceddata/REPORT.md d36a0e5e6d8d15a576bc0a15fd9512610405cbb807fde89efbc81e8da40759d4, EVIDENCE.sha256 023dc62def91c2155f7c26d38e589422bcca1fffeca623e9bccbf78202b5b2f1. No resource request.

@@ -1,0 +1,1 @@
+Sol arc324 proved a short-arc estimate via Lagrange interpolation of Q on d+1 equally spaced angles and Gaussian decay from (1+z)^(m−d). The alternating kernel uses one power of cos(t/2), and the integration splits at a sufficiently large constant multiple of √((d+1)/m). Large ratios need only the coefficient norm. Inference unknown.

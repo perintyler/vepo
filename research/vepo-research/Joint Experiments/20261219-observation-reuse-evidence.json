@@ -1,0 +1,83 @@
+{
+  "python": "3.13.12",
+  "views": 216,
+  "checked_pairs": 46656,
+  "pairs_by_footprint_width": [
+    216,
+    3240,
+    16200,
+    27000
+  ],
+  "complete_footprint_mismatches": 0,
+  "clipped_mismatches": 1216,
+  "first_clipped_failure": {
+    "old": [
+      "absent",
+      "match",
+      "match"
+    ],
+    "new": [
+      "absent",
+      "absent",
+      "match"
+    ],
+    "expected": [
+      [
+        [
+          "c",
+          false
+        ]
+      ],
+      []
+    ],
+    "observed": [
+      [],
+      []
+    ]
+  },
+  "pure_availability_failure": {
+    "old": [
+      "match",
+      "absent",
+      "absent"
+    ],
+    "new": [
+      "unavailable",
+      "absent",
+      "absent"
+    ],
+    "expected": [
+      [],
+      [
+        "a"
+      ]
+    ],
+    "observed": [
+      [
+        [
+          "a",
+          false
+        ]
+      ],
+      []
+    ]
+  },
+  "control_counts": [
+    {
+      "changed_paths": 1,
+      "cold_projections": 3,
+      "fresh_full_scan_projections": 3,
+      "footprint_comparisons": 3,
+      "fresh_incremental_projections": 1,
+      "retained_rows": 3
+    },
+    {
+      "changed_paths": 3,
+      "cold_projections": 3,
+      "fresh_full_scan_projections": 3,
+      "footprint_comparisons": 3,
+      "fresh_incremental_projections": 3,
+      "retained_rows": 3
+    }
+  ]
+}

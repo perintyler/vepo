@@ -1,0 +1,1 @@
+Sol regroup296. One answer, cost unknown. Two fragment subsets can yield identical bytes in a file. Forced-equivalence path counts apply to files with switch activity. A byte-change lower bound requires further argument.

@@ -1,0 +1,4 @@
+verified research/delta-algebra/TRACE_PAIR.md
+verified research/delta-algebra/test_trace_pair.py
+verified research/delta-algebra/trace_pair.py
+113 116 587a8c9d98a929db2f9a15427cbf1bb5c1e3c6db59e9c82b57853c2420137b5b

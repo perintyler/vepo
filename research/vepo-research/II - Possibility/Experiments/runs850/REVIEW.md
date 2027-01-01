@@ -1,0 +1,1 @@
+Fresh independent Sol runs850, reasoning only, cost unknown. Use removal at h+1 and strict threshold s-B+1. Discrete interval products have no holes. Scan retained incoming arcs at witness time to respect source boundaries after merging adjacent outputs.

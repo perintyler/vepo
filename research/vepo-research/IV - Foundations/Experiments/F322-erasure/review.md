@@ -1,0 +1,1 @@
+Sol odds322 supplied exact scaled counts with factor 2s including the clipped ramp difference, arrival sign at both ends and rejection envelope. Retrying in place preserves normalized transition probabilities. Use uniform integer ranges. Cost unknown.

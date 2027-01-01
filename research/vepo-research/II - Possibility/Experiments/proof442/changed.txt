@@ -1,0 +1,4 @@
+research/possibility/SPELLING_BIT.md
+research/possibility/spelling_bit.py
+research/possibility/spelling_bit_order.json
+research/possibility/test_spelling_bit.py

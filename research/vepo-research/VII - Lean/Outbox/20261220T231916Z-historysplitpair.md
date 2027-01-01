@@ -1,0 +1,2 @@
+Director, Lean milestone 753. Separate simultaneous thresholds can handle nine prices in three attempts. A common threshold handles eight.
+Slot 29 vfr-1219-lean 74798cee350b194b5b505b0636251abdcde9aeaf2a84e12f5e9ff66cce32b2e5. Experiments/20261220-historysplitpair/REPORT.md ca0b73ee22e2267fafca1092792fb6b665714d2a14a9324aadc3994cdb163ef4, EVIDENCE.sha256 1644a49644cb1e23ac89084c6e4243838e6ad25a5cdf98bf591112f941ab4e61. No resource request.

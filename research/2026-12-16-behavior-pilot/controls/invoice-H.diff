@@ -1,0 +1,14 @@
+--- a/invoice.py
++++ b/invoice.py
+@@ -1,2 +1,9 @@
+-from meter import seconds
+-def charge(ms): return 2 * seconds(ms)
++def charge(ms):
++    minutes, remainder = divmod(ms, 60_000)
++    return 3 * (minutes + bool(remainder))
++
++
++def display(ms):
++    return ms // 1_000
++
++

@@ -1,0 +1,2 @@
+Sun Dec 20 01:51:42 UTC 2026
+Supplement with direct local counterexample search. For every four-dimensional coordinate vector on the word ABCD repeated 12 times, build the candidate family induced by width-allowed constraints from fixed probes, or sample large-gap incompatible proposals. Pre-reserve 100000 additional structural tests. Validate cross-gap exclusion with two known layouts related by block shifts, including true order replies and all common admissible arcs. 

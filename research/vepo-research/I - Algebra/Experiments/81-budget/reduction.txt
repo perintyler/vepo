@@ -1,0 +1,1 @@
+Counter({'letters': 173750, 'matches': 42573, 'cases': 1729, 'upper': 308})

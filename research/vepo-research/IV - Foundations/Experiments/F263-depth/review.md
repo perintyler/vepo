@@ -1,0 +1,1 @@
+Sol depth263 confirmed the designated-hit covering recursion, including capping infeasible transcripts. Suggested log-convex bound p≤((k+1)/(2h))^k and evaluating two endpoints after exponential tilting. Use this to extend to growing t when H/t→∞. Inference unknown.

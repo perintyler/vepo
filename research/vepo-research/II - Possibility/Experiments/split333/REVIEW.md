@@ -1,0 +1,1 @@
+Sol split333 one answer cost unknown. A new failure would first activate all antecedents after adding the first part. Their latest time is this batch. All target consequents must be in the batch or earlier. An earlier one would already prevent failure, hence tied and local, contradicting the rule.

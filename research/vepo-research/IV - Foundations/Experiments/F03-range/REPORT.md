@@ -1,0 +1,47 @@
+# Which verdicts are allowed to cancel?
+
+Foundations F03, 2026-12-19. The number of labels alone gave a false prediction. For a fixed finite set A of at least two real values, let a deterministic oracle on the full n-cube have values in A and multilinear degree ≤2. Query any set X of ≤r removed modules, 2≤r<n−1. Recover every f(N minus i). Let q=max(2,n/r), L=log n/log q.
+
+## Trichotomy for deterministic adaptive calls
+
+Use the first applicable row. Constants may depend on A. The middle lower bound invokes the stated recent preprint theorem below.
+
+| Criterion | Worst-case order | Example |
+|---|---|---|
+| A contains a nonconstant three-term arithmetic progression | q²L | {0,1,2} |
+| Some nonconstant A-valued function a + Σ w_ij x_i x_j has Σ w_ij=0 | q² + q log n | {0,1,3} |
+| Neither | q² + qL | {0,1,4} |
+
+One batch costs Θ_A(q²L) in all cases. Two batches cost Θ_A(q² + q log n) in the last two cases. At q near sqrt(log n) the three adaptive orders separate. These are promises on the arithmetic of the observer. Recoding a measured value by a bijection is reversible, so recoding alone cannot reduce query cost for a fixed family. Imposing degree two *after* recoding changes the family. If each label indicator has degree two instead, the Boolean three-batch law applies by running the fixed number of indicator plans in parallel and using a binary subclass for lower bounds.
+
+## Lower bounds
+
+On a constant path every pair must occur to detect a planted pair monomial, so Ω(q²) calls are necessary. Each variable must have a distinct column of query incidences because x_i(1−x_j) distinguishes a target while hiding on equal columns. Scale and translate to two allowed labels. For a uniform variable the entropy of one row is O((log q)/q), yielding Ω(qL). For a single batch the pair monomials x_i x_k for fixed i force distinct columns on rows containing i. In the progression case a + b x_i(x_k−x_l) with a and a±b allowed forces the same property even on the constant-a adaptive path. This changes targets k,l. A light anchor i occurs in O(m/q) of m rows, each with entropy O((log q)/q) over the remaining variables. This proves Ω(q²L). A product of two differences fails since all target evaluations vanish.
+
+For the two-batch lower bound the Boolean switch x_k+(x_i−x_k)x_j suffices. On first rows containing j, let C_j(k) be the class with column matching k outside j. On the x_k transcript, second rows containing j must separate this entire class of possible i. Averaged over uniform j and k outside j, E log |C_j(k)| is log(n−1) minus mean first column entropy, at least log(n−1)−O(m₁ log q/q²). Unless m₁ already costs Ω(q log n), this is Ω(log n). At fixed k the second plan is independent of j and only an O(1/q) fraction of selectors is covered per query. Thus Ω(q log n) as in F02.
+
+**Sunflower obstruction.** Choose a smallest induced vertex set of size h carrying a nonzero edge with total zero. It has h≥3. Deleting a vertex outside that edge changes the sum by minimality. A sunflower of h distinct incidence columns has all pairwise intersections equal. Each query then meets those vertices in zero, one or all h. Placing the witness there makes every answer equal to a while changing a target. Thus the constant path has no such sunflower. At least n/2 distinct columns have weight at most floor(2mr/n). [An exponential bound for sunflowers, Theorem 1.1, November 2026](https://github.com/openai/math/tree/main/preprints/An-exponential-bound-for-sunflowers-November-24-2026) states a bound B_h^w for such a family of sets of size ≤w. This implies m=Ω_A(q log n). I used the theorem as an external premise and did not independently certify the preprint proof. With only the elementary factorial bound the same reduction gives Ω_A(q log n/log log n) for large n. To see the latter pad sets to w with private elements. A maximal disjoint family has fewer than h members and its union hits every set. Partition by a chosen hit, delete it and recurse to bound the family by w!(h−1)^w.
+
+## Upper bounds
+
+Each label indicator is an interpolating polynomial in f of degree at most |A|−1, hence has Boolean degree ≤D=2(|A|−1). By the [bounded relevance theorem discussed by Chiarelli, Hatami and Saks](https://arxiv.org/pdf/1801.08564), f depends on ≤K=|A| D 2^(D−1) variables in total. This makes the second criterion finite. After deleting irrelevant vertices, enumerate up to K vertices with edge weights in A−a and check every subset. This is an existence test with exact label arithmetic.
+
+A family of O_A(L) balanced partitions into O_A(q) blocks of size ≤floor(r/2) separates every 2K-set in some partition. Random permutations into blocks of size max(1,floor(r/C_A)) have collision probability ≤1/q on each such set for sufficiently large C_A. Use a union bound, then fix a family by finite search. Querying all unions of ≤2 blocks in each identifies f, since distinct candidates differ on a point of weight ≤2 on their joint support. Single blocks suffice to determine the restriction to weight ≤1. For a universe of size ≤r, O_A(log n) masks reconstruct its entire restriction by the same argument with constant bucket count. Compare [Bshouty and Costa on exact membership queries](https://arxiv.org/pdf/1706.06934) and [Gandikota et al. on pool-size entropy](https://arxiv.org/pdf/1708.03429). The new step here links arithmetic cancellation to forbidden incidence patterns and to the feedback cost. No priority claim.
+
+Without a progression, first learn the full restriction inside each block of one fixed partition and query all two-block unions. Next refine every pair touching a block with nonconstant restriction or giving a nonbaseline answer. Only O_A(q) pairs qualify since variables outside the bounded support cannot matter. On any omitted pair both internal polynomials are constant and the total cross sum vanishes. Split the left side arbitrarily. The two partial cross sums with the whole right side are opposite deviations from a, so both vanish by the absence of a progression. For each single left vertex repeat on the right. Every edge vanishes. Hence the two-stage plan recovers all coefficients.
+
+Under the last criterion keep a set of discovered relevant variables. For each assignment to them, search for variation on the remaining coordinates. Reserve K positions of radius or brute-force the degree ball when r≤2K+4. First use the single-block separating family to detect any linear part. If none, a nonzero edge must produce a nonbaseline value on the union of its two blocks in a fixed partition, allowing the same block twice. Otherwise the restricted polynomial itself violates the criterion. Any differing point gives a new relevant variable by bisecting the differing endpoints, always within that point. Repeat ≤K times. This costs O_A(q²+qL+log n) and recovers the entire function. For the special ternary last case the homogeneous part has at most one edge, so the three-stage F02 difference plan also works.
+
+## Exact ternary cases and tests
+
+Normalize the alphabet to {0,1,t} for t>1. At a boundary baseline all nonzero weights have one sign. At the interior baseline the choices are −1 and t−1. If two nonzero edges meet, the sum on their three vertices must be allowed, including the possible third edge. With a zero third edge this requires t=2. With three nonzero edges it forces t=2, 3 or 3/2. Two disjoint nonzero edges without adjacent edges also require t=2. At either boundary baseline a pair of incident edges requires one allowed positive magnitude to be two or three times the other, giving the same exceptional set, and disjoint edges require doubling. At t=3 take baseline 1 and three edges 2,−1,−1. Reflection and scaling give t=3/2. Therefore the middle regime occurs exactly at 3 and 3/2, and the first exactly at 2.
+
+Fresh Sol independently checked all three ternary rates and the finite-alphabet extension. Six integer-scaled alphabets each used three baselines and 729 graphs on four vertices. At {0,1,3} there were 12 hidden triangles and three hidden six-edge graphs. At {0,1,4} only constant and one-edge graphs survived. For six variables, 1,100 of 3,800 triple and probe-pair combinations hid the triangle, exactly the incidence prediction. Both cubic-indicator controls had scalar degree two. The script used 11,400 explicit incidence evaluations. I underestimated truth-table work in the plan. Counting all 209,952 generated graph entries as calls too exceeds the 200,000 budget. No remote work or timings. These small certificates test constructions and cannot establish asymptotic rates.
+
+F03-range, Python 3.13.12, no seed. Evidence manifest SHA-256 ecac3566d762ec5d45f29dd2c660dc2b4f883f0d2ba0ce2f675ab01be6a87e43. From the run folder execute
+
+    shasum -a 256 -c EVIDENCE.sha256
+    python3.13 -B replay.py | diff - results.txt
+
+Read-only vfr-1219-foundations 576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a, Git d6036f206787580a4b0f6d8548b43e1579589ecf, clean Vepo 2bb27f6. Inherited Delta configured check exit 101. Formatting and Clippy passed. 62+2+1+7+6 passed then 20 passed and three failed in capture_off_isolation. Two explicit nested sandbox denials and one missing file. Later tests unrun. No Rust edits. Direct proofs and Python checks separate.
+Next ask which actual software measurements admit degree certificates that survive composition, and whether an observed alias can invalidate the promise before use.

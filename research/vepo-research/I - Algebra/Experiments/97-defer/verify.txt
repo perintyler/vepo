@@ -1,0 +1,4 @@
+verified research/delta-algebra/DEFER.md
+verified research/delta-algebra/defer.py
+verified research/delta-algebra/test_defer.py
+209 212 92451f38cf0e27e1a63dbccf9d919da6c4827c7de25589ad0cf3f1c007c8c313

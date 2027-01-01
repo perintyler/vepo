@@ -1,0 +1,34 @@
+{
+ "revision": "d5eeb274230e50b45c92154b1a43cc5c9f37528764ed26db89c5a37cbb08b4cb",
+ "seed": "3ef231757231245eba8b7f70d604c649c2c4171f0d536d7504f3e79b60774db8",
+ "files": {
+  "research/diagnosis/test_witness.py": "cc2790fc970d76dcf263661b706a5e6cb00fcda014b7189b3223aa830f6aaba3",
+  "research/diagnosis/witness.py": "e59924f7013b82441f6a8dde37015a46158d941ff2a05794871fd37325de0f00"
+ },
+ "syntax": {
+  "tool": "tree-sitter",
+  "results": [
+   {
+    "status": "clean",
+    "delta_id": "d5eeb274230e50b45c92154b1a43cc5c9f37528764ed26db89c5a37cbb08b4cb",
+    "draft": null,
+    "files": [
+     {
+      "path": "research/diagnosis/test_witness.py",
+      "language": "Python",
+      "digest": "002de073126d8e6cfb962db61ac9e48f9a5e525e8f7c44ee6e9a78f5556088ef",
+      "executable": false,
+      "issue": null
+     },
+     {
+      "path": "research/diagnosis/witness.py",
+      "language": "Python",
+      "digest": "b713cfd3468ce912b2ba63f440fb7e69deea499f5d65d8d979f0a251817c989d",
+      "executable": false,
+      "issue": null
+     }
+    ]
+   }
+  ]
+ }
+}

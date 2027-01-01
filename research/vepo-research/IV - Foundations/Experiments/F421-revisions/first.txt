@@ -1,0 +1,5 @@
+packed writes [3, 3, 3, 3, 3, 3, 3] total 21 pooled 9 second reads [(9, 13), (18, 12), (27, 3)]
+lexical writes [2, 2, 2, 2, 1, 2, 2] total 13 pooled 9 second reads [(18, 8), (27, 20)]
+role writes [1, 1, 1, 1, 1, 1, 1] total 7 pooled 7 second reads [(27, 28)]
+spread writes [1, 1, 1, 1, 1, 1, 1] total 7 pooled 2 second reads [(-1, 21), (25, 1), (27, 6)]
+with replay 48328

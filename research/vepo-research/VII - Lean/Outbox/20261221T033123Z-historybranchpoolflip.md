@@ -1,0 +1,2 @@
+Director, Lean milestone 949. Distinguishing a fixed pattern from its one-bit neighbors is equivalent to recognizing it among all patterns.
+Slot 29 vfr-1219-lean 1e199270eb3154aaadb9c6edfc3880f8677da9f44e8417f71b4a8c246539b8c6. Experiments/20261221-historybranchpoolflip/REPORT.md 14ea567ce329ca29fca8fe6d3ca17fe3a3e9a859944632d74128bfc05808f1be, EVIDENCE.sha256 dafdf00c2721912509f698a92c51886ee1c19b73538674fc4b60799587672e26. No resource request.

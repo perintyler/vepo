@@ -1,0 +1,63 @@
+--- proc_sampler.py
++++ proc_sampler.py
+@@ -170,16 +170,17 @@
+         self.seen: set[int] = set()  # every pid tracked so far
+         self.first_cpu: dict[int, float] = {}
+         self.last_cpu: dict[int, float] = {}
++        self.cpu_charges: dict[int, float] = {}
+         self.peak_rss_kb = 0
+         self.samples = 0
+         # (time, CPU seconds used by detached processes so far, live detached count, their RSS)
+         self.history: list[tuple[float, float, int, int]] = []
+ 
+     def detached_cpu_s(self) -> float:
+-        return sum(self.last_cpu[pid] - self.first_cpu[pid] for pid in self.last_cpu)
++        return sum(self.cpu_charges.get(pid, 0.0) + self.last_cpu[pid] - self.first_cpu[pid] for pid in self.last_cpu)
+ 
+     def observe(self, procs: dict[int, Proc], now: float) -> None:
+-        tree = descendants(procs, self.root)
++        tree = descendants(procs, self.root) - ancestors(procs, self.root)
+         skip = ancestors(procs, self.root)
+         detached: set[int] = set()
+         for pid, p in procs.items():
+@@ -195,10 +196,19 @@
+             detached_rss += p.rss_kb
+             live += 1
+             if pid not in self.first_cpu:
+-                # A process that was already running when the window opened is charged
+-                # only for what it uses from then on.
+-                self.first_cpu[pid] = self.baseline[pid].cpu_s if pid in self.baseline else 0.0
+-            self.last_cpu[pid] = max(p.cpu_s, self.first_cpu[pid])
++                # Detached processes first seen below baseline begin at their first sample;
++                # ordinary pre-window baseline subtraction remains unchanged.
++                baseline = self.baseline[pid].cpu_s if pid in self.baseline else 0.0
++                current = max(0.0, p.cpu_s)
++                self.first_cpu[pid] = baseline if current >= baseline else 0.0
++                self.last_cpu[pid] = current
++            elif p.cpu_s < self.last_cpu[pid]:
++                # A counter reset starts another lifetime while retaining prior charges.
++                self.cpu_charges[pid] = self.cpu_charges.get(pid, 0.0) + self.last_cpu[pid] - self.first_cpu[pid]
++                self.first_cpu[pid] = 0.0
++                self.last_cpu[pid] = max(0.0, p.cpu_s)
++            else:
++                self.last_cpu[pid] = max(self.last_cpu[pid], max(0.0, p.cpu_s))
+         self.peak_rss_kb = max(self.peak_rss_kb, total)
+         self.samples += 1
+         self.history.append((now, self.detached_cpu_s(), live, detached_rss))
+--- test_evidence_P.py
++++ test_evidence_P.py
+@@ -0,0 +1,14 @@
++import unittest
++import proc_sampler as ps
++
++class Evidence(unittest.TestCase):
++    def test_root_cycle_and_reset(self):
++        t=ps.TreeTracker(10, match=lambda p,x: True)
++        t.observe({10:ps.Proc(10,4,8,"root"), 11:ps.Proc(10,2,2,"child")},0)
++        self.assertEqual(t.peak_rss_kb,2)
++        t.observe({11:ps.Proc(1,2,1,"detached")},1)
++        self.assertEqual(t.detached_cpu_s(),1)
++        t.observe({11:ps.Proc(1,2,3,"detached")},2)
++        self.assertEqual(t.detached_cpu_s(),3)
++        t.observe({11:ps.Proc(1,2,.5,"detached")},3)
++        self.assertEqual(t.detached_cpu_s(),3.5)

@@ -1,0 +1,1 @@
+Fresh Sol batches597 investigated r of order 2^b/b and m of order b·2^b. Proposed allocating per-site quotas across address blocks, mixing uniform active subsets by convexity and sharing low-frequency auxiliary bits. I used the padding idea with private whole sites, direct rotation instead of a fractional decomposition, and derived the other regimes separately. Inference unknown.

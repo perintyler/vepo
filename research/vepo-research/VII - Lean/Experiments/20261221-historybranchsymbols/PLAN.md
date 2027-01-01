@@ -1,0 +1,3 @@
+Mon Dec 21 03:58:06 UTC 2026
+On the fixed extension, predict total symbols at least n+k+[k<n] even with joint answers, for k missing shortcuts in a target among all subsets. A mixed target with one missing may cost fewer symbols with two queries. Rival is that a powerful one-word mixed test saves symbols too.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

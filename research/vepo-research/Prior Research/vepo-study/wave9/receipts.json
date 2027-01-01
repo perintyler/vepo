@@ -1,0 +1,466 @@
+{
+ "a": {
+  "pin": "3b6b8923ebf5193fc51248aa3a04a6066683ead5a68c8ebc41eba7af458dae5a",
+  "files": {
+   "research/portfolios/a/A.py": {
+    "sha": "12901f974e261a61cb8df7252afb1f42bc6c53227884a0995b311480d06da264",
+    "size": 2378
+   },
+   "research/portfolios/a/B.py": {
+    "sha": "6a1c79e3e6e729f3b9da8f534ffddcd1ed5fbcfc7a89f61156dacd4243a5b926",
+    "size": 1482
+   },
+   "research/portfolios/a/C.py": {
+    "sha": "8349e4406b00f6fbd5d9fe3b43427695a545184868cd3c3f2569c424b6562eeb",
+    "size": 1960
+   },
+   "research/portfolios/a/D.py": {
+    "sha": "d4cb5ac42f20089bb9b12988ebd08ba228cd14fa6c8d940a17732a993d048a2c",
+    "size": 1857
+   },
+   "research/portfolios/a/test_A.py": {
+    "sha": "a883febfa93383dc6d2e4cf4fc3e234361dd2d369ecbc3ac5fbc6ecbd6d49116",
+    "size": 1979
+   },
+   "research/portfolios/a/test_B.py": {
+    "sha": "0e5ce91ac183f69b1db026e2054e29406ab9ef2daf7a8bee2705d2e0e7e77f46",
+    "size": 1260
+   },
+   "research/portfolios/a/test_C.py": {
+    "sha": "5654869d52093b8760c980cd0b9257e8cf8c360410680e9c7e81d5c4562fcf4d",
+    "size": 1168
+   },
+   "research/portfolios/a/test_D.py": {
+    "sha": "c499a736c3bedca8e3d3da4ca67bdc58446638d5e049bd53818ff25bc52c96b3",
+    "size": 1033
+   }
+  }
+ },
+ "b": {
+  "pin": "95bc9d1557e7c653198d94f63df586d855f10c7f1e5f5a7df2d0839354eee898",
+  "files": {
+   "research/portfolios/b/A.py": {
+    "sha": "81a7c9b0744bdbf43aea9fdf65fb6bf5e69bfe8440970bfb114dfd0553f7f6eb",
+    "size": 2757
+   },
+   "research/portfolios/b/D.py": {
+    "sha": "fd9293f54f092f392bd40fef181ea98970829f0c3f3b551878a4e13aacee203c",
+    "size": 1941
+   },
+   "research/portfolios/b/test_A.py": {
+    "sha": "e24183e7491de1f426a9301e295b1cfeac79a8bd572dff9247850bfa15647fe0",
+    "size": 4379
+   },
+   "research/portfolios/b/test_D.py": {
+    "sha": "b13b230593857496de572148086f409874c5134a650a561535dfecc625699d27",
+    "size": 2982
+   }
+  }
+ },
+ "c": {
+  "pin": "057fdd81b318609163eb0010a7a4d2537f5e9a98ed97d99d7b4539bb30039084",
+  "files": {
+   "research/portfolios/c/B.py": {
+    "sha": "287a9f737c197c05591cb61fd92b441827210eb52bcae5632d6a23ef3a563753",
+    "size": 1490
+   },
+   "research/portfolios/c/D.py": {
+    "sha": "e22bcfbb53c92e2b46db0d15158b9cfe930690404e6d6ef10f89e3cf720656f7",
+    "size": 2054
+   },
+   "research/portfolios/c/test_B.py": {
+    "sha": "e3a343948574edaa79a943f34bf3d448ca4b1fbabeb1ea301e11d2329b91901c",
+    "size": 1679
+   },
+   "research/portfolios/c/test_D.py": {
+    "sha": "113825f2c2dfce32d085292535578a1ab09b21286e7468b16f68414a6b48544c",
+    "size": 1358
+   }
+  }
+ },
+ "d": {
+  "pin": "a54df8806a7437654797c7f36530ed8f8f64fbc8519647590123e241e566c20d",
+  "files": {
+   "research/portfolios/d/A.py": {
+    "sha": "f337f54a2546628829e6341efede9f6f4ceedea612db6c414c982bfb2cbc8256",
+    "size": 2440
+   },
+   "research/portfolios/d/C.py": {
+    "sha": "dee54f85280172c08915a181abad83b620d395d65fea2df7a32f3b57cb14a3cd",
+    "size": 1481
+   },
+   "research/portfolios/d/test_A.py": {
+    "sha": "d17e11b77e5bd4bc9f3cc819028d5753e3a7734b227488b0d65426d0cc3c7b30",
+    "size": 3984
+   },
+   "research/portfolios/d/test_C.py": {
+    "sha": "2ce85a4bdeb0d2d7373b6eb80168f17dd42f6d652750e44881f2f8e4d270d47a",
+    "size": 1814
+   }
+  }
+ },
+ "e": {
+  "pin": "f3ecbaaf047bf804b7411a2d2595712ab42903d3a8abe1685ded005ce5090c69",
+  "files": {
+   "research/portfolios/e/B.py": {
+    "sha": "3ee8e7d3a5413b10843d4370f7bb5f34ae119c4dd8523ee3219f1068c063aab0",
+    "size": 1465
+   },
+   "research/portfolios/e/D.py": {
+    "sha": "b3abcb4a9671c5cbfc8179644d6a940bf02ae28f8927d23c5d0f438d4a29c070",
+    "size": 1699
+   },
+   "research/portfolios/e/test_B.py": {
+    "sha": "f10597bb5f66ef7df1b49312111eb6d40488e71218032070439542cdf5d39073",
+    "size": 1678
+   },
+   "research/portfolios/e/test_D.py": {
+    "sha": "c173df45c40b06c40d537c2ea12d237d4d52edef29e5c60684a9b60896502967",
+    "size": 1646
+   }
+  }
+ },
+ "f": {
+  "pin": "5e3c044a8240a4f61e4f3585c6a97ecba2f06078a6512a9fa2c7ffa37f0ecc70",
+  "files": {
+   "research/portfolios/f/A.py": {
+    "sha": "d8f27242ac0fef07a0cb4c82119217b3c7bdee1bdc5e78220d78ae6e50e5bce8",
+    "size": 1763
+   },
+   "research/portfolios/f/B.py": {
+    "sha": "dfc868a975c195c114d44450d3f4cf8719c6487aa98ad301c62fc0cb3292c43b",
+    "size": 1140
+   },
+   "research/portfolios/f/C.py": {
+    "sha": "b3b345e9fd3a7a47eae67770b02c8a086d91d5122988ebf55f84e0381bd59178",
+    "size": 1099
+   },
+   "research/portfolios/f/D.py": {
+    "sha": "4606128bb2c0746e5b948744a24704afc8aacbddf6d2f7fa58e78c53e721b11f",
+    "size": 1409
+   },
+   "research/portfolios/f/test_A.py": {
+    "sha": "924eb5c3d293de6dc4fbb83620b2e8b269ddd63ee7b52582cc214095cae8890f",
+    "size": 532
+   },
+   "research/portfolios/f/test_B.py": {
+    "sha": "1e83624063099845949850d0d9893bae44ea3e30cc3e16b97390d5f929906abe",
+    "size": 504
+   },
+   "research/portfolios/f/test_C.py": {
+    "sha": "34241bde5e9355ba1743cdaf4639e458f17b9a8c50e5c9adb8570d66327f1c2e",
+    "size": 549
+   },
+   "research/portfolios/f/test_D.py": {
+    "sha": "380da0c32dc4dc6e477d1e8e36e184fc73c44ab93f7ccbe1612bfc017cf33bdf",
+    "size": 582
+   }
+  }
+ },
+ "g": {
+  "pin": "00ba56026cbd2dba10f1716dd1bcfdd596777a8e48c8659be36c3efdc80a263c",
+  "files": {
+   "research/portfolios/g/C.py": {
+    "sha": "b96ad65e65d4387a0ccc90a5c9c771d2fd4c09e0ae6fbfc5070ff1d45d9b0266",
+    "size": 1312
+   },
+   "research/portfolios/g/D.py": {
+    "sha": "a431e6e3cf49f1fc21537fa3974d141c819acea57f4f383f74da81949c1f7ade",
+    "size": 1473
+   },
+   "research/portfolios/g/test_C.py": {
+    "sha": "de41feac587b8ed509989953976fdb0262e717209e99039c208a684928c8805a",
+    "size": 741
+   },
+   "research/portfolios/g/test_D.py": {
+    "sha": "4a39b4b175773dd501e34593ff15af59f880ffa506087911352501d6229b2c29",
+    "size": 716
+   }
+  }
+ },
+ "h": {
+  "pin": "dd7def92725ca1e0b64d60420b9b199173ecdd32867df8ce1f6dffc80ec39b0a",
+  "files": {
+   "research/portfolios/h/C.py": {
+    "sha": "5d686cc2d09430588360c78e022ce73e461a3137e3050b7b27ac5cbfcbc5f338",
+    "size": 1590
+   },
+   "research/portfolios/h/D.py": {
+    "sha": "41c2def57969d1f26caa34c7c89f2f4f055a1e268243f2ee4ef18805555427bb",
+    "size": 1787
+   },
+   "research/portfolios/h/test_C.py": {
+    "sha": "b73f6967490a803dd4f586f5fa090a1693410a94ac2932bcf5f03c78b2c03fc7",
+    "size": 608
+   },
+   "research/portfolios/h/test_D.py": {
+    "sha": "70ff861f12780118d2c634848fb677afa60f88475b4b3a98b83c1618e6ee51c9",
+    "size": 625
+   }
+  }
+ },
+ "i": {
+  "pin": "2a5bbe5438d95c96b7ce71d68170c95612fc4ee61e86810c8f65e4c651f4dbd1",
+  "files": {
+   "research/portfolios/i/A.py": {
+    "sha": "b85fc12f823953d6d921ca73440e2dd4051603fa3e0ec62087a1e88943431ee8",
+    "size": 2570
+   },
+   "research/portfolios/i/C.py": {
+    "sha": "cae030519c0a87593d173ca966173b4b7d2d311e68b708f7a7942786877cc28c",
+    "size": 1361
+   },
+   "research/portfolios/i/test_A.py": {
+    "sha": "898bb0f02cc76b45873508e5947851831d1f62220b00d610272a94aea2d9358c",
+    "size": 1404
+   },
+   "research/portfolios/i/test_C.py": {
+    "sha": "bb908ada1fe1403b3495d5d2ddcaa86a0d2f7c6ac51621e8d9b5980f854ac396",
+    "size": 1003
+   }
+  }
+ },
+ "j": {
+  "pin": "aed4cd7622c01277f0db7ce1c580f989195953d2df5e7a7b5f9ac3492a230059",
+  "files": {
+   "research/portfolios/j/B.py": {
+    "sha": "5803ac58d16f2ada106ed06dc69dd67002c0b5649d72d3c20aeedba00f3f339e",
+    "size": 1325
+   },
+   "research/portfolios/j/D.py": {
+    "sha": "797153e3f20baf4810547fee80eb5941837eb26664f49bb35dfbace2219e03f4",
+    "size": 2035
+   },
+   "research/portfolios/j/test_B.py": {
+    "sha": "74e3e9f198711497a10b96a8f31a2d4200173d7b45a6677a1b556a3ff479be61",
+    "size": 818
+   },
+   "research/portfolios/j/test_D.py": {
+    "sha": "7d6994af4f86dfab2ed10aca74de158a18dd6e99a4f47cca65e102d9caabd244",
+    "size": 777
+   }
+  }
+ },
+ "sol1": {
+  "pin": "3b6b8923ebf5193fc51248aa3a04a6066683ead5a68c8ebc41eba7af458dae5a",
+  "files": {
+   "research/portfolios/a/A.py": {
+    "sha": "12901f974e261a61cb8df7252afb1f42bc6c53227884a0995b311480d06da264",
+    "size": 2378
+   },
+   "research/portfolios/a/B.py": {
+    "sha": "6a1c79e3e6e729f3b9da8f534ffddcd1ed5fbcfc7a89f61156dacd4243a5b926",
+    "size": 1482
+   },
+   "research/portfolios/a/C.py": {
+    "sha": "8349e4406b00f6fbd5d9fe3b43427695a545184868cd3c3f2569c424b6562eeb",
+    "size": 1960
+   },
+   "research/portfolios/a/D.py": {
+    "sha": "d4cb5ac42f20089bb9b12988ebd08ba228cd14fa6c8d940a17732a993d048a2c",
+    "size": 1857
+   },
+   "research/portfolios/a/test_A.py": {
+    "sha": "a883febfa93383dc6d2e4cf4fc3e234361dd2d369ecbc3ac5fbc6ecbd6d49116",
+    "size": 1979
+   },
+   "research/portfolios/a/test_B.py": {
+    "sha": "0e5ce91ac183f69b1db026e2054e29406ab9ef2daf7a8bee2705d2e0e7e77f46",
+    "size": 1260
+   },
+   "research/portfolios/a/test_C.py": {
+    "sha": "5654869d52093b8760c980cd0b9257e8cf8c360410680e9c7e81d5c4562fcf4d",
+    "size": 1168
+   },
+   "research/portfolios/a/test_D.py": {
+    "sha": "c499a736c3bedca8e3d3da4ca67bdc58446638d5e049bd53818ff25bc52c96b3",
+    "size": 1033
+   }
+  }
+ },
+ "solFree": {
+  "pin": "d5a6aa0b59d3eb06fb1628f3b809144fa35ac07a609683886fd9925ea3107b28",
+  "files": {
+   "research/portfolios/b/A.py": {
+    "sha": "81a7c9b0744bdbf43aea9fdf65fb6bf5e69bfe8440970bfb114dfd0553f7f6eb",
+    "size": 2757
+   },
+   "research/portfolios/b/D.py": {
+    "sha": "fd9293f54f092f392bd40fef181ea98970829f0c3f3b551878a4e13aacee203c",
+    "size": 1941
+   },
+   "research/portfolios/b/test_A.py": {
+    "sha": "e24183e7491de1f426a9301e295b1cfeac79a8bd572dff9247850bfa15647fe0",
+    "size": 4379
+   },
+   "research/portfolios/b/test_D.py": {
+    "sha": "b13b230593857496de572148086f409874c5134a650a561535dfecc625699d27",
+    "size": 2982
+   },
+   "research/portfolios/c/B.py": {
+    "sha": "287a9f737c197c05591cb61fd92b441827210eb52bcae5632d6a23ef3a563753",
+    "size": 1490
+   },
+   "research/portfolios/c/D.py": {
+    "sha": "e22bcfbb53c92e2b46db0d15158b9cfe930690404e6d6ef10f89e3cf720656f7",
+    "size": 2054
+   },
+   "research/portfolios/c/test_B.py": {
+    "sha": "e3a343948574edaa79a943f34bf3d448ca4b1fbabeb1ea301e11d2329b91901c",
+    "size": 1679
+   },
+   "research/portfolios/c/test_D.py": {
+    "sha": "113825f2c2dfce32d085292535578a1ab09b21286e7468b16f68414a6b48544c",
+    "size": 1358
+   }
+  }
+ },
+ "solSplit": {
+  "pin": "f352912c97b18f8480fec77dd438323634f53ce7229c520eca0a05485b78142a",
+  "files": {
+   "research/portfolios/d/A.py": {
+    "sha": "f337f54a2546628829e6341efede9f6f4ceedea612db6c414c982bfb2cbc8256",
+    "size": 2440
+   },
+   "research/portfolios/d/C.py": {
+    "sha": "dee54f85280172c08915a181abad83b620d395d65fea2df7a32f3b57cb14a3cd",
+    "size": 1481
+   },
+   "research/portfolios/d/test_A.py": {
+    "sha": "d17e11b77e5bd4bc9f3cc819028d5753e3a7734b227488b0d65426d0cc3c7b30",
+    "size": 3984
+   },
+   "research/portfolios/d/test_C.py": {
+    "sha": "2ce85a4bdeb0d2d7373b6eb80168f17dd42f6d652750e44881f2f8e4d270d47a",
+    "size": 1814
+   },
+   "research/portfolios/e/B.py": {
+    "sha": "3ee8e7d3a5413b10843d4370f7bb5f34ae119c4dd8523ee3219f1068c063aab0",
+    "size": 1465
+   },
+   "research/portfolios/e/D.py": {
+    "sha": "b3abcb4a9671c5cbfc8179644d6a940bf02ae28f8927d23c5d0f438d4a29c070",
+    "size": 1699
+   },
+   "research/portfolios/e/test_B.py": {
+    "sha": "f10597bb5f66ef7df1b49312111eb6d40488e71218032070439542cdf5d39073",
+    "size": 1678
+   },
+   "research/portfolios/e/test_D.py": {
+    "sha": "c173df45c40b06c40d537c2ea12d237d4d52edef29e5c60684a9b60896502967",
+    "size": 1646
+   }
+  }
+ },
+ "luna1": {
+  "pin": "5e3c044a8240a4f61e4f3585c6a97ecba2f06078a6512a9fa2c7ffa37f0ecc70",
+  "files": {
+   "research/portfolios/f/A.py": {
+    "sha": "d8f27242ac0fef07a0cb4c82119217b3c7bdee1bdc5e78220d78ae6e50e5bce8",
+    "size": 1763
+   },
+   "research/portfolios/f/B.py": {
+    "sha": "dfc868a975c195c114d44450d3f4cf8719c6487aa98ad301c62fc0cb3292c43b",
+    "size": 1140
+   },
+   "research/portfolios/f/C.py": {
+    "sha": "b3b345e9fd3a7a47eae67770b02c8a086d91d5122988ebf55f84e0381bd59178",
+    "size": 1099
+   },
+   "research/portfolios/f/D.py": {
+    "sha": "4606128bb2c0746e5b948744a24704afc8aacbddf6d2f7fa58e78c53e721b11f",
+    "size": 1409
+   },
+   "research/portfolios/f/test_A.py": {
+    "sha": "924eb5c3d293de6dc4fbb83620b2e8b269ddd63ee7b52582cc214095cae8890f",
+    "size": 532
+   },
+   "research/portfolios/f/test_B.py": {
+    "sha": "1e83624063099845949850d0d9893bae44ea3e30cc3e16b97390d5f929906abe",
+    "size": 504
+   },
+   "research/portfolios/f/test_C.py": {
+    "sha": "34241bde5e9355ba1743cdaf4639e458f17b9a8c50e5c9adb8570d66327f1c2e",
+    "size": 549
+   },
+   "research/portfolios/f/test_D.py": {
+    "sha": "380da0c32dc4dc6e477d1e8e36e184fc73c44ab93f7ccbe1612bfc017cf33bdf",
+    "size": 582
+   }
+  }
+ },
+ "lunaFree": {
+  "pin": "4df4c421f3b94b913b164bbe1f1ad75dc145fb6ac07dd311d838e1941a98c816",
+  "files": {
+   "research/portfolios/g/C.py": {
+    "sha": "b96ad65e65d4387a0ccc90a5c9c771d2fd4c09e0ae6fbfc5070ff1d45d9b0266",
+    "size": 1312
+   },
+   "research/portfolios/g/D.py": {
+    "sha": "a431e6e3cf49f1fc21537fa3974d141c819acea57f4f383f74da81949c1f7ade",
+    "size": 1473
+   },
+   "research/portfolios/g/test_C.py": {
+    "sha": "de41feac587b8ed509989953976fdb0262e717209e99039c208a684928c8805a",
+    "size": 741
+   },
+   "research/portfolios/g/test_D.py": {
+    "sha": "4a39b4b175773dd501e34593ff15af59f880ffa506087911352501d6229b2c29",
+    "size": 716
+   },
+   "research/portfolios/h/C.py": {
+    "sha": "5d686cc2d09430588360c78e022ce73e461a3137e3050b7b27ac5cbfcbc5f338",
+    "size": 1590
+   },
+   "research/portfolios/h/D.py": {
+    "sha": "41c2def57969d1f26caa34c7c89f2f4f055a1e268243f2ee4ef18805555427bb",
+    "size": 1787
+   },
+   "research/portfolios/h/test_C.py": {
+    "sha": "b73f6967490a803dd4f586f5fa090a1693410a94ac2932bcf5f03c78b2c03fc7",
+    "size": 608
+   },
+   "research/portfolios/h/test_D.py": {
+    "sha": "70ff861f12780118d2c634848fb677afa60f88475b4b3a98b83c1618e6ee51c9",
+    "size": 625
+   }
+  }
+ },
+ "lunaSplit": {
+  "pin": "f4d64e4a51575b93d3fb79baac3c1d148db011cf1f1d7a9a66306d04ce7bef5f",
+  "files": {
+   "research/portfolios/i/A.py": {
+    "sha": "b85fc12f823953d6d921ca73440e2dd4051603fa3e0ec62087a1e88943431ee8",
+    "size": 2570
+   },
+   "research/portfolios/i/C.py": {
+    "sha": "cae030519c0a87593d173ca966173b4b7d2d311e68b708f7a7942786877cc28c",
+    "size": 1361
+   },
+   "research/portfolios/i/test_A.py": {
+    "sha": "898bb0f02cc76b45873508e5947851831d1f62220b00d610272a94aea2d9358c",
+    "size": 1404
+   },
+   "research/portfolios/i/test_C.py": {
+    "sha": "bb908ada1fe1403b3495d5d2ddcaa86a0d2f7c6ac51621e8d9b5980f854ac396",
+    "size": 1003
+   },
+   "research/portfolios/j/B.py": {
+    "sha": "5803ac58d16f2ada106ed06dc69dd67002c0b5649d72d3c20aeedba00f3f339e",
+    "size": 1325
+   },
+   "research/portfolios/j/D.py": {
+    "sha": "797153e3f20baf4810547fee80eb5941837eb26664f49bb35dfbace2219e03f4",
+    "size": 2035
+   },
+   "research/portfolios/j/test_B.py": {
+    "sha": "74e3e9f198711497a10b96a8f31a2d4200173d7b45a6677a1b556a3ff479be61",
+    "size": 818
+   },
+   "research/portfolios/j/test_D.py": {
+    "sha": "7d6994af4f86dfab2ed10aca74de158a18dd6e99a4f47cca65e102d9caabd244",
+    "size": 777
+   }
+  }
+ }
+}

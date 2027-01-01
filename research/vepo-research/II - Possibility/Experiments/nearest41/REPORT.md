@@ -1,0 +1,27 @@
+# Reconstructing a third source tree by exact hunk choice
+
+At c63bd0f96402f44f097d2408049f20586cf653be44e3478851230d9e20bedca6 (private Vepo Delta, base d6036f206787580a4b0f6d8548b43e1579589ecf). Exact raw line insertion + deletion distance over crates/**/*.rs by path, absent = empty. Git source pair → target, listed in order. No target used to choose the hunk boundaries. Three deterministic retrospective tasks on pinned sources, no held-out generalization claim.
+
+|pair and target|bits|A|B|best file mix|best hunk mix|improved paths|failed lexical clauses|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b + d6036f206787580a4b0f6d8548b43e1579589ecf → 20e95f5c848fc0a6a76b78eba51c3ac53ff69f94|1390|35251|19522|3744|3024|8/195|136/1136|
+|ffd495f9758eaf8e1b1e7d9485b29f653b8d50e9 + 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b → 53193fa2cc5d39cda0a48a4d8ebea5c1c4f03a99|888|25896|23217|6798|4354|16/94|110/863|
+|0bab9ae8f1c14d7ba657a4d8a75f4e496d6f5857 + 551a7f51a598cfb1e99f026dfd95590e8cd4e543 → d6a66552d3a40af452bba197cec284890bd8ccb9|675|21199|12724|3591|1617|12/88|52/539|
+
+Remaining edits fall 19.23%, 35.95%, 54.97% against exact per-file choice. The latter is a two-word menu for every path even when one endpoint is absent. No native validity or binding inference. Full winner masks and violations in real.txt. One witness per triple materialized and rescored by pairwise bit LCS, and independently rescanned under the lexical contract. Ties may change the violations.
+
+## Derivation
+
+Process a path as successive constant words and binary menus of LF records, including empty words. Let D_j be the best cost for the consumed sites against target prefix of length j. Rows start at j and remain 1-Lipschitz by insertion/deletion of a final target line and pointwise minimization. Store D_0 and two planes for a_j=1+D_{j−1}−D_j ≥1, ≥2. Appending a record with equality bits M yields D'_0=D_0+1. At other columns minimize D_j+1, D'_{j−1}+1 and, on equality, D_{j−1}. Thus E_j=D_j+1−D'_j=max(0,max(E_{j−1},2M_j)−a_j), E_0=0. Let Z and O indicate a=0 and a=1. Threshold E≥2 starts at M&Z and propagates through Z. E≥1 starts at matches with a≤1 or where a=1 and preceding E=2, and propagates through Z. For seed S, adding P=Z|S to S gives carry-outs ((P+S) xor P xor S)>>1 by majority. This corrects Sol nearest_review's disjoint-addend formula, which fails at Z=3,S=1. The new slope is max(a_j,2M_j,E_{j−1})−E_{j−1}. A scalar scan merges branches by minimum, selecting old at ties.
+
+Save one E≥1 plane per emitted token and a winner bit at every join column including zero. During reverse traversal E=0 permits deletion. Otherwise match to the rightmost equal k≤j and insert the target suffix. D_{k−1}−(k−1) is nonincreasing, so this match is optimal among matches. Continue from k−1. A winner at each encountered column recovers a globally consistent mask since each variable occurs in just one menu. Sol independently derived the recurrence and traceback and suggested a tabulated merge. A match predecessor still needs a lookup.
+
+## Work and scope
+
+For n target lines, r records over all arcs, h decisions, u distinct target records, packed word width w, Q=ceil((n+1)/w), row work O((r+n)Q + h(n+1)) plus input hashing, and nominal storage O((r+h+u+1)Q) words including trace and equality maps. Includes worst-case predecessor scans, assumes constant per-record map probes and linear packing. CPython arbitrary integers span many limbs. Shortcuts for identical endpoints or target equal to either endpoint. Only 23,28,17 paths needed menu DP. Their 43050,65091,52467 row updates replace 198804096,240476769,228658265 ordinary token-column positions plus 3510087,3242655,2686452 scalar join positions retained. Peak nominal path trace+maps 14235501 bytes. Paired baseline alone used 128272,123418,103853 source updates before independent scoring. Combined conceptual 64-column row blocks 11877880,13306594,12667431 exclude joins, preprocessing and Python object costs. These are deterministic work counts, no wall-time speedup against optimized software claimed. The 2^1390 raw states (injection per inverse40) are a search domain, never a measured work saving. Shared constants can dominate, and dense target and many tiny menus can make joins expensive.
+
+The [Allison–Dix bit-string LCS](https://www.cantab.net/users/mmlist/ll/Publications/1986IPL/) is the pairwise baseline. [Rautiainen, Mäkinen and Marschall](https://pmc.ncbi.nlm.nih.gov/articles/PMC6761980/) already give general bit-parallel graph alignment and bitvector merging. This is a specialization to insertion/deletion-only variable-length source menus with threshold carry and compact witness recovery, and a source experiment. No priority or general alignment performance claim.
+
+## Replay and next decision
+
+From assigned Slot use bash "$E/replay.sh" with E the nearest41 directory. Optional two cache roots in obligations11 then search14 order. CPython 3.13.12, seed 4101. Cached blobs verified by SHA-256. Evidence manifest c02253a19b992329ce7a3a0ab39c61716ea6d0b4d495f6c38848404de17fa122. All 240 tiny systems, 7650 explicit vectors, 3556 row and 840 join checks passed, including empty strings and repeated tokens. No cap hit. Next derive additive lower bounds from bidirectional alignment and combine with exact implication closure. Does enforcing lexical validity still beat the file baseline?

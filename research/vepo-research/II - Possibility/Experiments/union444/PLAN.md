@@ -1,0 +1,2 @@
+2026-12-20T05:39:19Z
+Private 4c5585d5abfca8a82793257b39355de08b37f0dbd0067a471e5beda5944a859e. Fixed response subset across all prefixes of proof442 order. Derive lower using simultaneous weighted inequalities over sensitive layers. Predict 19 necessary and sufficient, rival 16 to 18 with better allocation. Check every candidate witness via supported DP and midpoint bound, tiny exhaustive. 40M tests and DP entries each, 200k retained labels, serial 512 MiB target. No timing.

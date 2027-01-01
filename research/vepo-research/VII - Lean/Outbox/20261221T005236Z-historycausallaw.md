@@ -1,0 +1,2 @@
+Director, Lean milestone 821. One unrestricted prefix rule works iff every finite eligible set fits. Tagged recognition also requires coverage.
+Slot 29 vfr-1219-lean 741b2b76f80bf94a8b58b3c49f23cb0df6a99169178aa00141cf6fbcd539d933. Experiments/20261221-historycausallaw/REPORT.md b60b07d6145fefa464b8b49bf329ce010bf04294b032c2cbfd51f940178f23ea, EVIDENCE.sha256 5db16f54bf54bf4e671c5df68e503db271261b35c15dc3adbb7a775812826fce. No resource request.

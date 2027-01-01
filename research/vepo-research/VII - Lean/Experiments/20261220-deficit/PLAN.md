@@ -1,0 +1,2 @@
+Sun Dec 20 02:22:04 UTC 2026
+Round 2 F05. When does loss of homogeneous rank increase under adding columns? For fixed fields on X and restrictions h:Y→X, predict rank FS - rank (FS∘h) monotone in span inclusion. Rival a new field can compensate for information lost elsewhere. Seek a dimension-free transfer theorem, exact increments and equality cases, applied to summed local mask costs in the next experiment. Arbitrary types over Rat. Finite checks on binary columns under 1000000 configurations. Sol challenge and fresh type review. Costs unknown.

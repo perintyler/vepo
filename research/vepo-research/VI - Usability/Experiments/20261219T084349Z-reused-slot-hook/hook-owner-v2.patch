@@ -1,0 +1,158 @@
+diff --git a/crates/vepo-cli/src/main.rs b/crates/vepo-cli/src/main.rs
+--- a/crates/vepo-cli/src/main.rs
++++ b/crates/vepo-cli/src/main.rs
+@@ -4651,6 +4651,7 @@
+                 from_hook,
+                 json,
+             } => {
++                let implicit_hook = from_hook && target.is_none();
+                 let raw_target = resolve_slot_arg_or_hook(target, from_hook)?;
+                 let Some(raw_target) = raw_target else {
+                     return Ok(());
+@@ -4693,6 +4694,9 @@
+                         let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
+                             return unavailable();
+                         };
++                        if implicit_hook && hook_slot_was_reassigned(&meta) {
++                            return Ok(());
++                        }
+                         let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
+                         (meta.delta, meta.slot_dir, r)
+                     };
+@@ -6915,6 +6919,24 @@
+         }
+     }
+     None
++}
++
++/// A delayed hook can point at the same physical checkout after its lease changes.
++fn hook_slot_was_reassigned(meta: &lease::LeaseMeta) -> bool {
++    let Some(slot) = std::env::var_os("VEPO_SLOT_DIR").filter(|s| !s.is_empty()) else {
++        return false;
++    };
++    let Some(socket) = std::env::var_os("VEPO_LEASE_SOCK").filter(|s| !s.is_empty()) else {
++        return false;
++    };
++    let same_path = |left: &Path, right: &Path| {
++        left == right
++            || fs::canonicalize(left)
++                .and_then(|left| fs::canonicalize(right).map(|right| left == right))
++                .unwrap_or(false)
++    };
++    !same_path(Path::new(&socket), Path::new(&meta.sock_path))
++        && same_path(Path::new(&slot), Path::new(&meta.slot_dir))
+ }
+ 
+ /// Resolve a slot target either from an explicit CLI argument or from Codex/Claude hook JSON on stdin.
+diff --git a/crates/vepo-cli/tests/lifecycle_chaos.rs b/crates/vepo-cli/tests/lifecycle_chaos.rs
+--- a/crates/vepo-cli/tests/lifecycle_chaos.rs
++++ b/crates/vepo-cli/tests/lifecycle_chaos.rs
+@@ -792,6 +792,97 @@
+         let stderr = String::from_utf8_lossy(&response.stderr);
+         assert!(stderr.contains("no active slot found"), "{stderr}");
+         assert!(!stderr.contains(slot.to_str().unwrap()), "{stderr}");
++    }
++}
++
++#[test]
++fn hook_sync_ignores_a_checkout_reassigned_to_another_lease() {
++    let tmp = TempDir::new().unwrap();
++    let repo = tmp.path();
++    fs::write(repo.join("tracked.txt"), "base\n").unwrap();
++    init_git_repo(repo);
++    let vepo = vepo_bin();
++    let create = |name: &str| -> serde_json::Value {
++        serde_json::from_str(&run_ok_env(
++            repo,
++            &vepo,
++            &["slot", "create", name, "--json"],
++            &[("VEPO_LEASE_AUTOSAVE_SECS", "0")],
++        ))
++        .unwrap()
++    };
++    let retired = create("retired");
++    run_ok(repo, &vepo, &["slot", "remove", "retired"]);
++    let owner = create("owner");
++    let _guard = SlotGuard::new(repo.to_path_buf(), "owner");
++    assert_eq!(retired["path"], owner["path"]);
++    assert_ne!(
++        retired["env"]["VEPO_LEASE_SOCK"],
++        owner["env"]["VEPO_LEASE_SOCK"]
++    );
++    let slot = Path::new(owner["path"].as_str().unwrap());
++    let owner_head = || {
++        let receipt: serde_json::Value = serde_json::from_str(&run_ok(
++            repo,
++            &vepo,
++            &["op", "log", "--ref", "owner", "-l", "1", "--json"],
++        ))
++        .unwrap();
++        receipt[0]["new_delta_id"].as_str().unwrap().to_owned()
++    };
++    let hook = |bindings: Option<&serde_json::Value>| -> Output {
++        let mut cmd = Command::new(&vepo);
++        cmd.current_dir(slot)
++            .args(["slot", "sync", "--from-hook"])
++            .env_remove("VEPO_SLOT_DIR")
++            .env_remove("VEPO_LEASE_SOCK")
++            .stdin(Stdio::piped())
++            .stdout(Stdio::piped())
++            .stderr(Stdio::piped());
++        if let Some(bindings) = bindings {
++            for (key, value) in bindings["env"].as_object().unwrap() {
++                cmd.env(key, value.as_str().unwrap());
++            }
++        }
++        let mut child = cmd.spawn().unwrap();
++        serde_json::to_writer(
++            child.stdin.take().unwrap(),
++            &serde_json::json!({"cwd": slot, "hook_event_name": "SessionEnd"}),
++        )
++        .unwrap();
++        child.wait_with_output().unwrap()
++    };
++
++    let before = owner_head();
++    let file = slot.join("tracked.txt");
++    fs::write(&file, "pending owner edit\n").unwrap();
++    let ignored = hook(Some(&retired));
++    assert!(ignored.status.success(), "{ignored:?}");
++    assert!(ignored.stdout.is_empty() && ignored.stderr.is_empty());
++    assert_eq!(owner_head(), before);
++    assert_eq!(fs::read_to_string(&file).unwrap(), "pending owner edit\n");
++
++    let alias = repo.join("owner-socket-alias");
++    symlink(owner["env"]["VEPO_LEASE_SOCK"].as_str().unwrap(), &alias).unwrap();
++    let mut aliased_owner = owner.clone();
++    aliased_owner["env"]["VEPO_LEASE_SOCK"] = serde_json::json!(alias);
++
++    let mut previous = before;
++    for (bindings, contents) in [
++        (Some(&owner), "pending owner edit\n"),
++        (Some(&aliased_owner), "same lease through an alias\n"),
++        (None, "environment-free edit\n"),
++    ] {
++        fs::write(&file, contents).unwrap();
++        let saved = hook(bindings);
++        assert!(saved.status.success(), "{saved:?}");
++        let after = owner_head();
++        assert_ne!(after, previous);
++        assert_eq!(
++            run_ok(repo, &vepo, &["read", &after, "tracked.txt"]),
++            contents
++        );
++        previous = after;
+     }
+ }
+ 
+diff --git a/docs/CODEX.md b/docs/CODEX.md
+--- a/docs/CODEX.md
++++ b/docs/CODEX.md
+@@ -131,6 +131,7 @@
+ - Reads Codex's hook JSON (`{"cwd": "/path/to/slot-0", ...}`) from stdin.
+ - Automatically locates the owning repository via the `.vepo-repo-root` marker in the slot's cache tree (no `-C <repo>` needed).
+ - If `cwd` is **not** a `vepo` slot (for example, a normal non-vepo Codex session), it exits `0` quietly.
++- An implicit sync hook also exits quietly if its inherited Slot path now belongs to a different lease socket. Hooks without a Slot binding still resolve the current Slot by path.
+ 
+ ## 4. `vepo slot` Command Reference
+ 

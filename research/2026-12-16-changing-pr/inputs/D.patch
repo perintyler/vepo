@@ -1,0 +1,1091 @@
+diff --git a/crates/vepo-cli/src/workspace_mgr.rs b/crates/vepo-cli/src/workspace_mgr.rs
+index 16e7bac..db5b290 100644
+--- a/crates/vepo-cli/src/workspace_mgr.rs
++++ b/crates/vepo-cli/src/workspace_mgr.rs
+@@ -30,6 +30,7 @@ use vepo_core::{
+     WorkspaceInfo, WorkspaceState, SCHEMA_VERSION,
+ };
+ use vepo_direct::VirtualView;
++use vepo_project::reconcile::{Decision, Entry, PathState};
+ 
+ pub const PRIMARY_WORKSPACE_ID: &str = "user-primary";
+ const META_FILE: &str = ".vepo-slot-meta";
+@@ -338,7 +339,24 @@ enum DiskEntry {
+     Symlink(Vec<u8>),
+ }
+ 
+-fn read_disk_entry(full: &Path) -> Result<DiskEntry> {
++// A Git link is a leaf. Its target never contributes descendants to this view.
++fn blocked_parent(root: &Path, rel: &str) -> Result<bool> {
++    for (i, _) in rel.match_indices('/') {
++        match fs::symlink_metadata(root.join(&rel[..i])) {
++            Ok(m) if !m.is_dir() => return Ok(true),
++            Ok(_) => (),
++            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
++            Err(e) => return Err(e.into()),
++        }
++    }
++    Ok(false)
++}
++
++fn read_disk_entry(root: &Path, rel: &str) -> Result<DiskEntry> {
++    if blocked_parent(root, rel)? {
++        return Ok(DiskEntry::Missing);
++    }
++    let full = &root.join(rel);
+     let meta = match fs::symlink_metadata(full) {
+         Ok(m) => m,
+         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(DiskEntry::Missing),
+@@ -349,7 +367,7 @@ fn read_disk_entry(full: &Path) -> Result<DiskEntry> {
+     if meta.file_type().is_symlink() {
+         let target = fs::read_link(full)?;
+         return Ok(DiskEntry::Symlink(
+-            target.to_string_lossy().into_owned().into_bytes(),
++            target.as_os_str().as_encoded_bytes().to_vec(),
+         ));
+     }
+     if meta.is_dir() {
+@@ -370,24 +388,14 @@ fn read_disk_entry(full: &Path) -> Result<DiskEntry> {
+ 
+ /// Fingerprint of what a path holds, used to detect changes between planning and writing.
+ /// A directory and a missing path are the same ("no file here"), as in [`Want::matches`].
+-type Observed = BTreeMap<String, blake3::Hash>;
++type Observed = BTreeMap<String, Entry>;
+ 
+-fn fingerprint(d: &DiskEntry) -> blake3::Hash {
+-    let mut h = blake3::Hasher::new();
++fn fingerprint(d: &DiskEntry) -> Entry {
+     match d {
+-        DiskEntry::Missing | DiskEntry::Dir => {
+-            h.update(b"none");
+-        }
+-        DiskEntry::File { bytes, exec } => {
+-            h.update(if *exec { b"filex" } else { b"file-" });
+-            h.update(bytes);
+-        }
+-        DiskEntry::Symlink(t) => {
+-            h.update(b"link-");
+-            h.update(t);
+-        }
++        DiskEntry::Missing | DiskEntry::Dir => Entry::Absent,
++        DiskEntry::File { bytes, exec } => Entry::file(bytes, *exec),
++        DiskEntry::Symlink(t) => Entry::link(t),
+     }
+-    h.finalize()
+ }
+ 
+ /// What one path should hold in a line's view.
+@@ -398,16 +406,17 @@ struct Want {
+ }
+ 
+ impl Want {
+-    fn matches(&self, disk: &DiskEntry) -> bool {
+-        match (&self.content, disk) {
+-            (None, DiskEntry::Missing | DiskEntry::Dir) => true,
+-            (Some((b, e)), DiskEntry::File { bytes, exec }) => {
+-                !self.symlink && b == bytes && e == exec
+-            }
+-            (Some((b, _)), DiskEntry::Symlink(t)) => b == t,
+-            _ => false,
++    fn entry(&self) -> Entry {
++        match &self.content {
++            None => Entry::Absent,
++            Some((bytes, _)) if self.symlink => Entry::link(bytes),
++            Some((bytes, exec)) => Entry::file(bytes, *exec),
+         }
+     }
++
++    fn matches(&self, disk: &DiskEntry) -> bool {
++        self.entry() == fingerprint(disk)
++    }
+ }
+ 
+ /// Paths a Delta's ops can change, including rename sources.
+@@ -475,7 +484,7 @@ fn wants_for(
+             bail!("UNSUPPORTED: `{p}` is a Git submodule; `vepo switch` cannot project submodules (use a Slot: `vepo slot create <ref>`)");
+         }
+         let symlink = if touched.contains(p) {
+-            view.symlink_target(p).is_some()
++            view.projected_link(p)?.is_some()
+         } else {
+             mode == Some("120000")
+         };
+@@ -630,7 +639,7 @@ fn collect_dirty_disk_ops(
+     let mut ops = Vec::new();
+     let mut observed = Observed::new();
+     for (rel, want) in &wants {
+-        let disk = read_disk_entry(&ws_dir.join(rel))?;
++        let disk = read_disk_entry(ws_dir, rel)?;
+         observed.insert(rel.clone(), fingerprint(&disk));
+         if want.matches(&disk) {
+             continue;
+@@ -649,7 +658,8 @@ fn collect_dirty_disk_ops(
+                 }
+             }
+             DiskEntry::Symlink(t) => vepo_core::OpKind::PutSymlink {
+-                target: String::from_utf8_lossy(&t).into_owned(),
++                target: String::from_utf8(t)
++                    .with_context(|| format!("cannot save non-UTF-8 link at {rel}. Move the link itself outside the workspace, then retry recovery with `workspace recover user-primary --as <new-name>`. Keep the original link until you verify the recovered files"))?,
+             },
+             DiskEntry::Missing | DiskEntry::Dir => vepo_core::OpKind::DeleteFile,
+         };
+@@ -840,6 +850,8 @@ struct ProjectionPlan {
+     /// What each of those paths held when it was saved or checked; apply refuses to touch a
+     /// path that changed since (an editor writing during the switch).
+     observed: Observed,
++    /// Only these leaves require a write. Verification still covers every path.
++    updates: BTreeSet<String>,
+ }
+ 
+ /// Compute what to write so the directory shows `dest` and refuse if that would touch anything
+@@ -892,13 +904,26 @@ fn plan_projection(
+         }
+     };
+     let mut unattributed = Vec::new();
+-    for p in &unknown {
+-        let disk = read_disk_entry(&ws_dir.join(p))?;
+-        observed.insert(p.clone(), fingerprint(&disk));
+-        let current_ok = prev_wants.get(p).is_some_and(|w| w.matches(&disk));
+-        let already_target = wants.get(p).is_some_and(|w| w.matches(&disk));
+-        if !current_ok && !already_target {
+-            unattributed.push(p.clone());
++    let mut updates = BTreeSet::new();
++    for (p, want) in &wants {
++        // Saved work belongs to the outgoing line. Its exact observed entry
++        // becomes the expected baseline for this switch. Other entries must
++        // still match one of the two views.
++        let (previous, working) = if let Some(&saved) = known.get(p) {
++            (saved, saved)
++        } else {
++            let disk = fingerprint(&read_disk_entry(ws_dir, p)?);
++            observed.insert(p.clone(), disk);
++            (prev_wants[p].entry(), disk)
++        };
++        match PathState::managed(previous, working, want.entry()).decide() {
++            Ok(Decision::Replace(_)) => {
++                updates.insert(p.clone());
++            }
++            Ok(Decision::Current) => (),
++            // The directory changes ownership here. Preserving an unknown
++            // local exception in the next line would make the switch untrue.
++            Ok(Decision::Preserve) | Err(_) => unattributed.push(p.clone()),
+         }
+     }
+ 
+@@ -914,7 +939,9 @@ fn plan_projection(
+             continue;
+         }
+         let full = ws_dir.join(p);
+-        if fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
++        if !blocked_parent(ws_dir, p)?
++            && fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
++        {
+             for f in walk_files(&full)? {
+                 let rel = f
+                     .strip_prefix(ws_dir)
+@@ -926,17 +953,14 @@ fn plan_projection(
+                 }
+             }
+         }
+-        let mut parent = Path::new(p).parent();
+-        while let Some(par) = parent.filter(|x| !x.as_os_str().is_empty()) {
+-            let rel = par.to_string_lossy().to_string();
+-            let m = fs::symlink_metadata(ws_dir.join(par));
+-            if m.as_ref()
+-                .is_ok_and(|m| !m.is_dir() || m.file_type().is_symlink())
+-                && !removals.contains(&rel)
+-            {
+-                unattributed.push(rel);
++        for (i, _) in p.match_indices('/') {
++            let rel = &p[..i];
++            if fs::symlink_metadata(ws_dir.join(rel)).is_ok_and(|m| !m.is_dir()) {
++                if !removals.iter().any(|r| r.as_str() == rel) {
++                    unattributed.push(rel.to_owned());
++                }
++                break;
+             }
+-            parent = par.parent();
+         }
+     }
+     if !unattributed.is_empty() {
+@@ -949,7 +973,11 @@ fn plan_projection(
+             unattributed.iter().take(10).cloned().collect::<Vec<_>>().join(", ")
+         );
+     }
+-    Ok(ProjectionPlan { wants, observed })
++    Ok(ProjectionPlan {
++        wants,
++        observed,
++        updates,
++    })
+ }
+ 
+ fn walk_files(dir: &Path) -> Result<Vec<PathBuf>> {
+@@ -1016,7 +1044,7 @@ fn write_file_monotonic(dst: &Path, bytes: &[u8], executable: bool) -> Result<bo
+ #[cfg(unix)]
+ fn write_symlink(dst: &Path, target: &[u8]) -> Result<bool> {
+     if let Ok(cur) = fs::read_link(dst) {
+-        if cur.to_string_lossy().as_bytes() == target {
++        if cur.as_os_str().as_encoded_bytes() == target {
+             return Ok(false);
+         }
+     }
+@@ -1026,7 +1054,8 @@ fn write_symlink(dst: &Path, target: &[u8]) -> Result<bool> {
+     if let Some(parent) = dst.parent() {
+         fs::create_dir_all(parent)?;
+     }
+-    std::os::unix::fs::symlink(String::from_utf8_lossy(target).as_ref(), dst)?;
++    use std::os::unix::ffi::OsStrExt;
++    std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(target), dst)?;
+     Ok(true)
+ }
+ 
+@@ -1090,12 +1119,13 @@ fn apply_projection(ws_dir: &Path, plan: &ProjectionPlan, base_oid: &str) -> Res
+         Ok(())
+     };
+     // Removals first, so a file can replace a directory and vice versa.
+-    for (rel, want) in &plan.wants {
++    for rel in &plan.updates {
++        let want = &plan.wants[rel];
+         if want.content.is_some() {
+             continue;
+         }
+         let full = ws_dir.join(rel);
+-        let disk = read_disk_entry(&full)?;
++        let disk = read_disk_entry(ws_dir, rel)?;
+         match disk {
+             DiskEntry::File { .. } | DiskEntry::Symlink(_) => {
+                 before_write(rel, &disk, changed)?;
+@@ -1106,16 +1136,20 @@ fn apply_projection(ws_dir: &Path, plan: &ProjectionPlan, base_oid: &str) -> Res
+             DiskEntry::Missing | DiskEntry::Dir => {}
+         }
+     }
+-    for (rel, want) in &plan.wants {
++    for rel in &plan.updates {
++        let want = &plan.wants[rel];
+         let Some((bytes, exec)) = &want.content else {
+             continue;
+         };
+         let full = ws_dir.join(rel);
+-        let disk = read_disk_entry(&full)?;
++        let disk = read_disk_entry(ws_dir, rel)?;
+         if want.matches(&disk) {
+             continue;
+         }
+         before_write(rel, &disk, changed)?;
++        if blocked_parent(ws_dir, rel)? {
++            bail!("cannot write through a non-directory ancestor of {rel}");
++        }
+         if fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
+             // Planning proved every file under it was removed above; only empty dirs can remain.
+             remove_empty_dir_tree(&full)?;
+@@ -1170,7 +1204,7 @@ fn verify_projection(
+             .get(p)
+             .or_else(|| extra.get(p))
+             .expect("want computed");
+-        let disk = read_disk_entry(&ws_dir.join(p))?;
++        let disk = read_disk_entry(ws_dir, p)?;
+         if !want.matches(&disk) {
+             problems.push(format!("`{p}` does not match the target view"));
+         }
+diff --git a/crates/vepo-cli/tests/workspace_switch.rs b/crates/vepo-cli/tests/workspace_switch.rs
+index 1e0e195..e37c271 100644
+--- a/crates/vepo-cli/tests/workspace_switch.rs
++++ b/crates/vepo-cli/tests/workspace_switch.rs
+@@ -1102,3 +1102,84 @@ fn randomized_switch_sequences_never_lose_or_mix_work() {
+         );
+     }
+ }
++
++#[cfg(unix)]
++#[test]
++fn switch_reconciliation_distinguishes_link_from_file_with_identical_bytes() {
++    let dir = setup();
++    let repo = dir.path();
++    fs::write(repo.join("kind"), b"target").unwrap();
++    git(repo, &["add", "kind"]);
++    git(repo, &["commit", "-qm", "add kind"]);
++    vepo_ok(repo, &["new", "a"]);
++    vepo_ok(repo, &["new", "b"]);
++    let ws = switch(repo, "a");
++    fs::remove_file(ws.join("kind")).unwrap();
++    std::os::unix::fs::symlink("target", ws.join("kind")).unwrap();
++    switch(repo, "b");
++    assert!(ws.join("kind").symlink_metadata().unwrap().is_file());
++    assert_eq!(fs::read(ws.join("kind")).unwrap(), b"target");
++    switch(repo, "a");
++    assert_eq!(fs::read_link(ws.join("kind")).unwrap(), Path::new("target"));
++}
++
++#[cfg(unix)]
++#[test]
++fn switch_reconciliation_directory_replaced_by_git_link_is_a_leaf() {
++    let dir = setup();
++    let repo = dir.path();
++    for name in ["real", "dir"] {
++        fs::create_dir(repo.join(name)).unwrap();
++        fs::write(repo.join(name).join("file"), name).unwrap();
++    }
++    std::os::unix::fs::symlink("real", repo.join("old")).unwrap();
++    git(repo, &["add", "dir", "real", "old"]);
++    git(repo, &["commit", "-qm", "link and directory"]);
++    vepo_ok(repo, &["new", "a"]);
++    vepo_ok(repo, &["new", "b"]);
++    vepo_ok(repo, &["rm", "b", "dir/file"]);
++    vepo_ok(repo, &["mv", "b", "old", "dir"]);
++    let ws = switch(repo, "a");
++    switch(repo, "b");
++    assert_eq!(fs::read_link(ws.join("dir")).unwrap(), Path::new("real"));
++    switch(repo, "a");
++    assert_eq!(fs::read(ws.join("dir/file")).unwrap(), b"dir");
++    assert_eq!(fs::read(ws.join("real/file")).unwrap(), b"real");
++}
++
++#[cfg(unix)]
++#[test]
++fn switch_reconciliation_non_utf8_recovery_preserves_link_and_explains_retry() {
++    use std::os::unix::ffi::OsStrExt;
++    let dir = setup();
++    let repo = dir.path();
++    let raw = std::ffi::OsStr::from_bytes(&[0xff]);
++    std::os::unix::fs::symlink(raw, repo.join("old")).unwrap();
++    git(repo, &["add", "old"]);
++    git(repo, &["commit", "-qm", "raw link"]);
++    vepo_ok(repo, &["new", "A"]);
++    vepo_ok(repo, &["new", "B"]);
++    vepo_ok(repo, &["mv", "B", "old", "a"]);
++    edit_line(repo, "B", "z", "after link");
++    let ws = switch(repo, "A");
++    let (rc, out, err) = run_env(
++        repo,
++        vepo_bin(),
++        &["switch", "B"],
++        None,
++        &[("VEPO_TEST_ABORT_SWITCH_AFTER_WRITES", "2")],
++    );
++    assert_eq!(rc, 86, "{out} {err}");
++    let args = ["workspace", "recover", "user-primary", "--as", "rescued"];
++    let (rc, out, err) = run(repo, vepo_bin(), &args, None);
++    assert_ne!(rc, 0, "{out} {err}");
++    assert!(err.contains("Move the link itself"), "{out} {err}");
++    assert_eq!(fs::read_link(ws.join("a")).unwrap(), Path::new(raw));
++    let outside = tempfile::tempdir().unwrap();
++    fs::rename(ws.join("a"), outside.path().join("saved")).unwrap();
++    vepo_ok(repo, &args);
++    assert_eq!(
++        fs::read_link(outside.path().join("saved")).unwrap(),
++        Path::new(raw)
++    );
++}
+diff --git a/crates/vepo-project/src/mac_skeleton.rs b/crates/vepo-project/src/mac_skeleton.rs
+index 88a7fd7..62497cc 100644
+--- a/crates/vepo-project/src/mac_skeleton.rs
++++ b/crates/vepo-project/src/mac_skeleton.rs
+@@ -1372,8 +1372,8 @@ impl MacWarmSkeletonProjector {
+         ))
+     }
+ 
+-    /// Incrementally roll a clean warm slot from `prev_base` to `self.base_oid` via single-pass
+-    /// in-process `gix` tree diff (zero `git diff` subprocesses, zero `lookup_entry_by_path`).
++    /// Incrementally roll a clean warm slot from `prev_base` to `self.base_oid` via an
++    /// in-process tree diff and a batched read of the old entries.
+     /// Returns `Ok(None)` to fall back to a full rebuild, or `Ok(Some(pending_index_child))`
+     /// where `pending_index_child` is an optional in-flight `PendingIndexChild` handle
+     /// that the caller MUST wait on before executing commands in the slot.
+@@ -1416,6 +1416,30 @@ impl MacWarmSkeletonProjector {
+             entries.push(entry);
+         }
+ 
++        // A released Slot may still have been edited by an old shell.
++        // Check the whole diff before moving HEAD, updating the index or
++        // replacing a leaf. Never cold-rebuild over an unexplained edit.
++        let plan = match crate::reconcile::pool::preflight(
++            &self.repo_root,
++            slot_dir,
++            prev_base,
++            &self.base_oid,
++            &changed,
++            &entries,
++        ) {
++            Ok(plan) => plan,
++            Err(e) => {
++                fs::write(
++                    slot_dir.join(".vepo-slot-quarantined"),
++                    b"roll-forward refused",
++                )?;
++                return Err(ProjectError::Backend(format!(
++                    "Cannot reuse Slot {}. Original files kept for recovery. {e}",
++                    slot_dir.display()
++                )));
++            }
++        };
++
+         // Crash guard: mark slot dirty before mutating any file on disk.
+         let dirty = slot_dir.join(".vepo-slot-dirty");
+         fs::write(&dirty, b"rolling-forward")?;
+@@ -1524,124 +1548,7 @@ impl MacWarmSkeletonProjector {
+             ));
+         }
+ 
+-        // Pass A: Deletions first (handles file <-> directory swaps cleanly) + prune empty parent dirs.
+-        for (rel, entry) in changed.iter().zip(entries.iter()) {
+-            if entry.is_none() {
+-                let dst = slot_dir.join(rel);
+-                if let Ok(meta) = fs::symlink_metadata(&dst) {
+-                    if meta.file_type().is_dir() {
+-                        let _ = fs::remove_dir_all(&dst);
+-                    } else {
+-                        let _ = fs::remove_file(&dst);
+-                    }
+-                }
+-                prune_empty_parents(slot_dir, &dst);
+-            }
+-        }
+-
+-        // Pass B: Additions & modifications.
+-        // Group & create unique parent dirs up front so parallel writers never contend on `create_dir_all`.
+-        let mut parent_dirs: BTreeSet<PathBuf> = BTreeSet::new();
+-        for (rel, entry) in changed.iter().zip(entries.iter()) {
+-            if entry.is_some() {
+-                if let Some(p) = slot_dir.join(rel).parent() {
+-                    parent_dirs.insert(p.to_path_buf());
+-                }
+-            }
+-        }
+-        for p in &parent_dirs {
+-            fs::create_dir_all(p)?;
+-        }
+-        let bulk = changed.len() >= 64;
+-        if bulk {
+-            changed.par_iter().zip(entries.par_iter()).try_for_each(
+-                |(rel, entry)| -> std::io::Result<()> {
+-                    let Some(e) = entry else {
+-                        return Ok(());
+-                    };
+-                    let dst = slot_dir.join(rel);
+-                    match e {
+-                        vepo_direct::GitTreeEntry::File { bytes, executable } => {
+-                            if fs::write(&dst, bytes).is_err() {
+-                                if let Ok(meta) = fs::symlink_metadata(&dst) {
+-                                    if meta.file_type().is_dir() {
+-                                        let _ = fs::remove_dir_all(&dst);
+-                                    } else {
+-                                        let _ = fs::remove_file(&dst);
+-                                    }
+-                                }
+-                                fs::write(&dst, bytes)?;
+-                            }
+-                            #[cfg(unix)]
+-                            if *executable {
+-                                use std::os::unix::fs::PermissionsExt;
+-                                let _ =
+-                                    fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
+-                            }
+-                        }
+-                        vepo_direct::GitTreeEntry::Symlink { target } => {
+-                            if let Ok(meta) = fs::symlink_metadata(&dst) {
+-                                if meta.file_type().is_dir() {
+-                                    let _ = fs::remove_dir_all(&dst);
+-                                } else {
+-                                    let _ = fs::remove_file(&dst);
+-                                }
+-                            }
+-                            #[cfg(unix)]
+-                            std::os::unix::fs::symlink(target, &dst)?;
+-                            #[cfg(not(unix))]
+-                            fs::write(&dst, target.as_bytes())?;
+-                        }
+-                        vepo_direct::GitTreeEntry::Submodule => unreachable!(),
+-                    }
+-                    Ok(())
+-                },
+-            )?;
+-        } else {
+-            for (rel, entry) in changed.iter().zip(entries.iter()) {
+-                let Some(e) = entry else {
+-                    continue;
+-                };
+-                let dst = slot_dir.join(rel);
+-                match e {
+-                    vepo_direct::GitTreeEntry::File { bytes, executable } => {
+-                        if let Ok(meta) = fs::symlink_metadata(&dst) {
+-                            if meta.file_type().is_dir() {
+-                                let _ = fs::remove_dir_all(&dst);
+-                            } else if meta.file_type().is_symlink() {
+-                                let _ = fs::remove_file(&dst);
+-                            }
+-                        }
+-                        fs::write(&dst, bytes)?;
+-                        #[cfg(unix)]
+-                        {
+-                            use std::os::unix::fs::PermissionsExt;
+-                            let cur_exec = fs::metadata(&dst)
+-                                .map(|m| m.permissions().mode() & 0o111 != 0)
+-                                .unwrap_or(false);
+-                            if cur_exec != *executable {
+-                                let mode = if *executable { 0o755 } else { 0o644 };
+-                                let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(mode));
+-                            }
+-                        }
+-                    }
+-                    vepo_direct::GitTreeEntry::Symlink { target } => {
+-                        if let Ok(meta) = fs::symlink_metadata(&dst) {
+-                            if meta.file_type().is_dir() {
+-                                let _ = fs::remove_dir_all(&dst);
+-                            } else {
+-                                let _ = fs::remove_file(&dst);
+-                            }
+-                        }
+-                        #[cfg(unix)]
+-                        std::os::unix::fs::symlink(target, &dst)?;
+-                        #[cfg(not(unix))]
+-                        fs::write(&dst, target.as_bytes())?;
+-                    }
+-                    vepo_direct::GitTreeEntry::Submodule => unreachable!(),
+-                }
+-            }
+-        }
++        plan.apply(slot_dir, &changed, &entries)?;
+ 
+         // Reconcile `.vepo-slot-applied`: remove any path updated by roll-forward.
+         let applied_file = slot_dir.join(".vepo-slot-applied");
+@@ -3167,6 +3074,7 @@ impl Projector for MacWarmSkeletonProjector {
+             let _ = fs::remove_file(&intent_marker);
+         }
+         crate::trace_slot_phase("mount_intent_to_add", t_intent);
++        crate::reconcile::pool::remember(&slot_dir, &self.base_oid, &new_applied_set)?;
+ 
+         Ok(MountedCheckout {
+             mount_path: slot_dir,
+@@ -7893,6 +7801,86 @@ mod tests {
+         proj.unmount(checkout).unwrap();
+     }
+ 
++    #[test]
++    fn pool_reconciliation_retained_overlay_case_rename_and_shared_new_parents() {
++        let tmp = tempfile::tempdir().unwrap();
++        let repo = tmp.path().join("repo");
++        let pool = tmp.path().join("pool");
++        init_stat_repo(&repo);
++        fs::write(repo.join("p"), "old").unwrap();
++        fs::write(repo.join("foo"), "same").unwrap();
++        let old = commit_all(&repo, "old");
++        let store = vepo_core::VepoStore::init(&repo).unwrap();
++        let ops = [vepo_core::DeltaOp {
++            path: "p".into(),
++            tier: vepo_core::OpTier::Blob,
++            key: "file:*".into(),
++            op: vepo_core::OpKind::PutBlob {
++                blob: store.cas().put(b"overlay").unwrap(),
++                executable: false,
++                base_hash: None,
++            },
++        }];
++        let view = VirtualView::new(&repo, &ops, store.cas());
++        let first = stat_projector(&repo, &old, &pool);
++        let checkout = first.mount(&view, &MountOpts::default()).unwrap();
++        let slot = checkout.mount_path.clone();
++        first.unmount(checkout).unwrap();
++        assert_eq!(fs::read(slot.join("p")).unwrap(), b"overlay");
++        git_ok(&repo, &["mv", "foo", "temporary"]);
++        git_ok(&repo, &["mv", "temporary", "Foo"]);
++        fs::write(repo.join("p"), "new").unwrap();
++        fs::create_dir_all(repo.join("nested/shared")).unwrap();
++        for i in 0..80 {
++            fs::write(repo.join(format!("nested/shared/{i}")), "shared").unwrap();
++        }
++        let new = commit_all(&repo, "new");
++        let next = stat_projector(&repo, &new, &pool);
++        let clean = VirtualView::new(&repo, &[], store.cas());
++        let mounted = next.mount(&clean, &MountOpts::default()).unwrap();
++        assert_eq!(mounted.mount_path, slot);
++        assert_eq!(fs::read(slot.join("p")).unwrap(), b"new");
++        assert!(fs::read_dir(&slot)
++            .unwrap()
++            .any(|e| e.unwrap().file_name() == "Foo"));
++        assert_eq!(fs::read(slot.join("Foo")).unwrap(), b"same");
++        assert_eq!(
++            fs::read_dir(slot.join("nested/shared")).unwrap().count(),
++            80
++        );
++        next.unmount(mounted).unwrap();
++    }
++
++    #[test]
++    fn pool_reconciliation_refuses_late_edit_before_moving_index_or_other_leaves() {
++        let tmp = tempfile::tempdir().unwrap();
++        let repo = tmp.path().join("repo");
++        let pool = tmp.path().join("pool");
++        init_stat_repo(&repo);
++        for p in ["a", "b"] {
++            fs::write(repo.join(p), "old").unwrap();
++        }
++        let old = commit_all(&repo, "old");
++        let store = vepo_core::VepoStore::init(&repo).unwrap();
++        let view = VirtualView::new(&repo, &[], store.cas());
++        let first = stat_projector(&repo, &old, &pool);
++        let checkout = first.mount(&view, &MountOpts::default()).unwrap();
++        let slot = checkout.mount_path.clone();
++        first.unmount(checkout).unwrap();
++        fs::write(slot.join("b"), "mine").unwrap();
++        for p in ["a", "b"] {
++            fs::write(repo.join(p), "new").unwrap();
++        }
++        let new = commit_all(&repo, "new");
++        let next = stat_projector(&repo, &new, &pool);
++        assert!(next.roll_forward_slot(&slot, &old).is_err());
++        assert_eq!(fs::read(slot.join("a")).unwrap(), b"old");
++        assert_eq!(fs::read(slot.join("b")).unwrap(), b"mine");
++        assert_eq!(git_ok(&slot, &["rev-parse", "HEAD"]).trim(), old);
++        assert!(slot.join(".vepo-slot-quarantined").exists());
++        assert!(!slot_available(&slot));
++    }
++
+     /// B4: after a roll-forward through `git read-tree`, files mount wrote from something other
+     /// than the base blob (artifact overlay, sync file from a dirty host, rendered `.env`) and a
+     /// same-size same-mtime leftover from a previous session must all show as modified, while the
+diff --git a/crates/vepo-project/src/reconcile.rs b/crates/vepo-project/src/reconcile.rs
+index 4944ec9..58aa69d 100644
+--- a/crates/vepo-project/src/reconcile.rs
++++ b/crates/vepo-project/src/reconcile.rs
+@@ -16,6 +16,8 @@
+ 
+ #[cfg(unix)]
+ pub mod native;
++#[cfg(unix)]
++pub(crate) mod pool;
+ 
+ use std::collections::{BTreeMap, BTreeSet};
+ use vepo_core::{is_slot_marker_path, validate_rel_path};
+@@ -114,6 +116,77 @@ pub fn diverged(previous: Entry, working: Entry, target: Entry) -> bool {
+     previous != target && working != previous && working != target
+ }
+ 
++impl Entry {
++    pub fn file(bytes: &[u8], executable: bool) -> Self {
++        Self::File {
++            content: blake3::hash(bytes),
++            executable,
++        }
++    }
++
++    pub fn link(target: &[u8]) -> Self {
++        Self::Symlink {
++            target: blake3::hash(target),
++        }
++    }
++}
++
++#[derive(Debug, PartialEq, Eq)]
++pub enum Decision {
++    Current,
++    Preserve,
++    Replace(Replacement),
++}
++
++impl PathState {
++    /// The caller has established ownership and separately guarded the index.
++    pub fn managed(previous: Entry, working: Entry, target: Entry) -> Self {
++        Self {
++            previous: Some(previous),
++            working: Some(working),
++            target: Some(target),
++            ownership: Ownership::Managed,
++            index: Index::Clean,
++        }
++    }
++
++    /// Per-leaf contract shared by lease sync, workspace switching and
++    /// incremental pool reuse. Each caller owns its directory shape checks.
++    pub fn decide(self) -> Result<Decision, Reason<'static>> {
++        let (Some(previous), Some(target), Some(working)) =
++            (self.previous, self.target, self.working)
++        else {
++            return Err(Reason::Unknown);
++        };
++        if self.ownership == Ownership::Unknown || self.index == Index::Unknown {
++            return Err(Reason::Unknown);
++        }
++        if previous == target {
++            return Ok(if working != target || self.index == Index::Staged {
++                Decision::Preserve
++            } else {
++                Decision::Current
++            });
++        }
++        if self.ownership == Ownership::Protected {
++            return Err(Reason::Protected);
++        }
++        if self.index == Index::Staged {
++            return Err(Reason::Staged);
++        }
++        if diverged(previous, working, target) {
++            return Err(Reason::Diverged);
++        }
++        if working == target {
++            return Ok(Decision::Current);
++        }
++        Ok(Decision::Replace(Replacement {
++            expected: working,
++            target,
++        }))
++    }
++}
++
+ /// Decide a batch atomically. The backend supplies a filesystem comparison key
+ /// for a relative path, preserving separators and folding aliases to the same
+ /// spelling (including reserved names). Return None if equivalence is unknown.
+@@ -139,34 +212,15 @@ pub fn plan<'a>(
+             return Err(refuse(Reason::Overlap(other)));
+         }
+ 
+-        let (Some(previous), Some(target), Some(working)) =
+-            (state.previous, state.target, state.working)
+-        else {
+-            return Err(refuse(Reason::Unknown));
+-        };
+-        if state.ownership == Ownership::Unknown || state.index == Index::Unknown {
+-            return Err(refuse(Reason::Unknown));
+-        }
+-        if previous == target {
+-            if working != target || state.index == Index::Staged {
++        match state.decide().map_err(refuse)? {
++            Decision::Replace(update) => {
++                plan.updates.insert(path, update);
++            }
++            Decision::Preserve => {
+                 plan.preserved.insert(path);
+             }
+-        } else if state.ownership == Ownership::Protected {
+-            return Err(refuse(Reason::Protected));
+-        } else if state.index == Index::Staged {
+-            return Err(refuse(Reason::Staged));
+-        } else if diverged(previous, working, target) {
+-            return Err(refuse(Reason::Diverged));
+-        } else if working == previous {
+-            plan.updates.insert(
+-                path,
+-                Replacement {
+-                    expected: working,
+-                    target,
+-                },
+-            );
++            Decision::Current => {}
+         }
+-        // A managed working entry already equal to the new target needs no write.
+     }
+ 
+     // The input and filesystem keys need not sort in the same order.
+diff --git a/crates/vepo-project/src/reconcile/native.rs b/crates/vepo-project/src/reconcile/native.rs
+index cd2973e..8e46f36 100644
+--- a/crates/vepo-project/src/reconcile/native.rs
++++ b/crates/vepo-project/src/reconcile/native.rs
+@@ -110,7 +110,12 @@ fn parent(slot: &Path, path: &str, create: bool) -> Result<Option<(File, CString
+                 }
+                 // SAFETY: the descriptor points to the pinned parent directory.
+                 if unsafe { libc::mkdirat(dir.as_raw_fd(), c.as_ptr(), 0o755) } != 0 {
+-                    return Err(io::Error::last_os_error().into());
++                    // Parallel writes can create the same missing ancestor.
++                    // Always reopen it as a directory with O_NOFOLLOW.
++                    let err = io::Error::last_os_error();
++                    if err.kind() != io::ErrorKind::AlreadyExists {
++                        return Err(err.into());
++                    }
+                 }
+                 dir.sync_all()?;
+                 at(&dir, &c, libc::O_DIRECTORY)?
+@@ -230,6 +235,63 @@ fn exchange(src: &File, from: &CStr, dst: &File, to: &CStr, swap: bool) -> io::R
+     Ok(())
+ }
+ 
++/// A released pool Slot has no ref to replay. Keep displaced bytes in a
++/// private directory until the exchange is verified. The caller keeps the
++/// Slot dirty on interruption so another task cannot claim a partial tree.
++pub(super) fn replace_pool_leaf(
++    slot: &Path,
++    path: &str,
++    change: super::Replacement,
++    target: Option<&vepo_direct::GitTreeEntry>,
++) -> Result<()> {
++    let scratch = tempfile::Builder::new()
++        .prefix(".vepo-roll-")
++        .tempdir_in(stage_parent(slot)?)?;
++    let staged = scratch.path().join("entry");
++    match target {
++        Some(vepo_direct::GitTreeEntry::File { bytes, executable }) => {
++            fs::write(&staged, bytes)?;
++            fs::set_permissions(
++                &staged,
++                fs::Permissions::from_mode(if *executable { 0o755 } else { 0o644 }),
++            )?;
++        }
++        Some(vepo_direct::GitTreeEntry::Symlink { target }) => symlink(target, &staged)?,
++        Some(vepo_direct::GitTreeEntry::Submodule) => return Err(refuse("unsupported Git entry")),
++        None => (),
++    }
++    let (dir, leaf) = parent(slot, path, target.is_some())?
++        .ok_or_else(|| refuse(format!("missing parent of {path}")))?;
++    if observe(&dir, &leaf)? != change.expected {
++        return Err(refuse(format!(
++            "Slot changed before roll-forward at {path}"
++        )));
++    }
++    let stage = directory(scratch.path())?;
++    let key = name("entry")?;
++    if target.is_none() {
++        exchange(&dir, &leaf, &stage, &key, false)?;
++    } else {
++        exchange(&stage, &key, &dir, &leaf, change.expected != Entry::Absent)?;
++    }
++    // After exchange the directory may hold a concurrent writer's only copy.
++    let saved = scratch.keep();
++    if observe(&stage, &key).ok() != Some(change.expected)
++        || observe(&dir, &leaf).ok() != Some(change.target)
++    {
++        return Err(refuse(format!(
++            "Slot changed during roll-forward at {path}. Inspect {} and {}",
++            slot.display(),
++            saved.display()
++        )));
++    }
++    if change.expected != Entry::Absent {
++        fs::remove_file(staged)?;
++    }
++    fs::remove_dir(saved)?;
++    Ok(())
++}
++
+ /// An authoritative Git base, including file type. A missing object or
+ /// unreadable tree must never masquerade as a deletion.
+ pub struct Base<'a> {
+diff --git a/crates/vepo-project/src/reconcile/pool.rs b/crates/vepo-project/src/reconcile/pool.rs
+new file mode 100644
+index 0000000..027acd8
+--- /dev/null
++++ b/crates/vepo-project/src/reconcile/pool.rs
+@@ -0,0 +1,225 @@
++//! A pooled Slot has no live owner to decide what to do with a local edit.
++//! Once a roll-forward starts its dirty marker protects it on interruption.
++//! A preflight refusal quarantines it before the index can change.
++use super::{native, Decision, Entry, PathState, Replacement};
++use crate::ProjectError;
++use rayon::prelude::*;
++use std::collections::{BTreeMap, BTreeSet};
++use std::fs;
++use std::os::unix::fs::MetadataExt;
++use std::path::Path;
++
++// Keep the mount-time observations outside the checkout. Unmount may retain
++// some overlay paths for incremental builds. A list of names alone cannot
++// distinguish those known bytes from a later edit by an old shell.
++type Retained = BTreeMap<String, Entry>;
++
++pub(crate) fn remember(
++    slot: &Path,
++    base: &str,
++    paths: &BTreeSet<String>,
++) -> Result<(), ProjectError> {
++    let file = slot.with_extension("retained.json");
++    if paths.is_empty() {
++        if file.try_exists()? {
++            fs::remove_file(file)?;
++        }
++        return Ok(());
++    }
++    // A path we cannot fingerprint has no exemption on the next roll.
++    let observed: Retained = paths
++        .iter()
++        .filter_map(|p| native::working(slot, p).ok().map(|e| (p.clone(), e)))
++        .collect();
++    let mut pending =
++        tempfile::NamedTempFile::new_in(slot.parent().ok_or_else(|| refused("Slot"))?)?;
++    serde_json::to_writer(&mut pending, &(base, observed))
++        .map_err(|e| ProjectError::Backend(e.to_string()))?;
++    pending.persist(file).map_err(|e| e.error)?;
++    Ok(())
++}
++
++fn retained(slot: &Path, base: &str) -> Retained {
++    let Ok(names) = fs::read_to_string(slot.join(".vepo-slot-applied")) else {
++        return Retained::new();
++    };
++    let Ok(buf) = fs::read(slot.with_extension("retained.json")) else {
++        return Retained::new();
++    };
++    let Ok((previous, mut entries)) = serde_json::from_slice::<(String, Retained)>(&buf) else {
++        return Retained::new();
++    };
++    if previous != base {
++        return Retained::new();
++    }
++    let keep: BTreeSet<_> = names.lines().collect();
++    entries.retain(|p, _| keep.contains(p.as_str()));
++    entries
++}
++
++fn identity(slot: &Path, path: &str) -> Option<(u64, u64)> {
++    let m = slot.join(path).symlink_metadata().ok()?;
++    (m.nlink() == 1 && !m.is_dir()).then_some((m.dev(), m.ino()))
++}
++
++use vepo_direct::GitTreeEntry;
++
++fn refused(path: &str) -> ProjectError {
++    ProjectError::Backend(format!("unexpected content or file type at {path}"))
++}
++
++fn entry(
++    repo: &Path,
++    base: &str,
++    path: &str,
++    leaf: &Option<GitTreeEntry>,
++) -> Result<Entry, ProjectError> {
++    Ok(match leaf {
++        None => Entry::Absent,
++        Some(GitTreeEntry::File { bytes, executable }) => Entry::file(bytes, *executable),
++        Some(GitTreeEntry::Symlink { target }) => {
++            // Tree diff names links as strings. Never install lossy target bytes.
++            if vepo_direct::git_link_bytes(repo, base, path)?.as_deref() != Some(target.as_bytes())
++            {
++                return Err(refused(path));
++            }
++            Entry::link(target.as_bytes())
++        }
++        Some(GitTreeEntry::Submodule) => return Err(refused(path)),
++    })
++}
++
++pub(crate) struct Roll {
++    updates: BTreeMap<String, Replacement>,
++    expected: Vec<Entry>,
++}
++
++pub(crate) fn preflight(
++    repo: &Path,
++    slot: &Path,
++    old: &str,
++    new: &str,
++    paths: &[String],
++    entries: &[Option<GitTreeEntry>],
++) -> Result<Roll, ProjectError> {
++    let previous = vepo_direct::read_entries_from_git_oid(repo, old, paths)
++        .ok_or_else(|| ProjectError::Backend("cannot read the previous Slot base".into()))?;
++    let removals: BTreeSet<_> = paths
++        .iter()
++        .zip(entries)
++        .filter_map(|(p, e)| e.is_none().then_some(p.as_str()))
++        .collect();
++    let overlay = retained(slot, old);
++    // Case/normalization-insensitive filesystems can report the new spelling
++    // as present until the old spelling is removed. Inode identity, excluding
++    // hardlinks, lets us plan that creation against the post-removal state.
++    let removed_ids: BTreeSet<_> = removals.iter().filter_map(|p| identity(slot, p)).collect();
++    let mut updates = BTreeMap::new();
++    let mut expected = Vec::with_capacity(paths.len());
++    for ((p, before), after) in paths.iter().zip(previous.iter()).zip(entries) {
++        let a = match overlay.get(p) {
++            Some(e) => *e,
++            None => entry(repo, old, p, before)?,
++        };
++        let b = entry(repo, new, p, after)?;
++        let blocked = p
++            .match_indices('/')
++            .any(|(i, _)| removals.contains(&p[..i]));
++        let alias = !blocked
++            && a == Entry::Absent
++            && b != Entry::Absent
++            && identity(slot, p).is_some_and(|id| removed_ids.contains(&id));
++        let disk = if alias || blocked {
++            // A file-to-directory swap. The blocking parent has its own
++            // removal precondition. Do not read through it before removal.
++            Entry::Absent
++        } else if a == Entry::Absent && slot.join(p).symlink_metadata().is_ok_and(|m| m.is_dir()) {
++            // A directory-to-file swap can remove only accounted-for leaves.
++            // Even a single ignored local file must stop the entire batch.
++            for item in walkdir::WalkDir::new(slot.join(p)).follow_links(false) {
++                let item = item.map_err(|_| refused(p))?;
++                if item.file_type().is_dir() {
++                    continue;
++                }
++                let rel = item
++                    .path()
++                    .strip_prefix(slot)
++                    .ok()
++                    .and_then(Path::to_str)
++                    .ok_or_else(|| refused(p))?;
++                if !removals.contains(rel) {
++                    return Err(refused(rel));
++                }
++            }
++            Entry::Absent
++        } else {
++            native::working(slot, p)?
++        };
++        match PathState::managed(a, disk, b).decide() {
++            Ok(Decision::Replace(update)) => {
++                updates.insert(p.clone(), update);
++            }
++            Ok(Decision::Current) => (),
++            Ok(Decision::Preserve) | Err(_) => return Err(refused(p)),
++        }
++        expected.push(b);
++    }
++    Ok(Roll { updates, expected })
++}
++
++impl Roll {
++    pub(crate) fn apply(
++        &self,
++        slot: &Path,
++        paths: &[String],
++        entries: &[Option<GitTreeEntry>],
++    ) -> Result<(), ProjectError> {
++        // Deletions first, including the old leaves of a directory swap.
++        for (path, change) in &self.updates {
++            if change.target != Entry::Absent {
++                continue;
++            }
++            native::replace_pool_leaf(slot, path, *change, None)?;
++            crate::mac_skeleton::prune_empty_parents(slot, &slot.join(path));
++        }
++        let write = |(p, leaf): (&String, &Option<GitTreeEntry>)| -> Result<(), ProjectError> {
++            let Some(leaf) = leaf else { return Ok(()) };
++            let Some(change) = self.updates.get(p) else {
++                return Ok(());
++            };
++            if change.expected == Entry::Absent
++                && slot.join(p).symlink_metadata().is_ok_and(|m| m.is_dir())
++            {
++                // Only remove empty directories. A new entry after planning
++                // aborts reuse and keeps the dirty marker.
++                for item in walkdir::WalkDir::new(slot.join(p))
++                    .contents_first(true)
++                    .follow_links(false)
++                {
++                    let item = item.map_err(|_| refused(p))?;
++                    if !item.file_type().is_dir() {
++                        return Err(refused(p));
++                    }
++                    fs::remove_dir(item.path())?;
++                }
++            }
++            native::replace_pool_leaf(slot, p, *change, Some(leaf))
++        };
++        if paths.len() >= 64 {
++            paths
++                .par_iter()
++                .zip(entries.par_iter())
++                .try_for_each(write)?;
++        } else {
++            paths.iter().zip(entries.iter()).try_for_each(write)?;
++        }
++        // A deletion can now be a directory, or be hidden behind a new
++        // parent leaf. Both were checked before the replacement phase.
++        for (path, expected) in paths.iter().zip(&self.expected) {
++            if *expected != Entry::Absent && native::working(slot, path)? != *expected {
++                return Err(refused(path));
++            }
++        }
++        Ok(())
++    }
++}

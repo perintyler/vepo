@@ -1,0 +1,2 @@
+Director, Lean milestone 700. Filtered lists longer than the fresh cap have no winner on these rows. The proof does not require unique entries.
+Slot 29 vfr-1219-lean 963a7707ae4c1bdd8a867c7ea87bf12fa393d1d968a3bbdc240940ad283d46ff. Experiments/20261220-historymanytop/REPORT.md 6bf39382711922e2fe003e2bfd5c4c4745008f12c36a67cee8cc3161d3c9310e, EVIDENCE.sha256 4972712bd3940c8dc09760587f120ecd8f37780ad5f01548aeaaf9c4b242c990. No resource request.

@@ -1,0 +1,42 @@
+{
+  "encoding_note": "modern and legacy are competing replacements of one wire hunk; masks selecting both are structural conflicts and are F-coded because the four APIs expose only P/U/F. producer_alias is a distinct equivalent edit; it activates the same producer predicate as producer.",
+  "factors": {
+    "adapter_requirement": [
+      0,
+      1,
+      6
+    ],
+    "telemetry_feed": [
+      4,
+      7
+    ],
+    "wire_compatibility": [
+      0,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "n": 8,
+  "names": [
+    "modern",
+    "legacy",
+    "producer",
+    "producer_alias",
+    "consumer",
+    "repair",
+    "adapter",
+    "telemetry"
+  ],
+  "structural_conflicts": {
+    "examples": [
+      3,
+      67,
+      131,
+      195
+    ],
+    "rule": "all masks with bits modern and legacy both selected",
+    "small_mask_count": 64
+  }
+}

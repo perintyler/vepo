@@ -1,0 +1,578 @@
+Delta 31c7758fa216 (27 ops, 0 conflicts):
+  [T2] crates/vepo-direct/src/lib.rs :: hunk:2842..2842
+  [T2] crates/vepo-direct/src/lib.rs :: hunk:4856..4856
+  [T1] crates/vepo-direct/src/namespace.rs :: decl:validate_from#body
+  [T1] crates/vepo-direct/src/namespace.rs :: decl:validate#body
+  [T1] crates/vepo-direct/src/source.rs :: import:5c45f70fb689:5c45f70fb689
+  [T1] crates/vepo-direct/src/source.rs :: import:fd3bcbd1c3d5:fd3bcbd1c3d5
+  [T1] crates/vepo-direct/src/source.rs :: decl:DESCENDANT_TREE_LIMIT#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:DESCENDANT_TREE_BYTES#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:PinnedTree#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:impl:PinnedTree<'repo>#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:DescendantTrees#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:TreeEntry#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:entry#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:impl:DescendantTrees<'repo>#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:read_leaf_from#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:require_repo#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:kind_at#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:lookup#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:read_leaf#body
+  [T1] crates/vepo-direct/src/source.rs :: decl:repo#body
+  [T1] crates/vepo-project/src/syntax.rs :: import:1126d51b1dd9:1126d51b1dd9
+  [T1] crates/vepo-project/src/syntax.rs :: import:051a96ac89d7:051a96ac89d7
+  [T1] crates/vepo-project/src/syntax.rs :: decl:bind#body
+  [T1] crates/vepo-project/src/syntax.rs :: decl:bind_request#body
+  [T1] crates/vepo-project/src/syntax/tests.rs :: import:c5ba545a4024:c5ba545a4024
+  [T1] crates/vepo-project/src/syntax/tests.rs :: decl:each_input_requires_its_own_commit_even_with_identical_trees#body
+  [T1] crates/vepo-project/src/syntax/tests.rs :: decl:bound_files_survive_both_collectors_and_ref_replacement#body
+
+--- a/crates/vepo-direct/src/lib.rs
++++ b/crates/vepo-direct/src/lib.rs
+@@ -2840,6 +2840,53 @@
+     Ok(source::read_base(repo_root, base_oid, &path)?.into_file())
+ }
+ 
++/// Bind the requested repository path and its isolated Git handle together.
++/// Git's configured work directory need not be the requested path.
++pub struct PinnedRepo<'a> {
++    root: &'a Path,
++    repo: gix::Repository,
++}
++
++/// A single Delta's checked namespace and authenticated Git root.
++pub struct PinnedView<'a> {
++    view: VirtualView<'a>,
++    tree: source::PinnedTree<'a>,
++}
++
++impl<'a> PinnedRepo<'a> {
++    pub fn open(root: &'a Path) -> Result<Self, Box<gix::open::Error>> {
++        let repo = gix::open_opts(root, gix::open::Options::isolated())?;
++        Ok(Self { root, repo })
++    }
++
++    /// Authenticate each input independently even when alternatives share a pin.
++    pub fn view<'b>(
++        &'b self,
++        delta: &Delta,
++        cas: &'b CasStore,
++    ) -> Result<PinnedView<'b>, DirectError> {
++        let tree = source::open_tree(&self.repo, &delta.base.git_oid)?;
++        namespace::validate_from(self.root, delta, Some(&tree))?;
++        Ok(PinnedView {
++            view: VirtualView::for_delta(self.root, delta, cas),
++            tree: source::PinnedTree::new(tree),
++        })
++    }
++}
++
++impl PinnedView<'_> {
++    /// Project through the same authenticated root, including rename sources.
++    pub fn leaf(&mut self, rel_path: &str) -> Result<source::Leaf, DirectError> {
++        let path = validate_rel_path(rel_path)?;
++        source::project_from(
++            &path,
++            self.view.operations(&path),
++            self.view.cas,
++            |source| self.tree.read_leaf(source),
++        )
++    }
++}
++
+ /// Zero-checkout virtual view over `Base(git_oid) ⊕ Δ`.
+ /// Reads, greps, globs, and symbol-queries run directly in memory without touching or reading
+ /// uncommitted local edits in the host working tree.
+@@ -4854,6 +4901,63 @@
+         git_cmd(dir, &["config", "user.email", "test@vepo.dev"]);
+     }
+ 
++    #[test]
++    fn pinned_leaves_reuse_descendants_only_within_one_input() {
++        let dir = TempDir::new().unwrap();
++        let root = dir.path();
++        init_git_repo(root);
++        fs::create_dir_all(root.join("src/nested")).unwrap();
++        let first = "src/nested/first.rs";
++        let second = "src/nested/second.rs";
++        fs::write(root.join(first), b"fn first() {}").unwrap();
++        fs::write(root.join(second), b"fn second() {}").unwrap();
++        git_cmd(root, &["add", "."]);
++        git_cmd(root, &["update-index", "--chmod=+x", second]);
++        git_cmd(root, &["commit", "-m", "nested files"]);
++        let store = VepoStore::init(root).unwrap();
++        let delta = store
++            .create_delta(
++                None,
++                vec![],
++                BaseRef {
++                    repo_root: root.display().to_string(),
++                    git_oid: git_cmd(root, &["rev-parse", "HEAD"]),
++                },
++                vec![],
++                Provenance::new("test", "nested files"),
++            )
++            .unwrap();
++
++        let repo = PinnedRepo::open(root).unwrap();
++        let mut view = repo.view(&delta, store.cas()).unwrap();
++        assert_eq!(view.tree.cached_descendants(), 0);
++        assert_eq!(
++            view.leaf(first).unwrap(),
++            source::Leaf::File(b"fn first() {}".to_vec(), false)
++        );
++        assert_eq!(view.tree.cached_descendants(), 2);
++        assert_eq!(
++            view.leaf(second).unwrap(),
++            source::Leaf::File(b"fn second() {}".to_vec(), true)
++        );
++        assert_eq!(
++            view.leaf("src/nested/missing.rs").unwrap(),
++            source::Leaf::Absent
++        );
++        assert_eq!(view.tree.cached_descendants(), 2);
++        let fresh = repo.view(&delta, store.cas()).unwrap();
++        assert_eq!(fresh.tree.cached_descendants(), 0);
++
++        let oid = git_cmd(root, &["rev-parse", &format!("HEAD:{first}")]);
++        let (prefix, suffix) = oid.split_at(2);
++        fs::remove_file(root.join(".git/objects").join(prefix).join(suffix)).unwrap();
++        assert!(view
++            .leaf(first)
++            .unwrap_err()
++            .to_string()
++            .contains("missing Git object"));
++    }
++
+     fn move_fixture(old: &[u8]) -> (TempDir, VepoStore, Delta) {
+         let dir = TempDir::new().unwrap();
+         let root = dir.path();
+
+--- a/crates/vepo-direct/src/namespace.rs
++++ b/crates/vepo-direct/src/namespace.rs
+@@ -11,6 +11,15 @@
+ 
+ /// Reject an effective Git + Delta tree containing overlapping leaves.
+ pub fn validate(root: &Path, delta: &Delta) -> Result<(), DirectError> {
++    validate_from(root, delta, None)
++}
++
++// Only PinnedRepo may supply the already authenticated root for this Delta.
++pub(super) fn validate_from(
++    root: &Path,
++    delta: &Delta,
++    verified_tree: Option<&gix::Tree<'_>>,
++) -> Result<(), DirectError> {
+     // Semantic edits, blobs, links and rename destinations all require a
+     // leaf. A rename source is removed by its explicit DeleteFile operation.
+     let mut leaves = BTreeSet::new();
+@@ -44,18 +53,26 @@
+ 
+     // Walk only directories containing requested leaves or being replaced
+     // by one. In the latter case every descendant must have been deleted.
+-    let oid = &delta.base.git_oid;
+-    let git = source::pinned(Some(oid))
+-        .map(|_| source::repo(root))
+-        .transpose()?;
+-    let first = git
+-        .as_ref()
+-        .map(|repo| source::open_tree(repo, oid).map(|tree| tree.id))
+-        .transpose()?;
++    let repo;
++    let tree;
++    let base = if let Some(tree) = verified_tree {
++        source::require_repo(root)?;
++        Some(tree)
++    } else {
++        let oid = &delta.base.git_oid;
++        repo = source::pinned(Some(oid))
++            .map(|_| source::repo(root))
++            .transpose()?;
++        tree = repo
++            .as_ref()
++            .map(|repo| source::open_tree(repo, oid))
++            .transpose()?;
++        tree.as_ref()
++    };
+     if leaves.is_empty() {
+         return Ok(());
+     }
+-    let mut todo = vec![(String::new(), first, None::<&str>)];
++    let mut todo = vec![(String::new(), None, None::<&str>)];
+     while let Some((dir, tree, displaced)) = todo.pop() {
+         let mut visit =
+             |name: &[u8], directory: bool, id: Option<gix::ObjectId>| -> Result<(), DirectError> {
+@@ -84,9 +101,15 @@
+                 }
+                 Ok(())
+             };
+-        if let (Some(repo), Some(tree)) = (&git, tree) {
+-            let tree = source::tree(repo, tree)
+-                .map_err(|_| invalid(format!("cannot read Git tree at {dir:?}")))?;
++        if let Some(base) = base {
++            let child;
++            let tree = if let Some(id) = tree {
++                child = source::tree(base.repo, id)
++                    .map_err(|_| invalid(format!("cannot read Git tree at {dir:?}")))?;
++                &child
++            } else {
++                base
++            };
+             for entry in tree.iter() {
+                 let entry = entry.map_err(|_| invalid("invalid Git tree entry"))?;
+                 visit(
+
+--- a/crates/vepo-direct/src/source.rs
++++ b/crates/vepo-direct/src/source.rs
+@@ -1,7 +1,7 @@
+ //! One typed projection of a path at a pinned revision. Ownership of a live
+ //! directory, its index and the lifetime of retained input bytes belong to callers.
+ use crate::{edit::invalid as refuse, open_cached_gix_repo, DirectError};
+-use std::{fs, path::Path};
++use std::{collections::HashMap, fs, path::Path};
+ use vepo_core::{validate_rel_path, DeltaOp, OpKind};
+ 
+ type Result<T> = std::result::Result<T, DirectError>;
+@@ -163,30 +163,92 @@
+     )
+ }
+ 
++const DESCENDANT_TREE_LIMIT: usize = 128;
++const DESCENDANT_TREE_BYTES: usize = 4 * 1024 * 1024;
++
++/// Authenticated root and bounded descendant trees for a single pinned input.
++pub(crate) struct PinnedTree<'repo> {
++    root: gix::Tree<'repo>,
++    descendants: DescendantTrees<'repo>,
++}
++
++impl<'repo> PinnedTree<'repo> {
++    pub(crate) fn new(root: gix::Tree<'repo>) -> Self {
++        Self {
++            root,
++            descendants: DescendantTrees::default(),
++        }
++    }
++
++    pub(crate) fn read_leaf(&mut self, path: &str) -> Result<Leaf> {
++        read_leaf_from(&self.root, path, Some(&mut self.descendants))
++    }
++
++    #[cfg(test)]
++    pub(crate) fn cached_descendants(&self) -> usize {
++        self.descendants.trees.len()
++    }
++}
++
++#[derive(Default)]
++struct DescendantTrees<'repo> {
++    trees: HashMap<gix::ObjectId, gix::Tree<'repo>>,
++    bytes: usize,
++}
++
++type TreeEntry = (gix::objs::tree::EntryMode, gix::ObjectId);
++
++fn entry(tree: &gix::Tree<'_>, name: &str) -> Result<Option<TreeEntry>> {
++    tree.lookup_entry([name])
++        .map(|entry| entry.map(|entry| (entry.mode(), entry.object_id())))
++        .map_err(|e| refuse(e.to_string()))
++}
++
++impl<'repo> DescendantTrees<'repo> {
++    fn entry(
++        &mut self,
++        repo: &'repo gix::Repository,
++        id: gix::ObjectId,
++        name: &str,
++    ) -> Result<Option<TreeEntry>> {
++        if let Some(cached) = self.trees.get(&id) {
++            return entry(cached, name);
++        }
++        let tree = tree(repo, id)?;
++        let found = entry(&tree, name)?;
++        let bytes = tree.data.capacity();
++        if self.trees.len() < DESCENDANT_TREE_LIMIT && bytes <= DESCENDANT_TREE_BYTES - self.bytes {
++            self.bytes += bytes;
++            self.trees.insert(id, tree);
++        }
++        Ok(found)
++    }
++}
++
+ // Walk the exact components. Verify tree edges even for metadata-only reads.
+ // A prefix leaf means no child in this base. The namespace check separately
+ // requires deleting that leaf before introducing a child.
+-fn lookup<T>(
+-    root: &gix::Tree<'_>,
++fn lookup<'repo, T>(
++    root: &gix::Tree<'repo>,
+     path: &str,
++    mut descendants: Option<&mut DescendantTrees<'repo>>,
+     select: impl FnOnce(&gix::Repository, Kind, Option<gix::ObjectId>) -> Result<T>,
+ ) -> Result<T> {
+     if !valid_path(path) {
+         return Err(refuse(format!("invalid source path {path:?}")));
+     }
+-    let mut dir = root;
+-    let mut child;
++    let mut descendant = None;
+     let mut remaining = path;
+     loop {
+         let (name, tail) = remaining.split_once('/').unwrap_or((remaining, ""));
+-        let Some(e) = dir
+-            .lookup_entry([name])
+-            .map_err(|e| refuse(e.to_string()))?
+-        else {
++        let found = match (descendant, descendants.as_deref_mut()) {
++            (None, _) => entry(root, name)?,
++            (Some(id), Some(cache)) => cache.entry(root.repo, id, name)?,
++            (Some(id), None) => entry(&tree(root.repo, id)?, name)?,
++        };
++        let Some((mode, id)) = found else {
+             return select(root.repo, Kind::Absent, None);
+         };
+-        let mode = e.mode();
+-        let id = e.object_id();
+         if tail.is_empty() {
+             let kind = if mode.is_tree() {
+                 Kind::Directory
+@@ -213,7 +275,7 @@
+             {
+                 if let Ok(sub) = gix::open_opts(candidate, gix::open::Options::isolated()) {
+                     if let Ok(subtree) = open_tree(&sub, &id.to_string()) {
+-                        return lookup(&subtree, tail, select);
++                        return lookup(&subtree, tail, None, select);
+                     }
+                 }
+             }
+@@ -222,20 +284,27 @@
+         if !mode.is_tree() {
+             return select(root.repo, Kind::Absent, None);
+         }
+-        child = tree(root.repo, id)?;
+-        dir = &child;
++        descendant = Some(id);
+         remaining = tail;
+     }
+ }
+ 
+ pub fn kind_at(tree: &gix::Tree<'_>, path: &str) -> Result<Kind> {
+-    lookup(tree, path, |_, kind, _| Ok(kind))
++    lookup(tree, path, None, |_, kind, _| Ok(kind))
+ }
+ 
+ /// A directory has no leaf bytes. Callers constructing source trees must
+ /// validate the complete namespace before displacing any directory.
+ pub fn read_leaf(root: &gix::Tree<'_>, path: &str) -> Result<Leaf> {
+-    lookup(root, path, |repo, kind, id| {
++    read_leaf_from(root, path, None)
++}
++
++fn read_leaf_from<'repo>(
++    root: &gix::Tree<'repo>,
++    path: &str,
++    descendants: Option<&mut DescendantTrees<'repo>>,
++) -> Result<Leaf> {
++    lookup(root, path, descendants, |repo, kind, id| {
+         let bytes = || {
+             let blob = object(repo, id.ok_or_else(|| refuse("missing Git blob ID"))?)?
+                 .try_into_blob()
+@@ -290,10 +359,15 @@
+     oid.filter(|s| !matches!(*s, "" | "0000" | "UNBORN"))
+ }
+ 
+-pub(crate) fn repo(root: &Path) -> Result<gix::Repository> {
++pub(crate) fn require_repo(root: &Path) -> Result<()> {
+     if !root.join(".git").exists() {
+         return Err(refuse("missing repository for pinned Git base"));
+     }
++    Ok(())
++}
++
++pub(crate) fn repo(root: &Path) -> Result<gix::Repository> {
++    require_repo(root)?;
+     open_cached_gix_repo(root).ok_or_else(|| refuse("cannot open Git repository"))
+ }
+ 
+
+--- a/crates/vepo-project/src/syntax.rs
++++ b/crates/vepo-project/src/syntax.rs
+@@ -9,7 +9,7 @@
+ use std::sync::{Arc, OnceLock};
+ use vepo_core::store::drafts::FrozenText;
+ use vepo_core::{HashId, VepoStore};
+-use vepo_direct::{drafts::document, VirtualView};
++use vepo_direct::{drafts::document, PinnedRepo};
+ use vepo_lift::ts_lift::{syntax_issue, LangKind, SyntaxIssue};
+ 
+ #[derive(Clone, Debug, Deserialize, Serialize)]
+@@ -140,9 +140,8 @@
+ }
+ 
+ fn bind(
+-    root: &Path,
+     store: &VepoStore,
+-    repo: &gix::Repository,
++    repo: &PinnedRepo<'_>,
+     paths: &[(String, LangKind)],
+     target: &Target,
+ ) -> Result<Input, ProjectError> {
+@@ -163,9 +162,7 @@
+     if delta.has_conflicts() {
+         return Err(refuse("unresolved conflicts"));
+     }
+-    vepo_direct::source::open_tree(repo, &delta.base.git_oid)?;
+-    vepo_direct::validate_namespace(root, &delta)?;
+-    let view = VirtualView::for_delta(root, &delta, store.cas());
++    let mut view = repo.view(&delta, store.cas())?;
+     let mut files = Vec::with_capacity(paths.len());
+     for (path, lang) in paths {
+         let doc = document(path, reader.as_ref(), || view.leaf(path))?;
+@@ -422,15 +419,14 @@
+     let inputs = {
+         let store = VepoStore::open_readonly(root.join(".vepo")).map_err(|e| e.to_string())?;
+         let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
+-        let repo =
+-            gix::open_opts(root, gix::open::Options::isolated()).map_err(|e| e.to_string())?;
++        let repo = PinnedRepo::open(root).map_err(|e| e.to_string())?;
+         request
+             .deltas
+             .into_iter()
+             .map(Target::Saved)
+             .chain(request.drafts.into_iter().map(Target::Draft))
+             .map(|target| {
+-                bind(root, &store, &repo, &paths, &target).map_err(|e| {
++                bind(&store, &repo, &paths, &target).map_err(|e| {
+                     let (delta_id, draft) = match target {
+                         Target::Saved(id) => (Some(id), None),
+                         Target::Draft(d) => (None, Some(d)),
+
+--- a/crates/vepo-project/src/syntax/tests.rs
++++ b/crates/vepo-project/src/syntax/tests.rs
+@@ -3,6 +3,7 @@
+ use std::{fs, process::Command};
+ use vepo_core::store::drafts::{Buffer, Document};
+ use vepo_core::{BaseRef, DeltaOp, OpKind, OpTier, Provenance};
++use vepo_direct::VirtualView;
+ 
+ fn git(root: &Path, args: &[&str]) -> String {
+     let out = Command::new("git")
+@@ -65,10 +66,10 @@
+         .unwrap();
+     let input = {
+         let _guard = store.acquire_pub_lock().unwrap();
++        let repo = PinnedRepo::open(root).unwrap();
+         bind(
+-            root,
+             &store,
+-            &gix::open(root).unwrap(),
++            &repo,
+             &[
+                 ("src/lib.rs".into(), LangKind::Rust),
+                 ("add.rs".into(), LangKind::Rust),
+@@ -404,6 +405,105 @@
+ }
+ 
+ #[test]
++fn each_input_requires_its_own_commit_even_with_identical_trees() {
++    let tmp = tempfile::tempdir().unwrap();
++    let root = tmp.path();
++    let (store, base) = fixture(root);
++    let original = store
++        .create_root_delta(
++            "original",
++            base.clone(),
++            vec![],
++            Provenance::new("test", "original"),
++            false,
++        )
++        .unwrap();
++    let text = b"fn overlaid() {}\n";
++    let edited = VirtualView::edit_file(
++        &store,
++        root,
++        &original,
++        None,
++        "src/lib.rs",
++        Some(text),
++        Some(true),
++        "test",
++        "edit",
++    )
++    .unwrap();
++    git(
++        root,
++        &[
++            "commit",
++            "--allow-empty",
++            "-qm",
++            "same tree, different commit",
++        ],
++    );
++    let other = store
++        .create_root_delta(
++            "other",
++            BaseRef {
++                git_oid: git(root, &["rev-parse", "HEAD"]),
++                ..base.clone()
++            },
++            vec![],
++            Provenance::new("test", "other"),
++            false,
++        )
++        .unwrap();
++    // The explicit repository still owns the store and namespace.
++    fs::create_dir(root.join("elsewhere")).unwrap();
++    git(root, &["config", "core.worktree", "../elsewhere"]);
++    let mut session = Session::default();
++    let request = || Request {
++        deltas: vec![
++            original.id.0.clone(),
++            edited.id.0.clone(),
++            other.id.0.clone(),
++            edited.id.0.clone(),
++        ],
++        drafts: vec![],
++        paths: vec!["src/lib.rs".into(), "src/lib.rs".into()],
++    };
++
++    let (report, calls) = session.run(root, request()).unwrap();
++    assert_eq!(calls, 2);
++    assert_eq!(report.results.len(), 4);
++    for (row, overlaid) in report.results.iter().zip([false, true, false, true]) {
++        let Outcome::Clean(row) = row else {
++            panic!("expected clean result: {row:?}");
++        };
++        assert_eq!(row.files.len(), 2);
++        let expected = if overlaid {
++            text.as_slice()
++        } else {
++            b"fn old() {}\n"
++        };
++        for file in &row.files {
++            assert_eq!(file.digest, HashId::from_bytes(expected).0);
++            assert_eq!(file.executable, overlaid);
++        }
++    }
++
++    let oid = base.git_oid;
++    fs::remove_file(root.join(".git/objects").join(&oid[..2]).join(&oid[2..])).unwrap();
++    let (report, calls) = session.run(root, request()).unwrap();
++    assert_eq!(calls, 0);
++    assert_eq!(report.results.len(), 4);
++    for (row, available) in report.results.iter().zip([false, false, true, false]) {
++        if available {
++            assert!(matches!(row, Outcome::Clean(_)));
++        } else {
++            let Outcome::Unavailable { error, .. } = row else {
++                panic!("expected missing pinned commit: {row:?}");
++            };
++            assert!(error.contains("missing Git object"), "{error}");
++        }
++    }
++}
++
++#[test]
+ fn sessions_allocate_workers_only_on_the_first_multi_input_miss() {
+     let tmp = tempfile::tempdir().unwrap();
+     let root = tmp.path();

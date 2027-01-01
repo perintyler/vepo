@@ -1,0 +1,3 @@
+progress 0 Counter({'reject 0': 163, 'full prefix': 125}) 23793
+progress 1 Counter({'reject 0': 326, 'full prefix': 250}) 45469
+progress 2 Counter({'reject 0': 489, 'full prefix': 375}) 60313

@@ -1,0 +1,13 @@
+--- /dev/null
++++ b/tests/test_pilot_invoice.py
+@@ -0,0 +1,10 @@
++def test_reviewed_example():
++    import invoice
++    if hasattr(invoice, 'display'):
++        display = invoice.display
++    else:
++        from screen import display
++    for duration, expected in [(0, 0), (1, 3), (59999, 3), (60000, 3), (119999, 6), (120001, 9), (3600001, 183), (60001, 6)]:
++        assert invoice.charge(duration) == expected, duration
++    assert invoice.charge(1001) == 3
++    assert display(1001) == 1

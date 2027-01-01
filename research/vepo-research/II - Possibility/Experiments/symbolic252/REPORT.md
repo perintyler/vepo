@@ -1,0 +1,11 @@
+# The crossing statistic fits, its joint evaluation exceeded budget
+
+Private eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. Historical inputs donors243/shape.log regenerated from 10016646 bytes, numeric projection in instance.json. Same smaller-to-larger endpoint problem as histogram251.
+
+On every crossing paths K = {20,21,22,45,46} are strongly connected by unconditional precedence arcs. Delete their vertices in the upper transition graph and recompute SCCs. The largest remaining SCC projects to four paths, indices 2,18,36,39. Any actual SCC disjoint from K must lift wholly in this residual graph. Consequently the largest actual mandatory transaction equals the number of paths mutually reachable with path 20. Sol emphasizes that one must recompute after deletion.
+
+Drop path arcs not projecting from any cyclic transition SCC. No actual cycle is lost. On each surviving arc keep the exact forbidden mixed-pair predicate. Using [algebraic decision diagrams](https://picture.iczhiku.com/resource/ieee/WYidGFQalYGSzmVV.pdf), propagate Boolean reachability from 20 forward and backward to fixed point, including the trivial path. Add the conjunctions to obtain a single multi-valued function. Weight only by legal pairs afterwards. Legality is essential for the upper bound and pruning argument.
+
+Each endpoint's legal assignments form a fixed-order MDD. The joint recursion advances the next path on the relevant side and advances the statistic only when it tests that variable. A terminal statistic scales by the remaining solution counts on both sides. All 113 tiny pairs matched under shuffled orders. An initial sparse ordinal bug is preserved in run.err and corrected by fixed252.py. Reverse min-fill interleaved used 66050 ADD nodes including temporaries, exceeding the prediction. Descending degree used 72625. Each stopped at the 200001st joint state. No crossing frequencies. Next project away skipped variables before combining decision diagrams.
+
+From Slot set E here and run bash "$E/replay.sh" passing history118 and midpoint174 cache directories. Stages executed separately, wrapper syntax checked. Both join failures expected. Evidence 8ed375695461a89433cd8f58f6d5540444f1cffe5ed0888ae11f7a60ada640e6.

@@ -1,0 +1,2 @@
+challenger (20, 20)
+improved (18, 18)

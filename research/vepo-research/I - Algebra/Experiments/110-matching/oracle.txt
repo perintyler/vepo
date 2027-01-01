@@ -1,0 +1,6 @@
+1 Counter({'steps': 200, 'universes': 1, 'beliefs': 1, 'rounds': 1, 'goals': 1, 'cases': 1, 'safe': 1, 'outcomes': 1, 'queries': 0})
+2 Counter({'steps': 600, 'outcomes': 7, 'cases': 5, 'beliefs': 4, 'safe': 4, 'rounds': 3, 'goals': 3, 'universes': 2, 'queries': 1})
+3 Counter({'steps': 1200, 'outcomes': 52, 'cases': 23, 'beliefs': 19, 'safe': 17, 'queries': 7, 'rounds': 6, 'goals': 6, 'universes': 3, 'cyclic': 1})
+4 Counter({'steps': 2200, 'outcomes': 651, 'beliefs': 146, 'cases': 145, 'safe': 95, 'queries': 61, 'cyclic': 34, 'rounds': 12, 'goals': 11, 'universes': 4})
+5 Counter({'outcomes': 12298, 'steps': 3600, 'beliefs': 2041, 'cases': 1186, 'cyclic': 1088, 'safe': 780, 'queries': 546, 'rounds': 22, 'goals': 18, 'universes': 5})
+Counter({'stress': 48000, 'queries': 45355, 'links': 45120, 'moves': 19450, 'outcomes': 12298, 'steps': 3600, 'beliefs': 2041, 'cases': 1186, 'cyclic': 1088, 'safe': 780, 'rounds': 22, 'goals': 18, 'universes': 5})

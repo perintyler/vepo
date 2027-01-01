@@ -1,0 +1,1 @@
+Sol transfer507 proved the upper limit independently by splitting after εh steps. Earlier increments cost O(ε E T) by a binomial atom bound. Later increments use uniform CLT errors times P(T>εh) and folded Gaussian variances bounded between v and v(1+x²) for unit variance and shift x. The report uses a lattice monotonicity proof instead. Inference unknown.

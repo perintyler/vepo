@@ -1,0 +1,5 @@
+91 (1014438297600, (1, 1))
+91 (1014438297600, (1, 1))
+118 (1014438297600, (0, 1))
+allocation [('crates/vepo-lift/src/hunk_lift.rs', 2), ('crates/vepo-cli/tests/lifecycle_chaos.rs', 3), ('crates/vepo-project/src/vfs_server.rs', 3), ('crates/vepo-git/src/lib.rs', 5), ('crates/vepo-lift/src/json_lift.rs', 6), ('crates/vepo-cli/src/mount.rs', 7), ('crates/vepo-cli/tests/warm_target.rs', 7), ('crates/vepo-project/src/lib.rs', 9), ('crates/vepo-project/src/linux_fuse.rs', 12), ('crates/vepo-cli/tests/qa_pipelines.rs', 6), ('crates/vepo-project/src/mac_fskit.rs', 7), ('crates/vepo-cli/tests/e2e.rs', 9), ('crates/vepo-git/src/publish.rs', 5), ('crates/vepo-lift/src/lib.rs', 1), ('crates/vepo-project/src/reconcile.rs', 1)]
+tiny 533

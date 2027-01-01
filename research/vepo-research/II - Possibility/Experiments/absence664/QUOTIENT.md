@@ -1,0 +1,2 @@
+2026-12-20T19:37:29Z
+Use packed unit propagation to find signed equivalences among physical and truth bits under base. Preserve representatives of observed bits. Project all remaining hidden bits from simplified full and test remaining row obligations over original options. Verify equivalences via mutual implications. Same bounds. If still wide try low-cost synthesis of existential gate functions.

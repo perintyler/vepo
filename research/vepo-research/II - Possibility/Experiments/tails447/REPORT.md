@@ -1,0 +1,9 @@
+# Exact verification tails cut data to 147334 bytes
+
+Private 4c5585d5abfca8a82793257b39355de08b37f0dbd0067a471e5beda5944a859e. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay.
+
+Use dag446 and the 21 local responding lengths. Identify nodes having one edge leading to another such node or to accept. Stop traversal at first entry into such a run. Encode ordered unread positions separately from required bytes. Intern strings by sorting reverse lexicographically on reversed strings and resolving suffixes with offsets. Compare literal tapes to choosing a representative word by intersecting byte constraints. Use only specified positions in the representative. Different prefix histories may share obligations. Probe order and first failure unchanged as required by Sol. Verified original paths imply every tail has exactly length minus probes remaining. A [dictionary automaton](https://aclanthology.org/J00-1002/) storage optimization. Full run reconstruction checked on every live node, 100 suffix packing trials and a two-prefix fixture.
+
+8-bit labels and 16-bit destinations, packed 32-bit node and tail records. Root versions include both workload choices. Adaptive graph 3620 ordinary nodes and 4450 tails. Literal tape 103676 vs representative 45065, position data 13581. **147334 total array bytes** including selector vs 696168 before. Ascending trie 103856 bytes with literal tape smaller than representative. Each native compiled program passes 332468 replay cases. Same dag446 proof and training charges. Sizes exclude executable code, alignment, compiler and training storage. No timing or optimal size claim. Next compile arbitrary dictionaries off the migration path.
+
+Evidence 31521fc41b023ed1bca23226d342c8abc2d27b222cad5f9e3f654cfc67b5cf84.

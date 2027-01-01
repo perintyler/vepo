@@ -1,0 +1,1 @@
+Sol decode633 cost unknown. Four admissible inputs 000,010,110,111 alternating outputs give fixed support three but adaptive depth two. For a total multiplexer on k address bits and 2^k data bits every bit is essential, but at most k+1 adaptive queries suffice. Preserve separate metrics.

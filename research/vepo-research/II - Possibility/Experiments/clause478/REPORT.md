@@ -1,0 +1,9 @@
+# Missing-clause compatibility is exact, but listing is expensive
+
+Private 83e3d2f93718d64551a565424410cc55036c15ad7d7f86b82b4da80aa4203873. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay.
+
+Model of slices477. Enforce all one-near clauses. A complete set of positions attaining the exact optimum is a Boolean clause. A menu misses all realizing assignments together. Remove clauses containing an obligatory one-near clause since they cannot be missed. Connect two remaining vertices if from the same length or if no pair of realizing masks agree on their intersection. The actually missed set is necessarily a clique by integrality and free extension. Conversely a tuple of near-feasible menus missing only clauses in a clique is feasible. Not every clique must be realizable as the precise missed set. It suffices to allow a maximal clique and solve independent weighted covers hitting everything else. As Sol observes, equal closed neighborhoods permit grouping vertices for this search, retaining the underlying clauses. Open neighborhoods alone do not.
+
+7526 local mask rows across 38 potentially profitable lengths from overlap476, 2935320 score charges. Of 1767 exact clauses, 327 can potentially be missed and 310 blocks remain after compression. 20738 edges. [Pivoted Bron–Kerbosch](https://arxiv.org/abs/1006.5440) reached 57131 maximal cliques and hit 200001 search nodes. Best gain reached here 455, below the prior incumbent 551. No tighter global bound. 100 tiny coupled cover problems matched brute force. Next test a bound on omitted clause prices to prune families of cliques.
+
+Evidence 756b14aeea844f5b9809635aba51791dc58bc7ee717a4860d9c83fbdd6ddfc8d.

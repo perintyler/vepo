@@ -1,0 +1,1 @@
+Sol optimal250 confirmed first-flip ordering. Each pair swap is for an imminent shared crossing or separates the pair permanently, precluding a later within-gap swap. The shared sign observations occur in travel order even along an arbitrary nonmonotone route. Pinning equal-endpoint bits and respecting flip precedences preserves every binary clause. Inference unknown.

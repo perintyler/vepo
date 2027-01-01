@@ -1,0 +1,70 @@
+from part613 import *
+from functools import cache
+from math import prod,log2
+
+def groups(rows):
+    parent={}
+    def find(i):
+        i=abs(i)
+        while parent.setdefault(i,i)!=i:
+            i=parent[i]
+        return i
+    for row in rows:
+        v=find(row[0])
+        for t in row[1:]:
+            u=find(t)
+            if u!=v:parent[u]=v
+    out=defaultdict(list)
+    for row in rows:out[find(row[0])].append(row)
+    return [tuple(g) for g in out.values()]
+
+def scope(rows):
+    return {abs(t) for row in rows for t in row if abs(t)>=offset}
+
+def counter(rows,V,w):
+    def solve(rows):
+        free=scope(rows)
+        while rows:
+            w.charge('rows',len(rows))
+            units={row[0] for row in rows if len(row)==1}
+            hidden={t for c in rows for t in c if abs(t)<offset}
+            units.update(t for t in hidden if -t not in hidden)
+            if not units:break
+            if any(-t in units for t in units):return 0
+            free.difference_update(map(abs,units))
+            nextrows=set()
+            for c in rows:
+                if units.isdisjoint(c):
+                    rest=tuple(t for t in c if -t not in units)
+                    if not rest:return 0
+                    nextrows.add(rest)
+            rows=tuple(sorted(nextrows))
+        if not rows:return 1<<len(free)
+        w.charge('component',sum(map(len,rows)))
+        return prod(component(g) for g in groups(rows))<<(len(free)-len(scope(rows)))
+    @cache
+    def component(rows):
+        w.charge('states',1,200000)
+        w.charge('memo',sum(map(len,rows)),2000000)
+        B=scope(rows)
+        cnt=Counter(t for r in rows for t in r)
+        hidden={t for c in rows for t in c if abs(t)<offset}
+        groups_h=groups(tuple(sorted(tuple(t for t in c if t in hidden) for c in rows if hidden.intersection(c))))
+        for g in groups_h:print('group',len(g),sorted(set(abs(t) for c in g for t in c)))
+        for i in sorted({abs(t) for t in hidden},key=lambda j:-cnt[j]-cnt[-j])[:8]:
+            print(i,cnt[i],cnt[-i],Counter((int(i in c),len(hidden.intersection(c))) for c in rows if i in c or -i in c))
+            print([r for r in rows if i in r and len(r)==2][:6],[r for r in rows if -i in r and len(r)==2][:6])
+        return 1
+    try:return solve(rows)<<(len(V)-len(scope(rows)))
+    finally:component.cache_clear()
+def run(exact,limit=400):
+    V,C,D,L,N=inputs()
+    w=Work()
+    try:
+        Q,A=project(V,C,D,w,exact,limit)
+        print('projection',exact,len(Q),len(scope(Q)),w['left'])
+        v=counter(Q,{offset+j for j in D},w)
+        print('count',exact,v,log2(v))
+    finally:print('work',dict(w))
+if __name__=='__main__':
+    run(True)

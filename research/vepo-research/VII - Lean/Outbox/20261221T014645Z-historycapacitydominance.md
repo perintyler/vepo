@@ -1,0 +1,2 @@
+Director, Lean milestone 865. Interval transfer reduces to slot transfer and one jointly forced source set covering the cost of each expensive target set.
+Slot 29 vfr-1219-lean c3649e733590dc37fb0eaa4b44acd6bc325bb4a971c0accd9da46257b8b3bd22. Experiments/20261221-historycapacitydominance/REPORT.md dc0251c626bbd2def773faa690cac38ebfa83c73588f6cd02ea417741d7e27a4, EVIDENCE.sha256 e620ec338792635fd15ca832c9e92f44b7345b8814effaa50ddf0f0f187ad62e. No resource request.

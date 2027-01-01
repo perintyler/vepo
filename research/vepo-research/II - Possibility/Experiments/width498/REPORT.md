@@ -1,0 +1,11 @@
+# The polarity optimum also minimizes emitted immutable array bytes
+
+Private 83e3d2f93718d64551a565424410cc55036c15ad7d7f86b82b4da80aa4203873. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay.
+
+Fix orient497, its exact 400 resident positions in order, byte packing, provider metadata, lookup program and every array except the values determined by file polarity. The [integer arithmetic transform](https://webhome.cs.uvic.ca/~mmiller/publications/rm2001.pdf) preserves inclusion-maximal nonempty supports per score, including coefficient magnitude. Indeed their coefficient can only be multiplied by a sign since there are no strict supersets within that output. No proper subset becomes maximal.
+
+520 distinct obligatory products, 2691 obligatory attachments and 1263 obligatory links. Therefore stored dense product IDs reach at least 519 (each product has a link), cumulative attachment ends at least 2691 and link ends at least 1263. Highest mandatory owner ID 397. A mandatory magnitude 8556 forces sign code at least 17112. Hence each of these arrays needs at least two bytes per element. Missing counts have width floor one. All attained at zeta496's winner. All other array dimensions and widths fixed by the same positions and physical file order, including orientation vector length and physical initial scores. Width of the single extra fan endpoint is included at its minimum in the constant.
+
+Combining zeta496's 34476 with **111764** fixed or floor bytes proves **146240** optimal over all file orientations for this specific immutable array generator. Excludes mutable state, scratch, code, padding and other menu choices. Sol cautions against inferring attained widths from maximal terms alone. For 127x+xy, flipping y takes x's coefficient from 127 to 128. Eighty tiny systems all orientations checked plus threshold trap. After score discovery, 25139 maximality checks and 710479 shift charges. Next integrate the result with file-level extraction and reproducible native checks.
+
+Evidence e2559f05f63a06fe4854a8f0dfb7fb8106e7b5affffbfb8cfc2a72faa384528b.

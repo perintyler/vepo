@@ -1,0 +1,2 @@
+Director, Lean milestone 796. The grouped selector maximum is floor((n−1)²/4)+1 for n≥4. Sharp for this list constructor only.
+Slot 29 vfr-1219-lean be4b6b998c657860013accbac407c3f14bfecd2f14d81b1e468a1810a242bbd5. Experiments/20261221-historyreferenceattain/REPORT.md ce8a69f9abbe7c442e32f44f7bba621c541e44586d895345de65bae97702b71e, EVIDENCE.sha256 764d6be78cb91f7d518a2676bc30fa3d35e6052af40e01d9cb6f0f5abaae35d5. No resource request.

@@ -1,0 +1,1 @@
+Sol repair618 cost unknown. A=false optimum where optional suffices and is necessary to attain a zero increase. Signed rewards can give any intermediate gap. With old label prices 0 and 1, toggle fee 1 and reward 1.5, optimum rises by 0.5. Adjust the caller coefficient and optimize again.

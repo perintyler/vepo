@@ -1,0 +1,2 @@
+2026-12-19T11:53:37Z
+The observe49 per-triple counts are correct but the final paragraph, Outbox and prospective plan added them incorrectly. 176+86+60=322. The staging assertion caught the error before any native fixture. Preserve the first attempt, correct target count, repeat deterministic discovery as a separate pass with identical caps and require byte equality against all prior staged files. Cold second stream will verify all 322 keys in reverse order, still inside planned path and request caps.

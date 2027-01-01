@@ -1,0 +1,102 @@
+{
+ "packet": {
+  "pin": "017fb0cb23aa9b010bcc37cec3319bca0f92997753674145f25f3af66b7c0ff6",
+  "targets": {
+   "scripts/queue_report.py": [
+    "load"
+   ],
+   "scripts/test_queue_bench.py": [
+    "QueueReportTests"
+   ]
+  },
+  "overhead": null,
+  "guards": {
+   "scripts/queue_report.py": "50332f87205dec1c7366d1530b4bd44ffe9b7c55e598c95e9a84c6d904dee843",
+   "scripts/test_queue_bench.py": "8de7b1973728f3906b8f41b5f98ddd846b83895c81362fc14e460f4d97a7ff9f"
+  },
+  "windows": {
+   "scripts/queue_report.py": [
+    [
+     0,
+     253,
+     "\"\"\"Validate a complete queue trial ledger and render reproducible Markdown tables.\"\"\"\n\nimport json\nimport math\nimport sys\nfrom collections import defaultdict\nfrom pathlib import Path\nfrom statistics import median\n\nfrom queue_bench import CASES, METHODS\n"
+    ],
+    [
+     769,
+     4403,
+     "def _finite_number(value):\n    return type(value) is int or (type(value) is float and math.isfinite(value))\n\n\ndef validate(row):\n    labels = CASES[row[\"case\"]]\n    chosen = row[\"selected\"]\n    runs = row[\"runs\"]\n    quorum = 3 if row[\"case\"] == \"flake4\" else 1\n    if \"trial\" in row or quorum == 3:\n        trial = row.get(\"trial\")\n        if type(trial) is not int or trial < 0:\n            raise ValueError(\"invalid trial\")\n    if type(row[\"ok\"]) is not bool:\n        raise ValueError(\"invalid final verdict\")\n    if (\n        type(row[\"total\"]) is not int\n        or type(row[\"checks\"]) is not int\n        or not _finite_number(row[\"select_s\"])\n        or not _finite_number(row[\"wall_s\"])\n        or row[\"labels\"] != labels\n        or row[\"total\"] != len(runs)\n        or not runs\n        or row[\"checks\"] != len(runs) - quorum\n        or row[\"checks\"] < quorum\n        or row[\"checks\"] % quorum\n        or row[\"select_s\"] <= 0\n        or row[\"wall_s\"] <= row[\"select_s\"]\n    ):\n        raise ValueError(\"invalid charges or timing\")\n    if any(\n        r[\"set\"] != \"\".join(k for k in labels if k in r[\"set\"])\n        or type(r[\"pass\"]) is not bool\n        or (\"injected\" in r and type(r[\"injected\"]) is not bool)\n        or not _finite_number(r[\"seconds\"])\n        or r[\"seconds\"] < 0\n        for r in runs\n    ):\n        raise ValueError(\"invalid observation\")\n    if any(r[\"set\"] != labels for r in runs[:quorum]) or any(\n        r[\"set\"] != chosen for r in runs[-quorum:]\n    ):\n        raise ValueError(\"wrong batch or audit tree\")\n    if quorum == 3 and (\n        chosen != labels\n        or any(\n            r[\"set\"] != labels\n            or r.get(\"injected\") != ((i + row[\"trial\"]) % 5 == 0)\n            or r[\"injected\"] == r[\"pass\"]\n            for i, r in enumerate(runs)\n        )\n    ):\n        raise ValueError(\"incorrect flaky schedule or decision\")\n    if chosen and not any(r[\"set\"] == chosen and r[\"pass\"] for r in runs[:-quorum]):\n        raise ValueError(\"no successful pre-audit observation\")\n    if (sum(r[\"pass\"] for r in runs[-quorum:]) > quorum // 2) != row[\"ok\"]:\n        raise ValueError(\"incorrect final verdict\")\n    if row[\"method\"] == \"queue\" and chosen != row[\"accepted\"]:\n        raise ValueError(\"queue result changed\")\n\n\ndef load(run_dir):\n    load_record = json.loads((run_dir / \"load.json\").read_text())\n    if load_record.get(\"noisy\") is not False:\n        raise ValueError(\"missing clean load record\")\n    data = defaultdict(dict)\n    for line in (run_dir / \"runs.jsonl\").read_text().splitlines():\n        r = json.loads(line)\n        if \"trial\" not in r:\n            raise ValueError(\"missing trial\")\n        validate(r)\n        key = r[\"case\"], r[\"method\"]\n        if r[\"trial\"] in data[key]:\n            raise ValueError(\"duplicate observation\")\n        data[key][r[\"trial\"]] = r\n    trials = sorted(data[\"clean4\", \"queue\"])\n    if len(trials) < 3 or trials != list(range(len(trials))):\n        raise ValueError(\"need at least three complete rounds\")\n    if set(data) != {(case, m) for case in CASES for m in METHODS}:\n        raise ValueError(\"incomplete matrix\")\n    if any(sorted(x) != trials for x in data.values()):\n        raise ValueError(\"unbalanced trials\")\n    for case in CASES:\n        for trial in trials:\n            q = data[case, \"queue\"][trial]\n            alt = data[case, \"rescue\"][trial]\n            if any(q[k] != alt[k] for k in (\"accepted\", \"strict_exit\")):\n                raise ValueError(\"queue proposal changed the original answer\")\n            if alt[\"checks\"] < q[\"checks\"]:\n                raise ValueError(\"missing queue executions\")\n    return data, trials\n"
+    ]
+   ],
+   "scripts/test_queue_bench.py": [
+    [
+     0,
+     285,
+     "\"\"\"Tests of the queue benchmark's selection, isolation and accounting rules.\"\"\"\n\nimport copy\nimport json\nimport tempfile\nimport unittest\nfrom pathlib import Path\nfrom unittest.mock import patch\n\nimport queue_bench as bench\nimport queue_report as report\nimport queue_verify as verifier\n"
+    ],
+    [
+     5068,
+     7917,
+     "def clean_row():\n    labels = report.CASES[\"clean4\"]\n    return {\n        \"case\": \"clean4\",\n        \"selected\": labels,\n        \"labels\": labels,\n        \"method\": \"queue\",\n        \"accepted\": labels,\n        \"checks\": 1,\n        \"total\": 2,\n        \"select_s\": 1,\n        \"wall_s\": 2,\n        \"ok\": True,\n        \"runs\": [{\"set\": labels, \"pass\": True, \"seconds\": 1} for _ in range(2)],\n    }\n\n\nclass QueueReportTests(unittest.TestCase):\n    def test_legacy_row_and_large_json_integers(self):\n        row = clean_row()\n        report.validate(row)\n        row.update(select_s=10**500, wall_s=10**500 + 1)\n        row[\"runs\"][0][\"seconds\"] = 10**500\n        report.validate(row)\n\n    def test_timing_fields_require_finite_numbers(self):\n        for key in (\"select_s\", \"wall_s\", \"seconds\"):\n            for value in (True, \"1\", None, float(\"nan\"), float(\"inf\"), float(\"-inf\")):\n                with self.subTest(key=key, value=value):\n                    row = clean_row()\n                    target = row[\"runs\"][0] if key == \"seconds\" else row\n                    target[key] = value\n                    with self.assertRaises(ValueError):\n                        report.validate(row)\n\n    def test_typed_fields(self):\n        for key, value in (\n            (\"checks\", True), (\"checks\", 1.0), (\"total\", 2.0), (\"ok\", 1),\n            (\"trial\", -1), (\"trial\", True), (\"trial\", 0.0),\n        ):\n            with self.subTest(key=key, value=value):\n                row = clean_row()\n                row[key] = value\n                with self.assertRaises(ValueError):\n                    report.validate(row)\n        row = clean_row()\n        row[\"runs\"][0][\"injected\"] = 0\n        with self.assertRaises(ValueError):\n            report.validate(row)\n\n    def test_flake_requires_injected_and_trial(self):\n        labels = report.CASES[\"flake4\"]\n        row = clean_row()\n        row.update(case=\"flake4\", selected=labels, labels=labels, accepted=labels, trial=0, checks=3, total=6)\n        row[\"runs\"] = [\n            {\"set\": labels, \"pass\": i % 5 != 0, \"injected\": i % 5 == 0, \"seconds\": 1}\n            for i in range(6)\n        ]\n        report.validate(row)\n        for key in (\"trial\", \"injected\"):\n            with self.subTest(key=key):\n                malformed = copy.deepcopy(row)\n                del (malformed if key == \"trial\" else malformed[\"runs\"][0])[key]\n                with self.assertRaises(ValueError):\n                    report.validate(malformed)\n\n    def test_load_requires_trial_on_every_row(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            path = Path(tmp)\n            (path / \"load.json\").write_text(json.dumps({\"noisy\": False}))\n            (path / \"runs.jsonl\").write_text(json.dumps(clean_row()) + \"\\n\")\n            with self.assertRaisesRegex(ValueError, \"trial\"):\n                report.load(path)\n"
+    ]
+   ]
+  }
+ },
+ "pin": "41241376319e2a8ab7fd8d499c0388ef15b57a2505b27a6cab7dc2ae2338f00e",
+ "requests": [
+  [
+   "scripts/queue_report.py",
+   "    labels = CASES[row[\"case\"]]",
+   "    required = {\"case\", \"selected\", \"runs\", \"ok\", \"total\", \"checks\", \"select_s\", \"wall_s\", \"labels\", \"method\"}\n    if not isinstance(row, dict) or not required.issubset(row):\n        raise ValueError(\"incomplete observation\")\n    if not isinstance(row[\"case\"], str) or row[\"case\"] not in CASES:\n        raise ValueError(\"unknown case\")\n    if not isinstance(row[\"runs\"], (list, tuple)):\n        raise ValueError(\"invalid runs\")\n    labels = CASES[row[\"case\"]]"
+  ],
+  [
+   "scripts/queue_report.py",
+   "        r[\"set\"] != \"\".join",
+   "        not isinstance(r, dict)\n        or not isinstance(r.get(\"set\"), str)\n        or r[\"set\"] != \"\".join"
+  ],
+  [
+   "scripts/queue_report.py",
+   "type(r[\"pass\"])",
+   "type(r.get(\"pass\"))"
+  ],
+  [
+   "scripts/queue_report.py",
+   "_finite_number(r[\"seconds\"])",
+   "_finite_number(r.get(\"seconds\"))"
+  ],
+  [
+   "scripts/queue_report.py",
+   "chosen != row[\"accepted\"]",
+   "(\"accepted\" not in row or chosen != row[\"accepted\"])"
+  ],
+  [
+   "scripts/queue_report.py",
+   "if load_record.get(\"noisy\")",
+   "if not isinstance(load_record, dict) or load_record.get(\"noisy\")"
+  ],
+  [
+   "scripts/queue_report.py",
+   "if \"trial\" not in r:",
+   "if not isinstance(r, dict) or \"trial\" not in r:"
+  ],
+  [
+   "scripts/test_queue_bench.py",
+   "    def test_typed_fields(self):",
+   "    def test_missing_required_fields(self):\n        for key in clean_row():\n            with self.subTest(key=key):\n                row = clean_row()\n                del row[key]\n                with self.assertRaises(ValueError):\n                    report.validate(row)\n        for key in (\"set\", \"pass\", \"seconds\"):\n            with self.subTest(key=key):\n                row = clean_row()\n                del row[\"runs\"][0][key]\n                with self.assertRaises(ValueError):\n                    report.validate(row)\n\n    def test_invalid_runs(self):\n        for runs in (None, 2, [None, None], [{\"set\": 0}, {}]):\n            with self.subTest(runs=runs), self.assertRaises(ValueError):\n                report.validate(dict(clean_row(), runs=runs))\n\n    def test_typed_fields(self):"
+  ],
+  [
+   "scripts/test_queue_bench.py",
+   "            (path / \"runs.jsonl\").write_text(json.dumps(clean_row()) + \"\\n\")\n            with self.assertRaisesRegex(ValueError, \"trial\"):\n                report.load(path)",
+   "            for item in (clean_row(), None, 5, False, [], \"trial\"):\n                (path / \"runs.jsonl\").write_text(json.dumps(item) + \"\\n\")\n                with self.subTest(item=item), self.assertRaisesRegex(ValueError, \"trial\"):\n                    report.load(path)"
+  ],
+  [
+   "scripts/queue_report.py",
+   "        validate(r)\n        key = r[\"case\"], r[\"method\"]",
+   "        validate(r)\n        if r[\"method\"] not in METHODS:\n            raise ValueError(\"unknown ledger method\")\n        if r[\"method\"] in (\"queue\", \"rescue\") and not {\"accepted\", \"strict_exit\"}.issubset(r):\n            raise ValueError(\"missing queue metadata\")\n        key = r[\"case\"], r[\"method\"]"
+  ],
+  [
+   "scripts/test_queue_bench.py",
+   "    def test_load_requires_trial_on_every_row(self):",
+   "    def test_load_requires_queue_metadata(self):\n        with tempfile.TemporaryDirectory() as tmp:\n            path = Path(tmp)\n            (path / \"load.json\").write_text(json.dumps({\"noisy\": False}))\n            for method, missing in ((\"queue\", \"strict_exit\"), (\"rescue\", \"strict_exit\"),\n                                    (\"rescue\", \"accepted\"), ([], None)):\n                row = dict(clean_row(), trial=0, method=method, strict_exit=0)\n                if missing:\n                    del row[missing]\n                (path / \"runs.jsonl\").write_text(json.dumps(row))\n                with self.subTest(method=method, missing=missing):\n                    with self.assertRaisesRegex(ValueError, \"metadata\" if missing else \"method\"):\n                        report.load(path)\n\n    def test_load_requires_trial_on_every_row(self):"
+  ]
+ ]
+}

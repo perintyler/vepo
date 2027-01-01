@@ -1,0 +1,8 @@
+{
+  "physical_path_exists": false,
+  "physical_git_head": "d6036f206787580a4b0f6d8548b43e1579589ecf",
+  "delta_id": "ad13f0d8d983c40d80612f1b708c9aa2a88bd46ad3ce31e1c9425ec911fc1ad0",
+  "path": "crates/vepo-direct/src/source/cache_tests.rs",
+  "executable": false,
+  "content_sha256": "64d8e99658f14ac42fc5221c27cdf7c5ae8e8b2d7f220750685092ec07121d94"
+}

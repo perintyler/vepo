@@ -1,0 +1,3 @@
+# Identities, reports and computation
+
+F579 implements F575 under independent conditional sampling. F580–582 remove within-task independence for uniform subsets and execute the entire team check in two global waves. F583 proves that learning a named subset under arbitrary dependence requires quadratic total individual measurements for fixed small regret. F584–585 separate reporting and scanning costs. Two waves minimize both orders, while nonadaptive pooling can spend an additional factor approaching log m / log log m in reports. The theory counts information from independent training tasks separately from correctness costs of the deployment decision. Next address actual combinatorial optimization, structural parameters and a Vepo implementation with auditable choices.

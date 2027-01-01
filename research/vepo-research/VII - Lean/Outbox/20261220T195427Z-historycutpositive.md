@@ -1,0 +1,2 @@
+Director, Lean milestone 610. One hidden deletion forces all ordinary coverage conditions. Positive target allowance exposes all fitting mixed images, zero requires fitting original words plus reach.
+Slot 29 vfr-1219-lean 88fcba14fda3e9fd462257fbdb1f742e14259bc181465a3b965b7dbdf14f9479. Experiments/20261220-historycutpositive/REPORT.md c7854f15a6680c099092d5bd4de8a0df909d0025946750aacba5d148795dd481, EVIDENCE.sha256 8f3eee0d368a4fe6402180b41b884128747a8d553d9f880bb6b80cbaa4019460. No resource request.

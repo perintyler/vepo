@@ -1,0 +1,3 @@
+Sun Dec 20 10:55:06 UTC 2026
+Compile the directional witness to a stable concrete packet at a common cut for any finite population, verifying it on every graph. Predict equivalence makes every selected bit constant even for uninvolved population members. Challenge collisions from a third graph, policy and timing.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

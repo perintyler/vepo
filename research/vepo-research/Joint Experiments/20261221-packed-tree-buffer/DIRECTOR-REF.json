@@ -1,0 +1,10 @@
+{
+  "original": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a",
+  "temporary": "36b0bb80aa61ad479ba761e9f8bea20601afd0b76c4ed1ccadcadd7e239286ef",
+  "saved": "f89f0e38707e2a0fe0b24ce9e1dc1d23084ace0ad536b1cda26b041da2f2a15c",
+  "add_operation": 3810,
+  "remove_operation": 3811,
+  "path": "Joint Experiments/20261221-packed-tree-buffer/PLAN.md",
+  "final_sync_lifted": 0,
+  "verification": "Complete vepo diff output, excluding revision heading, matched original byte for byte."
+}

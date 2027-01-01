@@ -1,0 +1,4 @@
+paired queries 36 705 39 36 0 630
+paired 36 68719476736 36 39 330 36
+balanced queries 39 82 43 39 0 0
+balanced 40 137846528820 39 43 2200 4

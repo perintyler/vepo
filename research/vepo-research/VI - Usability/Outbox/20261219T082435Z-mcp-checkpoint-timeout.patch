@@ -1,0 +1,78 @@
+diff --git a/crates/vepo-mcp/src/lib.rs b/crates/vepo-mcp/src/lib.rs
+index d0a34e3..28b1b2b 100644
+--- a/crates/vepo-mcp/src/lib.rs
++++ b/crates/vepo-mcp/src/lib.rs
+@@ -2377,7 +2377,7 @@ fn get_or_load_cached<'a, 'b>(
+             }
+             vepo_project::lease_client::LeaseCheckpointOutcome::TimedOut => {
+                 return Err(
+-                    "Live checkpoint failed. Inspect the slot or retry before relying on these results. (timed out)"
++                    "Live checkpoint timed out. The lease may still save pending edits. Check the ref and Slot state. If the lease responds, sync the owning Slot and verify the saved revision before retrying."
+                         .to_string(),
+                 );
+             }
+@@ -3555,7 +3555,30 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
+     #[cfg(unix)]
+     #[test]
+     fn mcp_read_fails_explicitly_when_live_lease_checkpoint_fails() {
+-        use std::io::{BufRead, BufReader, Write};
++        let text =
++            named_read_checkpoint_error(Some(b"{\"ok\":false,\"error\":\"slot dirty lock\"}\n"));
++        assert!(
++            text.contains("Live checkpoint failed. Inspect the slot or retry before relying on these results."),
++            "unexpected error text: {text}"
++        );
++        assert!(text.contains("slot dirty lock"), "missing detail: {text}");
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn mcp_read_timeout_explains_that_the_checkpoint_can_still_save() {
++        let text = named_read_checkpoint_error(None);
++        assert!(text.contains("Live checkpoint timed out"), "{text}");
++        assert!(
++            text.contains("lease may still save pending edits"),
++            "{text}"
++        );
++        assert!(text.contains("sync the owning Slot"), "{text}");
++    }
++
++    #[cfg(unix)]
++    fn named_read_checkpoint_error(reply: Option<&'static [u8]>) -> String {
++        use std::io::{BufRead, BufReader, Read, Write};
+         use std::os::unix::net::UnixListener;
+ 
+         let dir = std::env::temp_dir().join(format!(
+@@ -3621,9 +3644,15 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
+             let (mut stream, _) = listener.accept().unwrap();
+             let mut line = String::new();
+             let _ = BufReader::new(&stream).read_line(&mut line);
+-            stream
+-                .write_all(b"{\"ok\":false,\"error\":\"slot dirty lock\"}\n")
+-                .unwrap();
++            if let Some(reply) = reply {
++                stream.write_all(reply).unwrap();
++            } else {
++                // Hold the request until the caller's checkpoint timeout closes the connection.
++                stream
++                    .set_read_timeout(Some(std::time::Duration::from_secs(6)))
++                    .unwrap();
++                assert_eq!(stream.read(&mut [0]).unwrap(), 0);
++            }
+         });
+ 
+         let mut store = Some(store);
+@@ -3647,12 +3676,7 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
+ 
+         let res = resp.result.unwrap();
+         assert_eq!(res["isError"], true);
+-        let text = res["content"][0]["text"].as_str().unwrap();
+-        assert!(
+-            text.contains("Live checkpoint failed. Inspect the slot or retry before relying on these results."),
+-            "unexpected error text: {text}"
+-        );
+-        assert!(text.contains("slot dirty lock"), "missing detail: {text}");
++        res["content"][0]["text"].as_str().unwrap().to_owned()
+     }
+ 
+     #[test]

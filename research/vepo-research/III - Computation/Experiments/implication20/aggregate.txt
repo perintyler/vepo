@@ -1,0 +1,62 @@
+bytes/buffer.go/comment 64 64 3573 0
+bytes/buffer.go/code 64 0 28 0
+bytes/buffer.go/name 64 24 167 0
+bytes/buffer.go/swap 10 5 259 0
+bytes/buffer.go/negative 4 0 0 0
+strings/builder.go/comment 38 38 1861 0
+strings/builder.go/code 48 0 4 0
+strings/builder.go/name 64 33 226 0
+strings/builder.go/negative 4 0 0 0
+path/match.go/comment 39 39 1718 0
+path/match.go/code 64 0 5 0
+path/match.go/name 64 8 89 0
+path/match.go/swap 2 0 0 0
+path/match.go/negative 4 0 0 0
+sort/slice.go/comment 23 23 1027 0
+sort/slice.go/code 21 0 1 0
+sort/slice.go/name 25 9 81 0
+sort/slice.go/negative 4 0 0 0
+strconv/isprint.go/comment 6 6 299 0
+strconv/isprint.go/code 64 0 1 0
+strconv/isprint.go/name 7 0 6 0
+strconv/isprint.go/swap 60 60 1020 0
+strconv/isprint.go/negative 4 0 0 0
+errors/errors.go/comment 49 49 2413 0
+errors/errors.go/code 8 0 1 0
+errors/errors.go/name 14 2 26 0
+errors/errors.go/swap 2 2 144 0
+errors/errors.go/negative 4 0 0 0
+fmt/errors.go/comment 17 17 947 0
+fmt/errors.go/code 50 0 5 0
+fmt/errors.go/name 63 4 71 0
+fmt/errors.go/swap 3 1 75 0
+fmt/errors.go/negative 4 0 0 0
+slices/iter.go/comment 32 32 1484 0
+slices/iter.go/code 45 0 1 0
+slices/iter.go/name 32 12 95 0
+slices/iter.go/swap 1 0 0 0
+slices/iter.go/negative 4 0 0 0
+maps/iter.go/comment 16 16 708 0
+maps/iter.go/code 24 0 1 0
+maps/iter.go/name 18 2 18 0
+maps/iter.go/negative 4 0 0 0
+io/io.go/comment 64 64 3396 0
+io/io.go/code 64 1 30 0
+io/io.go/name 64 18 138 0
+io/io.go/swap 24 17 482 0
+io/io.go/negative 4 0 0 0
+empty 3
+all {'length': 356273, 'count': 1357, 'ordinary': 1357, 'bytes': 12837503, 'calls': 47, 'anchors': 47, 'hits': 0, 'messages': 717885, 'starts': 57127, 'retries': 17881, 'steps': 465867, 'range_tests': 3946565, 'copied': 0, 'line_entries': 13593, 'retained': 5700368, 'probes': 0, 'base_copy': 356273, 'checked_lists': 1357, 'invalid': 0, 'literal': 4856, 'runs': 806, 'comparisons': 2651, 'shifted': 20400, 'indexed_bytes': 0, 'mask_comparisons': 0, 'containment': 0, 'implied': 0, 'negative_hits': 0, 'admitted': 546, 'fallback_calls': 811, 'materialized': 7236912, 'sweep': 20400, 'forced': 343, 'setup': 275087, 'pairs': 1614, 'solo': 343, 'sologuards': 1614, 'built': 0, 'groups': 47, 'full': 7516251, 'direct': 20400, 'planes': 26634026, 'ram': 6821408, 'windows': 806, 'words': 52697}
+comment {'length': 72661, 'count': 348, 'ordinary': 348, 'bytes': 3330189, 'calls': 10, 'anchors': 10, 'hits': 0, 'messages': 146543, 'starts': 11665, 'retries': 3676, 'steps': 95090, 'range_tests': 805261, 'copied': 0, 'line_entries': 2767, 'retained': 1162576, 'probes': 0, 'base_copy': 72661, 'checked_lists': 348, 'invalid': 0, 'literal': 1540, 'runs': 348, 'comparisons': 2045, 'shifted': 17426, 'indexed_bytes': 0, 'mask_comparisons': 0, 'containment': 0, 'implied': 0, 'negative_hits': 0, 'admitted': 348, 'fallback_calls': 0, 'materialized': 0, 'sweep': 17426, 'forced': 0, 'setup': 72651, 'pairs': 348, 'solo': 0, 'sologuards': 348, 'built': 0, 'groups': 10, 'full': 3330189, 'direct': 17426, 'planes': 5425152, 'ram': 1390592, 'windows': 348, 'words': 25469}
+code {'length': 72661, 'count': 452, 'ordinary': 452, 'bytes': 4184969, 'calls': 10, 'anchors': 10, 'hits': 0, 'messages': 146543, 'starts': 11665, 'retries': 3676, 'steps': 95090, 'range_tests': 805261, 'copied': 0, 'line_entries': 2767, 'retained': 1162576, 'probes': 0, 'base_copy': 72661, 'checked_lists': 452, 'invalid': 0, 'literal': 841, 'runs': 55, 'comparisons': 156, 'shifted': 77, 'indexed_bytes': 0, 'mask_comparisons': 0, 'containment': 0, 'implied': 0, 'negative_hits': 0, 'admitted': 1, 'fallback_calls': 451, 'materialized': 4161966, 'sweep': 77, 'forced': 59, 'setup': 72651, 'pairs': 64, 'solo': 59, 'sologuards': 64, 'built': 0, 'groups': 10, 'full': 1080981, 'direct': 77, 'planes': 5425152, 'ram': 1390592, 'windows': 55, 'words': 1396}
+name {'length': 72661, 'count': 415, 'ordinary': 415, 'bytes': 3574019, 'calls': 10, 'anchors': 10, 'hits': 0, 'messages': 146543, 'starts': 11665, 'retries': 3676, 'steps': 95090, 'range_tests': 805261, 'copied': 0, 'line_entries': 2767, 'retained': 1162576, 'probes': 0, 'base_copy': 72661, 'checked_lists': 415, 'invalid': 0, 'literal': 415, 'runs': 318, 'comparisons': 308, 'shifted': 917, 'indexed_bytes': 0, 'mask_comparisons': 0, 'containment': 0, 'implied': 0, 'negative_hits': 0, 'admitted': 112, 'fallback_calls': 303, 'materialized': 2520202, 'sweep': 917, 'forced': 284, 'setup': 72651, 'pairs': 396, 'solo': 284, 'sologuards': 396, 'built': 0, 'groups': 10, 'full': 1729346, 'direct': 917, 'planes': 5425152, 'ram': 1390592, 'windows': 318, 'words': 20083}
+swap {'length': 65629, 'count': 102, 'ordinary': 102, 'bytes': 1457682, 'calls': 7, 'anchors': 7, 'hits': 0, 'messages': 131713, 'starts': 10467, 'retries': 3177, 'steps': 85507, 'range_tests': 725521, 'copied': 0, 'line_entries': 2525, 'retained': 1050064, 'probes': 0, 'base_copy': 65629, 'checked_lists': 102, 'invalid': 0, 'literal': 2020, 'runs': 85, 'comparisons': 142, 'shifted': 1980, 'indexed_bytes': 0, 'mask_comparisons': 0, 'containment': 0, 'implied': 0, 'negative_hits': 0, 'admitted': 85, 'fallback_calls': 17, 'materialized': 264100, 'sweep': 1980, 'forced': 0, 'setup': 57134, 'pairs': 806, 'solo': 0, 'sologuards': 806, 'built': 0, 'groups': 7, 'full': 1371055, 'direct': 1980, 'planes': 4933418, 'ram': 1259040, 'windows': 85, 'words': 5749}
+negative {'length': 72661, 'count': 40, 'ordinary': 40, 'bytes': 290644, 'calls': 10, 'anchors': 10, 'hits': 0, 'messages': 146543, 'starts': 11665, 'retries': 3676, 'steps': 95090, 'range_tests': 805261, 'copied': 0, 'line_entries': 2767, 'retained': 1162576, 'probes': 0, 'base_copy': 72661, 'checked_lists': 40, 'invalid': 0, 'literal': 40, 'runs': 0, 'comparisons': 0, 'shifted': 0, 'indexed_bytes': 0, 'mask_comparisons': 0, 'containment': 0, 'implied': 0, 'negative_hits': 0, 'admitted': 0, 'fallback_calls': 40, 'materialized': 290644, 'sweep': 0, 'forced': 0, 'setup': 0, 'pairs': 0, 'solo': 0, 'sologuards': 0, 'built': 0, 'groups': 10, 'full': 4680, 'direct': 0, 'planes': 5425152, 'ram': 1390592, 'windows': 0, 'words': 0}
+shared {'length': 8223, 'count': 64, 'ordinary': 64, 'bytes': 526272, 'calls': 1, 'anchors': 1, 'hits': 0, 'messages': 8286, 'starts': 10, 'retries': 4, 'steps': 8249, 'range_tests': 33338, 'copied': 0, 'line_entries': 4, 'retained': 131568, 'probes': 0, 'base_copy': 8223, 'checked_lists': 64, 'invalid': 0, 'literal': 64, 'runs': 64, 'comparisons': 63, 'shifted': 8059, 'indexed_bytes': 0, 'mask_comparisons': 0, 'containment': 0, 'implied': 0, 'negative_hits': 0, 'admitted': 64, 'fallback_calls': 0, 'materialized': 0, 'sweep': 8059, 'forced': 0, 'setup': 8222, 'pairs': 1, 'solo': 0, 'sologuards': 64, 'built': 0, 'groups': 1, 'full': 526272, 'direct': 513760, 'planes': 320697, 'ram': 82368, 'windows': 4032, 'words': 157248}
+many {'length': 8223, 'count': 64, 'ordinary': 64, 'bytes': 526272, 'calls': 1, 'anchors': 1, 'hits': 0, 'messages': 8286, 'starts': 10, 'retries': 4, 'steps': 8249, 'range_tests': 33338, 'copied': 0, 'line_entries': 4, 'retained': 131568, 'probes': 0, 'base_copy': 8223, 'checked_lists': 64, 'invalid': 0, 'literal': 2080, 'runs': 64, 'comparisons': 63, 'shifted': 8223, 'indexed_bytes': 16446, 'mask_comparisons': 8222, 'containment': 63, 'implied': 503521, 'negative_hits': 0, 'admitted': 64, 'fallback_calls': 0, 'materialized': 0, 'sweep': 511744, 'forced': 0, 'setup': 8222, 'pairs': 64, 'solo': 0, 'sologuards': 64, 'built': 1, 'groups': 1, 'full': 526272, 'direct': 511744, 'planes': 320697, 'ram': 82368, 'windows': 4030, 'words': 157170}
+positive {'length': 8223, 'count': 64, 'ordinary': 64, 'bytes': 526272, 'calls': 1, 'anchors': 1, 'hits': 0, 'messages': 8286, 'starts': 10, 'retries': 4, 'steps': 8249, 'range_tests': 33338, 'copied': 0, 'line_entries': 4, 'retained': 131568, 'probes': 0, 'base_copy': 8223, 'checked_lists': 64, 'invalid': 0, 'literal': 2080, 'runs': 64, 'comparisons': 63, 'shifted': 8223, 'indexed_bytes': 16446, 'mask_comparisons': 8222, 'containment': 63, 'implied': 505601, 'negative_hits': 0, 'admitted': 64, 'fallback_calls': 0, 'materialized': 0, 'sweep': 513824, 'forced': 0, 'setup': 8222, 'pairs': 64, 'solo': 0, 'sologuards': 64, 'built': 1, 'groups': 1, 'full': 526272, 'direct': 513824, 'planes': 320697, 'ram': 82368, 'windows': 4032, 'words': 157248}
+invalid {'length': 8223, 'count': 4, 'ordinary': 2, 'bytes': 16447, 'calls': 1, 'anchors': 1, 'hits': 0, 'messages': 8286, 'starts': 10, 'retries': 4, 'steps': 8249, 'range_tests': 33338, 'copied': 0, 'line_entries': 4, 'retained': 131568, 'probes': 0, 'base_copy': 8223, 'checked_lists': 4, 'invalid': 2, 'literal': 1, 'runs': 0, 'comparisons': 0, 'shifted': 0, 'indexed_bytes': 0, 'mask_comparisons': 0, 'containment': 0, 'implied': 0, 'negative_hits': 0, 'admitted': 0, 'fallback_calls': 2, 'materialized': 16447, 'sweep': 0, 'forced': 0, 'setup': 0, 'pairs': 0, 'solo': 0, 'sologuards': 0, 'built': 0, 'groups': 1}
+malformed {'length': 8215, 'count': 16, 'ordinary': 16, 'bytes': 131440, 'calls': 1, 'anchors': 1, 'hits': 0, 'messages': 8273, 'starts': 9, 'retries': 4, 'steps': 8240, 'range_tests': 33273, 'copied': 0, 'line_entries': 4, 'retained': 131440, 'probes': 0, 'base_copy': 8215, 'checked_lists': 16, 'invalid': 0, 'literal': 136, 'runs': 16, 'comparisons': 120, 'shifted': 8215, 'indexed_bytes': 16430, 'mask_comparisons': 8214, 'containment': 15, 'implied': 119329, 'negative_hits': 0, 'admitted': 16, 'fallback_calls': 0, 'materialized': 0, 'sweep': 127544, 'forced': 0, 'setup': 8214, 'pairs': 16, 'solo': 0, 'sologuards': 16, 'built': 1, 'groups': 1, 'full': 131440, 'direct': 127544, 'planes': 254665, 'ram': 65472, 'windows': 1008, 'words': 31248}
+corrupt {'length': 8223, 'count': 16, 'ordinary': 0, 'bytes': 0, 'calls': 0, 'anchors': 0, 'hits': 0, 'messages': 0, 'starts': 0, 'retries': 0, 'steps': 0, 'range_tests': 0, 'copied': 0, 'line_entries': 0, 'retained': 0, 'probes': 0, 'base_copy': 0, 'checked_lists': 0, 'invalid': 0, 'literal': 0, 'runs': 0, 'comparisons': 0, 'shifted': 0, 'indexed_bytes': 0, 'mask_comparisons': 0, 'containment': 0, 'implied': 0, 'negative_hits': 0, 'admitted': 0, 'fallback_calls': 0, 'materialized': 0, 'sweep': 0, 'forced': 0, 'setup': 0, 'pairs': 0, 'solo': 0, 'sologuards': 0, 'built': 0, 'groups': 1}
+absent {'length': 8223, 'count': 16, 'ordinary': 0, 'bytes': 0, 'calls': 0, 'anchors': 0, 'hits': 0, 'messages': 0, 'starts': 0, 'retries': 0, 'steps': 0, 'range_tests': 0, 'copied': 0, 'line_entries': 0, 'retained': 0, 'probes': 0, 'base_copy': 0, 'checked_lists': 0, 'invalid': 0, 'literal': 0, 'runs': 0, 'comparisons': 0, 'shifted': 0, 'indexed_bytes': 0, 'mask_comparisons': 0, 'containment': 0, 'implied': 0, 'negative_hits': 0, 'admitted': 0, 'fallback_calls': 0, 'materialized': 0, 'sweep': 0, 'forced': 0, 'setup': 0, 'pairs': 0, 'solo': 0, 'sologuards': 0, 'built': 0, 'groups': 1}
+restored {'length': 8223, 'count': 16, 'ordinary': 16, 'bytes': 131568, 'calls': 1, 'anchors': 1, 'hits': 0, 'messages': 8286, 'starts': 10, 'retries': 4, 'steps': 8249, 'range_tests': 33338, 'copied': 0, 'line_entries': 4, 'retained': 131568, 'probes': 0, 'base_copy': 8223, 'checked_lists': 16, 'invalid': 0, 'literal': 136, 'runs': 16, 'comparisons': 120, 'shifted': 8223, 'indexed_bytes': 16446, 'mask_comparisons': 8222, 'containment': 15, 'implied': 119321, 'negative_hits': 0, 'admitted': 16, 'fallback_calls': 0, 'materialized': 0, 'sweep': 127544, 'forced': 0, 'setup': 8222, 'pairs': 16, 'solo': 0, 'sologuards': 16, 'built': 1, 'groups': 1, 'full': 131568, 'direct': 127544, 'planes': 320697, 'ram': 82368, 'windows': 1008, 'words': 39312}

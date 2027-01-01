@@ -1,0 +1,45 @@
+{
+  "cells": {
+    "(0, 0, 0, 0)": "137f45dd04f2865f882794546374492ff6a83bfd838cae5b84a83734e68b3a6b",
+    "(0, 0, 0, 1)": "a3640c1845f389c2ee023310c2fcb5a43329f210ce116e1b795e096c168f07db",
+    "(0, 0, 1, 0)": "f5457e04d4c4db8b6e56a3f1eb1b20e43ffd07dd059b8f02ff4068f25f70591d",
+    "(0, 0, 1, 1)": "8998d71e822cbfe0c63545287e685ecd4d6e725bb064dcc5afd58fa2852a151b",
+    "(0, 1, 0, 0)": "7535434e6471822392a14ee3bfdc45c793b183e2cf4294b9a2a9cae0596bca48",
+    "(0, 1, 0, 1)": "838e50c1b0b6f48cbcbfb5cbfaf5318184a9a5fcee92071303a3ffafe1833c66",
+    "(0, 1, 1, 0)": "d9c47b73478aeb9542cbd4b41f8f5e0c9b9569191cc3de9dfe4fcb3b556ab589",
+    "(0, 1, 1, 1)": "8adc20d00698af784fe1b0ab8e2f0336d627f78203eac955917636db343a586f",
+    "(1, 0, 0, 0)": "6b7d0aacbfa2dfa79ec663f4a147d6253e7ec51060f3b52b099ea99db65bbd35",
+    "(1, 0, 0, 1)": "8f43045a1ebd7b4621ada080a9092a2eedaa829325eda295e623fdc9a9179053",
+    "(1, 0, 1, 0)": "ce8802bdf510d06ceed8a4f25fc091f0da4acbb1c9f559ec908d99d34cf3d8a7",
+    "(1, 0, 1, 1)": "bee9016c57eb2a9bf16b09037efb510058feabdd78c791b56be0246a1fc311d3",
+    "(1, 1, 0, 0)": "31ec1d5bcbcbfdc249c1dabc3f6f000cb6ce1921708c712503f41fb43c412b09",
+    "(1, 1, 0, 1)": "d1ac2d338a072d36367556b88926c8a218dd8078637040fba70068247b99bc2b",
+    "(1, 1, 1, 0)": "3c799fec57791c86f49c284e10f87be9383bbe656e1da421e508110e08057099",
+    "(1, 1, 1, 1)": "8a8c5f5b5adfa07c969aede5cffcdcc2fc76f014e9809b1cf9f1328383abe988"
+  },
+  "commands": {
+    "git": 4,
+    "vepo": 157
+  },
+  "pins": {
+    "A": "315dd06b8e9cbbcb7dfcec4cec1d9b7237fbcbf21dc09a2fe2d7af283b69e4e9",
+    "AC": "64876d55b6deab920f3c92b3c315f4fe810cc9f64ad5c2a7f1352df954866391",
+    "B": "bb2671e0e487a37e35e40d703f395d87b65849160cbfbae563d973fca94bb476",
+    "BC": "ff58c42bc652fa30e89eec5cb28c1c43204fc305562eddbe60334ac64e77c0af",
+    "C": "64876d55b6deab920f3c92b3c315f4fe810cc9f64ad5c2a7f1352df954866391"
+  },
+  "unavailable": [
+    {
+      "diagnostic": "direct view error: I/O error: missing Git object 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8: An object with id 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8 could not be found",
+      "value": "unavailable"
+    },
+    {
+      "diagnostic": "direct view error: I/O error: missing Git object 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8: An object with id 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8 could not be found",
+      "value": "unavailable"
+    },
+    {
+      "diagnostic": "direct view error: I/O error: missing Git object 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8: An object with id 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8 could not be found",
+      "value": "unavailable"
+    }
+  ]
+}

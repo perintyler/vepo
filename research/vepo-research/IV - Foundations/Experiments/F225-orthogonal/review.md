@@ -1,0 +1,1 @@
+Sol bennett225 confirmed that clipped counts are measurable at the earlier of horizon and r-th probe and that small-count successes contribute ≤1.5^r/M. The union bound should fix a candidate transcript to name a fixed set and apply the martingale bound under actual adaptive sampling. Never condition the observation law on that transcript. Inference unknown.

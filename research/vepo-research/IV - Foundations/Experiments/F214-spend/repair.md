@@ -1,0 +1,1 @@
+Sat Dec 19 21:58:49 UTC 2026 price.py hit 185000 guard within N=5, after all threshold checks. Separate N=5 graph check (1024·5·32=163840), use 165000 guard. Tangent portfolio experiment with ≤200000 additional structural evaluations. Total reserve 73562+185000+165000+200000<650000.

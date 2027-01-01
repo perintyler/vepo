@@ -1,0 +1,530 @@
+{
+ "probes": {
+  "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98": {
+   "vs": [
+    "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 19,
+    "failed": [
+     "test_boolean_first_load (held_B.JudgeTests.test_boolean_first_load) (stage='start', snapshot={'loadavg': (False,)})",
+     "test_boolean_first_load (held_B.JudgeTests.test_boolean_first_load) (stage='end', snapshot={'loadavg': (False,)})",
+     "test_boolean_first_load (held_B.JudgeTests.test_boolean_first_load) (stage='start', snapshot={'loadavg': (True,)})",
+     "test_boolean_first_load (held_B.JudgeTests.test_boolean_first_load) (stage='end', snapshot={'loadavg': (True,)})",
+     "test_both_unjudgeable_snapshots_get_reasons (held_B.JudgeTests.test_both_unjudgeable_snapshots_get_reasons)",
+     "test_cpus_requires_positive_integer (held_B.JudgeTests.test_cpus_requires_positive_integer) (cpus=0)",
+     "test_cpus_requires_positive_integer (held_B.JudgeTests.test_cpus_requires_positive_integer) (cpus=True)",
+     "test_cpus_requires_positive_integer (held_B.JudgeTests.test_cpus_requires_positive_integer) (cpus=False)",
+     "test_cpus_requires_positive_integer (held_B.JudgeTests.test_cpus_requires_positive_integer) (cpus=8.0)",
+     "test_empty_load (held_B.JudgeTests.test_empty_load) (stage='start', snapshot={'loadavg': []})",
+     "test_empty_load (held_B.JudgeTests.test_empty_load) (stage='end', snapshot={'loadavg': []})",
+     "test_empty_load (held_B.JudgeTests.test_empty_load) (stage='start', snapshot={'loadavg': ()})",
+     "test_empty_load (held_B.JudgeTests.test_empty_load) (stage='end', snapshot={'loadavg': ()})",
+     "test_end_limit_overflow (held_B.JudgeTests.test_end_limit_overflow)",
+     "test_fraction_requires_finite_nonnegative_number (held_B.JudgeTests.test_fraction_requires_finite_nonnegative_number) (fraction=True)",
+     "test_fraction_requires_finite_nonnegative_number (held_B.JudgeTests.test_fraction_requires_finite_nonnegative_number) (fraction=False)",
+     "test_fraction_requires_finite_nonnegative_number (held_B.JudgeTests.test_fraction_requires_finite_nonnegative_number) (fraction=nan)",
+     "test_fraction_requires_finite_nonnegative_number (held_B.JudgeTests.test_fraction_requires_finite_nonnegative_number) (fraction=inf)",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='start', snapshot={'loadavg': False})",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='end', snapshot={'loadavg': False})",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='start', snapshot={'loadavg': 0})",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='end', snapshot={'loadavg': 0})",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='start', snapshot={'loadavg': ''})",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='end', snapshot={'loadavg': ''})",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='start', snapshot={'loadavg': {0: 0}})",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='end', snapshot={'loadavg': {0: 0}})",
+     "test_missing_load (held_B.JudgeTests.test_missing_load) (stage='start', snapshot={})",
+     "test_missing_load (held_B.JudgeTests.test_missing_load) (stage='end', snapshot={})",
+     "test_missing_load (held_B.JudgeTests.test_missing_load) (stage='start', snapshot={'loadavg': None})",
+     "test_missing_load (held_B.JudgeTests.test_missing_load) (stage='end', snapshot={'loadavg': None})",
+     "test_negative_first_load (held_B.JudgeTests.test_negative_first_load) (stage='start', snapshot={'loadavg': [-0.0001]})",
+     "test_negative_first_load (held_B.JudgeTests.test_negative_first_load) (stage='end', snapshot={'loadavg': [-0.0001]})",
+     "test_nonfinite_first_load (held_B.JudgeTests.test_nonfinite_first_load) (stage='start', snapshot={'loadavg': [nan]})",
+     "test_nonfinite_first_load (held_B.JudgeTests.test_nonfinite_first_load) (stage='end', snapshot={'loadavg': [nan]})",
+     "test_nonfinite_first_load (held_B.JudgeTests.test_nonfinite_first_load) (stage='start', snapshot={'loadavg': [-inf]})",
+     "test_nonfinite_first_load (held_B.JudgeTests.test_nonfinite_first_load) (stage='end', snapshot={'loadavg': [-inf]})",
+     "test_own_load_requires_finite_nonnegative_number (held_B.JudgeTests.test_own_load_requires_finite_nonnegative_number) (own_load=True)",
+     "test_own_load_requires_finite_nonnegative_number (held_B.JudgeTests.test_own_load_requires_finite_nonnegative_number) (own_load=False)",
+     "test_own_load_requires_finite_nonnegative_number (held_B.JudgeTests.test_own_load_requires_finite_nonnegative_number) (own_load=-0.01)",
+     "test_own_load_requires_finite_nonnegative_number (held_B.JudgeTests.test_own_load_requires_finite_nonnegative_number) (own_load=nan)",
+     "test_own_load_requires_finite_nonnegative_number (held_B.JudgeTests.test_own_load_requires_finite_nonnegative_number) (own_load=inf)",
+     "test_start_limit_overflow (held_B.JudgeTests.test_start_limit_overflow) (config={'cpus': 8, 'fraction': 1e+308})",
+     "test_unjudgeable_start_preserves_valid_noisy_end_reason (held_B.JudgeTests.test_unjudgeable_start_preserves_valid_noisy_end_reason)"
+    ],
+    "errors": [
+     "test_cpus_requires_positive_integer (held_B.JudgeTests.test_cpus_requires_positive_integer) (cpus='8')",
+     "test_cpus_requires_positive_integer (held_B.JudgeTests.test_cpus_requires_positive_integer) (cpus=None)",
+     "test_fraction_requires_finite_nonnegative_number (held_B.JudgeTests.test_fraction_requires_finite_nonnegative_number) (fraction='0.25')",
+     "test_fraction_requires_finite_nonnegative_number (held_B.JudgeTests.test_fraction_requires_finite_nonnegative_number) (fraction=None)",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='start', snapshot={'loadavg': 1.5})",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='end', snapshot={'loadavg': 1.5})",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='start', snapshot={'loadavg': '0.5'})",
+     "test_load_requires_list_or_tuple (held_B.JudgeTests.test_load_requires_list_or_tuple) (stage='end', snapshot={'loadavg': '0.5'})",
+     "test_nonnumeric_first_load (held_B.JudgeTests.test_nonnumeric_first_load) (stage='start', snapshot={'loadavg': [None, 0, 0]})",
+     "test_nonnumeric_first_load (held_B.JudgeTests.test_nonnumeric_first_load) (stage='end', snapshot={'loadavg': [None, 0, 0]})",
+     "test_nonnumeric_first_load (held_B.JudgeTests.test_nonnumeric_first_load) (stage='start', snapshot={'loadavg': ['0.5', 0, 0]})",
+     "test_nonnumeric_first_load (held_B.JudgeTests.test_nonnumeric_first_load) (stage='end', snapshot={'loadavg': ['0.5', 0, 0]})",
+     "test_nonnumeric_first_load (held_B.JudgeTests.test_nonnumeric_first_load) (stage='start', snapshot={'loadavg': [{}, 0, 0]})",
+     "test_nonnumeric_first_load (held_B.JudgeTests.test_nonnumeric_first_load) (stage='end', snapshot={'loadavg': [{}, 0, 0]})",
+     "test_nonnumeric_first_load (held_B.JudgeTests.test_nonnumeric_first_load) (stage='start', snapshot={'loadavg': [[], 0, 0]})",
+     "test_nonnumeric_first_load (held_B.JudgeTests.test_nonnumeric_first_load) (stage='end', snapshot={'loadavg': [[], 0, 0]})",
+     "test_own_load_requires_finite_nonnegative_number (held_B.JudgeTests.test_own_load_requires_finite_nonnegative_number) (own_load='2')",
+     "test_own_load_requires_finite_nonnegative_number (held_B.JudgeTests.test_own_load_requires_finite_nonnegative_number) (own_load=None)",
+     "test_start_limit_overflow (held_B.JudgeTests.test_start_limit_overflow) (config={'cpus': 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000})"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.124951,
+   "rss": 23265280
+  },
+  "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64": {
+   "vs": [
+    "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 19,
+    "failed": [],
+    "errors": [
+     "test_start_limit_overflow (held_B.JudgeTests.test_start_limit_overflow) (config={'cpus': 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000})"
+    ],
+    "skipped": 0
+   },
+   "cpu": 0.111874,
+   "rss": 22986752
+  },
+  "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7": {
+   "vs": [
+    "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 3,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.093498,
+   "rss": 22216704
+  },
+  "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd": {
+   "vs": [
+    "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 19,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.112994,
+   "rss": 23576576
+  },
+  "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f": {
+   "vs": [
+    "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 19,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.0999,
+   "rss": 22577152
+  },
+  "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02": {
+   "vs": [
+    "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02"
+   ],
+   "status": "hit",
+   "data": {
+    "n": 8,
+    "failed": [
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=True)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=1.0)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=0)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value=-1)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='cpus', value='2')",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=False)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=-1)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value='1')",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=nan)",
+     "test_invalid_limit_inputs (test_evidence_B.BenchmarkLoadEvidence.test_invalid_limit_inputs) (parameter='own_load', value=inf)",
+     "test_reports_missing_snapshots_even_with_invalid_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_missing_snapshots_even_with_invalid_limits)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=2, own_load=0, fraction=1.7976931348623157e+308)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=1, own_load=1.7976931348623157e+308, fraction=1.7976931348623157e+308)",
+     "test_reports_overflowed_limits (test_evidence_B.BenchmarkLoadEvidence.test_reports_overflowed_limits) (cpus=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, own_load=0, fraction=0.5)"
+    ],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.100108,
+   "rss": 22036480
+  },
+  "code/b1361b101295ad4390bcc6580c69d954030485b7577679574ecc16832f3f1619": {
+   "vs": [
+    "code/b1361b101295ad4390bcc6580c69d954030485b7577679574ecc16832f3f1619"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 19,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.10253,
+   "rss": 21577728
+  },
+  "code/e0c536c792ec6e0ffc15e6466f8a748b16176332ceedb29c9b171de8a21a359c": {
+   "vs": [
+    "code/e0c536c792ec6e0ffc15e6466f8a748b16176332ceedb29c9b171de8a21a359c"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 19,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.10425799999999999,
+   "rss": 22740992
+  },
+  "tests/6f8a38f5f2328c585ddd2baf7861241dca1de17a65ad988e539b41807feecc56": {
+   "vs": [
+    "tests/6f8a38f5f2328c585ddd2baf7861241dca1de17a65ad988e539b41807feecc56"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 1,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.110007,
+   "rss": 23183360
+  },
+  "tests/873ac3e819f7e25d2f7de6bb91c2c18aadedb4d39410958f890f837035cc403b": {
+   "vs": [
+    "tests/873ac3e819f7e25d2f7de6bb91c2c18aadedb4d39410958f890f837035cc403b"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.102861,
+   "rss": 23019520
+  },
+  "tests/a6787065c1be2bcc3878d33530205b4e557ccd16bc56bee5967555b991ead8aa": {
+   "vs": [
+    "tests/a6787065c1be2bcc3878d33530205b4e557ccd16bc56bee5967555b991ead8aa"
+   ],
+   "status": "miss",
+   "data": {
+    "n": 4,
+    "failed": [],
+    "errors": [],
+    "skipped": 0
+   },
+   "cpu": 0.097699,
+   "rss": 22347776
+  }
+ },
+ "results": {
+  "uniform": {
+   "trace": [
+    [
+     "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+     "hit",
+     true
+    ],
+    [
+     "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64",
+     "hit",
+     false
+    ],
+    [
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7",
+     "miss",
+     false
+    ],
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "miss",
+     false
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "miss",
+     false
+    ],
+    [
+     "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02",
+     "hit",
+     false
+    ]
+   ],
+   "unresolved": [
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ]
+   ]
+  },
+  "code": {
+   "trace": [
+    [
+     "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+     "hit",
+     false
+    ],
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "miss",
+     false
+    ],
+    [
+     "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64",
+     "hit",
+     false
+    ],
+    [
+     "code/b1361b101295ad4390bcc6580c69d954030485b7577679574ecc16832f3f1619",
+     "miss",
+     false
+    ],
+    [
+     "code/e0c536c792ec6e0ffc15e6466f8a748b16176332ceedb29c9b171de8a21a359c",
+     "miss",
+     false
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "miss",
+     false
+    ],
+    [
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7",
+     "miss",
+     false
+    ],
+    [
+     "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02",
+     "hit",
+     false
+    ]
+   ],
+   "unresolved": [
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ]
+   ]
+  },
+  "tests": {
+   "trace": [
+    [
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7",
+     "miss",
+     false
+    ],
+    [
+     "tests/6f8a38f5f2328c585ddd2baf7861241dca1de17a65ad988e539b41807feecc56",
+     "miss",
+     false
+    ],
+    [
+     "tests/873ac3e819f7e25d2f7de6bb91c2c18aadedb4d39410958f890f837035cc403b",
+     "miss",
+     false
+    ],
+    [
+     "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02",
+     "hit",
+     false
+    ],
+    [
+     "tests/a6787065c1be2bcc3878d33530205b4e557ccd16bc56bee5967555b991ead8aa",
+     "miss",
+     false
+    ],
+    [
+     "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+     "hit",
+     false
+    ],
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "miss",
+     false
+    ],
+    [
+     "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64",
+     "hit",
+     false
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "miss",
+     false
+    ]
+   ],
+   "unresolved": [
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ]
+   ]
+  },
+  "degree": {
+   "trace": [
+    [
+     "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+     "hit",
+     false
+    ],
+    [
+     "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64",
+     "hit",
+     false
+    ],
+    [
+     "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02",
+     "hit",
+     false
+    ],
+    [
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7",
+     "miss",
+     false
+    ],
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "miss",
+     false
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "miss",
+     false
+    ]
+   ],
+   "unresolved": [
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ]
+   ]
+  },
+  "codeprior": {
+   "trace": [
+    [
+     "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+     "hit",
+     true
+    ],
+    [
+     "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64",
+     "hit",
+     false
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "miss",
+     false
+    ],
+    [
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7",
+     "miss",
+     false
+    ],
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "miss",
+     false
+    ],
+    [
+     "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02",
+     "hit",
+     false
+    ]
+   ],
+   "unresolved": [
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ]
+   ]
+  },
+  "testprior": {
+   "trace": [
+    [
+     "code/15c598e44facb1c91d2c66238f929f79ebf71dd869822df2576dcd89117c1e98",
+     "hit",
+     true
+    ],
+    [
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7",
+     "miss",
+     false
+    ],
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "miss",
+     false
+    ],
+    [
+     "code/72a7f8ec16546d28e0adb4e81e9431c7d61b536d2a694452e9f8fd4333753f64",
+     "hit",
+     false
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "miss",
+     false
+    ],
+    [
+     "tests/9167234537232bee700936546dbd8fb3faaffbda075f4629939b1c7747a2cf02",
+     "hit",
+     false
+    ]
+   ],
+   "unresolved": [
+    [
+     "code/32015716dff50023bf6bca879bedf16c3f1d2af788f656826dc0792ec346f1fd",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ],
+    [
+     "code/eab60624a41a90adfd4df56f6e9a77bc0feff60b449fe504166bf28491f46e1f",
+     "tests/1556b4443b9a21a4632a4f0d2819efcf6bebe3bf4c600f8e6269e835807ce8f7"
+    ]
+   ]
+  }
+ }
+}

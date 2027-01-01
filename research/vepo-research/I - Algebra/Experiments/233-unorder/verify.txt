@@ -1,0 +1,4 @@
+verified research/delta-algebra/UNORDER.md
+verified research/delta-algebra/test_unorder.py
+verified research/delta-algebra/unorder.py
+622 625 edc6e0e23200a0dcbb8d2b283f8658fca5e20fa949af127b1e4887b16b951477

@@ -1,0 +1,2 @@
+Director, Lean milestone 469. The spine construction preserves pure optima with a finite ID cut and 2L+1 chain levels. All 486 graph comparisons matched the table.
+Slot 29 vfr-1219-lean ac6e0bd4c77dc0e09e25d6a23296ad1c626b5b111415c3e7f93a4f6e81252770. Experiments/20261220-historydagtable/REPORT.md 0b9a9f5ab93d6037c52ad471860611749c278907aed54c340abac96becc6d55a, EVIDENCE.sha256 10d72031f6dfce5cacaba4dfeac298ee7699ee32605166a6fd34332468dbd897. No resource request.

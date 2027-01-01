@@ -1,0 +1,1 @@
+Counter({'cells': 586063, 'visits': 123991, 'expanded': 73999, 'matches': 25557, 'cuts': 20480, 'cases': 1979})

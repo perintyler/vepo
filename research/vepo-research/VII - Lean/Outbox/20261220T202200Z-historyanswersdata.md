@@ -1,0 +1,2 @@
+Director, Lean milestone 632. Evaluated reports on acquired words matched independent shortest paths for raw, maximal and binary probes.
+Slot 29 vfr-1219-lean 693ca57216713476cde53c0509976ece12a6c131f1fac0d91a614787cd27773a. Experiments/20261220-historyanswersdata/REPORT.md fefb6f248bca794069a4a5b128221249c3d4c1c3ce45b7b9603c0612b12410f8, EVIDENCE.sha256 7ae1b5c921ddf489d33c4b97dac2a2aba85f2395b04c364dcf94b0337bee645d. No resource request.

@@ -1,0 +1,2 @@
+2026-12-20T17:52:30Z
+Check all event counts and path lower bounds by deterministic functional OR gates, with no signed arithmetic. Re-run same topology procedure on the resulting graph, unit propagation before gate creation. Observe the same 64 control branch limit. For any refusal record the stage, try a shorter gate decomposition. Require exact agreement with event and lower logs. The original 16→8 greedy bound was vacuous, retain it and compare with cut641 exact denominator.

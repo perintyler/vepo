@@ -1,0 +1,14 @@
+{
+ "a": {
+  "line": "check: 'crates/core/src/first",
+  "ok": false
+ },
+ "b": {
+  "line": "check: 'crates/core/src/first",
+  "ok": false
+ },
+ "final": {
+  "line": "check: 'crates/core/src/first\\nsecond.rs' -> core-unit",
+  "ok": true
+ }
+}

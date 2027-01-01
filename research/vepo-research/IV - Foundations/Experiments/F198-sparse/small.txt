@@ -1,0 +1,7 @@
+3 35 17 87 6 23 vs interval 17
+3 35 35 105 12 29 vs interval 35
+4 30 15 105 4 23 vs interval 15
+4 30 30 120 8 27 vs interval 30
+8 14 7 105 1 21 vs interval 7
+8 14 14 112 2 22 vs interval 14
+units 42323

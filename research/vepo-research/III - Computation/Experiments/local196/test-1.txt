@@ -1,0 +1,40 @@
+columns 1425 95 1 5bb2f5eb3403b60e6a63213c94e1e17dbff797fae0aaffbaa23c7d366f764807
+[[33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43], [60, 61], [62, 63, 65], [68, 69, 70, 71], [72, 73, 75, 77], [74, 76], [86, 87, 90, 91, 92, 93], [88, 89]]
+diff [(1, 484), (85, 251), (86, 0), (87, 0), (88, 235), (89, 235), (90, 0)]
+action digest acb8918781ff9d365fe1e4c82f7b1dce8028f937b009f6fd55fe2bf188e9d610
+87 Counter({(True, 0, 0): 1425})
+88 Counter({(True, 0, 0): 1190, (True, 0, 1): 235})
+89 Counter({(True, 0, 0): 1190, (True, 0, 1): 235})
+90 Counter({(True, 0, 0): 1425})
+shape [[33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43], [60, 61], [62, 63, 65], [67, 68, 69, 70, 71], [72, 73, 74, 75, 76, 77], [86, 87, 88, 89, 90, 91, 92, 93]]
+saved 8 49 fresh 752 chain 129 cache 0 0 flags [0]
+strict 8 {'states': 120, 'positions': 496, 'span': 3, 'nodes': 24, 'query': 68, 'tape': 216, 'steps': 752, 'decisions': 344, 'slots': 360, 'fold': 8, 'build': 848}
+fold 1 {'states': 15, 'positions': 62, 'span': 3, 'nodes': 0, 'tape': 27, 'steps': 94, 'decisions': 43, 'slots': 45, 'fold': 1, 'build': 109}
+positive 128 101 fresh 23808 chain 821 cache 0 0 flags [0]
+strict 128 {'states': 3968, 'positions': 16640, 'span': 3, 'nodes': 896, 'query': 16704, 'tape': 7040, 'steps': 23808, 'decisions': 11648, 'slots': 12416, 'fold': 128, 'build': 27392}
+fold 1 {'states': 31, 'positions': 130, 'span': 3, 'nodes': 0, 'tape': 55, 'steps': 186, 'decisions': 91, 'slots': 97, 'fold': 1, 'build': 221}
+reverse 32 75 fresh 4480 chain 295 cache 0 0 flags [0]
+strict 32 {'states': 736, 'positions': 3072, 'span': 3, 'nodes': 160, 'query': 1072, 'tape': 1312, 'steps': 4480, 'decisions': 2144, 'slots': 2272, 'fold': 32, 'build': 5120}
+fold 1 {'states': 23, 'positions': 96, 'span': 3, 'nodes': 0, 'tape': 41, 'steps': 140, 'decisions': 67, 'slots': 71, 'fold': 1, 'build': 165}
+four 256 62 fresh 29952 chain 1797 cache 0 0 flags [0]
+strict 16 {'states': 432, 'positions': 1776, 'span': 3, 'nodes': 64, 'query': 4352, 'tape': 544, 'steps': 1872, 'decisions': 880, 'slots': 928, 'fold': 16, 'build': 2704}
+fold 1 {'states': 27, 'positions': 111, 'span': 3, 'nodes': 0, 'tape': 34, 'steps': 117, 'decisions': 55, 'slots': 58, 'fold': 1, 'build': 177}
+mismatch 16 62 fresh 1936 chain 208 cache 0 0 flags [0]
+strict 16 {'states': 240, 'positions': 1136, 'span': 3, 'nodes': 64, 'query': 272, 'tape': 608, 'steps': 1936, 'decisions': 976, 'slots': 1024, 'fold': 16, 'build': 2064}
+fold 16 {'states': 240, 'positions': 1136, 'span': 3, 'nodes': 64, 'query': 272, 'tape': 608, 'steps': 1936, 'decisions': 976, 'slots': 1024, 'fold': 16, 'build': 2064}
+keyword 8 52 fresh 896 chain 189 cache 0 0 flags [0]
+strict 8 {'states': 120, 'positions': 544, 'span': 3, 'nodes': 24, 'query': 68, 'tape': 240, 'steps': 896, 'decisions': 344, 'slots': 360, 'fold': 8, 'build': 1136}
+fold 8 {'states': 120, 'positions': 544, 'span': 3, 'nodes': 24, 'query': 68, 'tape': 240, 'steps': 896, 'decisions': 344, 'slots': 360, 'fold': 8, 'build': 1136}
+fault 16 74 fresh 2432 chain 497 cache 0 0 flags [3790]
+strict 16 {'states': 320, 'positions': 1456, 'span': 6, 'nodes': 64, 'query': 272, 'tape': 704, 'steps': 2432, 'decisions': 1024, 'slots': 1040, 'fold': 0, 'build': 2688}
+fold 16 {'states': 320, 'positions': 1456, 'span': 6, 'nodes': 64, 'query': 272, 'tape': 704, 'steps': 2432, 'decisions': 1024, 'slots': 1040, 'fold': 0, 'build': 2688}
+branch 16 78 fresh 2624 chain 689 cache 0 0 flags [1234]
+strict 16 {'states': 320, 'positions': 1520, 'span': 7, 'nodes': 64, 'query': 272, 'tape': 896, 'steps': 2624, 'decisions': 1808, 'slots': 1920, 'fold': 0, 'build': 2880}
+fold 16 {'states': 320, 'positions': 1520, 'span': 7, 'nodes': 64, 'query': 272, 'tape': 896, 'steps': 2624, 'decisions': 1808, 'slots': 1920, 'fold': 0, 'build': 2880}
+mid 16 56 fresh 1824 chain 224 cache 32 32 flags [1226]
+strict 16 {'states': 288, 'positions': 1168, 'span': 4, 'nodes': 64, 'query': 272, 'tape': 568, 'steps': 1824, 'decisions': 944, 'slots': 976, 'fold': 0, 'build': 2184}
+fold 16 {'states': 288, 'positions': 1168, 'span': 4, 'nodes': 64, 'query': 272, 'tape': 568, 'steps': 1824, 'decisions': 944, 'slots': 976, 'fold': 0, 'build': 2184}
+width 5 840 fresh 7275 chain 2085 cache 0 0 flags [0]
+strict 5 {'states': 1215, 'positions': 5405, 'span': 3, 'nodes': 300, 'query': 315, 'tape': 2130, 'steps': 7275, 'decisions': 3635, 'slots': 3930, 'fold': 5, 'build': 8475}
+fold 1 {'states': 243, 'positions': 1081, 'span': 3, 'nodes': 0, 'tape': 426, 'steps': 1455, 'decisions': 727, 'slots': 786, 'fold': 1, 'build': 1755}
+1841 Counter({'all': 68870, 'compile': 68870})

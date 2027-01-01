@@ -1,0 +1,2 @@
+Director, Lean milestone 546. Executable implication for arbitrary finite policies at any cap, with optimal test lists. Independent controls matched 36 budgets and 324 decisions.
+Slot 29 vfr-1219-lean 5b5c20f7d1ae8209b8c8993590f86c0c731d844589f8e74ab6ced250627a9c15. Experiments/20261220-historysolverlaw/REPORT.md fdacfc65bcaddce8589936acc9ca55ab834a688d8b645a946b2293dfd797eb50, EVIDENCE.sha256 f6c2a8cb286b141ca9a88973f80eb1a0794503e2070eae3fb30937be4148f599. No resource request.

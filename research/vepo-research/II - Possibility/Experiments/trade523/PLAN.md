@@ -1,0 +1,2 @@
+2026-12-20T09:24:44Z
+Private 244c6573d42042fed98ab1e72bab53b2ac6ed8aafc7f1f50ffaeac66d138a8ac. Joint encoder information costs on observe520. Minimize symbols among any fixed raw subset of given size. Predict all minimum sets require 20 and a 15th input distinguishing two context types restores 12. Rival alternative minima or no individual discriminator. Exact bounded hits from tuple conflicts, identify discriminator via feasible faces. Verify every projected row. 40M charges, 400k states, 150k BDD nodes, 2M rows, 512MiB target serial. Exhaustive tiny. No timing.

@@ -1,0 +1,10 @@
+--- a/src/packaging/version.py
++++ b/src/packaging/version.py
+@@ -1088,6 +1088,7 @@
+             self._post = version._post
+             self._local = version._local
+             self._key_cache = version._key_cache
++            self._hash_cache = version._hash_cache
+             return
+         super().__init__(version)  # pragma: no cover
+ 

@@ -1,0 +1,1 @@
+2026-12-20T17:43:40Z. Negative weights solve 8→0 both layers but miss four large cases. Separate min-fill elimination order from decision order, ranking all non-observer variables by decreasing incidence, followed by observer variables in original order. Retain scope upper bounds across marginalization. Same thresholds. Compare controls and total margins.

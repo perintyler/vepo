@@ -1,0 +1,2 @@
+source "$E/env"
+export PYTHONPATH="$E/../slack126:$PYTHONPATH"

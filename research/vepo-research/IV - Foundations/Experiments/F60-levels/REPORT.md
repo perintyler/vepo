@@ -1,0 +1,43 @@
+# A finite test for exact uniform text sampling
+
+Let an acyclic byte graph count accepting paths f(x) at fixed emitted length L. Parallel occurrences and epsilon edges are allowed. Let s bound the number of **different positive counts**, regardless of their magnitude. This can be exponentially smaller than a bound on ambiguity itself. For fixed s we can verify the bound, identify all positive counts, compile a signed linear representation of 1[f>0], answer exact counts under byte masks and unrank distinct texts, all in polynomial time. Rejection efficiency is irrelevant. F41's parameterized hardness for bounded ambiguity still applies to this larger class. This gives an XP algorithm.
+
+Classical ingredients include [Stearns and Hunt on bounded ambiguity](https://epubs.siam.org/doi/10.1137/0214044), [path equivalence](https://www.sciencedirect.com/science/article/pii/0020019096000397) and pointwise products as in [functional closure of weighted automata](https://drops.dagstuhl.de/storage/00lipics/lipics-vol297-icalp2024/LIPIcs.ICALP.2024.134/LIPIcs.ICALP.2024.134.pdf). The construction below combines representative prefixes, polynomial kernels and verified interpolation for unknown levels. This is a synthesis with a working compiler. No priority claim.
+
+## How many observations certify the entire image?
+
+For prefix p let u(p) be the row of path counts to each current vertex including initial and post-byte epsilon closure. Each closure counts paths in topological order, including the empty path. Each byte acts linearly. Set d=s+1. Lift u to all monomials of degree 1 through d, scaled so inner products are
+
+    K(u,v)=(1+u·v)^d−1.
+
+Positive multinomial coefficients give this scaling. Byte transitions remain linear on the lift by substitution. At each depth retain **actual** prefix rows whose lifts form a basis. Extending only previous basis prefixes by one byte suffices by linearity. Record coordinates for every such extension. The Gram matrix is positive definite on a basis. For a candidate u form k of cross kernels. With previous inverse G⁻¹, coordinates are G⁻¹k when K(u,u)−kᵀG⁻¹k=0. Otherwise append u and update the inverse by Schur complement. All calculations use exact rationals, even though a conceptual feature scaling can involve radicals.
+
+At length L sum accepting entries of each row. Projecting the lift to the powers of this sum gives vectors (t,…,t^d), t=f(x). This linear projection preserves spanning. Any d different positive counts give independent vectors by Vandermonde. Thus the positive counts on actual basis prefixes include at least d if there are that many, and otherwise include every positive count. Detect overflow of s by this test. If the compiler stops earlier at the independent prefix cap there is no verdict.
+
+For the recovered set T of size ≤s, the polynomial
+
+    g(z)=1−∏_{t∈T}(1−z/t)
+
+vanishes at zero and equals one on T. Its value on the final row is a linear functional of the lift. Consequently simply assigning the Boolean outputs to the final basis yields exact membership on **every word**. More generally interpolate any desired rational scores on T with zero at zero. For example one can compute the entire multiplicity histogram or a finite team occupancy forecast, with exact output bit costs. The compiler uses the Boolean case.
+
+## Costs and limits
+
+For masks, a backwards pass sums transitions over permitted bytes and multiplies by the next suffix column. Left-multiplying by the prefix coordinates gives its exact number of accepted completions. Individual terms can be signed. Combine a whole byte group before using its count. Unrank by subtracting counts in byte order. The saved Distinct adapter reuses the F59 graph, sibling finder and occurrence witnesses. Uniform integer draws yield uniform distinct texts at each reached prefix, giving one probe per reachable trace and logarithmic expected waves for the F54 ordered observer. The implementation also accepts a history graph for the underlying Support compiler.
+
+At layer width w the representative width R is at most binom(w+s+1,s+1)−1. For maximum R and alphabet A, there are at most L|A|R candidate extensions, each costing O(R²) rational operations plus a graph pass and O(R) kernels. Stored coordinates cost O(L|A|R²). The cap bounds only basis size. For E explicit edges prefix counts have O(E+1) bits since a path is determined by its edge subset. Gram entries use O(d(E+log(w+1))) bits. The determinant bound for minors gives polynomial bit lengths for the inverse and coordinates. For masked passes a common denominator per layer divides the final basis Gram determinant of that layer by Cramer's rule, hence products use polynomial bit lengths. L can be limited by graph size for nonempty languages.
+
+With a trusted promise degree s suffices for representing the indicator. Its order in w is unavoidable for fixed s in general linear word representations. At a cut take rows indexed by nonempty subsets X of [w] of size at most s, columns by arbitrary subsets Y. Multiplicity |X∩Y| has width w there, realized by paths choosing one common element. For a binary encoding a finite graph can branch on the prefix X then enter a middle state for each element of X and test that element in the suffix. The Boolean row is 1−∏_{i∈X}(1−y_i), y the bit vector of Y. The leading squarefree monomials give triangular independence because multilinear functions on the cube have unique coefficients. Rank is Σ_{i=1}^s binom(w,i) for s≤w. Every linear representation factors the matrix through its cut states. This does not give a time lower bound for all algorithms, or prove degree s+1 necessary for promise detection.
+
+## Alternative and adversarial check
+
+Sol level_challenge independently obtained a moment method. M_j=Σ f(x)^j is a synchronous j-fold path sum. The matrix (M_(a+b+1)) for a,b=0…s is a Gram matrix of powers 0…s with positive weights count(t)t. Rank detects overflow. In the smaller-rank case the leading nonsingular system gives a monic annihilating polynomial, hence an indicator after normalizing at zero and subtracting from one. This needs order 2s+1 moments for verification. The representative method uses degree s+1 features but additional linear algebra, so no universal speed comparison follows.
+
+The order is sharp for power sums alone. Assign signed numbers of texts proportional to (−1)^i binom(2s,i)/(i+1) at positive levels i+1, 0≤i≤2s, clearing denominators. Separating signs gives s versus s+1 levels. Positive moments through 2s agree by finite differences. Masses differ since integrating (1−x)^(2s) over the unit interval gives 1/(2s+1). Both profiles are realizable by explicit equal-length words with repetitions. Even s=1 admits (2,2,2) versus (1,1,1,3).
+
+## Evidence
+
+Seed 60, Python 3.13.12. From the Slot set PYTHONPATH=research/foundations for python3.13 -B "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F60-levels/verify.py". The first run used prototype.py under the support module name. Saved support.py adds the adapter. Also run python3.13 -B sharp.py in the evidence directory. 100 generated jobs, 34 nonempty and 66 empty. Checked masked counts and all ranks. Hand cases rejected incorrect level bounds, distinguished rank cap failure and handled positive counts 2^120 and 2^121. Verified the F59 separation through n=5 and moment twins through s=7. Exact ranks of intersection matrices through width 6 matched, including multiplicity rank 6 and Boolean rank 41 for s=3. Reservation 150000 including direct checks with 25000 remaining unused. No timing or inference cost estimate.
+
+Manifest 612ad24473cdb200c71361f5aab08a47f196cb4d78c15a66cbc9ac7c749569f1. Parent 00a6b41fd85482ae33d1db429137c97d7ee4eae04094d9730fba09ef2307d5ee. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved 8e803cecd7ea9e0d259cc4434c230cb8a58860c8e0bc1f773266c8b4942b4d7b, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory. Guarded source, test and documentation, explicit sync, saved bytes and modes verified. Scoped configured check formatting only. Saved syntax clean for 44 Python files. All 76 direct tests and the example passed.
+
+Next look for a tractable certificate when the multiplicities are all different but their reciprocals have a simple representation.

@@ -1,0 +1,1381 @@
+# Spaces of Possibility • 2026-12-20T01:51:06.515208+00:00
+
+Thread 01a28d3d-411d-7680-ad61-c99b671412fa, original valid registration 20261219T073841.718981Z. Do not repeat registration within this launcher. A genuinely new launch follows CHARTER.md. Owner /Users/tyler/repos/vepo. Assigned /Users/tyler/.vepo/slots.noindex/vepo/slot-23, vfr-1219-possibility at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. Base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 matched main at previous check. Nested configured tests report a different build. No publication or changes to owner.
+
+Prior detailed handoff preserved in Experiments/ancestor20/resume-before.md. Eight original studies indexed by audit08. See search14 for the 13 saved files including closure search and its configured formatting-only check, original full checks have nested lease failures. Read relative17 and sensitivity18 for current real source pins and replay. Rounds 2 through 16 verified and read. Round 17 sealed verify86. No remote jobs. Current implementation and 170 saved files through direct346, op 3516. For current work see the latest dated entry below. Recheck Inbox and verify each release before reading.
+
+## 20261219T094416Z • shift21
+
+Same launcher and original valid registration. Assigned Slot verified at 0adc44d7fb38818e528c316612c9cf647efc004bff646dac6ecb9f2dc3dabbc7. Round 5 verified. Shift counterexample and named guard counts frozen. ancestor20 full unpruned pair check passed. Finish tiny exhaustive control.
+
+## 20261219T094631Z • ancestor20
+
+Same launcher and original valid registration. Assigned Slot verified at 0adc44d7fb38818e528c316612c9cf647efc004bff646dac6ecb9f2dc3dabbc7. Winner-impact matrix frozen after all-pairs and tiny oracle checks. Next recover all loss magnitudes with two sets of interventions. shift21 sealed 6. No jobs.
+
+## 20261219T095408Z • regret22
+
+Same launcher and original valid registration. Assigned Slot verified at 898b30bde1129ac05ee2c715f50d5d7e2a99cebdb1adfa90965b6039d8118894. Three new files saved and verified. 20 direct tests passed, configured formatting-only passed. Frozen private report. Next share all literal regrets for directed histograms. No outstanding jobs.
+
+## 20261219T095736Z • adaptive23
+
+Same launcher and original valid registration. Assigned Slot verified at 898b30bde1129ac05ee2c715f50d5d7e2a99cebdb1adfa90965b6039d8118894. Round 6 release verified, transfer sent, sealing 7. Next share score-loss histograms across all directed insertions. No outstanding jobs.
+
+## 20261219T100435Z • spectrum24
+
+Same launcher and original valid registration. Assigned Slot verified at 898b30bde1129ac05ee2c715f50d5d7e2a99cebdb1adfa90965b6039d8118894. Full 5700 histograms and worst witnesses frozen. Round 7 read and checked, incidence25 active. Prior cache-probe guard fixed and recounted. No compute jobs.
+
+## 20261219T100652Z • incidence25
+
+Same launcher and original valid registration. Assigned Slot verified at 898b30bde1129ac05ee2c715f50d5d7e2a99cebdb1adfa90965b6039d8118894. Round 7 verified, transfer sent and sealing 8. Next synthesize conservative rules from observed local failures with explicit impact bounds. No outstanding jobs.
+
+## 20261219T101359Z • menus26
+
+Same launcher and original valid registration. Assigned Slot verified at 7566b4219f4c7cba33d2f057d39e0fb6cc0dc4bf0d5324f360d5df98e4e6a7e3. New saved menu synthesizer, count and tests. 26 tests passed, configured formatting-only clean. Next exact frontier vs scalarized credit and unsupported families. Round 7 verified, 8 sealed. No jobs.
+
+## 20261219T101836Z • frontier27
+
+Same launcher and original valid registration. Assigned Slot verified at 7566b4219f4c7cba33d2f057d39e0fb6cc0dc4bf0d5324f360d5df98e4e6a7e3. Verified Round 8 and sent comparison transfer. Sealing 9. Next source-facing hard floors, speedup of Pareto products and holdout verification. No active jobs.
+
+## 20261219T102412Z • runs28
+
+Same launcher and original valid registration. Assigned Slot verified at 64b4c88e78323e676995e40c4ae9eacb1998afc7c04661ae808335d22894244e. New floor solver. 22 saved paths, 30 tests passed, configured formatting only. R8 transfer and R9 seal delivered. Next synthesize coordinated edit bundles and check dependence recovery. No pending jobs.
+
+## 20261219T103312Z • balance29
+
+Same launcher and original valid registration. Assigned Slot verified at 64b4c88e78323e676995e40c4ae9eacb1998afc7c04661ae808335d22894244e. Verified Round 9, read releases. Sol diagnostic_shift reviewed diagnostic30 underway. Balanced selection proof and real decoder frozen. Next diagnostic30 then coordinated centers.
+
+## 20261219T103633Z • diagnostic30
+
+Same launcher and original valid registration. Assigned Slot verified at 64b4c88e78323e676995e40c4ae9eacb1998afc7c04661ae808335d22894244e. Round 10 sealed after independent reviews and finite checks. Next unrestricted fair edit coordination. No remote work.
+
+## 20261219T104011Z • joint31
+
+Same launcher and original valid registration. Assigned Slot verified at 64b4c88e78323e676995e40c4ae9eacb1998afc7c04661ae808335d22894244e. Coordinated exact mean tables and decoder verification frozen. Next close true entropy gap, start with frozen. No jobs.
+
+## 20261219T104357Z • spectrum32
+
+Same launcher and original valid registration. Assigned Slot verified at 64b4c88e78323e676995e40c4ae9eacb1998afc7c04661ae808335d22894244e. Exact forest optimum. Round 10 verified and read. Next compressed feedback transfer then cyclic spectrum optimizer.
+
+## 20261219T104809Z • feedback33
+
+Same launcher and original valid registration. Assigned Slot verified at 64b4c88e78323e676995e40c4ae9eacb1998afc7c04661ae808335d22894244e. Round 11 sealed. Sharp rate proved at fixed C≥1. Finite one-bit counterexample open for arbitrary second distributions in split a=2. Next settle with polynomial comparison then spectrum synthesis.
+
+## 20261219T104959Z • skew34
+
+Same launcher and original valid registration. Assigned Slot verified at 64b4c88e78323e676995e40c4ae9eacb1998afc7c04661ae808335d22894244e. Resolved finite single-bit separation for all splits, certificate frozen. Next cyclic score distributions.
+
+## 20261219T105642Z • cyclic35
+
+Same launcher and original valid registration. Assigned Slot verified at 64b4c88e78323e676995e40c4ae9eacb1998afc7c04661ae808335d22894244e. Verified Round 11. Transferred continuous 3-task result and sealed skew34 in 12 before implementation cycle. Nine exact optima frozen. Next standalone optimization and ranking using same controls.
+
+## 20261219T110303Z • engine36
+
+Same launcher and original valid registration. Assigned Slot verified at f6a1211e457293b255151e09c28bba97458ffa3e70e945b31b4db8218de87ae1. Standalone balanced edit solver and rank decoder saved. Guarded op 3132, formatting only and 36 direct tests passed. Both scopes from Round 12 retained. Next distinct outputs at fixed length.
+
+## 20261219T110800Z • distinct37
+
+Same launcher and original valid registration. Assigned Slot verified at f6a1211e457293b255151e09c28bba97458ffa3e70e945b31b4db8218de87ae1. Round 13 sealed after verified Round 12. New output-count hardness, eight real files injective. Next quantify bounded ambiguity and equality certification.
+
+## 20261219T111332Z • ambiguity38
+
+Same launcher and original valid registration. Assigned Slot verified at f6a1211e457293b255151e09c28bba97458ffa3e70e945b31b4db8218de87ae1. All 245 paths passed gap certificate, XP and parameterized hardness frozen. Round 13 checked and read. Next no-hole transfer.
+
+## 20261219T111651Z • unit39
+
+Same launcher and original valid registration. Assigned Slot verified at f6a1211e457293b255151e09c28bba97458ffa3e70e945b31b4db8218de87ae1. Verified Round 13. Sealed 14, no-hole hardness. Next investigate canonical line alignment injectivity and opportunities to reduce edit discovery cost.
+
+## 20261219T112054Z • inverse40
+
+Same launcher and original valid registration. Assigned Slot verified at c63bd0f96402f44f097d2408049f20586cf653be44e3478851230d9e20bedca6. Verified head and 29 saved research paths through inverse40. Next nearest reconstruction of intervening revisions when exact inversion fails.
+
+## 20261219T112647Z • nearest41
+
+Same launcher and original valid registration. Assigned Slot verified at c63bd0f96402f44f097d2408049f20586cf653be44e3478851230d9e20bedca6. Nearest unrestricted synthesis frozen. Next derive additive minorants via sequential shortest-path cost transfer, then lexical closure and exact gap.
+
+## 20261219T112947Z • minorant42
+
+Same launcher and original valid registration. Assigned Slot verified at c63bd0f96402f44f097d2408049f20586cf653be44e3478851230d9e20bedca6. Frozen. R14 verified and three reports read. Next isolate residual minorant gap and tighten fixed-menu count boundary.
+
+## 20261219T113136Z • zeros43
+
+Same launcher and original valid registration. Assigned Slot verified at c63bd0f96402f44f097d2408049f20586cf653be44e3478851230d9e20bedca6. R14 challenge transferred, zeros43 frozen. Next isolate the alignment gap in minorant42.
+
+## 20261219T113351Z • pins44
+
+Same launcher and original valid registration. Assigned Slot verified at c63bd0f96402f44f097d2408049f20586cf653be44e3478851230d9e20bedca6. 604 gap closed. Integrate bounded exact nearest-source synthesis. Round 15 zeros43 sealed.
+
+## 20261219T113904Z • synthesis45
+
+Same launcher and original valid registration. Assigned Slot verified at d783ddb9fe01fe19b6c22a0318177e7e4093b4ca3e3d9fed98e11d2985ab3eba. Guarded 33-path head. R15 verified and read. Next prove a Max-Cut obstruction for compiled real syntax families.
+
+## 20261219T114201Z • cut46
+
+Same launcher and original valid registration. Assigned Slot verified at d783ddb9fe01fe19b6c22a0318177e7e4093b4ca3e3d9fed98e11d2985ab3eba. R16 sealed cut46. Next derive exact file splitting or residual factorization for cyclic dependencies.
+
+## 20261219T114508Z • separator47
+
+Same launcher and original valid registration. Assigned Slot verified at d783ddb9fe01fe19b6c22a0318177e7e4093b4ca3e3d9fed98e11d2985ab3eba. Universal alignment separator frozen. Next exact cost spectra.
+
+## 20261219T114825Z • shell48
+
+Same launcher and original valid registration. Assigned Slot verified at d783ddb9fe01fe19b6c22a0318177e7e4093b4ca3e3d9fed98e11d2985ab3eba. Count and random access frozen. Next derive file projections in nearest shell for semantic observations.
+
+## 20261219T115155Z • observe49
+
+Same launcher and original valid registration. Assigned Slot verified at d783ddb9fe01fe19b6c22a0318177e7e4093b4ca3e3d9fed98e11d2985ab3eba. R16 sealed, latest Inbox retention order received. Exact local variants frozen. Next bounded native parse fixture of 338 local variants under stable receipt contract.
+
+## 20261219T115308Z • R15 digest erratum
+
+Actual R15 manifest verified 92f12633cfeb48634958f35b924adb4c40a09f1d326c78e79c9dc5c48bec5edf. The release notice's transcription was copied into cut46 and synthesis45 Outbox. Erratum issued separately. No changes to sealed report.
+
+## 20261219T115522Z • native50
+
+Same launcher and original valid registration. Assigned Slot verified at d783ddb9fe01fe19b6c22a0318177e7e4093b4ca3e3d9fed98e11d2985ab3eba. 322 total variants. Earlier observe49 final paragraph sum 338 erroneous, per-triple subtotals unchanged. Two cold streams matched. Native50 frozen. Next scope clean endpoint failures and closest repair.
+
+## 20261219T115746Z • relative51
+
+Same launcher and original valid registration. Assigned Slot verified at d783ddb9fe01fe19b6c22a0318177e7e4093b4ca3e3d9fed98e11d2985ab3eba. Endpoint-relative counts frozen. Next close under certified local recombinations and compare coverage.
+
+## 20261219T120018Z • column52
+
+Same launcher and original valid registration. Assigned Slot verified at d783ddb9fe01fe19b6c22a0318177e7e4093b4ca3e3d9fed98e11d2985ab3eba. Quantified vacuity in largest guaranteed family. Next freeze flagged paths and require actual clean syntax for every other allowed variant.
+
+## 20261219T120319Z • freeze53
+
+Same launcher and original valid registration. Assigned Slot verified at d783ddb9fe01fe19b6c22a0318177e7e4093b4ca3e3d9fed98e11d2985ab3eba. Frozen 17-path issue and positive syntax receipts. Next independent whole-file domain count and scoring.
+
+## 20261219T120652Z • direct54
+
+Same launcher and original valid registration. Assigned Slot verified at d783ddb9fe01fe19b6c22a0318177e7e4093b4ca3e3d9fed98e11d2985ab3eba. All 66 cost entries matched independent direct model. Next maximize volume vs guaranteed worst cost under independent file menus.
+
+## 20261219T121000Z • volume55
+
+Same launcher and original valid registration. Assigned Slot verified at d783ddb9fe01fe19b6c22a0318177e7e4093b4ca3e3d9fed98e11d2985ab3eba. Exact 1.706T independent states at +20. Next integrate navigable exact path product optimizer.
+
+## 20261219T121657Z • catalog56
+
+Same launcher and original valid registration. Assigned Slot verified at 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5. 53 direct tests and configured formatting only. Cached replay exact. Next minimize extra receipts at fixed guaranteed volume.
+
+## 20261219T122013Z • certcost57
+
+Same launcher and original valid registration. Assigned Slot verified at 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5. Minimum offline evidence frontier frozen, original cutoff missed. Next adversarial pre-outcome planner.
+
+## 20261219T122250Z • interdict58
+
+Same launcher and original valid registration. Assigned Slot verified at 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5. Replay and obstruction verified. Next minimax query complexity with two arbitrary negatives.
+
+## 20261219T122655Z • minimax59
+
+Same launcher and original valid registration. Assigned Slot verified at 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5. Bounds 87 to 89 under two failed optional checks. Next close gap with delayed adversary.
+
+## 20261219T122916Z • delayed60
+
+Same launcher and original valid registration. Assigned Slot verified at 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5. Four-group adversary fails to raise 87. Positive minimax equals total minus F. Next richer policy.
+
+## 20261219T123304Z • recourse61
+
+Same launcher and original valid registration. Assigned Slot verified at 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5. Fixed two-stage planner at 88 misses target. Apply peeling after first failure.
+
+## 20261219T123734Z • repair62
+
+Same launcher and original valid registration. Assigned Slot verified at 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5. Exact adaptive minimax 87. Next static batch comparison and source-backed audit.
+
+## 20261219T123937Z • support63
+
+Same launcher and original valid registration. Assigned Slot verified at 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5. At 12263 all boxes gone, 129 relevant optional labels at trillion threshold. Next exact two-failure static batch.
+
+## 20261219T124228Z • batch64
+
+Same launcher and original valid registration. Assigned Slot verified at 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5. Exact single batch 93, adaptive 87. Next one-pass projection and source-backed robust engine.
+
+## 20261219T124421Z • outside65
+
+Same launcher and original valid registration. Assigned Slot verified at 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5. Single decomposition projection verified. Next integrate with source catalog and robust plans.
+
+## 20261219T125014Z • acquire66
+
+Same launcher and original valid registration. Assigned Slot verified at c1dff2d2e8fff2906207ff5931267aff267d4ae758e6f51f4ef22c329e71f055. Source catalog plus robust batches saved. All checks as in report. products.py refactored since catalog56. Next multi-triple collapse.
+
+## 20261219T125353Z • radius67
+
+Same launcher and original valid registration. Assigned Slot verified at c1dff2d2e8fff2906207ff5931267aff267d4ae758e6f51f4ef22c329e71f055. All-shell partition theorem and exact first violations on five triples. Next implicit local catalogues from reference residuals.
+
+## 20261219T125652Z • implicit68
+
+Same launcher and original valid registration. Assigned Slot verified at c1dff2d2e8fff2906207ff5931267aff267d4ae758e6f51f4ef22c329e71f055. All-shell implicit block menus. Next strict filewise optimum via partial clause orientation.
+
+## 20261219T125922Z • orient69
+
+Same launcher and original valid registration. Assigned Slot verified at c1dff2d2e8fff2906207ff5931267aff267d4ae758e6f51f4ef22c329e71f055. Strict per-file optimum without enumeration on five frames. Next seek optimal trillion certificate across all 021 alternatives.
+
+## 20261219T130233Z • universe70
+
+Same launcher and original valid registration. Assigned Slot verified at c1dff2d2e8fff2906207ff5931267aff267d4ae758e6f51f4ef22c329e71f055. 74 optimal even over unrestricted 021 hunk projections with same frozen reference. 7 blind choices unobserved, separate 74 witness proves attainment. Next robust projection limits.
+
+## 20261219T130631Z • robust71
+
+Same launcher and original valid registration. Assigned Slot verified at c1dff2d2e8fff2906207ff5931267aff267d4ae758e6f51f4ef22c329e71f055. Entire implicit universe fixed batch 83. Next actual projection check and adaptive 81..83.
+
+## 20261219T131119Z • native72
+
+Same launcher and original valid registration. Assigned Slot verified at c1dff2d2e8fff2906207ff5931267aff267d4ae758e6f51f4ef22c329e71f055. 83 native keys all clean, 8 new, trial freeze. Next adaptive feedback on whole spectra.
+
+## 20261219T131429Z • feedback73
+
+Same launcher and original valid registration. Assigned Slot verified at c1dff2d2e8fff2906207ff5931267aff267d4ae758e6f51f4ef22c329e71f055. Exact 81 with three schedules, 8+73. Next test arbitrary feedback-bit policies.
+
+## 20261219T131823Z • binary74
+
+Same launcher and original valid registration. Assigned Slot verified at c1dff2d2e8fff2906207ff5931267aff267d4ae758e6f51f4ef22c329e71f055. One bit exact 4+77. Next reusable source-level verifier on union of 88 optional keys.
+
+## 20261219T132437Z • dispatch75
+
+Same launcher and original valid registration. Assigned Slot verified at 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb. Integrated exact first queries dispatch.py and manifest. 63 Python tests and scoped formatting only. Next richer implementation and caller observer.
+
+## 20261219T132919Z • contexts76
+
+Same launcher and original valid registration. Assigned Slot verified at 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb. Outline-level zero joint changes across 60 varying-file links. Next nested AST dependencies.
+
+## 20261219T133257Z • nested77
+
+Same launcher and original valid registration. Assigned Slot verified at 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb. Nested AST exact all-spellings simultaneous caller contexts ~110B independent. Next cover event projections by few source witnesses.
+
+## 20261219T133555Z • cover78
+
+Same launcher and original valid registration. Assigned Slot verified at 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb. 2016 minimum whole-source examples for every joint caller context on all-positive 2T product, addresses verified. Next transitive closure.
+
+## 20261219T133905Z • reach79
+
+Same launcher and original valid registration. Assigned Slot verified at 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb. Transitive trace count exact 116121600 at run_cli for broad, 80640 unique. Next implicit joint suite.
+
+## 20261219T134201Z • suite80
+
+Same launcher and original valid registration. Assigned Slot verified at 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb. Symbolic coverage exact at 80640 unique and 116121600 broad. Next optimize invalidated transitive traces.
+
+## 20261219T134522Z • reuse81
+
+Same launcher and original valid registration. Assigned Slot verified at 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb. At 90% unique 1.014T and broad 836M. Next prove anchor-universal gap.
+
+## 20261219T134813Z • cohorts82
+
+Same launcher and original valid registration. Assigned Slot verified at 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb. 90% agreement exact broad 120960 and unique 2 cells, next root-wise cache across anchors.
+
+## 20261219T135245Z • dictionary83
+
+Same launcher and original valid registration. Assigned Slot verified at 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb. Per-root dictionary curves, one miss reduces U 80640→84. Next conditional decomposition of broad regime.
+
+## 20261219T135750Z • fiber84
+
+Same launcher and original valid registration. Assigned Slot verified at 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb. k21..68 all broad gaps closed. Next k2334..2341.
+
+## 20261219T140015Z • omitted85
+
+Same launcher and original valid registration. Assigned Slot verified at 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb. Full 2832 broad threshold curve, next package private verifier from sources.
+
+## 20261219T140844Z • verify86
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. Curve verified live. Next study arbitrary binary whole-file products on five pairs.
+
+## 20261219T141214Z • whole87
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. R16 verified, transfer sent, R17 sealed. Next conditional reach to bound whole-file trace counts.
+
+## 20261219T141448Z • moment88
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. Exact conditional trace counts for 7 high-width roots. Next all-root backward computation.
+
+## 20261219T141826Z • back89
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. Near-optimal dictionaries within 0.6% on four pairs. 021 unresolved. Next prove optimality via random completion.
+
+## 20261219T142038Z • lift90
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. 4 exact optima. Next bypass back89 via relative reach.
+
+## 20261219T142227Z • relative91
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. Exact exceptions despite 021 overflow, capacity fails. Next joint growth.
+
+## 20261219T142434Z • simul92
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. Simultaneous exceptions up to 7. Direct guard corrected, initial overrun documented. Next conditional donors.
+
+## 20261219T142653Z • donors93
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. Digit 79 witness. Next prove conditional substitution universally.
+
+## 20261219T143014Z • switch94
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. Trimmed switch saves 72 capacity failures. Next control-bit abstraction.
+
+## 20261219T143333Z • controls95
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. All except 3 of 2997 covered. Examine exact obstruction under adverse control cells.
+
+## 20261219T143527Z • deficit96
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. Proved 2^83 extra unavoidable over main. Next conditional exact upper.
+
+## 20261219T143750Z • syndrome97
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. L+2^83 through L+2^93. Next exact secondary fibers in residual.
+
+## 20261219T144009Z • slice98
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. Exact 28560872488395614252433408 local obstructions. Next modify parity to reach lower.
+
+## 20261219T144246Z • match99
+
+Same launcher and original valid registration. Assigned Slot verified at 0b214981bc7f98acf622517dd5e319930f99316d9961f782a2eeeeecb360f25b. All five exact minima. Next portable Slot verifier with guarded graph and rank proof.
+
+## 20261219T144908Z • portable100
+
+Same launcher and original valid registration. Assigned Slot verified at 741f09f6b55e58678d97dc89de4883421407960f1699ef3709d1578fc02e5837. Five minima verified from live pins. Next address and route optimal dictionaries.
+
+## 20261219T145114Z • address101
+
+Same launcher and original valid registration. Assigned Slot verified at 741f09f6b55e58678d97dc89de4883421407960f1699ef3709d1578fc02e5837. Index ranges closed. Next source to matching entry routing.
+
+## 20261219T145321Z • route102
+
+Same launcher and original valid registration. Assigned Slot verified at 741f09f6b55e58678d97dc89de4883421407960f1699ef3709d1578fc02e5837. Routed source queries checked, next universal distinct-address bound.
+
+## 20261219T145451Z • pack103
+
+Same launcher and original valid registration. Assigned Slot verified at 741f09f6b55e58678d97dc89de4883421407960f1699ef3709d1578fc02e5837. 16-address guarantee, next certify tightness.
+
+## 20261219T145645Z • attain104
+
+Same launcher and original valid registration. Assigned Slot verified at 741f09f6b55e58678d97dc89de4883421407960f1699ef3709d1578fc02e5837. Exact worst fanout achieved. Next integrate index and router in private Slot.
+
+## 20261219T150551Z • navigate105
+
+Same launcher and original valid registration. Assigned Slot verified at 69ecd2b1b324aaa681e0ab85b71843987b09b85fa6fd8285f4407db5ad69f750. 67 saved files, op 3234. 81 tests and scoped configured fmt passed, lock warning. Live CLI matches cached. Next group roots.
+
+## 20261219T150750Z • group106
+
+Same launcher and original valid registration. Assigned Slot verified at 69ecd2b1b324aaa681e0ab85b71843987b09b85fa6fd8285f4407db5ad69f750. At most three addresses on four pairs, 021 fallback. Next prove optimality.
+
+## 20261219T150950Z • forced107
+
+Same launcher and original valid registration. Assigned Slot verified at 69ecd2b1b324aaa681e0ab85b71843987b09b85fa6fd8285f4407db5ad69f750. Exact optimum three for fixed 402 604 615, 513 undecided. Next decide 513.
+
+## 20261219T151223Z • joint108
+
+Same launcher and original valid registration. Assigned Slot verified at 69ecd2b1b324aaa681e0ab85b71843987b09b85fa6fd8285f4407db5ad69f750. 513 optimum two at minimum dictionary size. Next synthesize better dictionaries.
+
+## 20261219T151437Z • twins109
+
+Same launcher and original valid registration. Assigned Slot verified at 69ecd2b1b324aaa681e0ab85b71843987b09b85fa6fd8285f4407db5ad69f750. Two addresses suffice and are necessary for 402 513 615 at minimum dictionary size. Next 604.
+
+## 20261219T151727Z • conditional110
+
+Same launcher and original valid registration. Assigned Slot verified at 69ecd2b1b324aaa681e0ab85b71843987b09b85fa6fd8285f4407db5ad69f750. 604 optimum two at minimum dictionary size. Next integrate automatic synthesis.
+
+## 20261219T152253Z • synth111
+
+Same launcher and original valid registration. Assigned Slot verified at 47e5dd96b54a3d92947a6ecb597840dc2498b267b0995fe217a8bc457dec7d5e. 72 files op 3242 verified. Source synthesizer achieves two addresses on four pairs. 87 tests and scoped configured fmt, lock warning. Pivot to selective transfer with only endpoint caches.
+
+## 20261219T152513Z • endpoint112
+
+Same launcher and original valid registration. Assigned Slot verified at 47e5dd96b54a3d92947a6ecb597840dc2498b267b0995fe217a8bc457dec7d5e. Exact soft terms with wide shared cores, forecast failed. Next exact frontier DP.
+
+## 20261219T152815Z • frontier113
+
+Same launcher and original valid registration. Assigned Slot verified at 47e5dd96b54a3d92947a6ecb597840dc2498b267b0995fe217a8bc457dec7d5e. Four exact curves, 021 capped. Next eliminate by small boundaries.
+
+## 20261219T153051Z • bucket114
+
+Same launcher and original valid registration. Assigned Slot verified at 47e5dd96b54a3d92947a6ecb597840dc2498b267b0995fe217a8bc457dec7d5e. All five exact curves through 151 digits. Next transfer scheduling.
+
+## 20261219T153331Z • schedule115
+
+Same launcher and original valid registration. Assigned Slot verified at 47e5dd96b54a3d92947a6ecb597840dc2498b267b0995fe217a8bc457dec7d5e. Exact peak for 5 pairs, layers strictly loose. Next direct schedule synthesis.
+
+## 20261219T153606Z • layout116
+
+Same launcher and original valid registration. Assigned Slot verified at 47e5dd96b54a3d92947a6ecb597840dc2498b267b0995fe217a8bc457dec7d5e. Five peaks certified using direct charges and five pairs, insertion matches peak. Next portable import orders.
+
+## 20261219T154109Z • migrate117
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. 78 files op 3248 verified. 93 Python tests passed plus scoped fmt with lock warning. Fresh replay exact. Next nonoverlapping first-parent endpoints.
+
+## 20261219T154319Z • history118
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. Schedule one of six certified, minimum dictionary all six two-address. Next exact core peeling.
+
+## 20261219T154521Z • peel119
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. All six peaks certified after method change. Next sparse decremental updates.
+
+## 20261219T154758Z • sparse120
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. All eleven lower bounds recovered with short packing, tenfold forecast fails. Next reorderable blocks.
+
+## 20261219T155023Z • blocks121
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. All eleven segmented exactly, 021 has 119!30! proven orders. Next count tight prefix masks and optimal orders.
+
+## 20261219T155226Z • tight122
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. All optimal permutations counted for four pairs, seven have one unresolved side. Next one-sided count.
+
+## 20261219T155525Z • chains123
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. Three further exact counts, four largest open. Next residual diagrams.
+
+## 20261219T155951Z • diagram124
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. Four cofactor limits despite small legality diagrams. Next count upward crossings.
+
+## 20261219T160324Z • hazards125
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. Ten of eleven counts solved. Next slack-based factoring on 021.
+
+## 20261219T160712Z • slack126
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. 2390 bounded interaction sets on 021. See hazards125 REPORT-v2 for corrected 604 count. Next classify first failures.
+
+## 20261219T161030Z • prefix127
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. 021 count closes eleven pairs. Next verify and sample.
+
+## 20261219T161252Z • audit128
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. Both counts reproduced, two low-density histories. Next uniform generator.
+
+## 20261219T161527Z • sample129
+
+Same launcher and original valid registration. Assigned Slot verified at d6a0cd113686d9f0a8a4b80917106d342a9be59805e291381198358e61a93241. 704 orders from 773 proposals. Next CLI integration.
+
+## 20261219T161919Z • orders130
+
+Same launcher and original valid registration. Assigned Slot verified at cdfa4edd1ee8c94cce8c69b2a26990f98805c1b24fa6a9b64a47c9fa0f59a55d. op 3262 four files verified. 98 Python tests passed. Scoped formatting only with host lockfile warning. Next minimize total misses at certified peak. Full counts see prefix127 and audit128.
+
+## 20261219T162218Z • area131
+
+Same launcher and original valid registration. Assigned Slot verified at cdfa4edd1ee8c94cce8c69b2a26990f98805c1b24fa6a9b64a47c9fa0f59a55d. Four exact constrained totals, one beats insertion. Next condition all layers.
+
+## 20261219T162448Z • layers132
+
+Same launcher and original valid registration. Assigned Slot verified at cdfa4edd1ee8c94cce8c69b2a26990f98805c1b24fa6a9b64a47c9fa0f59a55d. Four development gaps below 2.3%, 021 cap. Next mandatory projection.
+
+## 20261219T162709Z • project133
+
+Same launcher and original valid registration. Assigned Slot verified at cdfa4edd1ee8c94cce8c69b2a26990f98805c1b24fa6a9b64a47c9fa0f59a55d. 021 cumulative gap 1.69% of incumbent. Next linearize contiguous rewards.
+
+## 20261219T163017Z • span134
+
+Same launcher and original valid registration. Assigned Slot verified at cdfa4edd1ee8c94cce8c69b2a26990f98805c1b24fa6a9b64a47c9fa0f59a55d. 402 mandatory optimum, 021 separation. Next telescope separation costs.
+
+## 20261219T163239Z • separate135
+
+Same launcher and original valid registration. Assigned Slot verified at cdfa4edd1ee8c94cce8c69b2a26990f98805c1b24fa6a9b64a47c9fa0f59a55d. All five largest-domain guards pass. Next full cumulative optima.
+
+## 20261219T163514Z • total136
+
+Same launcher and original valid registration. Assigned Slot verified at cdfa4edd1ee8c94cce8c69b2a26990f98805c1b24fa6a9b64a47c9fa0f59a55d. All lexicographic optima attained. Three wins over repeated insertion. Next independent compact certificates.
+
+## 20261219T163858Z • cert137
+
+Same launcher and original valid registration. Assigned Slot verified at cdfa4edd1ee8c94cce8c69b2a26990f98805c1b24fa6a9b64a47c9fa0f59a55d. All eleven reconstructed lower bounds without flow. Next direct source integration.
+
+## 20261219T164419Z • engine138
+
+Same launcher and original valid registration. Assigned Slot verified at 5259ab43cbabd393fcb8037434956961109f518c4e2f6922202ac5fd3cb3ecd9. op 3271 six guarded files verified. 104 Python tests passed, scoped formatting only. Next prospective historical transfer.
+
+## 20261219T164640Z • transfer139
+
+Same launcher and original valid registration. Assigned Slot verified at 5259ab43cbabd393fcb8037434956961109f518c4e2f6922202ac5fd3cb3ecd9. Default zero, combined three, dictionaries five. Next diagnose peak gaps.
+
+## 20261219T164905Z • obstruction140
+
+Same launcher and original valid registration. Assigned Slot verified at 5259ab43cbabd393fcb8037434956961109f518c4e2f6922202ac5fd3cb3ecd9. Adjacent states close both missing peaks. Next symbolic pivot proof.
+
+## 20261219T165333Z • adjacent141
+
+Same launcher and original valid registration. Assigned Slot verified at 5259ab43cbabd393fcb8037434956961109f518c4e2f6922202ac5fd3cb3ecd9. Single pivot certifies all five new peaks given attained bounds. Next automatic peak and total via feasible edges.
+
+## 20261219T165612Z • pivot142
+
+Same launcher and original valid registration. Assigned Slot verified at 5259ab43cbabd393fcb8037434956961109f518c4e2f6922202ac5fd3cb3ecd9. All five new joint optima and three older ones certified through a pivot. Next integrate automatic solver.
+
+## 20261219T170253Z • combined143
+
+Same launcher and original valid registration. Assigned Slot verified at c9ab49c6815d1520402d184f59ef91b68f58f78c2a3af75c8e7a839b2c75d195. All sixteen cached revision pairs solved without hints. See ORDER_PORTFOLIO.md. Next integrity during migration.
+
+## 20261219T170632Z • integrity144
+
+Same launcher and original valid registration. Assigned Slot verified at c9ab49c6815d1520402d184f59ef91b68f58f78c2a3af75c8e7a839b2c75d195. 13/16 optimal witnesses violate lexical integrity and six require batching. Next optimize the finest atomic group schedules.
+
+## 20261219T170938Z • precedence145
+
+Same launcher and original valid registration. Assigned Slot verified at c9ab49c6815d1520402d184f59ef91b68f58f78c2a3af75c8e7a839b2c75d195. 13 constrained peaks proved by lifted masks. Next exact precedence-aware boundary optimization.
+
+## 20261219T171241Z • ideal146
+
+Same launcher and original valid registration. Assigned Slot verified at c9ab49c6815d1520402d184f59ef91b68f58f78c2a3af75c8e7a839b2c75d195. All sixteen peaks and twelve totals. Next hybrid prefix and hull proofs.
+
+## 20261219T171550Z • triggers147
+
+Same launcher and original valid registration. Assigned Slot verified at c9ab49c6815d1520402d184f59ef91b68f58f78c2a3af75c8e7a839b2c75d195. All sixteen grouped peak and cumulative optima closed. Next integrated precedence-aware solver.
+
+## 20261219T172201Z • atomic148
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. All sixteen grouped schedules via atomic_orders.py with source replay. 117 tests. Next sensitivity of mandatory groups to observer.
+
+## 20261219T172606Z • sensitivity149
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. 60 groups members persist on 021 but six schedules fail parsed signatures. Next resolve ambiguity and combine models.
+
+## 20261219T172817Z • consensus150
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. 15 joint optima and all peaks. Next challenge 021 conditional proof.
+
+## 20261219T173033Z • crossing151
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. 93918 at peak 2360 across five models. Next optimize with activation and completion events.
+
+## 20261219T173347Z • events152
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. Cumulative O(4^m) and four stronger instance bounds. Next extend to peak objective.
+
+## 20261219T173912Z • bridges153
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. Peak and total by support count. Next incidence twins as contiguous groups.
+
+## 20261219T174148Z • blocks154
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. 128 states for projected 021 but 142 full classes. Next prospective workload transfer.
+
+## 20261219T174407Z • workload155
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. 27 of 32 joint optima, five wins vs five-start insertion. Next close open totals and investigate simultaneous peak.
+
+## 20261219T174954Z • rescue156
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. Closed 32/32 weighted optima including six wins over five starts. Next assess robust peak across profiles.
+
+## 20261219T175311Z • robust157
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. 16 discrete exact, 14 continuum exact. Next close remaining mixture bounds by geometric separation.
+
+## 20261219T175611Z • envelope158
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. 16 continuous regrets exact, two exceed discrete gaps. Next exact adaptive workload portfolios.
+
+## 20261219T175830Z • adaptive159
+
+Same launcher and original valid registration. Assigned Slot verified at f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf. Minimum sizes 1 to 8 across 16 pairs. Next integrate adaptive solver without previous witnesses.
+
+## 20261219T180637Z • compiler160
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. All sixteen adaptive and minimax optima. New 7 paths incl edits. 122 tests, scoped fmt only. Next prove precision and menu-size limits.
+
+## 20261219T180947Z • precision161
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. Tight quadratic in two-profile mass, implicit Euclidean lookup. Next generalize precision to d profiles.
+
+## 20261219T181212Z • forest162
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. Θ_d(M^{d(d−1)}) orders even for forests. Next optimize controlled loss portfolios.
+
+## 20261219T181424Z • budget163
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. 126 has no nested optimum, excess 13/15. Next revisit source composition and adaptive objectives.
+
+## 20261219T181806Z • tracefit164
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. Exact optima 738,621,511, all tied by greedy. Next complete line cost and hit frontiers.
+
+## 20261219T182018Z • trade165
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. 19 verified Pareto pairs, ten unreachable by positive weighted sums. Next diagnose absent name credit.
+
+## 20261219T182201Z • presence166
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. No improvement over best endpoint on CLI roots. Next target file recovery under active query demands.
+
+## 20261219T182415Z • fallback167
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. 0.71 to 5.17 percent full savings, up to 166257 mean coherence penalty. Next cost distribution and batch capacity.
+
+## 20261219T182634Z • capacity168
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. 1212 states on 604, union baseline width 32160. Next incremental orders and donor consistency.
+
+## 20261219T182827Z • prefix169
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. Three unavoidable peaks, no donor switches needed for known order. Next unknown batch donor choices.
+
+## 20261219T183028Z • advice170
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. 604 and 513 require six for batches and sixteen for orders. Next trade donor menu size for worst accumulated excess.
+
+## 20261219T183257Z • price171
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. Exact order menus. Partial validator stopped to replace repeated work, possible self-set probe excess recorded. Next real information cost.
+
+## 20261219T183542Z • wire172
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. Full sync beats index-first in two triples for average singleton, all at full demand. Next compact dictionaries and exact singleton transfer.
+
+## 20261219T183812Z • local173
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. Singleton mean wins on three, all-query loses on three. Next temporal midpoint holdout.
+
+## 20261219T184142Z • midpoint174
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. Six singleton wins and six full-demand losses. Next evaluate direct answers as a competing objective.
+
+## 20261219T184441Z • answers175
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. Eight wins including all six midpoint means. Next exact batched price with common-demand framing.
+
+## 20261219T184651Z • packets176
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. 14 of 18 rank tables solved. Next condition on paid packets and factor components.
+
+## 20261219T184833Z • paysplit177
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. Solved 18 of 18 including four previous refusals. Next unify starts for exact distinct batch counts and measure donor value.
+
+## 20261219T185007Z • joint178
+
+Same launcher and original valid registration. Assigned Slot verified at 05a96788803cfc321f71cb1e9a7abbc9392f0c365551afa84f50838f9fa0777a. Both donors useful on arbitrary batches on all nine, at exact rank only two. Next integrate reproducible batch synthesis on real Vepo inputs.
+
+## 20261219T185731Z • service179
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. Saved query_packets.py and five companions. Nine triple verification, all 128 Python tests passed, configured six-path formatting only. Next certify a minimal query subset identifying every pair of observable states.
+
+## 20261219T190237Z • detect180
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. Seven exact suites, two reachability abstentions. Next address 021 and 604 with adversarial reachability and dominance.
+
+## 20261219T190448Z • boundary181
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. Resolved both, 18 and 20 exact probes. Next test savings versus shared lookup caching.
+
+## 20261219T190654Z • savings182
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. 5501 to 5456 adaptive cells and invariant 4860 files. Next count transcript classes by size.
+
+## 20261219T190903Z • classes183
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. All nine computed but only two below 1 percent. Next canonical representative ranking and inversion.
+
+## 20261219T191126Z • quotient184
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. Nine counts reproduced, exact inversion. Next constrained quotient on lexical ideals.
+
+## 20261219T191352Z • ideals185
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. Sixteen solved, shortcut exact here despite 33 tiny failures. Next derive future-stable quotient under idempotent imports.
+
+## 20261219T191622Z • future186
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. Static quotient already exact on all 16 catalogs. Next test single roots for hidden state.
+
+## 20261219T191850Z • singleton187
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. 1718 unstable of 4749, extrema empirically exact. Next minimum universal stabilizing query sets.
+
+## 20261219T192059Z • guard188
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. Minimum extras zero to two on each pair but high trace cost. Next compute minimum stored state and distinguish fixed vs query-specific.
+
+## 20261219T192420Z • tag189
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. Optimal tag 0 to 39 bits, verified 384 transitions. Next conditional cost with answer-specific tags.
+
+## 20261219T192648Z • conditional190
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. 4138 singleton bounds tight, nine pairs save width. Next eliminate both source and workload.
+
+## 20261219T192909Z • worst191
+
+Same launcher and original valid registration. Assigned Slot verified at 14a9192bd4b9b8e66b594fd361501911c2830d8faad6620f67e140ff4fc10561. All sixteen exact worst conditional tag widths. Next integrate minimal cache transition and address compiler.
+
+## 20261219T193711Z • navigator192
+
+Same launcher and original valid registration. Assigned Slot verified at 84164683a81bf8949dbe86906bcc79f8847ffde3902f2503857c3e8babb4ccfd. Saved state_navigator.py plus four companions, all 16 pairs verified. Next synthesize shortest target edit words.
+
+## 20261219T194119Z • words193
+
+Same launcher and original valid registration. Assigned Slot verified at 84164683a81bf8949dbe86906bcc79f8847ffde3902f2503857c3e8babb4ccfd. 1632 real distances with full CLI and singleton aims, 62 full wins against direct. Next all pairs symbolic distances.
+
+## 20261219T194357Z • square194
+
+Same launcher and original valid registration. Assigned Slot verified at 84164683a81bf8949dbe86906bcc79f8847ffde3902f2503857c3e8babb4ccfd. 15 exact diagrams, both orders capped on 021. Next factor 021.
+
+## 20261219T194712Z • twins195
+
+Same launcher and original valid registration. Assigned Slot verified at 84164683a81bf8949dbe86906bcc79f8847ffde3902f2503857c3e8babb4ccfd. All 021 distances by last reset, 800 new plans match. Next automate selection and witness recovery.
+
+## 20261219T194903Z • choose196
+
+Same launcher and original valid registration. Assigned Slot verified at 84164683a81bf8949dbe86906bcc79f8847ffde3902f2503857c3e8babb4ccfd. All matched and 96 witnesses. More entries overall on common 15. Next integrate.
+
+## 20261219T195541Z • routes197
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. Saved exact edit routes and distributions. 138 tests pass and 16 cached replays. Next median198.
+
+## 20261219T195751Z • median198
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. 15 exact means with 6 interior gains. Next 021 branch source dominance.
+
+## 20261219T200140Z • branch199
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. 021 minimum 28.0182 average with 24576 ties. Next robustness under endpoint weights.
+
+## 20261219T200457Z • robust200
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. All sixteen improved over either endpoint, 021 six edits. Next sandwich obstruction.
+
+## 20261219T200742Z • sandwich201
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. Unbounded ratio, first two-top failure n=225. Next bounded width and source extraction.
+
+## 20261219T201044Z • source202
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. Degree three and width four witnesses, 16 compiler probes. Next exact twin compression.
+
+## 20261219T201333Z • types203
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. All paired lengths and 116362 tiny goals matched. Next all type assignments.
+
+## 20261219T201624Z • orbits204
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. Solved 229 source case and 10 real histograms, 6 refused. Next direct robust optimization.
+
+## 20261219T201852Z • cube205
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. 13 of 16 certified with correct bridge abstention. Next tighten overlapping supports.
+
+## 20261219T202107Z • bulk206
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. 15 direct certificates including 021 and 513. Next 402.
+
+## 20261219T202317Z • savings207
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. All 16 now certified without paired distances. Next consolidate robust compiler.
+
+## 20261219T202549Z • cut208
+
+Same launcher and original valid registration. Assigned Slot verified at 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c. All integer bounds match, 202 diagram computations at 021 plus 135179 products. Next integrate robust preparation.
+
+## 20261219T203056Z • prepare209
+
+Same launcher and original valid registration. Assigned Slot verified at 7a1991c2c54fbef6a113eb261f8f2858eac42e3a556f38c801794e0b277641a7. Robust base command and tests. All 16 exact, 142 tests passed, configured formatting only. Next investigate actual intervening targets.
+
+## 20261219T203600Z • history210
+
+Same launcher and original valid registration. Assigned Slot verified at 7a1991c2c54fbef6a113eb261f8f2858eac42e3a556f38c801794e0b277641a7. 32 edits vs 27 old, robust draw 27.061. Next derive planning to optimal face from residual cut.
+
+## 20261219T203906Z • face211
+
+Same launcher and original valid registration. Assigned Slot verified at 7a1991c2c54fbef6a113eb261f8f2858eac42e3a556f38c801794e0b277641a7. All legal distances matched, exponential loss at twelve blocks. Next eliminate equality choices locally.
+
+## 20261219T204147Z • buckets212
+
+Same launcher and original valid registration. Assigned Slot verified at 7a1991c2c54fbef6a113eb261f8f2858eac42e3a556f38c801794e0b277641a7. 2216 computed on p021 vs 135955, all exact. Next measure cost of legal service over variable query sets.
+
+## 20261219T204704Z • toll213
+
+Same launcher and original valid registration. Assigned Slot verified at 7a1991c2c54fbef6a113eb261f8f2858eac42e3a556f38c801794e0b277641a7. Cover checked, 4/9 no full premium, aggregation rejected. Next canonical activation partition.
+
+## 20261219T205039Z • extremes214
+
+Same launcher and original valid registration. Assigned Slot verified at 7a1991c2c54fbef6a113eb261f8f2858eac42e3a556f38c801794e0b277641a7. All nine exact, 604 33732 states, tiny and rank checks passed. Next all ranks and conflict probability.
+
+## 20261219T205303Z • curve215
+
+Same launcher and original valid registration. Assigned Slot verified at 7a1991c2c54fbef6a113eb261f8f2858eac42e3a556f38c801794e0b277641a7. 604 all batches from 124 conflict, 021 none above 764. Next price prior versus observed demand.
+
+## 20261219T205518Z • prior216
+
+Same launcher and original valid registration. Assigned Slot verified at 7a1991c2c54fbef6a113eb261f8f2858eac42e3a556f38c801794e0b277641a7. Eight rank-invariant, three fully adaptive with one source. Next exact per-batch menus.
+
+## 20261219T205733Z • menus217
+
+Same launcher and original valid registration. Assigned Slot verified at 7a1991c2c54fbef6a113eb261f8f2858eac42e3a556f38c801794e0b277641a7. Exact all-batch menus 1–5, independent disjoint face lower bounds. Next guarded integration with trace verification.
+
+## 20261219T210233Z • overlay218
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. Guarded menu command, all nine exact and 149 tests passed. Scoped formatting only. Next derive selectors.
+
+## 20261219T210452Z • signals219
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. Four exactly halved, 513 missed at size five, 604 ≥18. Next signed hit minimization in cells.
+
+## 20261219T210816Z • adversary220
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. 23–37 static tests, seven-query counterexample. Next project losing feature sets.
+
+## 20261219T211140Z • losing221
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. 31/53 and 23/37 optimal, all certified. Next compress selectors.
+
+## 20261219T211425Z • dontcare222
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. 604 4077 to 15900, 513 937 to 2398, four exact. Next affine decision synthesis.
+
+## 20261219T211721Z • linear223
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. 604 every affine rule also needs feature 9. Next minimize affine support using weighted witness cuts.
+
+## 20261219T211936Z • sparse224
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. 32 tests exact affine vs 31 unrestricted. Next source-level exponential gap.
+
+## 20261219T212157Z • parity225
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. Sharp 2^k−1 affine bound, exponential source size. Next account for paid changes between demands.
+
+## 20261219T212602Z • switch226
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. Seven histories with static menu loss. Next derive safe temporal contractions.
+
+## 20261219T212815Z • clamp227
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. Signs tie exact clamps on 18 histories. Next prove or refute an unrestricted menu lower bound.
+
+## 20261219T213058Z • universal228
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. Exact universal sizes for nine triples including 6291457 versus two. Next short histories under one uniform fee.
+
+## 20261219T213426Z • uniform229
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. 604 exact 2 then 290 then 321 for arbitrary length. Next handle signed maximal coordinates in 513.
+
+## 20261219T213710Z • persist230
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. 513 exact 2193 unit-fee menu, three services suffice. Next compress histories by nested suffix states.
+
+## 20261219T213930Z • suffix231
+
+Same launcher and original valid registration. Assigned Slot verified at bc7436e771d256d67015a51da45b879bfe2c590201d5925041f8279b4ca0e2fd. 16 matching historical cases, peak 14. Next integrate a bounded hybrid solver.
+
+## 20261219T214530Z • itinerary232
+
+Same launcher and original valid registration. Assigned Slot verified at 042d04a3a9b2788831208baf05e3172d7bb56e9d72c75fef9937196e5dae1991. Guarded op 3398 three new paths. Scoped check formatting only and 156 Python tests passed. Next hard file budgets.
+
+## 20261219T214824Z • caps233
+
+Same launcher and original valid registration. Assigned Slot verified at 042d04a3a9b2788831208baf05e3172d7bb56e9d72c75fef9937196e5dae1991. 227 of 312 efficient points unsupported. Next compress consecutive services for longer traces.
+
+## 20261219T215117Z • merge234
+
+Same launcher and original valid registration. Assigned Slot verified at 042d04a3a9b2788831208baf05e3172d7bb56e9d72c75fef9937196e5dae1991. 128 requests reduced to 6 through 19 steps on four histories. Next attack repeated incompatible cycles.
+
+## 20261219T215538Z • repeat235
+
+Same launcher and original valid registration. Assigned Slot verified at 042d04a3a9b2788831208baf05e3172d7bb56e9d72c75fef9937196e5dae1991. 0/27 then 23/27 certified to 10^12 periods. Next resolve four open prices and test free affine conjecture.
+
+## 20261219T215756Z • seam236
+
+Same launcher and original valid registration. Assigned Slot verified at 042d04a3a9b2788831208baf05e3172d7bb56e9d72c75fef9937196e5dae1991. Remaining four historical cases certified, arbitrary transient on two files. Next interpolate nonstationary prices.
+
+## 20261219T220024Z • ramp237
+
+Same launcher and original valid registration. Assigned Slot verified at 042d04a3a9b2788831208baf05e3172d7bb56e9d72c75fef9937196e5dae1991. All 27 certified automatically at 10^12. Next attack three-copy primal optimum.
+
+## 20261219T220331Z • depth238
+
+Same launcher and original valid registration. Assigned Slot verified at 042d04a3a9b2788831208baf05e3172d7bb56e9d72c75fef9937196e5dae1991. Three files suffice and chains can force every period distinct. Next test cyclic dependency transport.
+
+## 20261219T220812Z • rings239
+
+Same launcher and original valid registration. Assigned Slot verified at 042d04a3a9b2788831208baf05e3172d7bb56e9d72c75fef9937196e5dae1991. 7420738134810 distinct periods forced. Next seek a general period upper bound.
+
+## 20261219T221042Z • winding240
+
+Same launcher and original valid registration. Assigned Slot verified at 042d04a3a9b2788831208baf05e3172d7bb56e9d72c75fef9937196e5dae1991. One cyclic flow gives L bounded by g(d). Next effective onset bound.
+
+## 20261219T221325Z • onset241
+
+Same launcher and original valid registration. Assigned Slot verified at 042d04a3a9b2788831208baf05e3172d7bb56e9d72c75fef9937196e5dae1991. All 27 projected thresholds below 18 million periods. Next saved solver for repeated paths.
+
+## 20261219T221907Z • periodic242
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. Guarded save op 3413. 163 Python tests, scoped fmt only. Next multiple historical donors and lexical closure.
+
+## 20261219T222306Z • donors243
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. 15228 vs 15229 pair, 9898 whole control. Next test whole-frame mixed dictionaries.
+
+## 20261219T222739Z • whole244
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. 9355 residual control vs 15708 mixed. Next compile donor family exactly.
+
+## 20261219T222953Z • maps245
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. 32462274099462807291494400 distinct legal maps. Next reconfiguration components.
+
+## 20261219T223153Z • reach246
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. two exact connected components. Next shortest crossings.
+
+## 20261219T223352Z • bridge247
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. five paths necessary and sufficient, 312690883191393484800 crossings. Next minimum transaction without rewrites.
+
+## 20261219T223559Z • once248
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. worst write-once requirement between 16 and 25. Next conditioned transition SCCs.
+
+## 20261219T223755Z • maximum249
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. exact worst no-repeat batch 18 vs five with detours. Next exact frequency of mandatory joint edits.
+
+## 20261219T223923Z • mass250
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. real stopped after 48719 boxes. Next screen transitions first.
+
+## 20261219T224059Z • histogram251
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. within-component histograms exact, crossing tally cap. Next symbolic crossing histogram.
+
+## 20261219T224342Z • symbolic252
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. one root suffices, both joins capped. Next weighted projection.
+
+## 20261219T224505Z • skip253
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. both lazy joins hit 200k. Next determinize projected signatures.
+
+## 20261219T224630Z • project254
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. both signature joins hit cap. Next measure live frontier.
+
+## 20261219T224754Z • front255
+
+Same launcher and original valid registration. Assigned Slot verified at eb16e072a6a1fc08b4b5503402091941593582dd1379ed0862450273096a6ce2. exact ordered distribution over 1.0538e51 pairs. Next integrate family compiler.
+
+## 20261219T225236Z • index256
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. Guarded op3429 added four files. 169 Python tests plus scoped formatting, direct replay matches. Next study minimum rewrites.
+
+## 20261219T225541Z • rewrite257
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. insertion cap on donors 5 and 10. Next exact crossing distance transform.
+
+## 20261219T225731Z • geodesic258
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. all donor pairs need at most five extra writes at capacity five. Next universal max-min over all crossings.
+
+## 20261219T230034Z • radius259
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. exact worst extra writes five. Next resolve 72 local cases and count costs.
+
+## 20261219T230315Z • excess260
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. seven paths determine exact recourse. Next automate sufficient summary discovery.
+
+## 20261219T230540Z • pivot261
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. seven paths recovered automatically. Next prove minimum cost summaries.
+
+## 20261219T230712Z • minimum262
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. 48 and 56 distinct messages, six bits each. Next transfer to disjoint donors.
+
+## 20261219T230856Z • transfer263
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. two regions, union lowers threshold from five to three. Next separate choice effects and rule drift.
+
+## 20261219T231114Z • drift264
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. A needs new choices, B relaxed by new evidence. Next minimal donors enabling three-file routes.
+
+## 20261219T231333Z • enable265
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. offset 136 needs versions, 145 evidence alone. Next minimize supporting paths and relaxations.
+
+## 20261219T231528Z • cause266
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. one selectable path A, three relations B. Next sensitivity to qualified calls.
+
+## 20261219T231708Z • syntax267
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. all four connected after excluding fields. Next isolate method spellings.
+
+## 20261219T231856Z • methods268
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. three singleton obstructions, two separate endpoints. Next method eligibility sensitivity.
+
+## 20261219T232245Z • receiver269
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. A and D still split on three paths, B and C connected. Next minimize split witnesses.
+
+## 20261219T232452Z • cut270
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. eleven minimal name pairs and 27 record pairs in each of A and D, all involve insert. Next certify all subsets by uniform folds.
+
+## 20261219T232636Z • uniform271
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. exact global disconnection over 2^2902 subsets via four boxes in D. Next reduce variable transaction capacities.
+
+## 20261219T232813Z • kernel272
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. D 3856 rule bits reduce to ten effects on 32 maps, B retains 29 effects on 1728. Next adaptive mask counting on B.
+
+## 20261219T233059Z • spectrum273
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. A,C,D spectra verified after overlapping-activator fix, B withheld after initial cap. Next propagate disabled masks from root.
+
+## 20261219T233231Z • guard274
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. B needs 45 including 43 optional terminals. Next project conditional edges and count.
+
+## 20261219T233418Z • project275
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. B exact through five, 21503 nodes at threshold one, A C D exact agreement. Next matched direct baseline.
+
+## 20261219T233555Z • direct276
+
+Same launcher and original valid registration. Assigned Slot verified at 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. B direct exceeded 200k in all three orders, D exact equality. Next revision-backed spectrum integration.
+
+## 20261219T234007Z • capacity277
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. Op 3457. Three private additions, 141 saved files. Direct Vepo spectrum replay matches, 174 Python tests passed, configured scoped formatting only. Next evaluate transfer to more recent epochs.
+
+## 20261219T234111Z • recent278
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. all abstain, four path limits and one residual product. Next structural analysis and two-donor symbolic fallback.
+
+## 20261219T234310Z • tree279
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. A,D,I pass after folds. I retains 75 binary paths. Next symbolic largest component computation for I.
+
+## 20261219T234511Z • hub280
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. I peak 75 with all rules, first hub exceeds 150000 BDD cap, A and D agree. Next exploit minimum cuts under bounded omissions.
+
+## 20261219T234641Z • cuts281
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. 66 arcs potentially relevant to three omissions, 36 vertex protected core. Next minimum failure antichains.
+
+## 20261219T234806Z • fault282
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. 140 minimal conditions at six, ten stopped. Next exact cardinality distribution via sparse polynomial aggregation.
+
+## 20261219T235012Z • unions283
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. one of 1130328048239689710880 settings attains peak 36, four majority exceptions resolved. Next recover six records and independent schedule.
+
+## 20261219T235159Z • witness284
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. 96 stages maximum 36 verified, only one obvious likely collision. Next refine file choices by complete Rust items without dropping observations.
+
+## 20261219T235411Z • items285
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. peak 75 to 62 by splitting new files only. Next stage edits to existing items and solve temporal clauses.
+
+## 20261219T235627Z • temporal286
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. monotone peak exactly 61 vs 60 binary lower bound, independent hit cap. Next factor and simplify disjunctive timing.
+
+## 20261219T235816Z • closure287
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. exact 61 and 59 even allowing reversals, corrected temporal286 citation. Next isolate fallback files and structural granularity.
+
+## 20261219T235945Z • fallback288
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. 59 to eight peak paths with item cuts, no obligations disabled. Next minimize paths requiring revisits.
+
+## 20261220T000130Z • ties289
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. six necessary revisits and nineteen sufficient at peak eight. Next forbidden-core hitting sets.
+
+## 20261220T000259Z • cores290
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. exact twelve revisit optimum via eighteen obstruction sets. Next minimize total writes.
+
+## 20261220T000511Z • twice291
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. 163 writes exact across 27 active steps at peak eight, horizon 21 unknown. Next compact and rescan original bytes.
+
+## 20261220T000721Z • pack292
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. 21 batches at peak eight, 12 revisited paths, all 9665 lexical uses verified. Next independent rustfmt observations.
+
+## 20261220T000825Z • parse293
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. 12 accepted, three byte-identical, missing name control passed. Next module presence across all boundaries.
+
+## 20261220T001226Z • mod294
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. rustfmt rejected stage four, platform alarm at endpoint is spurious. Next repair and reorder.
+
+## 20261220T001436Z • order295
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. forced component grew from eight to seventeen files. Next release partitions.
+
+## 20261220T001602Z • regroup296
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. unchanged lower bound twelve, bounded UNSAT on one master. Next conditional arcs.
+
+## 20261220T001726Z • ports297
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. at least thirteen revisits with module lines. Next attain lower bound.
+
+## 20261220T001837Z • attain298
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. UNSAT 28 and 37, unknown 48. Next infer strict precedences.
+
+## 20261220T002024Z • strict299
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. path 131 excludes attain298 at every horizon. Next exhaust minimum hitting sets.
+
+## 20261220T002130Z • choices300
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. thirteen revisited paths optimal yet ≥165 writes. Next allow three visits on 131.
+
+## 20261220T002338Z • three301
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. nine open, two bounded unknown. Next remove horizon.
+
+## 20261220T002549Z • lazy302
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. 165 writes in 21 batches after 11 cuts. Next independent bytes.
+
+## 20261220T002757Z • bytes303
+
+Same launcher and original valid registration. Assigned Slot verified at 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. all writes changed bytes and all 22 states passed. Next private integration.
+
+## 20261220T003102Z • route304
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. Direct saved replay agrees, 180 tests and scoped fmt. Next matched whole-file optimum and root traversal.
+
+## 20261220T003211Z • whole305
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. 96 vs 8 paths, 3044004 vs 589473 peak bytes, plus 343827 total. Next native root traversal.
+
+## 20261220T003341Z • roots306
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. 22 successful root traversals, 31 detached files at step ten. Next test reachable use to detached declaration.
+
+## 20261220T003455Z • detached307
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. 229 lexical failures include spelling accidents. Next explicit crate prefixes.
+
+## 20261220T003621Z • prefix308
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. 36 distinct failures incl sixteen imports. Next forest compilation.
+
+## 20261220T003746Z • forest309
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. peak eight and fifteen revisits optimal. Next shortest plans.
+
+## 20261220T003851Z • layer310
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. 167 writes necessary. Next learn precedence cuts.
+
+## 20261220T004018Z • repair311
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. 167 writes and 21 batches verified. Next native traversal and payload.
+
+## 20261220T004130Z • native312
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. 2158 headings matched, peak 804259 vs lower 339450, repair311 evidence typo corrected. Next conditional weighted SCCs.
+
+## 20261220T004250Z • weight313
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. 436364 across both profiles, fixed plan at least 775814. Next prohibit co-location.
+
+## 20261220T004441Z • split314
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. 436364 attained with 119 batches. Next optimize at 21 batches.
+
+## 20261220T004612Z • payload315
+
+Same launcher and original valid registration. Assigned Slot verified at c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. 437037-byte peak at 8,15,167,21. Next native and verification integration.
+
+## 20261220T004903Z • attach316
+
+Same launcher and original valid registration. Assigned Slot verified at 694683ad7b94ddbf0ee3af89531068b2a5479b2fa060017831a6d012599420f8. Direct saved replay agrees, 185 tests and scoped fmt. Next independent lower-bound proof replay.
+
+## 20261220T005124Z • certificate317
+
+Same launcher and original valid registration. Assigned Slot verified at 694683ad7b94ddbf0ee3af89531068b2a5479b2fa060017831a6d012599420f8. all five lower bounds replay, binary missed one core. Next derive proof inputs from source.
+
+## 20261220T005335Z • derive318
+
+Same launcher and original valid registration. Assigned Slot verified at 694683ad7b94ddbf0ee3af89531068b2a5479b2fa060017831a6d012599420f8. all 2182 switches and 2826 clauses matched. Next independent private proof integration.
+
+## 20261220T005715Z • proof319
+
+Same launcher and original valid registration. Assigned Slot verified at 4f3096b161b27f1481c10b1f198917a4a8332a792eb08f95a132d35630090a5a. Standalone optimality proof matches direct Vepo and 191 tests plus scoped fmt. Next quantify family size and structure.
+
+## 20261220T005843Z • mass320
+
+Same launcher and original valid registration. Assigned Slot verified at 4f3096b161b27f1481c10b1f198917a4a8332a792eb08f95a132d35630090a5a. both exceeded storage, 376 unused switches. Next interned residuals and reduction.
+
+## 20261220T010046Z • intern321
+
+Same launcher and original valid registration. Assigned Slot verified at 4f3096b161b27f1481c10b1f198917a4a8332a792eb08f95a132d35630090a5a. three literal scan caps, compact keys fit. Next incidence width.
+
+## 20261220T010200Z • incidence322
+
+Same launcher and original valid registration. Assigned Slot verified at 4f3096b161b27f1481c10b1f198917a4a8332a792eb08f95a132d35630090a5a. width 43 to 34, 112912346056 dense slots. Next normalized diagrams.
+
+## 20261220T010329Z • edges323
+
+Same launcher and original valid registration. Assigned Slot verified at 4f3096b161b27f1481c10b1f198917a4a8332a792eb08f95a132d35630090a5a. four live-node caps with ≤68 variables left. Next condition the core.
+
+## 20261220T010452Z • condition324
+
+Same launcher and original valid registration. Assigned Slot verified at 4f3096b161b27f1481c10b1f198917a4a8332a792eb08f95a132d35630090a5a. nine leaves width ≤19 and 17510094 bag assignments. Next exact contraction.
+
+## 20261220T010845Z • contract325
+
+Same launcher and original valid registration. Assigned Slot verified at 4f3096b161b27f1481c10b1f198917a4a8332a792eb08f95a132d35630090a5a. 1773-bit exact lexical model count, sixth table run capped. Next test map injectivity and independently verify sixth leaf.
+
+## 20261220T011015Z • inject326
+
+Same launcher and original valid registration. Assigned Slot verified at 4f3096b161b27f1481c10b1f198917a4a8332a792eb08f95a132d35630090a5a. 147 parity certificates, four product proofs, no collisions. Next independently count with nonnegative factors for random access.
+
+## 20261220T011153Z • direct327
+
+Same launcher and original valid registration. Assigned Slot verified at 4f3096b161b27f1481c10b1f198917a4a8332a792eb08f95a132d35630090a5a. eight confirmed, sixth exceeds 200k nodes. Next refine sixth only and address arbitrary ranks.
+
+## 20261220T011333Z • ordinal328
+
+Same launcher and original valid registration. Assigned Slot verified at 4f3096b161b27f1481c10b1f198917a4a8332a792eb08f95a132d35630090a5a. 11 direct leaves match total, 132 real round trips. Next standalone index.
+
+## 20261220T011821Z • atlas329
+
+Same launcher and original valid registration. Assigned Slot verified at 477844cc0b52709fc751147f72e3415e33577d230b54ea94af7924b5cc16b9d9. Standalone source ordinal index passed 194 tests, configured formatting only, both endpoint maps recovered. Next universal peak-width access.
+
+## 20261220T011952Z • corridor330
+
+Same launcher and original valid registration. Assigned Slot verified at 477844cc0b52709fc751147f72e3415e33577d230b54ea94af7924b5cc16b9d9. universal peak 8 to 67. Next force larger batches by conditioning on targets.
+
+## 20261220T012152Z • barrier331
+
+Same launcher and original valid registration. Assigned Slot verified at 477844cc0b52709fc751147f72e3415e33577d230b54ea94af7924b5cc16b9d9. 8 observed, 9 static star lower. Next optimize the star policy and condition on target bits.
+
+## 20261220T012315Z • stars332
+
+Same launcher and original valid registration. Assigned Slot verified at 477844cc0b52709fc751147f72e3415e33577d230b54ea94af7924b5cc16b9d9. 8 to 9 on indexed maps. Next split widest steps.
+
+## 20261220T012455Z • split333
+
+Same launcher and original valid registration. Assigned Slot verified at 477844cc0b52709fc751147f72e3415e33577d230b54ea94af7924b5cc16b9d9. universal waypoint peak exactly 8 via one bit. Next compress universal routes.
+
+## 20261220T012652Z • merge334
+
+Same launcher and original valid registration. Assigned Slot verified at 477844cc0b52709fc751147f72e3415e33577d230b54ea94af7924b5cc16b9d9. 55 batches universal at peak eight. Next narrow waypoint gap.
+
+## 20261220T012819Z • mixed335
+
+Same launcher and original valid registration. Assigned Slot verified at 477844cc0b52709fc751147f72e3415e33577d230b54ea94af7924b5cc16b9d9. 38 verified lower and 55 universal upper. Next partial file ties.
+
+## 20261220T012956Z • convex336
+
+Same launcher and original valid registration. Assigned Slot verified at 477844cc0b52709fc751147f72e3415e33577d230b54ea94af7924b5cc16b9d9. universal waypoint 47 and reversible diameter ≤46. Next integrate path constructor.
+
+## 20261220T013311Z • waypoint337
+
+Same launcher and original valid registration. Assigned Slot verified at 7fd4d25ab25b2e74f9e036c92571d42d78579798f5780d8e9205d9a18ea77c41. Independent schedule verifier and constructor. 197 tests passed and configured formatting only. Next all-pairs monotone access and conditional obstructions.
+
+## 20261220T013509Z • face338
+
+Same launcher and original valid registration. Assigned Slot verified at 7fd4d25ab25b2e74f9e036c92571d42d78579798f5780d8e9205d9a18ea77c41. 538 exact by SCC and 14 one apart. Next search SAT for isolated pairs.
+
+## 20261220T013650Z • isolate339
+
+Same launcher and original valid registration. Assigned Slot verified at 7fd4d25ab25b2e74f9e036c92571d42d78579798f5780d8e9205d9a18ea77c41. 14-label candidate admits intermediate. Next structural cuts.
+
+## 20261220T013809Z • cuts340
+
+Same launcher and original valid registration. Assigned Slot verified at 7fd4d25ab25b2e74f9e036c92571d42d78579798f5780d8e9205d9a18ea77c41. one large region 451 variables on 93 files. Next active conditional cuts.
+
+## 20261220T013946Z • splice341
+
+Same launcher and original valid registration. Assigned Slot verified at 7fd4d25ab25b2e74f9e036c92571d42d78579798f5780d8e9205d9a18ea77c41. solver unsat at nine after 53 tests. Next solver-independent certification.
+
+## 20261220T014202Z • unit342
+
+Same launcher and original valid registration. Assigned Slot verified at 7fd4d25ab25b2e74f9e036c92571d42d78579798f5780d8e9205d9a18ea77c41. 451 seeds reduced to zero in four rounds. Next constructive all-pairs monotone navigation.
+
+## 20261220T014344Z • discover343
+
+Same launcher and original valid registration. Assigned Slot verified at 7fd4d25ab25b2e74f9e036c92571d42d78579798f5780d8e9205d9a18ea77c41. 124 generated groups certify every pair. Next route by legal splices.
+
+## 20261220T014602Z • router344
+
+Same launcher and original valid registration. Assigned Slot verified at 7fd4d25ab25b2e74f9e036c92571d42d78579798f5780d8e9205d9a18ea77c41. 20 stratified optimum both costs and hard waypoint exact 38. Next equal post-processing comparison.
+
+## 20261220T014743Z • ablate345
+
+Same launcher and original valid registration. Assigned Slot verified at 7fd4d25ab25b2e74f9e036c92571d42d78579798f5780d8e9205d9a18ea77c41. 22 ties and 2 improvements, order matters. Next integrate proof and direct pair routes.
+
+## 20261220T015146Z • direct346
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. Direct all-pairs bound confirmed from source, 200 tests passed and configured formatting only. Next transfer to eight pairs.
+
+## 20261220T015341Z • history347
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. all 8 certified at peak ≤8. Next narrower thresholds.
+
+## 20261220T015525Z • width348
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. five proven width one, three gaps. Next isolate wide pair witnesses.
+
+## 20261220T015636Z • lock349
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. two exact obstruction pairs, one gap. Next resolve 16 to 8.
+
+## 20261220T015814Z • split350
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. exact 4, all eight thresholds settled. Next bridge across the midpoint under fixed observations.
+
+## 20261220T015950Z • mid349a351
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. midpoint inadmissible under original obligations. Next synthesize a fixed-observer bridge.
+
+## 20261220T020126Z • origins352
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. single candidate 1399 breaks internal cross-path cycles. Next exact-byte staged impl.
+
+## 20261220T020314Z • method353
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. one staged impl yields peak interval 2 to 4. Next exact two-file route.
+
+## 20261220T020510Z • two354
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. peak two in 92 batches, all 93 pass observer. Next native parsing and general single split lower.
+
+## 20261220T020856Z • syntax355
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. fixed stage forces two across all LF refinements, isolated parsing passed. Next vary spelling scope and quantify sensitivity.
+
+## 20261220T021240Z • scope356
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. package directory forces ≥14 paths, file-only universal one. Next close six remaining intervals in hard357.
+
+## 20261220T021515Z • hard357
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. global staged exact seven, filtered five, package open. Next reversible connectivity via autarkies in anchor358.
+
+## 20261220T021621Z • anchor358
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. 16 then 1 components via 349 then four steps. Next quantify temporary flips on hard pair and universally.
+
+## 20261220T021841Z • escape359
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. two temporary switches in six batches, four evidence footers corrected via receipts.log. Next uniform helper set.
+
+## 20261220T022040Z • cover360
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. 11 switches leave a two-representative obstruction open. Next derive joint assignments.
+
+## 20261220T022246Z • joint361
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. 20 temporary switches uniformly sufficient in 13 groups. Next constructive all-pair routing.
+
+## 20261220T022451Z • menu362
+
+Same launcher and original valid registration. Assigned Slot verified at eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. 14 helpers, 49 moves plus singletons at width two. Next guarded integration.

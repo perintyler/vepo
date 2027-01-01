@@ -1,0 +1,1 @@
+Sol samples412 gave truncation before introducing the artificial zero-mean transcript, avoiding any stopping-time assumption off the admissible model. His Pinsker comparison gives a concrete lower constant for sum ≤1/N. Inference unknown.

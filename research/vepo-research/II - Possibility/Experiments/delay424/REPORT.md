@@ -1,0 +1,7 @@
+# The landed relocation does not immediately lift
+
+Private 77fad1fbfe9c758013db4a65e214557ae4f80b6238f45f34abd19f1b415d3399. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay. Requires through quartet423. For every earlier switch in the four groups compute each layer minimum through 597 with it unchanged from old (inclusive boundary and strict excess as Sol clarified). Recompute by restricting the root table before [elimination](https://ics.uci.edu/~csp/R48a.pdf), adding 539638 convolution pairs. None is excluded at 270. Worst for landed 116 at 589. Each such name can occur in some reversed mask at depth 100 in its own projection. This latter observation alone says nothing about its required earlier depth.
+
+Move landed from step 63 to the suffix. The resulting prefix through 542 peaks at 127. Retaining its outside interleaving in the four-group search, at 270 the 74-step window reaches 37 in reverse and the hundred-step window reaches 65 with 16022 retained tuples. No full path or stronger bound. Even combined with quartet423 the unrestricted legality of this individual relocation is unsettled. Next filter projections by the ability to continue to a common terminal depth.
+
+Evidence 8f3df970b4d4526ca3177b8d4f1172f8216e2aba5315ab5faf7fafd39ee6a5ac.

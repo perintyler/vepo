@@ -1,0 +1,1 @@
+Sol corridor779 cost unknown. Hull of union over parents and shifted sibling subtraction preserve all possible completions. The two bills 0,2 include 1 in their hull without permitting bill 1. Exact table still required.

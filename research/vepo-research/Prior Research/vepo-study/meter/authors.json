@@ -1,0 +1,686 @@
+{
+  "m13": {
+    "model": "gpt-6.2-sol",
+    "created": 1797646328,
+    "last": "2026-12-19T02:12:34.931Z",
+    "db_total": 46119,
+    "usage": {
+      "input_tokens": 45266,
+      "cached_input_tokens": 43585,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 853,
+      "reasoning_output_tokens": 251,
+      "total_tokens": 46119
+    },
+    "records": 3
+  },
+  "m12": {
+    "model": "gpt-6-luna",
+    "created": 1797646323,
+    "last": "2026-12-19T02:13:00.551Z",
+    "db_total": 44564,
+    "usage": {
+      "input_tokens": 42038,
+      "cached_input_tokens": 38945,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2526,
+      "reasoning_output_tokens": 674,
+      "total_tokens": 44564
+    },
+    "records": 3
+  },
+  "m11": {
+    "model": "gpt-6-luna",
+    "created": 1797646318,
+    "last": "2026-12-19T02:12:50.767Z",
+    "db_total": 59221,
+    "usage": {
+      "input_tokens": 56882,
+      "cached_input_tokens": 53802,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2339,
+      "reasoning_output_tokens": 857,
+      "total_tokens": 59221
+    },
+    "records": 4
+  },
+  "m10": {
+    "model": "gpt-6-luna",
+    "created": 1797646313,
+    "last": "2026-12-19T02:12:23.736Z",
+    "db_total": 56096,
+    "usage": {
+      "input_tokens": 55000,
+      "cached_input_tokens": 53208,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1096,
+      "reasoning_output_tokens": 375,
+      "total_tokens": 56096
+    },
+    "records": 4
+  },
+  "m09": {
+    "model": "gpt-6.2-sol",
+    "created": 1797646309,
+    "last": "2026-12-19T02:12:15.127Z",
+    "db_total": 46125,
+    "usage": {
+      "input_tokens": 45241,
+      "cached_input_tokens": 43597,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 884,
+      "reasoning_output_tokens": 256,
+      "total_tokens": 46125
+    },
+    "records": 3
+  },
+  "m08": {
+    "model": "gpt-6-luna",
+    "created": 1797646305,
+    "last": "2026-12-19T02:12:18.712Z",
+    "db_total": 42244,
+    "usage": {
+      "input_tokens": 40792,
+      "cached_input_tokens": 38903,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1452,
+      "reasoning_output_tokens": 705,
+      "total_tokens": 42244
+    },
+    "records": 3
+  },
+  "m07": {
+    "model": "gpt-6.2-sol",
+    "created": 1797646300,
+    "last": "2026-12-19T02:12:05.690Z",
+    "db_total": 46129,
+    "usage": {
+      "input_tokens": 45236,
+      "cached_input_tokens": 43584,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 893,
+      "reasoning_output_tokens": 324,
+      "total_tokens": 46129
+    },
+    "records": 3
+  },
+  "m06": {
+    "model": "gpt-6-luna",
+    "created": 1797646296,
+    "last": "2026-12-19T02:12:34.691Z",
+    "db_total": 89789,
+    "usage": {
+      "input_tokens": 87219,
+      "cached_input_tokens": 83092,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2570,
+      "reasoning_output_tokens": 1219,
+      "total_tokens": 89789
+    },
+    "records": 6
+  },
+  "m05": {
+    "model": "gpt-6.2-sol",
+    "created": 1797646290,
+    "last": "2026-12-19T02:12:09.818Z",
+    "db_total": 47483,
+    "usage": {
+      "input_tokens": 45922,
+      "cached_input_tokens": 43605,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1561,
+      "reasoning_output_tokens": 600,
+      "total_tokens": 47483
+    },
+    "records": 3
+  },
+  "m04": {
+    "model": "gpt-6.2-sol",
+    "created": 1797646286,
+    "last": "2026-12-19T02:11:52.698Z",
+    "db_total": 46347,
+    "usage": {
+      "input_tokens": 45344,
+      "cached_input_tokens": 43583,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1003,
+      "reasoning_output_tokens": 389,
+      "total_tokens": 46347
+    },
+    "records": 3
+  },
+  "m03": {
+    "model": "gpt-6-luna",
+    "created": 1797646282,
+    "last": "2026-12-19T02:11:51.062Z",
+    "db_total": 42144,
+    "usage": {
+      "input_tokens": 40824,
+      "cached_input_tokens": 38905,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1320,
+      "reasoning_output_tokens": 690,
+      "total_tokens": 42144
+    },
+    "records": 3
+  },
+  "m02": {
+    "model": "gpt-6-luna",
+    "created": 1797646278,
+    "last": "2026-12-19T02:11:51.370Z",
+    "db_total": 55650,
+    "usage": {
+      "input_tokens": 54170,
+      "cached_input_tokens": 52111,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1480,
+      "reasoning_output_tokens": 658,
+      "total_tokens": 55650
+    },
+    "records": 4
+  },
+  "m01": {
+    "model": "gpt-6.2-sol",
+    "created": 1797646274,
+    "last": "2026-12-19T02:11:39.074Z",
+    "db_total": 46269,
+    "usage": {
+      "input_tokens": 45313,
+      "cached_input_tokens": 43602,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 956,
+      "reasoning_output_tokens": 423,
+      "total_tokens": 46269
+    },
+    "records": 3
+  },
+  "m00": {
+    "model": "gpt-6.2-sol",
+    "created": 1797646270,
+    "last": "2026-12-19T02:11:51.238Z",
+    "db_total": 47809,
+    "usage": {
+      "input_tokens": 46081,
+      "cached_input_tokens": 43600,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1728,
+      "reasoning_output_tokens": 426,
+      "total_tokens": 47809
+    },
+    "records": 3
+  },
+  "meter_falsify": {
+    "model": "gpt-6-luna",
+    "created": 1797646096,
+    "last": "2026-12-19T02:10:18.001Z",
+    "db_total": 301162,
+    "usage": {
+      "input_tokens": 295444,
+      "cached_input_tokens": 280800,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 5718,
+      "reasoning_output_tokens": 1123,
+      "total_tokens": 301162
+    },
+    "records": 13
+  },
+  "meter_oracle": {
+    "model": "gpt-6.2-sol",
+    "created": 1797646090,
+    "last": "2026-12-19T02:11:07.903Z",
+    "db_total": 205933,
+    "usage": {
+      "input_tokens": 197931,
+      "cached_input_tokens": 186849,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 8002,
+      "reasoning_output_tokens": 2645,
+      "total_tokens": 205933
+    },
+    "records": 10
+  },
+  "union_review": {
+    "model": "gpt-6.2-sol",
+    "created": 1797645163,
+    "last": "2026-12-19T01:54:31.986Z",
+    "db_total": 384760,
+    "usage": {
+      "input_tokens": 381554,
+      "cached_input_tokens": 346649,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3206,
+      "reasoning_output_tokens": 1101,
+      "total_tokens": 384760
+    },
+    "records": 11
+  },
+  "blind_ns": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644922,
+    "last": "2026-12-19T01:50:10.615Z",
+    "db_total": 388065,
+    "usage": {
+      "input_tokens": 385345,
+      "cached_input_tokens": 355808,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2720,
+      "reasoning_output_tokens": 684,
+      "total_tokens": 388065
+    },
+    "records": 12
+  },
+  "child": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644876,
+    "last": "2026-12-19T01:51:46.657Z",
+    "db_total": 793105,
+    "usage": {
+      "input_tokens": 785171,
+      "cached_input_tokens": 747624,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 7934,
+      "reasoning_output_tokens": 2527,
+      "total_tokens": 793105
+    },
+    "records": 21
+  },
+  "t6": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644855,
+    "last": "2026-12-19T01:47:52.933Z",
+    "db_total": 45318,
+    "usage": {
+      "input_tokens": 44755,
+      "cached_input_tokens": 43515,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 563,
+      "reasoning_output_tokens": 137,
+      "total_tokens": 45318
+    },
+    "records": 3
+  },
+  "t5": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644850,
+    "last": "2026-12-19T01:47:43.218Z",
+    "db_total": 44786,
+    "usage": {
+      "input_tokens": 44496,
+      "cached_input_tokens": 43533,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 290,
+      "reasoning_output_tokens": 97,
+      "total_tokens": 44786
+    },
+    "records": 3
+  },
+  "t4": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644846,
+    "last": "2026-12-19T01:47:38.590Z",
+    "db_total": 44681,
+    "usage": {
+      "input_tokens": 44433,
+      "cached_input_tokens": 43509,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 248,
+      "reasoning_output_tokens": 29,
+      "total_tokens": 44681
+    },
+    "records": 3
+  },
+  "t3": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644839,
+    "last": "2026-12-19T01:47:37.882Z",
+    "db_total": 45172,
+    "usage": {
+      "input_tokens": 44686,
+      "cached_input_tokens": 43525,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 486,
+      "reasoning_output_tokens": 108,
+      "total_tokens": 45172
+    },
+    "records": 3
+  },
+  "t2": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644833,
+    "last": "2026-12-19T01:47:37.061Z",
+    "db_total": 45484,
+    "usage": {
+      "input_tokens": 44822,
+      "cached_input_tokens": 43489,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 662,
+      "reasoning_output_tokens": 146,
+      "total_tokens": 45484
+    },
+    "records": 3
+  },
+  "t1": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644829,
+    "last": "2026-12-19T01:47:24.214Z",
+    "db_total": 44867,
+    "usage": {
+      "input_tokens": 44535,
+      "cached_input_tokens": 43529,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 332,
+      "reasoning_output_tokens": 44,
+      "total_tokens": 44867
+    },
+    "records": 3
+  },
+  "t0": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644825,
+    "last": "2026-12-19T01:47:31.370Z",
+    "db_total": 46069,
+    "usage": {
+      "input_tokens": 45126,
+      "cached_input_tokens": 43510,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 943,
+      "reasoning_output_tokens": 166,
+      "total_tokens": 46069
+    },
+    "records": 3
+  },
+  "width_validator": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644730,
+    "last": "2026-12-19T01:46:59.060Z",
+    "db_total": 88921,
+    "usage": {
+      "input_tokens": 85156,
+      "cached_input_tokens": 80410,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3765,
+      "reasoning_output_tokens": 696,
+      "total_tokens": 88921
+    },
+    "records": 5
+  },
+  "audit_laws": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644680,
+    "last": "2026-12-19T01:48:40.605Z",
+    "db_total": 767274,
+    "usage": {
+      "input_tokens": 758114,
+      "cached_input_tokens": 713156,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 9160,
+      "reasoning_output_tokens": 1671,
+      "total_tokens": 767274
+    },
+    "records": 19
+  },
+  "audit_graph": {
+    "model": "gpt-6-luna",
+    "created": 1797644674,
+    "last": "2026-12-19T01:48:14.905Z",
+    "db_total": 1161168,
+    "usage": {
+      "input_tokens": 1153847,
+      "cached_input_tokens": 1115954,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 7321,
+      "reasoning_output_tokens": 1986,
+      "total_tokens": 1161168
+    },
+    "records": 30
+  },
+  "choose_check": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644669,
+    "last": "2026-12-19T01:50:02.415Z",
+    "db_total": 883996,
+    "usage": {
+      "input_tokens": 869951,
+      "cached_input_tokens": 829662,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14045,
+      "reasoning_output_tokens": 3324,
+      "total_tokens": 883996
+    },
+    "records": 22
+  },
+  "review_bound": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644662,
+    "last": "2026-12-19T01:46:47.529Z",
+    "db_total": 572419,
+    "usage": {
+      "input_tokens": 568364,
+      "cached_input_tokens": 533308,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 4055,
+      "reasoning_output_tokens": 1157,
+      "total_tokens": 572419
+    },
+    "records": 16
+  },
+  "blind_b": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644449,
+    "last": "2026-12-19T01:42:37.186Z",
+    "db_total": 447369,
+    "usage": {
+      "input_tokens": 443911,
+      "cached_input_tokens": 405593,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 3458,
+      "reasoning_output_tokens": 960,
+      "total_tokens": 447369
+    },
+    "records": 12
+  },
+  "blind_a": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644442,
+    "last": "2026-12-19T01:42:07.696Z",
+    "db_total": 377266,
+    "usage": {
+      "input_tokens": 374558,
+      "cached_input_tokens": 341276,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2708,
+      "reasoning_output_tokens": 570,
+      "total_tokens": 377266
+    },
+    "records": 11
+  },
+  "audit_space": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644426,
+    "last": "2026-12-19T01:45:39.816Z",
+    "db_total": 1402922,
+    "usage": {
+      "input_tokens": 1392711,
+      "cached_input_tokens": 1354005,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 10211,
+      "reasoning_output_tokens": 1779,
+      "total_tokens": 1402922
+    },
+    "records": 33
+  },
+  "comparators": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644421,
+    "last": "2026-12-19T01:47:11.087Z",
+    "db_total": 1988309,
+    "usage": {
+      "input_tokens": 1972617,
+      "cached_input_tokens": 1910658,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 15692,
+      "reasoning_output_tokens": 2040,
+      "total_tokens": 1988309
+    },
+    "records": 36
+  },
+  "projection_model": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644213,
+    "last": "2026-12-19T01:46:08.458Z",
+    "db_total": 2734300,
+    "usage": {
+      "input_tokens": 2715168,
+      "cached_input_tokens": 2654544,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 19132,
+      "reasoning_output_tokens": 3469,
+      "total_tokens": 2734300
+    },
+    "records": 52
+  },
+  "metric_audit": {
+    "model": "gpt-6-luna",
+    "created": 1797644181,
+    "last": "2026-12-19T01:37:00.198Z",
+    "db_total": 60736,
+    "usage": {
+      "input_tokens": 58948,
+      "cached_input_tokens": 55027,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 1788,
+      "reasoning_output_tokens": 375,
+      "total_tokens": 60736
+    },
+    "records": 4
+  },
+  "trace_replay": {
+    "model": "gpt-6-luna",
+    "created": 1797644175,
+    "last": "2026-12-19T01:41:55.005Z",
+    "db_total": 1473187,
+    "usage": {
+      "input_tokens": 1458929,
+      "cached_input_tokens": 1405383,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 14258,
+      "reasoning_output_tokens": 7523,
+      "total_tokens": 1473187
+    },
+    "records": 31
+  },
+  "heldout_syntax": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644168,
+    "last": "2026-12-19T01:40:31.246Z",
+    "db_total": 618615,
+    "usage": {
+      "input_tokens": 607526,
+      "cached_input_tokens": 575767,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 11089,
+      "reasoning_output_tokens": 1851,
+      "total_tokens": 618615
+    },
+    "records": 18
+  },
+  "tree": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644153,
+    "last": "2026-12-19T01:39:21.885Z",
+    "db_total": 795196,
+    "usage": {
+      "input_tokens": 786512,
+      "cached_input_tokens": 745036,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 8684,
+      "reasoning_output_tokens": 2921,
+      "total_tokens": 795196
+    },
+    "records": 20
+  },
+  "leaf": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644146,
+    "last": "2026-12-19T01:39:28.884Z",
+    "db_total": 806139,
+    "usage": {
+      "input_tokens": 796723,
+      "cached_input_tokens": 751990,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 9416,
+      "reasoning_output_tokens": 2921,
+      "total_tokens": 806139
+    },
+    "records": 20
+  },
+  "space_lab": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644029,
+    "last": "2026-12-19T01:44:07.534Z",
+    "db_total": 2611610,
+    "usage": {
+      "input_tokens": 2587903,
+      "cached_input_tokens": 2525584,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 23707,
+      "reasoning_output_tokens": 7143,
+      "total_tokens": 2611610
+    },
+    "records": 52
+  },
+  "algebra_lab": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644020,
+    "last": "2026-12-19T01:46:25.237Z",
+    "db_total": 5266386,
+    "usage": {
+      "input_tokens": 5237736,
+      "cached_input_tokens": 5136668,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 28650,
+      "reasoning_output_tokens": 5551,
+      "total_tokens": 5266386
+    },
+    "records": 68
+  },
+  "independence_lab": {
+    "model": "gpt-6.2-sol",
+    "created": 1797644011,
+    "last": "2026-12-19T01:46:42.186Z",
+    "db_total": 3412358,
+    "usage": {
+      "input_tokens": 3380559,
+      "cached_input_tokens": 3279134,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 31799,
+      "reasoning_output_tokens": 10876,
+      "total_tokens": 3412358
+    },
+    "records": 51
+  },
+  "parent-study": {
+    "first": "2026-12-19T01:33:20.068Z",
+    "last": "2026-12-19T02:13:19.369Z",
+    "usage": {
+      "input_tokens": 41490159,
+      "cached_input_tokens": 41210465,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 66372,
+      "reasoning_output_tokens": 8222,
+      "total_tokens": 41556531
+    }
+  },
+  "parent-goal": {
+    "first": "2026-12-19T01:34:31.031Z",
+    "last": "2026-12-19T02:13:19.369Z",
+    "usage": {
+      "input_tokens": 40467543,
+      "cached_input_tokens": 40192028,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 63407,
+      "reasoning_output_tokens": 8196,
+      "total_tokens": 40530950
+    }
+  }
+}

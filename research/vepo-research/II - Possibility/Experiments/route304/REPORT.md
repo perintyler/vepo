@@ -1,0 +1,9 @@
+# A saved Vepo checker for the 165-write route
+
+Operation 3477 on private vfr-1219-possibility from 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893 to c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15, base d6036f206787580a4b0f6d8548b43e1579589ecf. Four new nonexecutable files verified by saved full-ID MCP and CLI reads, named Slot sync and local comparison. 145 files in research/possibility. CLI clean 2bb27f6 and usage-recorded MCP 2bb27f6 agree with main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c. Earlier nested test mismatch remains separate. No publication.
+
+Run python3.13 -B research/possibility/visit_route.py from this Slot. On the Rust projection of Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf, the saved plan SHA-256 0a173ef1796c04e963bd770a802f55d6d9e9d863f21713880a4d4369de87342c passed by direct Vepo reads. Output exactly matched the staged historical-cache run. It verifies all 165 distinct file writes, path signatures for 9665 eligible use records and conventional module file presence at batch boundaries. See VISIT_ROUTE.md for the line observer's limits and bytes303 for the separate switch proof. The checker is independent of the [monotone theory](https://arxiv.org/abs/1406.0043) search of lazy302. No compilation claim.
+
+Sol's moved declaration and caller negative control became a regression. Six staged tests passed and all 180 direct Python research tests passed. Scoped configured vepo check passed formatting only with the host lockfile warning. No Rust tests or Clippy ran. The earlier unscoped failures remain separate.
+
+From Slot set E here and run bash "$E/replay.sh". Stages executed separately, wrapper syntax checked. Evidence 7a90750ceff22fdc862314aece53ecf7eb0b8e96c8ff7803305acccb7f05183b. Next compare the same-rule whole-file optimum and test native root traversal.

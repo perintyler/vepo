@@ -1,0 +1,1 @@
+Fresh Sol price641 obtained an alternate proof by expanding disjoint neighborhoods around degree-k vertices, charging missing branches to higher-degree vertices. Also gave explicit simple leaf connections for the sharp examples before F640 girth enlargement. Noted the extra degree k+2 equality case r=3, consistent with F639. Inference unknown.

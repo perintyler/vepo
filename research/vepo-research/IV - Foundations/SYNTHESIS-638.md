@@ -1,0 +1,5 @@
+# From comparison counts to decoding and richer histories
+
+F635 gives a linear mask work, logarithmic-depth circuit for recovering a single change under local errors. F636 implements the minimum panel on immutable IDs and a clipped parallel prefix method in sequential Python. F637 allows constant labels and reversals. Exact minima follow for at most one change. F638 reduces the asymptotic fixed change budget problem to graph cost on small subsets. Interleaving repeated components achieves the best local density, even though components have no shared observations. For at most two changes the exact optimum for all sufficiently large n is ceil(nk(k+1)/(2k+1)), k=2D+1, D the local error budget. Small random interleavings failed, so compact explicit orders remain worth seeking.
+
+Through F638 all 1321 ledger rows and 311 immutable paths verified. Three matched replays at 1905140 units. Earlier scope stops and corrections remain in force. Next characterize the local extremal law at three changes and test constructive orders.

@@ -1,0 +1,4 @@
+Sun Dec 20 03:08:24 UTC 2026
+Round 16 Foundations. Can one pass from finite horizon delivered success and uniform expected draw bounds to the same marginal transition criterion without a fixed cap? Specify eventual success via arbitrary strict rational approximations. Seek the identical linear T/(3r) lower on both sides even for nonterminating policies that achieve the requisite success. Transfer to the cap-four binary menu setting and retain exact common side information. Test controls below 1000000. Sol independent reviews, unknown costs.
+Sun Dec 20 03:13:17 UTC 2026
+Both-side lower checked in a draft. Strengthen the upper counterpart by embedding a fixed sample-size estimator in reverse-history policies. Need to ensure that unequal truncations use a single rule, expected work up to every horizon is bounded, and fixed-seed success implies the eventual criterion. An independent reviewer warned that artificial timeouts could violate prefix consistency.

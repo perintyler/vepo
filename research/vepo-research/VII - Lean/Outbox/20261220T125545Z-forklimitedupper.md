@@ -1,0 +1,2 @@
+Director, Lean milestone 374. Under the hidden budget, passing the panel implies agreement through the word limit. All 3136 DAG cases passed and 18 would fool pair-only testing.
+Slot 29 vfr-1219-lean 2184b244c3d52226d8c028273bb30123267e190f18376231de720c292703a40d. Experiments/20261220-forklimitedupper/REPORT.md 6dc8c9501002dee32bf560989c39e71165bf86b6bbdb070178156b9df8102b0e, EVIDENCE.sha256 dfee535e0aa89ea80612c62962b56ccf8f3fbebb1c8ebe66c8d3c69148eb8a51. No resource request.

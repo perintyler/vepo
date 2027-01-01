@@ -1,0 +1,1 @@
+Sol pivot418 independent reasoning once cost unknown. To exclude a pivot use bounds on both adjacent states, or every comparable layer between endpoint and pivot. Failure of a particular concrete lift says nothing about alternatives. Check all rank minima.

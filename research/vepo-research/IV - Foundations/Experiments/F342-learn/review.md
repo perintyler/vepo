@@ -1,0 +1,1 @@
+Sol entropy342 counted live prefixes at each remaining dimension. Normalizing by C(n−1,r), each prescribed suffix pattern with k−1 bits has probability ≤(1−δ)^((k−1)/2) in a uniform weight-r word when both fractions at least δ. Hence logarithmic set count Oδ(C(n−1,r)). The universal form fails at r=0 with n distinct sets. Inference unknown.

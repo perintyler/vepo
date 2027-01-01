@@ -1,0 +1,2 @@
+configurations 107, rules 562, configuration pair trials 6434338
+universal closure, family transitions 35406, minimal families 60

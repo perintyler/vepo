@@ -1,0 +1,3 @@
+Sun Dec 20 10:02:50 UTC 2026
+Feed CLI-extracted parent multisets and an untrusted distance witness into the Lean checker on disposable histories. Test corrupted witnesses, byte order assumptions, and whether kernel reduction can certify concrete winners without relying on an external answer. If full-scale reduction is excessive keep small checked examples and separate execution from the proof.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

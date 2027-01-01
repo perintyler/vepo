@@ -1,0 +1,4 @@
+verified research/delta-algebra/RESIDUAL.md
+verified research/delta-algebra/residual.py
+verified research/delta-algebra/test_residual.py
+739 742 e20239e562e78dd9a00116621383c1ffc2f7fca2552b34ed547efb32bb2dbb19

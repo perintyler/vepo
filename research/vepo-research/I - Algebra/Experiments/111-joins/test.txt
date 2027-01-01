@@ -1,0 +1,9 @@
+test_cross_facts (test_joins.RankTests.test_cross_facts) ... ok
+test_false_safety (test_joins.RankTests.test_false_safety) ... ok
+test_pair (test_joins.RankTests.test_pair) ... ok
+test_unsupported (test_joins.RankTests.test_unsupported) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.034s
+
+OK

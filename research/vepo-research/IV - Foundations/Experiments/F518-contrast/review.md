@@ -1,0 +1,1 @@
+Sol contrast518 independently proved the exact raw minimax bias by source decomposition and a random partition, plus a constant-factor calibrated result. I added the signed balanced partition and optimized affine calibration for even k. Inference unknown.

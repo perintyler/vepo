@@ -1,0 +1,3 @@
+64 12 37 34 715 5852 Counter({'split': 313530, 'group': 104510, 'term': 44850, 'convolve': 44850, 'redo': 25837, 'undo': 20250, 'grid': 4225})
+64 32 25 22 2002 4653 Counter({'split': 1320459, 'group': 440153, 'term': 144300, 'convolve': 144300, 'redo': 138003, 'undo': 61042, 'grid': 8450})
+64 48 22 18 3003 3432 Counter({'split': 1947024, 'group': 649008, 'term': 285220, 'convolve': 285220, 'redo': 205094, 'undo': 84952, 'grid': 12675})

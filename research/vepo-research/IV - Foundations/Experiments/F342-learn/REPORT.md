@@ -1,0 +1,21 @@
+# The history cost of learning to adapt
+
+Saved 5ecf57e51508caa21844b267bed53d6b691fbe62a86ce7f9403e57858fec0bf6, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence f0f54817b399f34b9ea041288e1f4397c5cf7b29542b19ddfb4479884aab0758. Compare [stochastic Boolean evaluation](https://www.cs.umd.edu/~amol/DBGroup/RobustPrDB.html) and [learning decision trees](https://ieee-focs.org/FOCS-2021-Papers/pdfs/FOCS2021-5stbVHiOp5jRHWlSl41FkR/205500a920/205500a920.pdf). The rule here is known. We learn an adaptive inspection plan from complete iid histories, permit arbitrary correlations in each row and count probability of needing a final check.
+
+Above r successes on n checks, make n−1 inspections. Set C=C(n−1,r). For r/(n−1) bounded away from zero and one, minimax expected excess over the informed best tree after N≥1 histories is Θ(min(1,√(C/N))). Thus order C/ε² rows are necessary and sufficient at sufficiently small ε. The upper bound holds for every r. For fixed omissions instead, log(n)/ε² rows suffice by standard bounded-loss concentration. These rates count rows with unlimited computation.
+
+## Upper and policy count
+
+Each policy's ambiguity indicator has exactly 2C nonzero entries, by the uniform transcript law. The expected squared Euclidean distance of the empirical histogram from truth is at most 1/N by summing variances. Cauchy-Schwarz gives expected uniform risk error ≤√(2C/N), hence at most twice that in regret for empirical optimization. This avoids any policy count.
+
+The logarithm of the number of distinct deterministic loss sets is itself Θ(C) for interior fractions. Sol entropy342 bounded it above by summing over k≥2 the number of live answer prefixes with k unobserved checks times log k. There are Σ_(j=0)^(k−1) C(n−k,r−j) such prefixes. Each summand divided by C is the probability a uniform weight-r word of length n−1 matches a particular suffix of length k−1 with j ones. At least half the suffix specifies the same symbol, giving probability at most (1−δ)^((k−1)/2) if both symbol proportions are at least δ. The resulting series converges. At r=0 there are n loss sets and C=1, so this entropy comparison cannot be used uniformly.
+
+## Independent last-pair decisions
+
+Put H=C(n,r), D=C(n−2,r−1). Start with uniform mass on rank r, zero elsewhere. For each assignment of weight r−1 outside a designated pair, the two states adding exactly one member form a pair. Use independent fair hidden signs, giving one state mass (1+η)/H and its partner (1−η)/H, 0<η≤1/2. All other rank-r states retain 1/H. There are D disjoint pairs. For interior fractions D,H,C are within constant factors.
+
+Every policy includes exactly C rank-r states in its ambiguity event. For each sign it can improve on C/H by at most η/H, with equality if it includes just the lighter member. All D choices can be made simultaneously by inspecting the other n−2 bits and then deciding which of the last pair to inspect. Thus 2^D loss sets are distinct and optimum risk is C/H−ηD/H. A fixed omission gains at most η times the absolute sum of signs divided by H, with expectation at most η√D/H. Extra historical data cannot fix this restriction of the action space.
+
+Flipping one sign changes only its two probabilities, with one-row relative entropy (2η/H)log((1+η)/(1−η))≤8η²/H. Give the learner all other signs. For η=min(1/2,√(H/N)/8), Pinsker's inequality gives total variation at most 1/4 for the N-row comparison. Even a randomized policy's expected signed gain per pair is then at most one quarter of the possible gain, by testing the sign with a statistic in [−1,1]. Summing proves the matching lower bound. A common uniform contamination scales all gains equally if positive support is required.
+
+Python3.13 -B offline.py reproduces first.txt. All 9,64,13825 distinct loss sets at n=3,4,5 respectively, matched cardinalities and the entropy lower bound. Exact informed and fixed minima matched the formulas in every sign world tested through n=7, exhaustive through six, ten prespecified worlds at seven. 108480 units per pass with one replay reserved. Inference unknown. Next examine the first sparse nontrivial threshold, where the entropy proof and constant-factor comparisons change.

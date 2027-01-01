@@ -1,0 +1,7 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 419 13 Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'atoms': 246840, 'steps': 214858, 'transitions': 902, 'jobs': 902, 'files': 419, 'mutable': 176})
+(2, False) Counter({'opt': 144664, 'baseline': 92054, 'work': 35802, 'jobs': 902, 'cases': 419, 'full': 365, 'tied_bits': 339, 'ambiguous': 146, 'width': 11, 'resolved': 4, 'free': 0, 'volume_bits': 0})
+(3, False) Counter({'opt': 117728, 'baseline': 90000, 'work': 45900, 'jobs': 844, 'tied_bits': 520, 'cases': 418, 'full': 382, 'ambiguous': 168, 'width': 6, 'resolved': 3, 'skip': 1, 'unresolved': 1, 'free': 0, 'volume_bits': 0})
+(4, False) Counter({'work': 235036, 'opt': 108664, 'baseline': 90000, 'jobs': 844, 'tied_bits': 792, 'cases': 418, 'full': 394, 'ambiguous': 171, 'width': 6, 'resolved': 3, 'skip': 1, 'unresolved': 1, 'free': 0, 'volume_bits': 0})
+(2, True) Counter({'opt': 138252, 'baseline': 90000, 'work': 45900, 'jobs': 844, 'cases': 418, 'full': 365, 'free': 322, 'volume_bits': 322, 'width': 6, 'ambiguous': 3, 'resolved': 3, 'tied_bits': 3, 'skip': 1, 'unresolved': 1})
+(3, True) Counter({'work': 700798, 'opt': 95612, 'baseline': 80966, 'jobs': 712, 'volume_bits': 451, 'cases': 413, 'full': 382, 'free': 360, 'tied_bits': 46, 'ambiguous': 43, 'skip': 6, 'width': 5, 'unresolved': 3, 'resolved': 1})

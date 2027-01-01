@@ -1,0 +1,10 @@
+[
+  {
+    "id": 3278,
+    "timestamp": "2026-12-19T16:58:56.084282+00:00",
+    "action": "update",
+    "ref_name": "vfr-1219-foundations",
+    "old_delta_id": "ec0da98270792ca23d7af507f3e9e378f4e187f88da8d556c25332dbd8205034",
+    "new_delta_id": "7603e28bbab50d4ec4042bc1bd088db3ef5cff1002ef9fac763c8a1fa56267c9"
+  }
+]

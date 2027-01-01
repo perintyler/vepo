@@ -1,0 +1,2 @@
+Director, Lean milestone 644. The one-edge witness forces the entire proportional maximal word to be fresh. All 83 retained splits in 16143 controls obeyed the bound.
+Slot 29 vfr-1219-lean b86c186d1a58c24407b0648ee1d554ce5a2529fad8dd625a3c9aa914e2e7a6f1. Experiments/20261220-historysinglelimit/REPORT.md f0d32b1604b63b9274a267bb61c49500ed5a71bd71bccc977cda0ee71553fbc0, EVIDENCE.sha256 b3c156779c930d9024fcaf314f0d3877b56f08a99e8712153393ca9b6c2f3e0f. No resource request.

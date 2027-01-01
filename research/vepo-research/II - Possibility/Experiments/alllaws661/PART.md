@@ -1,0 +1,2 @@
+2026-12-20T19:21:22Z
+Dropping individual rows can cycle. Keeping whole proposals still hits forward guard. Split full projection edges into batches. Include all callers under every group appearing in a batch. Compute one restricted projection per batch where needed. A forbidden request contains a full edge, hence no other cross-batch test is needed. Keep union of proposals. Bound 8 batches, same controls per projection, 10 refinement rounds. Compare raw caller expansion.

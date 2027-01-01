@@ -1,0 +1,2 @@
+Sat Dec 19 22:24:39 UTC 2026
+Extend to arbitrary capacity 1≤b≤M, predict order ρ^(−2)(log M + M/b·[1+log_+(M/(B+1))]). Upper simpler than menu: send selected set after fixed screening by its combinatorial index, later send only changes relative to previous survivors, deterministically pack into panels. No budget charged on repeated fixed screening. Verify total coding bounds and exact terminal change-of-measure inequalities under several public protocol seeds.

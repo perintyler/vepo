@@ -1,0 +1,12 @@
+0 'pub fn f(raw: u8) { let _ = &raw; }\n' parse_error 0
+1 'pub fn f(item: u8) { let _ = &item; }\n' clean 0
+2 'pub fn f(raw: u8) { let _: &u8 = &raw; }\n' parse_error 0
+3 'pub fn f(raw: u8) { let _ = &(raw); }\n' clean 0
+4 'pub fn f(raw: u8) { let _ = &r#raw; }\n' clean 0
+5 'pub fn f(raw: u8) { let _ = & raw; }\n' parse_error 0
+6 'pub fn f(raw: u8) { let _ = &\nraw; }\n' parse_error 0
+7 'pub fn f(raw: [u8;1]) { let _ = &raw[0]; }\n' parse_error 0
+8 'pub fn f(raw: u8) { let _ = &raw const raw; }\n' clean 0
+9 'pub fn f(raw: u8) { let _ = &; }\n' parse_error 1
+10 'pub fn f(r#type: u8) { let _ = &r#type; }\n' clean 0
+11 'pub fn f(item: u8) { let _: &bool = &item; }\n' clean 1

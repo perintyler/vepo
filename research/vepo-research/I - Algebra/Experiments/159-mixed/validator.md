@@ -1,0 +1,1 @@
+Sol mixed_review independent challenge found no counterexample. Warned ANY writes outside declared optional slots could erase rogue input. Use vacancy for all fresh addresses. Check entire parking interval, not only endpoints. Assumes unbounded fresh typed values. Suggested shortening repeated root overwrites. Parent instead selects one uninterrupted value lifetime. Cost unknown.

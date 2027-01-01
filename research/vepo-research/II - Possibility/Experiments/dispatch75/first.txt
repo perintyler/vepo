@@ -1,0 +1,2 @@
+result {'verification': Counter({'outcomes': 6644, 'solves': 337}), 'losses': [6, 72], 'separator': Counter({'scans': 9279, 'pairs': 432, 'edges': 320, 'states': 86})}
+af0c8e665458e99f2e8fa5e0e0e5ae45c904c5265e63eb50a7b40b86272a9264 (('crates/vepo-cli/tests/warm_target.rs', 7927), ('crates/vepo-cli/tests/warm_target.rs', 8119), ('crates/vepo-lift/src/hunk_lift.rs', 2031), ('crates/vepo-lift/src/hunk_lift.rs', 2046)) 6

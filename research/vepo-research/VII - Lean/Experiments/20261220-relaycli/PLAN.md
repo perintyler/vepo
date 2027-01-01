@@ -1,0 +1,3 @@
+Sun Dec 20 09:42:07 UTC 2026
+Attempt an actual Vepo construction on a disposable branch with real unary edits, incomparable two-parent compose operations, distinct fresh leaves and checked parent relations. Compare old versus actual lexical order and thresholds. Preserve refusal diagnostics. Falsifier is a missing parent, a collapsed merge or a failed cost prediction with satisfied tie assumptions.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

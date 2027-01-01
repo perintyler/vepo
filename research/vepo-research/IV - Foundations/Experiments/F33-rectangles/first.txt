@@ -1,0 +1,13 @@
+three paths by fixed optimum [(0, 1), (1, 14), (2, 60), (3, 180)] 63718
+m 0 adaptive [3, 3, 3, 3, 2, 3] fixed 4 fixed charges 491
+m 1 adaptive [2, 4, 2, 3, 4, 3, 4] fixed 5 fixed charges 984
+m 2 adaptive [3, 3, 3, 4, 2, 3, 4] fixed 5 fixed charges 3911
+depth 1 pairwise incompatible 1
+depth 2 pairwise incompatible 3
+depth 3 pairwise incompatible 7
+depth 4 pairwise incompatible 15
+depth 5 pairwise incompatible 31
+depth 6 pairwise incompatible 63
+depth 7 pairwise incompatible 127
+first queries enabling two calls 0 92
+Counter({'reserve': 32000, 'fixed': 19500, 'family': 16320, 'pair': 10548, 'adaptive': 3661, 'tree': 1510, 'replay': 1055, 'oracle': 512, 'order': 356, 'call': 61}) 85523

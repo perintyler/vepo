@@ -1,0 +1,2 @@
+2026-12-19T14:38:02Z
+Post initial two passes of test.py. This variant inherited the toggle73 empty-query right, requiring output from state alone. Sol's review notes that the signed-only event language also has a narrower post-event interpretation, with no empty queries. Add post.py, separately derive the edge-output arm for that wording and test every legal transition. Same two-pass caps additionally for this extension. Preserve both models explicitly. Synthetic 3×3 Boolean gap to revisit separately.

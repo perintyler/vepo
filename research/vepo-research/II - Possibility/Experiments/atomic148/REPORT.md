@@ -1,0 +1,19 @@
+# Automatic proof-carrying schedules that preserve a lexical index
+
+Private f69e747d4b71175e4f781082aefdd6ee54b651e73c3f05229e784a266b0d6baf on c9ab49c6815d1520402d184f59ef91b68f58f78c2a3af75c8e7a839b2c75d195, Git d6036f206787580a4b0f6d8548b43e1579589ecf. Guarded six-file op 3288. Named Slot sync, ref log, explicit full-ID MCP and CLI reads, disk bytes and modes 600 verified. Clean CLI 2bb27f6 and active MCP telemetry aligned with main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c. PR73 stayed at 525bb7d41dd6ce97710304d7ec1aea943620d320. No publication.
+
+Under the existing whole-file lexical rule, collapse all mutual prerequisites. Every topological sequence of the resulting groups is legal, and no group can be split. Optimize the maximum number of missed spelling observations across the resulting batch boundaries, then their sum. Every one of sixteen retrospective Vepo pairs now has an automatic exact solution and checker. Each uses only two endpoints for source, declarations and demand signatures, graph discovery and cache records. A syntactically or semantically broken batch can pass both observers.
+
+|Pair|Groups|Insertion peak / total|Certified peak / total|
+|---|---:|---:|---:|
+|126|16|76 / 457|71 / 529|
+|168|18|211 / 518|211 / 511|
+|192|22|81 / 548|78 / 524|
+|222|12|32 / 115|31 / 108|
+|240|26|76 / 574|76 / 568|
+
+Eleven ties with repeated best feasible insertion of precedence145. A schedule may lower peak at the expense of total. Eight proofs by lifted cores, three by pivots, five with the activation fallback. Complete numbers in audit.log. Relative to [linear extension algorithms](https://ijcai.org/proceedings/2016/0092.pdf), the central observation is that optimization with this class of miss indicators can discard precedence after expanding both endpoint masks. Swapping an inverted pair cannot add any miss under the expanded masks. See ideal146 and ATOMIC_ORDERS.md. Relative to [additive search bounds](https://arxiv.org/abs/1107.0050), separate up to two heavy first activations from the submodular residual. Sol atomic148 proved an actual strict improver survives conditional lower pruning and prefix merging by set. Explicitly test the dangerous change from minimum to maximum activation on a prefix with one trigger. The verifier requires an attaining schedule on actual batches. Neither optimizer nor checker runs any code from the candidate revisions.
+
+On 021 the 151 files reduce to 77 groups, with approximately 3.0013×10^100 feasible orders from integrity144. Exact optimum peak 2360 and sum 95797. The final proof uses 10630 prefix states, 55 tails and 2346 local subset table states, replay 130 local table states. Across sixteen pairs 318666 final method table states vs 259622 on replay. 402 alone consumes over 221000 states in each. Separate acquisition and parser counts include 1315 projections, 228 parser recovery flags, 14753 roots and 1698 lexical clauses reduced to 1693 implications. These are work categories, excluding interpreter, discarded early partial attempts and some checks. No timing inference. Fresh 513 from 153 Vepo commands and 5995938 projected bytes matched the cached record. Both synthesis and replay used all sixteen cached pairs, with 117 direct tests passing. Tiny cases covered 50102 permutations, 71/72 certified and the unresolved interval contained truth. Configured six-path check passed formatting with host lockfile warning. No Rust tests or Clippy in that invocation. Earlier unscoped nested lease failures remain separate.
+
+From Slot run bash "$E/replay.sh" for atomic148, optionally passing the obligations11, search14, history118, transfer139 caches. Exact sixteen controls in order_pairs.json. CPython 3.13.12. Stages run separately, wrapper syntax checked. Evidence 2528628b4f8e3e5d21ee9b31e01c59cf0f7a62de5d745cb0f950c3e60e7e2045. Next determine whether large mandatory groups are consequences of real call migrations or of this particular lexical observer.

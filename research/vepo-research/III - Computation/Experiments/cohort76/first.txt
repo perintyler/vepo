@@ -1,0 +1,8 @@
+small {'period_tests': 21937, 'elim': 1510, 'updates': 14626}
+shared streams 32 events 12 rank 12 local sum 384 transitions 144 decode matrix 4608 xors 6288 observed vectors 121
+four streams 32 events 48 rank 48 local sum 384 transitions 2304 decode matrix 18432 xors 26468 observed vectors 154
+overlap streams 32 events 384 rank 372 local sum 384 transitions 142848 decode matrix 142848 xors 177569 observed vectors 71
+independent streams 32 events 384 rank 384 local sum 384 transitions 147456 decode matrix 147456 xors 304048 observed vectors 38
+hidden streams 31 events 31 rank 0 local sum 0 transitions 0 decode matrix 0 xors 0 observed vectors 1
+opened streams 31 events 32 rank 32 local sum 62 transitions 1024 decode matrix 11904 xors 17354 observed vectors 475
+total {'period_tests': 22340, 'elim': 3133, 'updates': 22408}

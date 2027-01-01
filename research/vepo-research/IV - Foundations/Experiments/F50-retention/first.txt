@@ -1,0 +1,11 @@
+recursive 1 6006
+recursive 2 6030
+recursive 3 6167
+recursive 4 7237
+recursive 5 18307
+capacity 1 1
+capacity 2 2
+capacity 3 6
+capacity 4 12
+capacity 5 30
+Counter({'schedule': 9385, 'reserve': 6000, 'join': 2445, 'state': 2231, 'tree': 153}) 20214

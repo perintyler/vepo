@@ -1,0 +1,3 @@
+Sat Dec 19 14:03:08 UTC 2026
+# Sharper entropy allocation
+Target L sup(A/B)/k = D−2 log₂D+O(1) at n=k². Use k/D selected top node contributions to bound probability reaching mass ≤L^(−1/2) by C B₀/D where B₀ is their joint entropy. Greedily add the rest, leaving per-job conditional entropy ≤(B−B₀)/(k−k/D). Predict each job by its modal bit conditional on this fixed list X. Encode stopped suffix by errors with tangent cost λ(x)=γ max(0,1−log₂(1/p_x)/L'), γ=D−2 log₂D+C, L'=L−O(log L). Charge the resulting exponential slack by convexity, taking B₀ from total spend. Matching design uses probability D²/L, k payload panels, balanced reuse across ≈kL named exits, o(k) exit search. Test finite identities and construction. Reserve 120000 cases plus 60000 retry.

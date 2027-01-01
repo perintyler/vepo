@@ -1,0 +1,3 @@
+Sat Dec 19 18:28:42 UTC 2026
+# Higher arity
+For width d≥2 use d−1 children (binary variant retained for width two) separated by barriers. At start of child i>1 require last of child i−1 one and all earlier ends including r zero. Exit requires final child end one and all earlier child ends zero (omit r to stay within width d). This permits d children at width d since distinct separators conflict on earlier child ends. Entry-to-left paths blocked from reaching other child via any active separator unless they started with direct shortcut. Aim exact H=4h−1 after h levels, initial singleton; n=d n_prev+d+1. Check d=2..5. Structural budget 450000 before reserves.

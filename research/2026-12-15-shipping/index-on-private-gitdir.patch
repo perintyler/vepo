@@ -1,0 +1,577 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -21,6 +21,10 @@
+ ```
+ 
+ Tools that need a directory, such as an editor or a coding agent, get a persistent Slot: `vepo slot create fix-auth` prints its path, and `vepo run fix-auth -- codex "fix token expiry"` runs an agent in one. An agent in a Slot opens its pull request with `vepo export fix-auth --pr`, which writes the branch, pushes it and calls `gh pr create` on the host, so nothing is committed in the Slot.
++
++**Returning to work.** Use `vepo slot path fix-auth` to return to the active directory with its working files and Git staging area intact. Use `vepo slot sync fix-auth` to save working files while keeping the directory. Give a separate task its own name, for example `vepo slot create fix-login`.
++
++**Releasing a directory.** Stop writers first. `vepo slot remove fix-auth` saves working files to the Delta and frees the directory for another task. The Delta does not store a separate staged version. If a native Slot has staged changes, release stops even with `--no-capture` or `--drop`. Inspect `git diff --cached` and `git diff` in that Slot. Preserve any version that exists only in the index before unstaging and retrying. Vepo also skips older pooled directories with staged or unreadable indexes so you can recover them in place.
+ 
+ Rust repositories get a warm build in every Slot. Each Slot builds into its own `~/.cache/vepo/cargo-target/<repo_hash8>/slot-N`, and a new one is seeded from the freshest existing build of that repository (the primary checkout's `target/` or another Slot's directory). `vepo run`, `vepo slot env`, `vepo slot create --json` and MCP `vepo_run` set `CARGO_TARGET_DIR` to it, and a Slot's `target/` is a symlink to it (a `target` symlink tracked in the Slot's own git index is left alone), so a shell started directly in the Slot builds incrementally too. A `CARGO_TARGET_DIR` already set in the calling environment of `vepo run` is respected. Source files in a new Slot are newer than the seeded build's dep-info, so the first build recompiles the workspace's own crates but not its dependencies.
+ 
+diff --git a/crates/vepo-cli/src/lease.rs b/crates/vepo-cli/src/lease.rs
+--- a/crates/vepo-cli/src/lease.rs
++++ b/crates/vepo-cli/src/lease.rs
+@@ -1974,18 +1974,30 @@
+                 }
+             }
+             "end" => {
+-                let cp_res = if req.capture {
+-                    do_checkpoint(
++                // Check before checkpointing, including --no-capture and --drop.
++                // A refusal follows the ordinary error path and keeps the lease live.
++                let check_index = || -> Result<()> {
++                    if lazy.is_none() {
++                        vepo_project::slot_head::check_slot_index(&checkout.mount_path)?;
++                    }
++                    Ok(())
++                };
++                let cp_res = (|| -> Result<_> {
++                    check_index()?;
++                    if !req.capture {
++                        return Ok((0, 0, last_committed_id.0.clone()));
++                    }
++                    let captured = do_checkpoint(
+                         &mut cur,
+                         &mut cur_ops_by_path,
+                         &mut last_committed_id,
+                         vepo_core::events::SaveOrigin::LeaseEnd,
+                         req.run_id.as_deref(),
+                         req.events_off.unwrap_or(false),
+-                    )
+-                } else {
+-                    Ok((0, 0, last_committed_id.0.clone()))
+-                };
++                    )?;
++                    check_index()?;
++                    Ok(captured)
++                })();
+                 match cp_res {
+                     Ok((lifted, ignored, delta_id)) => {
+                         end_captured = req.capture;
+diff --git a/crates/vepo-cli/src/main.rs b/crates/vepo-cli/src/main.rs
+--- a/crates/vepo-cli/src/main.rs
++++ b/crates/vepo-cli/src/main.rs
+@@ -106,7 +106,7 @@
+     /// Perform final checkpoint and cleanly release the leased slot
+     End {
+         target: String,
+-        /// Skip final write capture before releasing the slot
++        /// Skip final write capture. Staged changes still block native Slot release
+         #[arg(long)]
+         no_capture: bool,
+     },
+@@ -152,14 +152,18 @@
+         #[arg(long)]
+         json: bool,
+     },
+-    /// Final-capture edits from a slot into its Delta and release the warm slot back to the pool
++    /// Save working files to the Delta and release the directory for reuse.
++    ///
++    /// A native Slot with staged changes stays open. Inspect `git diff --cached` there
++    /// and preserve any staged-only content before unstaging. Use `vepo slot path <name>`
++    /// to return to the same directory without releasing it.
+     Remove {
+         /// Delta name or slot directory path (optional when --from-hook is set)
+         target: Option<String>,
+         /// Read Codex/Claude hook JSON (`worktree_path` / `cwd`) from stdin; exits 0 quietly if not a vepo slot
+         #[arg(long)]
+         from_hook: bool,
+-        /// Skip final write capture before releasing the slot
++        /// Skip final write capture. Staged changes still block native Slot release
+         #[arg(long)]
+         no_capture: bool,
+         /// Also drop the Delta ref after releasing the slot
+diff --git a/crates/vepo-cli/tests/slot_index.rs b/crates/vepo-cli/tests/slot_index.rs
+new file mode 100644
+--- /dev/null
++++ b/crates/vepo-cli/tests/slot_index.rs
+@@ -0,0 +1,164 @@
++//! A Delta captures working files. Staged bytes may exist only in a Slot's Git index.
++#![cfg(unix)]
++
++use std::fs;
++use std::path::{Path, PathBuf};
++use std::process::{Command, Output};
++
++struct Repo {
++    home: tempfile::TempDir,
++    root: PathBuf,
++}
++
++impl Repo {
++    fn new() -> Self {
++        let home = tempfile::tempdir().unwrap();
++        let root = home.path().join("repo");
++        fs::create_dir(&root).unwrap();
++        let repo = Self { home, root };
++        repo.git(&repo.root, &["init", "-qb", "main"]);
++        fs::write(repo.root.join("tracked"), "base\n").unwrap();
++        fs::write(repo.root.join(".gitignore"), ".vepo/\n").unwrap();
++        repo.git(&repo.root, &["add", "."]);
++        repo.git(&repo.root, &["commit", "-qm", "base"]);
++        repo.run(env!("CARGO_BIN_EXE_vepo"), &repo.root, &["init"]);
++        repo
++    }
++
++    fn command(&self, exe: &str, dir: &Path) -> Command {
++        let mut cmd = Command::new(exe);
++        for (key, _) in std::env::vars_os() {
++            if key.to_string_lossy().starts_with("VEPO_")
++                || key.to_string_lossy().starts_with("GIT_")
++            {
++                cmd.env_remove(key);
++            }
++        }
++        cmd.current_dir(dir)
++            .env("HOME", self.home.path())
++            .env("VEPO_SKELETON_DIR", self.home.path().join("pool"))
++            .env("GIT_CONFIG_NOSYSTEM", "1")
++            .env("GIT_AUTHOR_NAME", "Test")
++            .env("GIT_COMMITTER_NAME", "Test")
++            .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
++            .env("GIT_COMMITTER_EMAIL", "test@example.invalid");
++        cmd
++    }
++
++    fn run(&self, exe: &str, dir: &Path, args: &[&str]) -> String {
++        let out = self.command(exe, dir).args(args).output().unwrap();
++        assert!(
++            out.status.success(),
++            "{args:?}: {}",
++            String::from_utf8_lossy(&out.stderr)
++        );
++        String::from_utf8(out.stdout).unwrap().trim().to_owned()
++    }
++
++    fn git(&self, dir: &Path, args: &[&str]) -> String {
++        self.run("git", dir, args)
++    }
++
++    fn slot(&self, args: &[&str]) -> String {
++        self.run(
++            env!("CARGO_BIN_EXE_vepo"),
++            &self.root,
++            &[&["slot"][..], args].concat(),
++        )
++    }
++
++    fn refused(&self, slot: &Path, flags: &[&str]) -> String {
++        let Output { status, stderr, .. } = self
++            .command(env!("CARGO_BIN_EXE_vepo"), &self.root)
++            .args(["slot", "remove", "alpha"])
++            .args(flags)
++            .output()
++            .unwrap();
++        assert!(
++            !status.success(),
++            "released a Slot with private index state"
++        );
++        assert_eq!(Path::new(&self.slot(&["path", "alpha"])), slot);
++        String::from_utf8(stderr).unwrap()
++    }
++
++    fn check_beta(&self, alpha: &Path) {
++        let beta = PathBuf::from(self.slot(&["create", "beta"]));
++        assert_ne!(alpha, beta);
++        assert_eq!(
++            self.git(&beta, &["write-tree"]),
++            self.git(&self.root, &["rev-parse", "HEAD^{tree}"])
++        );
++        assert_eq!(self.git(&beta, &["status", "--porcelain"]), "");
++        self.slot(&["remove", "beta"]);
++    }
++}
++
++#[test]
++fn release_preserves_partial_stage_even_after_sync_and_with_drop() {
++    let repo = Repo::new();
++    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
++    fs::write(a.join("tracked"), "staged\n").unwrap();
++    repo.git(&a, &["add", "tracked"]);
++    fs::write(a.join("tracked"), "working\n").unwrap();
++    repo.slot(&["sync", "alpha"]);
++    assert!(repo.refused(&a, &[]).contains("git diff --cached"));
++    repo.refused(&a, &["--no-capture", "--drop"]);
++    repo.check_beta(&a);
++    assert_eq!(repo.git(&a, &["show", ":tracked"]), "staged");
++    assert_eq!(fs::read_to_string(a.join("tracked")).unwrap(), "working\n");
++    repo.git(&a, &["restore", "--staged", "tracked"]);
++    repo.slot(&["remove", "alpha"]);
++    let reopened = PathBuf::from(repo.slot(&["create", "alpha"]));
++    assert_eq!(
++        fs::read_to_string(reopened.join("tracked")).unwrap(),
++        "working\n"
++    );
++    repo.slot(&["remove", "alpha"]);
++}
++
++#[test]
++fn old_pool_index_is_neither_reused_nor_erased() {
++    let repo = Repo::new();
++    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
++    repo.slot(&["remove", "alpha"]);
++    // A previous version left staged changes behind even when disk bytes matched HEAD.
++    fs::write(a.join("tracked"), "only in index\n").unwrap();
++    repo.git(&a, &["add", "tracked"]);
++    fs::write(a.join("tracked"), "base\n").unwrap();
++    repo.check_beta(&a);
++    assert_eq!(repo.git(&a, &["show", ":tracked"]), "only in index");
++}
++
++#[test]
++fn index_lock_and_missing_index_block_even_uncaptured_release() {
++    let repo = Repo::new();
++    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
++    let dir = PathBuf::from(repo.git(&a, &["rev-parse", "--absolute-git-dir"]));
++    let index = dir.join("index");
++    let lock = dir.join("index.lock");
++    fs::write(&lock, "").unwrap();
++    repo.refused(&a, &["--no-capture"]);
++    fs::remove_file(lock).unwrap();
++    fs::rename(&index, index.with_extension("saved")).unwrap();
++    repo.refused(&a, &["--no-capture"]);
++    fs::rename(index.with_extension("saved"), &index).unwrap();
++    repo.slot(&["remove", "alpha"]);
++}
++
++#[test]
++fn commit_inside_slot_is_still_capturable() {
++    let repo = Repo::new();
++    let a = PathBuf::from(repo.slot(&["create", "alpha"]));
++    repo.git(&a, &["mv", "tracked", "renamed"]);
++    repo.refused(&a, &[]);
++    repo.git(&a, &["commit", "-qm", "rename"]);
++    repo.slot(&["remove", "alpha"]);
++    let reopened = PathBuf::from(repo.slot(&["create", "alpha"]));
++    assert_eq!(
++        fs::read_to_string(reopened.join("renamed")).unwrap(),
++        "base\n"
++    );
++    assert!(!reopened.join("tracked").exists());
++    repo.slot(&["remove", "alpha"]);
++}
+diff --git a/crates/vepo-project/src/mac_skeleton.rs b/crates/vepo-project/src/mac_skeleton.rs
+--- a/crates/vepo-project/src/mac_skeleton.rs
++++ b/crates/vepo-project/src/mac_skeleton.rs
+@@ -977,6 +977,9 @@
+             if !try_flock_exclusive(&file) {
+                 continue;
+             }
++            if !slot_available(&slot_dir) {
++                continue;
++            }
+             let intent_marker = slot_dir.join(".vepo-slot-intent-added");
+             let slot_intents: Vec<String> = fs::read_to_string(&intent_marker)
+                 .ok()
+@@ -1020,9 +1023,7 @@
+                 .truncate(false)
+                 .open(&lock_path)?;
+             if try_flock_exclusive(&file) {
+-                if slot_dir.join(".vepo-slot-dirty").exists()
+-                    || slot_dir.join(".vepo-slot-quarantined").exists()
+-                {
++                if !slot_available(&slot_dir) {
+                     continue;
+                 }
+                 return Ok((idx, slot_dir, Arc::new(file)));
+@@ -1178,6 +1179,12 @@
+         } else {
+             None
+         };
++
++        if slot_git.is_dir() && !changed.is_empty() && read_tree_child.is_none() {
++            return Err(ProjectError::Backend(
++                "could not start Slot index update".into(),
++            ));
++        }
+ 
+         // Pass A: Deletions first (handles file <-> directory swaps cleanly) + prune empty parent dirs.
+         for (rel, entry) in changed.iter().zip(entries.iter()) {
+@@ -1490,7 +1497,7 @@
+                 if !try_flock_shared(&sib_lock) {
+                     continue;
+                 }
+-                let sib_clean = !sibling.join(".vepo-slot-dirty").exists()
++                let sib_clean = slot_available(&sibling)
+                     && slot_at_base(&sibling, &self.base_oid)
+                     && fs::read_to_string(sibling.join(".vepo-skeleton-ready"))
+                         .map(|s| s.trim() == self.base_oid)
+@@ -1953,18 +1960,12 @@
+                             .unwrap_or_else(|_| "ref: refs/heads/main\n".into())
+                     };
+                     freeze_slot_git_head(&slot_git, &common_git, &head_content, &self.base_oid);
+-                    let host_idx = host_git_dir.join("index");
+-                    if host_head_matches && host_idx.is_file() {
+-                        let _ = apfs_clonefile(&host_idx, &slot_git.join("index"));
+-                    }
+                 }
+             }
+ 
+             // Hydrate any tracked paths that differ between the host working tree and `self.base_oid`
+             // (covers BOTH non-HEAD bases like `--base origin/master` AND dirty uncommitted host edits!),
+             // reusing the `git diff` output that already ran concurrently above.
+-            let mut need_index_reset =
+-                current_git_head_oid(&self.repo_root).as_deref() != Some(self.base_oid.as_str());
+             let mut hydrated: std::collections::HashSet<String> = Default::default();
+             let diff_out = match early_diff {
+                 Some(d) => d,
+@@ -1973,7 +1974,6 @@
+             if let Some(diff_stdout) = diff_out {
+                 if !diff_stdout.is_empty() {
+                     self.hydrate_non_head_base_from_diff(slot_dir, &diff_stdout, progress)?;
+-                    need_index_reset = true;
+                     hydrated.extend(
+                         diff_stdout
+                             .split(|&b| b == 0)
+@@ -1982,12 +1982,12 @@
+                     );
+                 }
+             }
+-            // Whenever the host had staged/unstaged changes or a different HEAD, reset the slot's
+-            // `.git/index` to `self.base_oid` so `git status --short --branch` inside the slot
+-            // starts 100% clean (never leaking thousands of ghost `A`/`M`/`D` entries into agents).
++            // Always build a cold index from the base. Even an empty diff against
++            // the working files can hide staged-only bytes in the host index.
++            // The host still supplies verified stat hints for matching blobs.
+             let slot_git = crate::slot_git_dir(slot_dir).unwrap_or_else(|| slot_dir.join(".git"));
+             let mut index_ok = true;
+-            if slot_git.is_dir() && (need_index_reset || !slot_git.join("index").is_file()) {
++            if slot_git.is_dir() {
+                 index_ok = Command::new("git")
+                     .arg("--git-dir")
+                     .arg(&slot_git)
+@@ -1996,6 +1996,11 @@
+                     .args(["read-tree", read_tree_target(&self.base_oid)])
+                     .output()
+                     .is_ok_and(|o| o.status.success());
++            }
++            if !index_ok && is_full_git_oid(&self.base_oid) {
++                return Err(ProjectError::Backend(
++                    "failed to initialize Slot index from base".into(),
++                ));
+             }
+             // `mount()` refreshes the index stat cache after its own writes (cloned files have
+             // new inodes/ctimes and `read-tree` zeroes stat data, so otherwise the first `git
+@@ -2673,6 +2678,14 @@
+             } else {
+                 ok && !pending.used_update_index
+             };
++            if !ok && !read_tree_ok {
++                if let Some(prev) = &pending.prev_index {
++                    let _ = fs::remove_file(prev);
++                }
++                return Err(ProjectError::Backend(
++                    "failed to update Slot index to new base".into(),
++                ));
++            }
+             if read_tree_ok {
+                 // The pre-`read-tree` index vouches for Slot files left untouched since Git (or
+                 // a verified sync) recorded their stat data.
+@@ -3345,7 +3358,7 @@
+                 if !try_flock_shared(&lock) {
+                     continue;
+                 }
+-                let is_clean = !candidate.join(".vepo-slot-dirty").exists()
++                let is_clean = slot_available(&candidate)
+                     && slot_at_base(&candidate, &self.base_oid)
+                     && fs::read_to_string(candidate.join(".vepo-skeleton-ready"))
+                         .map(|s| s.trim() == self.base_oid)
+@@ -3381,10 +3394,12 @@
+                 if !try_flock_exclusive(&dst_lock) {
+                     continue;
+                 }
+-                let already_warm = !dst_dir.join(".vepo-slot-dirty").exists()
+-                    && fs::read_to_string(dst_dir.join(".vepo-skeleton-ready"))
+-                        .map(|s| s.trim() == self.base_oid)
+-                        .unwrap_or(false);
++                if !slot_available(&dst_dir) {
++                    continue;
++                }
++                let already_warm = fs::read_to_string(dst_dir.join(".vepo-skeleton-ready"))
++                    .map(|s| s.trim() == self.base_oid)
++                    .unwrap_or(false);
+                 if already_warm {
+                     warm_count += 1;
+                     continue;
+@@ -3471,6 +3486,28 @@
+         }
+         cur = p.parent();
+     }
++}
++
++/// Called under the pool lock, before roll-forward, cloning or cold rebuild.
++/// Older daemons could leave a private staged blob in an apparently clean Slot.
++/// Leave the whole directory intact for recovery, even on a base mismatch.
++fn slot_available(dir: &Path) -> bool {
++    if [".vepo-slot-dirty", ".vepo-slot-quarantined"]
++        .iter()
++        .any(|marker| dir.join(marker).try_exists().unwrap_or(true))
++    {
++        return false;
++    }
++    if dir.join(".git").try_exists().unwrap_or(true)
++        || fs::read_to_string(dir.join(".vepo-skeleton-ready"))
++            .is_ok_and(|base| is_full_git_oid(base.trim()))
++    {
++        if let Err(err) = crate::slot_head::check_slot_index(dir) {
++            eprintln!("vepo: {err}");
++            return false;
++        }
++    }
++    true
+ }
+ 
+ fn slot_at_base(dir: &Path, base: &str) -> bool {
+@@ -5697,8 +5734,7 @@
+         git(&repo, &["commit", "-q", "-m", "v1"]);
+         let base_v1 = git(&repo, &["rev-parse", "HEAD"]).trim().to_string();
+ 
+-        // Dirty an uncommitted file on the host so `ensure_slot_warm` takes the `need_index_reset`
+-        // (`git read-tree <base_oid>`) path.
++        // Force hydration of a dirty host path alongside the cold index build.
+         fs::write(repo.join("d00/f000.txt"), "uncommitted-host-edit\n").unwrap();
+         std::thread::sleep(std::time::Duration::from_millis(1100));
+ 
+@@ -5913,9 +5949,9 @@
+     }
+ 
+     /// B3: host HEAD and working tree at the base but a different blob staged: `git diff <base>`
+-    /// is empty, the host index is reused, and the staged entry must not be vouched clean.
++    /// is empty. The staged blob belongs to the host alone.
+     #[test]
+-    fn cold_slot_keeps_staged_host_blob_distinct_from_working_tree() {
++    fn cold_slot_never_inherits_staged_host_blob() {
+         let tmp = tempfile::tempdir().unwrap();
+         let repo = tmp.path().join("repo");
+         let pool = tmp.path().join("pool");
+@@ -5934,11 +5970,9 @@
+         let view = VirtualView::new(&repo, &[], store.cas());
+         let proj = stat_projector(&repo, &base, &pool);
+         let checkout = proj.mount(&view, &MountOpts::default()).unwrap();
+-        assert_eq!(
+-            porcelain(&checkout.mount_path).trim(),
+-            "MM a.txt",
+-            "Slot must keep the staged blob and report the working tree differs from it"
+-        );
++        assert_eq!(porcelain(&checkout.mount_path).trim(), "");
++        crate::slot_head::check_slot_index(&checkout.mount_path).unwrap();
++        assert_eq!(porcelain(&repo).trim(), "MM a.txt");
+         proj.unmount(checkout).unwrap();
+     }
+ 
+@@ -6157,10 +6191,9 @@
+         proj_v2.unmount(checkout).unwrap();
+     }
+ 
+-    /// B6: when the roll-forward `git read-tree` fails, the index still holds the previous base;
+-    /// nothing may stamp the new base's files as clean against those blobs.
++    /// A failed roll-forward must never expose a previous base's index to the new task.
+     #[test]
+-    fn failed_roll_forward_read_tree_never_stamps_new_files_clean() {
++    fn failed_roll_forward_read_tree_refuses_checkout() {
+         let tmp = tempfile::tempdir().unwrap();
+         let repo = tmp.path().join("repo");
+         let pool = tmp.path().join("pool");
+@@ -6183,25 +6216,15 @@
+         let v2 = commit_all(&repo, "v2");
+         let proj_v2 = stat_projector(&repo, &v2, &pool);
+         TEST_FAIL_READ_TREE.with(|f| f.set(true));
+-        TEST_PAUSE_BEFORE_INDEX_SYNC.with(|p| p.set(true));
+         let checkout = proj_v2.mount(&view, &MountOpts::default());
+-        TEST_PAUSE_BEFORE_INDEX_SYNC.with(|p| p.set(false));
+         TEST_FAIL_READ_TREE.with(|f| f.set(false));
+-        let checkout = checkout.unwrap();
+-        assert_eq!(
+-            checkout.mount_path, slot,
+-            "expected a roll-forward of the same Slot"
+-        );
+-        let st = porcelain(&checkout.mount_path);
+-        let worktree_modified = st
+-            .lines()
+-            .filter(|l| l.as_bytes().get(1) == Some(&b'M') && l.contains("d01/"))
+-            .count();
+-        assert_eq!(
+-            worktree_modified, 40,
+-            "index kept the previous base, so every rolled-forward file differs from it:\n{st}"
+-        );
+-        proj_v2.unmount(checkout).unwrap();
++        let err = checkout.expect_err("stale index must prevent checkout");
++        assert!(err.to_string().contains("failed to update Slot index"));
++        assert!(slot.join(".vepo-slot-dirty").is_file());
++        let retry = proj_v2.mount(&view, &MountOpts::default()).unwrap();
++        assert_ne!(retry.mount_path, slot);
++        assert_eq!(porcelain(&retry.mount_path).trim(), "");
++        proj_v2.unmount(retry).unwrap();
+     }
+ 
+     /// B5 (macOS sibling clone): a leftover in an idle sibling Slot is cloned into the new Slot
+diff --git a/crates/vepo-project/src/slot_head.rs b/crates/vepo-project/src/slot_head.rs
+--- a/crates/vepo-project/src/slot_head.rs
++++ b/crates/vepo-project/src/slot_head.rs
+@@ -77,6 +77,62 @@
+     } else {
+         slot_dir.join(p)
+     })
++}
++
++/// Check the native Slot's private index. A Delta can represent the working
++/// files, but cannot also preserve an independently staged version of them.
++/// Compare to the Slot's HEAD so a completed local commit is still capturable.
++/// Intent-to-add entries are projection metadata and contribute no staged blob.
++pub fn check_slot_index(slot: &Path) -> Result<(), crate::ProjectError> {
++    let refuse = |reason: &str| {
++        crate::ProjectError::Backend(format!(
++            "Cannot release or reuse Slot {}: {reason}. Inspect `git status` and `git diff --cached` in the Slot. Preserve staged changes before unstaging them, then retry.",
++            slot.display()
++        ))
++    };
++    let git_dir = slot_git_dir(slot).ok_or_else(|| refuse("missing Git directory"))?;
++    let busy = || {
++        ["index.lock", "HEAD.lock"]
++            .iter()
++            .any(|name| git_dir.join(name).try_exists().unwrap_or(true))
++    };
++    if busy() {
++        return Err(refuse("Git update in progress"));
++    }
++    if !git_dir.symlink_metadata().is_ok_and(|m| m.is_dir())
++        || !git_dir
++            .join("index")
++            .symlink_metadata()
++            .is_ok_and(|m| m.is_file())
++    {
++        return Err(refuse("missing or invalid Git index"));
++    }
++    let result = Command::new("git")
++        .current_dir(slot)
++        .env_remove("GIT_INDEX_FILE")
++        .env_remove("GIT_COMMON_DIR")
++        .env("GIT_OPTIONAL_LOCKS", "0")
++        .arg("--git-dir")
++        .arg(&git_dir)
++        .args([
++            "--work-tree=.",
++            "diff",
++            "--cached",
++            "--quiet",
++            "--no-ext-diff",
++            "--no-textconv",
++            "--ignore-submodules=none",
++            "--ita-invisible-in-index",
++            "HEAD",
++            "--",
++        ])
++        .output()
++        .map_err(|_| refuse("could not run Git"))?;
++    match result.status.code() {
++        Some(0) if !busy() => Ok(()),
++        Some(1) => Err(refuse("staged changes are private to this Slot")),
++        _ => Err(refuse("could not verify the Git index")),
++    }
+ }
+ 
+ /// The Slot's current `HEAD` commit, or `None` when the Slot has no Git directory.

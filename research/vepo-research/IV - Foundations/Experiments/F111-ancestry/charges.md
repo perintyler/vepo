@@ -1,0 +1,3 @@
+Sat Dec 19 15:44:45 UTC 2026
+# Accounting
+For each direct new suite ≤64 total level indices counted with multiplicity across profile lengths times ≤170 profile evaluations each, ≤6000 tiny-tree parent visits, ≤3000 further state updates including plan transitions and assertions on small schedules. Charge 22000 each for two suite runs, 10000 for two probes, documentation and native chains. Native terminal trials two adapter invocations. Configured and prior suite checks separate. Retain 126000 unused. New head 412a8c4caa2bc73bd71d8bd9bda8bf7f0557b03960ab12cb08bec88c4308ba0d previous 39a073cc1872d72525d1ff884ec1fb8550fb14a45f20d01e1c38cc6b83381a2a. No missing events observed.

@@ -1,0 +1,19 @@
+vepo 0.1.0 (2bb27f6, clean) 713f339941d0b66b327f7c4e0b57ff681d8b4ef6
+A 1fd0a1325dc4d31493e4bd19641ec47337ff5da72fc0645e0ef3c20dcc1396cd '1\n' []
+B 86c21d4f1e40a8794d545aba94a409f3573983cdcafba8861a73c4c1dd581e4a '1\n' []
+E 59e469e92a49dc376e64096e7af9b0623fc690042511ab8e2ee5871229e9fbe7 '0\n' []
+D 441b4ca2a6c8075914d9f40e61aecbaa9050cbb550a19800192518ec6bc77711 '1\n' []
+C 98dcd5a43e799191e225d407e70a829a6e36307923d0447f42efa9a0b990ba70 '0\n' []
+F d1ce546c573dd6be0d4a72e7192544230303a21f290b535de77bd8c9e2f9da14 '1\n' []
+joinAC 98dcd5a43e799191e225d407e70a829a6e36307923d0447f42efa9a0b990ba70 '0\n' []
+joinBC 45c4fad1834053fcb898dd0f117c0930cd6100eab868e3155112cd619c55c255 '1\n' []
+joinACA 98dcd5a43e799191e225d407e70a829a6e36307923d0447f42efa9a0b990ba70 '0\n' []
+joinBCB 0fa6d40c4458acd70eb9203698c2567cda8c186406eac6f59fd52e79ba035029 '1\n' []
+joinACE 8326b60c96404048ec6c6a80564195b138469e44cb4509eb36befd2879fd9bfb '0\n' []
+joinBCE 427c58c59e269efe12f0508caae6cc682049bb40a607c661fc35669ac873bf82 '1\n' []
+joinACD cae3c82415a00209e315f172169f1366f34c37c1e8d9b758cf8fe1f38f612bd7 '1\n' []
+joinBCD c94ee722fcc795350574e7b8c85c6d280cd3e4f75f351ea9d575c4a8e3b4d054 '1\n' []
+joinFC 4776dbcc5f82a28660f4567a61cc614243578693a5b3a0ef1012e219fd086d77 '0\n' []
+joinFCE 5cafd150aa7d9116969eaa14c37f33688e07344f285915de5aeaa284deccabed '1\n' []
+{'A': ('1\n', []), 'B': ('1\n', []), 'E': ('0\n', []), 'D': ('1\n', []), 'C': ('0\n', []), 'F': ('1\n', []), 'AC': ('0\n', []), 'BC': ('1\n', []), 'ACA': ('0\n', []), 'BCB': ('1\n', []), 'ACE': ('0\n', []), 'BCE': ('1\n', []), 'ACD': ('1\n', []), 'BCD': ('1\n', []), 'FC': ('0\n', []), 'FCE': ('1\n', [])}
+vepo calls 78

@@ -1,0 +1,2 @@
+Director, Lean milestone 389. Two fixed winner bits suffice on DAGs and on cyclic graphs with the corresponding horizon. Shortening each by one admits false positives.
+Slot 29 vfr-1219-lean fdb1c4864c5eac58d009b399b8934deab713b313541956acc402117edd9711db. Experiments/20261220-forkpoolupper/REPORT.md dfc4f3f9d326622e96a6fd4c03e23d038ff478f175b1a8b35f7180326b065510, EVIDENCE.sha256 80f918be1e2911463ebd5c4747e207e58eb052f4aa0802a5c0ded493639b6be4. No resource request.

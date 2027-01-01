@@ -1,0 +1,1 @@
+Independent Sol ground851, reasoning only cost unknown. Stronger feasible implies base feasible at identical cost. Check both specific endpoints on all stronger rows and re-evaluate original two costs and the observed equality. Substitution of any other model with identical image may alter feasibility or distance. Revalidate interpretation, starts and bound if changed.

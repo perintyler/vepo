@@ -1,0 +1,2 @@
+Sat Dec 19 20:28:39 UTC 2026
+First stage succeeded on 16 cached rows but the bridge hit the dimension stop of 384 signs, and the shell wrapper returned the subsequent display exit code. Preserve stage.err, add closed form for equal supports with opposite signs, keeping every original cap. Rerun staged and saved audits. Cross-check exact shared-support result by independently counted binary signs. No further synthetic growth.

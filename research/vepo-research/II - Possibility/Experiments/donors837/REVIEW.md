@@ -1,0 +1,1 @@
+Fresh Sol donors837. One proof, inference cost unknown. A Hamming isometry exchanging input fibers and feasible targets, translating observations by a fixed XOR, suffices. Identity observations with feasible 00,10,01 and costs 2,1 select second from 00 versus first from 10 at distance one.

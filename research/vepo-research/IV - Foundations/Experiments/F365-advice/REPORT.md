@@ -1,0 +1,19 @@
+# Answer size versus discovery cost
+
+Saved 72cf89dba1407f6d23dc1d395ffc4f569c39dbc54b7a6fb51792410085908543, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence b47b300b0deb42fe14869de08562f02b22949c2262b4a48af39d75337da6ff6d. In F364 set D=3 and let only p_i be preparable, where old q_i delegates to p_i to a to r to sink for m arms. An informed adviser sees the destination, sends one of M messages before preparation. A lead may also query Q individual new pointers, adaptively. After buying up to k preparations, the full destination is available to schedule the deployment. No credit for a failed deadline.
+
+**Theorem.** With only messages, minimum k for guaranteed success against all destinations is ceil(m/M). With only pointer queries, unit preparation requires at least m−1 and at most m+1 queries in the deterministic worst case for m≥2. With P simultaneous queries this takes Θ(ceil(m/P)) query rounds. On the single-exception family below, for k≥1, the exact optimal worst-case success probability with shared randomness is min(1,M(Q+k)/m). Deterministic certainty holds at the same saturation threshold. This last formula is an upper bound on success against unrestricted destinations.
+
+## Reduction
+
+Set new r→a, all p_i→q_i and a→q_1→...→q_m→sink. Secret i changes the single pointer immediately before q_i on this chain to p_i instead, preserving termination. Every successful preparation must contain p_i. Indeed a must switch before r, so by round two. Every q_j must switch strictly before p_j's final entry because of the old and new two-cycle. Thus every q_j switches by round two and no p_j can finish in round one. If p_i is unprepared, publish all round-two changes except its own as necessary. The new path from a reaches the still-old p_i which returns to a. The old pointer is possible during that round even if its own switch is scheduled then. Conversely p_i suffices by F364. Sol advice365 independently gave the construction with m−1 positions.
+
+## Counting transcripts
+
+For each message, fix all randomness and run on the baseline with no changed pointer. At most Q exceptional inputs can diverge. Among all others, a single purchase list handles at most k. Truncate an algorithm at its budgets even on unreachable transcripts. Taking the union over messages gives at most M(Q+k) successes and hence the randomized upper bound by averaging uniformly over i.
+
+Partition up to that many indices into M groups of size at most Q+k. Advise the group containing i. Check up to Q positions in parallel and on a hit select the identified arm. Otherwise buy the remaining list. A shared random permutation equalizes success. With Q=0 the same grouping covers all destinations by advising the group of the first p on the new path from a. If none exists any group works. Without advice inspect a and all q pointers in parallel. Stop tracing at r if encountered, since it still terminates in the critical round, or at the first p, which is the purchase. This proves the full-destination upper bounds.
+
+## Validation and limits
+
+Python3.13.12 -B offline.py reproduces first.txt. Every direct or full-duration fallback timetable for m=1..3, all partial subsets and hidden indices. Exactly the preparation sets containing i work. Enumerated negative-transcript coverage unions in 252 small settings. 199048 units with replay. Inference unknown. [Parallel pointer-query lower bounds](https://www.cs.umd.edu/sites/default/files/scholarly_papers/202501_Vempati%2C_Mahathi_Scholarly_Paper.pdf) provide context. Here discovery on the hard family reduces simply to unstructured inspection, and the contribution is the forced software preparation decision with both advice and probes. The adviser is a communication abstraction, not free inference in an actual system. Next quantify capacity when many independent decisions compete for probes.

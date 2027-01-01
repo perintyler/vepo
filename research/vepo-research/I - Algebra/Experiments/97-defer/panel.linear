@@ -1,0 +1,16 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71})
+1 Counter({'scan': 5206258, 'cells': 1317062, 'minima': 141708, 'raw': 60260, 'comparisons': 25280, 'edits': 21148, 'mst': 20224, 'touches': 20224, 'candidates': 19913, 'aligned': 15770, 'stored': 10574, 'changed': 10112, 'pairs': 10014, 'edges': 5056, 'init': 5056, 'nodes': 2540, 'rank': 195, 'cases': 71, 'raw_peak': 22, 'peak': 1, 'forest_peak': 1})
+3 Counter({'cells': 7635751, 'raw': 61692, 'comparisons': 33085, 'candidates': 33048, 'mst': 26468, 'touches': 26468, 'aligned': 24356, 'scan': 21148, 'edits': 21148, 'pairs': 16386, 'stored': 10574, 'edges': 6617, 'init': 6617, 'nodes': 2540, 'minima': 1884, 'rank': 276, 'cases': 71, 'raw_peak': 22, 'forest_peak': 6, 'peak': 2, 'changed': 0})
+(1, 2) Counter({'nodes': 318843, 'comparisons': 25280, 'init': 5056, 'zero': 924, 'peak': 1}) 20224
+(1, 3) Counter({'nodes': 318843, 'comparisons': 25280, 'init': 5056, 'zero': 924, 'peak': 1}) 20224
+(1, 4) Counter({'nodes': 318843, 'comparisons': 25280, 'init': 5056, 'zero': 924, 'peak': 1}) 20224
+(1, 8) Counter({'nodes': 318843, 'comparisons': 25280, 'init': 5056, 'zero': 924, 'peak': 1}) 20224
+(1, 16) Counter({'nodes': 318843, 'comparisons': 25280, 'init': 5056, 'zero': 924, 'peak': 1}) 20224
+(1, None) Counter({'nodes': 318843, 'comparisons': 25280, 'init': 5056, 'zero': 924, 'peak': 1}) 20224
+(3, 2) Counter({'nodes': 443259, 'comparisons': 33085, 'init': 6617, 'zero': 924, 'peak': 2}) 26468
+(3, 3) Counter({'nodes': 300462, 'comparisons': 22459, 'zero': 5669, 'init': 4537, 'peak': 3}) 17922
+(3, 4) Counter({'nodes': 227674, 'comparisons': 16999, 'zero': 8737, 'init': 3439, 'peak': 3}) 13560
+(3, 8) Counter({'nodes': 115068, 'zero': 14568, 'comparisons': 8609, 'init': 1755, 'peak': 4}) 6854
+(3, 16) Counter({'nodes': 58816, 'zero': 17720, 'comparisons': 4409, 'init': 897, 'peak': 2}) 3512
+(3, None) Counter({'zero': 20864, 'nodes': 4185, 'comparisons': 355, 'init': 71, 'peak': 1}) 284

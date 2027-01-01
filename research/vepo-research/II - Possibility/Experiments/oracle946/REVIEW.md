@@ -1,0 +1,1 @@
+Fresh Sol oracle946, cost unknown. Conjoin negations of all sufficient payment alternatives to the required split and budget restriction. A missing necessity then gives a satisfying assignment. Remove the sole option on a witnessed split as positive control.

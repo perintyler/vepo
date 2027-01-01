@@ -1,0 +1,1 @@
+308 Counter({'bytes': 9939277, 'potential': 66711, 'tested': 173, 'extra': 170, 'endpoint': 137, 'seen': 3, 'bridge': 1}) Counter({'visited': 224250, 'ops': 25274, 'adds': 9493, 'node_sum': 5913, 'peak': 2421, 'cache_peak': 2307, 'reachable': 1663})

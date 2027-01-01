@@ -1,0 +1,1 @@
+Independent Sol margin456, one answer, cost unknown. At threshold t require f≥max([j<i],e−t). Must intersect masks and include self. Later j with i=(0,2,2), j=(c,c,c) gives exact gaps 2,1,0 over c=0,1,2 so caching at just one threshold loses other levels. Earlier tie flips.

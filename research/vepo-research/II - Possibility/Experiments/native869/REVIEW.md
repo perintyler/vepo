@@ -1,0 +1,1 @@
+Fresh Sol native869 cost unknown, reasoning only. Retain earlier components at the requested cut, later ones at the start, then earlier components at the end and later ones at the cut. Every clause has a witness pair whose weak order is preserved when splitting simultaneous steps by topological component. Same-component ties survive projection.

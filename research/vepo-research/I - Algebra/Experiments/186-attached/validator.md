@@ -1,0 +1,1 @@
+Sol attached_review confirmed the projection formula independently, via minimal lifts and joining with the all-checks ideal except for the distinguishing selected check. Also confirmed monotonicity in the retained set by injection. Cost unknown.

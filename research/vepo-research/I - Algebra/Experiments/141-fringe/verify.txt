@@ -1,0 +1,4 @@
+verified research/delta-algebra/FRINGE.md
+verified research/delta-algebra/fringe.py
+verified research/delta-algebra/test_fringe.py
+346 349 16a1fd25e9e4c8fc8666c33175e19f5fe879866b95bf5defbe8be9a3b7a5b6fe

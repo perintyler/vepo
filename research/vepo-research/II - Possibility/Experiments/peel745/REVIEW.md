@@ -1,0 +1,1 @@
+Sol peel745 cost unknown. Sum of independent pointwise minima plus minimum of residual sum conserves cost. f_i(x,a_i,b_i)=[a_i!=b_i]+x separates the methods in x then a then b order, since different a prefixes have distinct minimizers under additive normalization. Keep answer factored.

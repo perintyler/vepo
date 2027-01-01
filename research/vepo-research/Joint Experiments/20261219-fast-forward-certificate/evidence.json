@@ -1,0 +1,55 @@
+{
+  "controls": {
+    "disconnected": {
+      "branch": "exhausted",
+      "eager_reads": 3,
+      "frontier": [
+        2,
+        0,
+        1
+      ],
+      "probe_reads": 3,
+      "visits": {
+        "exhaustive": 3,
+        "probe": 1
+      }
+    },
+    "near": {
+      "branch": "certificate",
+      "eager_reads": 128,
+      "frontier": [
+        127
+      ],
+      "probe_reads": 1,
+      "visits": {
+        "exhaustive": 0,
+        "probe": 1
+      }
+    },
+    "reversed": {
+      "branch": "exhausted",
+      "eager_reads": 128,
+      "frontier": [
+        127
+      ],
+      "probe_reads": 128,
+      "visits": {
+        "exhaustive": 128,
+        "probe": 127
+      }
+    },
+    "unavailable_eager": "unavailable parent row",
+    "unavailable_early": [
+      1
+    ]
+  },
+  "samples": 158720,
+  "totals": {
+    "certificates": 34798,
+    "eager_reads": 529312,
+    "fallback_visits": 400520,
+    "probe_reads": 449372,
+    "probe_visits": 240184,
+    "strictly_fewer_reads": 34798
+  }
+}

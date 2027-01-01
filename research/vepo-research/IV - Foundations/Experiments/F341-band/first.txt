@@ -1,0 +1,9 @@
+prior 9 3 2 positive True relative 0.00406504
+prior 11 3 3 positive True relative 0.00742115
+prior 13 4 3 positive True relative 0.00307419
+prior 31 4 7 positive True relative 0.00802373
+prior 63 5 12 positive True relative 0.00984994
+prior 101 6 16 positive True relative 0.01163693
+prior 201 7 28 positive True relative 0.01168228
+observed 80
+units 796315

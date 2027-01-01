@@ -1,0 +1,1 @@
+Sol leading243 proved Ω(|U| log log n) inside any polynomial-size residual U with three hidden zeros and O(log log n) lists left, via shared incidence signature, monotone extraction and random triple inspection count. Left open how to force that residual and combine with first-round work. Inference unknown.

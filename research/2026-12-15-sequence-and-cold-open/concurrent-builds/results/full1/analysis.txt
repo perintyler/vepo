@@ -1,0 +1,71 @@
+== like-for-like, per N: median (min..max) ms; diff = vepo - git, paired by round; spread = larger of the two (max-min)
+N=1 cold_w slot-fresh         7292 (7283..7324)  wt-plain         7290 (7188..7334)  median diff      +2 (+0.0%)  paired diffs [2, -19, 77, 95, -10]  spread 146
+N=1 steady slot-fresh         3652 (3637..3660)  wt-plain         3634 (3623..3641)  median diff     +18 (+0.5%)  paired diffs [18, 19, 35, 8, 13]  spread 23
+N=2 cold_w slot-fresh        10526 (10409..10647)  wt-plain        10456 (10424..10565)  median diff     +70 (+0.7%)  paired diffs [82, 70, 115, 76, -68]  spread 238
+N=2 steady slot-fresh         4031 (4022..4049)  wt-plain         4004 (3996..4102)  median diff     +26 (+0.7%)  paired diffs [9, 52, 19, 24, -72]  spread 106
+N=4 cold_w slot-fresh        19142 (19037..19162)  wt-plain        18974 (18962..19031)  median diff    +167 (+0.9%)  paired diffs [186, 132, 62, 179, 86]  spread 125
+N=4 steady slot-fresh         5112 (5097..5141)  wt-plain         5116 (5047..5155)  median diff      -4 (-0.1%)  paired diffs [65, 11, -14, -19, -20]  spread 108
+N=8 cold_w slot-fresh        38433 (38407..38555)  wt-plain        38469 (38399..38498)  median diff     -36 (-0.1%)  paired diffs [-58, -91, 19, 144, 30]  spread 148
+N=8 steady slot-fresh         8950 (8846..9122)  wt-plain         8855 (8839..8873)  median diff     +95 (+1.1%)  paired diffs [-9, 83, 255, 91, 106]  spread 276
+N=1 cold_w slot-seeded        3562 (3535..3634)  wt-reflink       3596 (3491..3604)  median diff     -34 (-0.9%)  paired diffs [-39, 50, -61, 30, 61]  spread 113
+N=1 steady slot-seeded        3662 (3636..3681)  wt-reflink       3635 (3616..3668)  median diff     +27 (+0.7%)  paired diffs [-7, 47, 1, 30, 36]  spread 53
+N=2 cold_w slot-seeded        4630 (4567..4645)  wt-reflink       4542 (4470..4587)  median diff     +88 (+1.9%)  paired diffs [115, 63, 97, 84, 43]  spread 117
+N=2 steady slot-seeded        4035 (4005..4056)  wt-reflink       3988 (3963..4052)  median diff     +47 (+1.2%)  paired diffs [57, 4, 11, 42, 35]  spread 88
+N=4 cold_w slot-seeded        7779 (7675..11722)  wt-reflink       7616 (7537..7680)  median diff    +163 (+2.1%)  paired diffs [207, 166, 138, 4069, 33]  spread 4047
+N=4 steady slot-seeded        5113 (5070..5121)  wt-reflink       5071 (5051..5097)  median diff     +41 (+0.8%)  paired diffs [8, 50, 68, 8, 23]  spread 51
+N=8 cold_w slot-seeded       15178 (15099..15289)  wt-reflink      15174 (15150..15266)  median diff      +5 (+0.0%)  paired diffs [-37, 29, -167, 45, 47]  spread 190
+N=8 steady slot-seeded        8816 (8766..8830)  wt-reflink       9081 (9051..9200)  median diff    -265 (-2.9%)  paired diffs [-309, -384, -221, -291, -294]  spread 149
+N=1 cold_w slot-leftover       572 (566..578)  wt-retained       573 (570..575)  median diff      -1 (-0.1%)  paired diffs [-6, 6, 6, -3, 0]  spread 12
+N=1 steady slot-leftover      3666 (3647..3678)  wt-retained      3611 (3605..3647)  median diff     +55 (+1.5%)  paired diffs [57, 69, 51, 36, 31]  spread 42
+N=2 cold_w slot-leftover       650 (641..662)  wt-retained       643 (638..657)  median diff      +7 (+1.1%)  paired diffs [6, -3, 5, 18, -2]  spread 22
+N=2 steady slot-leftover      4041 (4022..4082)  wt-retained      3996 (3972..4056)  median diff     +45 (+1.1%)  paired diffs [-10, 87, 43, 31, 69]  spread 84
+N=4 cold_w slot-leftover       812 (811..816)  wt-retained       817 (814..822)  median diff      -4 (-0.5%)  paired diffs [-3, -8, -4, 0, -8]  spread 8
+N=4 steady slot-leftover      5101 (5062..5126)  wt-retained      5066 (5023..5113)  median diff     +35 (+0.7%)  paired diffs [-11, 103, 18, 17, 4]  spread 90
+N=8 cold_w slot-leftover      1338 (1329..1345)  wt-retained      1345 (1337..1363)  median diff      -7 (-0.5%)  paired diffs [-25, 8, -16, -6, -20]  spread 26
+N=8 steady slot-leftover      8849 (8775..8900)  wt-retained      8811 (8787..8902)  median diff     +38 (+0.4%)  paired diffs [-92, 38, 58, -12, 77]  spread 124
+N=1 cold_w slot-seeded        3562 (3535..3634)  wt-sccache       4053 (3978..4114)  median diff    -490 (-12.1%)  paired diffs [-551, -398, -529, -418, -474]  spread 136
+N=1 steady slot-seeded        3662 (3636..3681)  wt-sccache       3655 (3631..3672)  median diff      +7 (+0.2%)  paired diffs [-10, -4, -19, 23, 31]  spread 45
+N=2 cold_w slot-seeded        4630 (4567..4645)  wt-sccache       5361 (5308..5392)  median diff    -732 (-13.6%)  paired diffs [-716, -719, -825, -682, -730]  spread 84
+N=2 steady slot-seeded        4035 (4005..4056)  wt-sccache       4037 (3998..4066)  median diff      -2 (-0.1%)  paired diffs [47, -11, 11, -32, -43]  spread 68
+N=4 cold_w slot-seeded        7779 (7675..11722)  wt-sccache       9177 (9091..9208)  median diff   -1398 (-15.2%)  paired diffs [-1268, -1399, -1431, 2546, -1495]  spread 4047
+N=4 steady slot-seeded        5113 (5070..5121)  wt-sccache       5129 (5107..5212)  median diff     -16 (-0.3%)  paired diffs [-60, -8, 12, -23, -99]  spread 105
+N=8 cold_w slot-seeded       15178 (15099..15289)  wt-sccache      17992 (17940..18062)  median diff   -2814 (-15.6%)  paired diffs [-2805, -2814, -2881, -2844, -2754]  spread 190
+N=8 steady slot-seeded        8816 (8766..8830)  wt-sccache       9358 (9117..9554)  median diff    -542 (-5.8%)  paired diffs [-537, -345, -724, -351, -628]  spread 437
+
+== wt-shared: cold phase verified in every run, steady failed at N>=2
+N=1: cold wall 3518 (3454..3555) cpu 10.5; cold builds that waited on build dir 0/5; crates compiled per line (round 1) [9]; runs failing steady 0/5; lines failing per run [0, 0, 0, 0, 0]; failing step k []; steady builds waited 0/25
+   messages: []
+N=2: cold wall 5497 (5419..5558) cpu 14.9; cold builds that waited on build dir 5/10; crates compiled per line (round 1) [1, 9]; runs failing steady 5/5; lines failing per run [1, 1, 1, 1, 1]; failing step k [1]; steady builds waited 10/30
+   messages: ['Blocking waiting for file lock on build directory', 'Blocking waiting for file lock on package cache']
+N=4: cold wall 9376 (9355..9498) cpu 23.9; cold builds that waited on build dir 15/20; crates compiled per line (round 1) [1, 1, 1, 9]; runs failing steady 5/5; lines failing per run [3, 3, 3, 3, 3]; failing step k [1]; steady builds waited 20/40
+   messages: ['Blocking waiting for file lock on build directory', 'Blocking waiting for file lock on package cache']
+N=8: cold wall 17367 (17162..17424) cpu 42.1; cold builds that waited on build dir 35/40; crates compiled per line (round 1) [1, 1, 1, 1, 1, 1, 1, 9]; runs failing steady 5/5; lines failing per run [7, 7, 7, 7, 7]; failing step k [1]; steady builds waited 40/60
+   messages: ['Blocking waiting for file lock on build directory', 'Blocking waiting for file lock on package cache']
+
+== slot-seeded lines that were not seeded (compiled != 9) or slow alloc
+N=4 round 4: cold wall 11722.125; unseeded lines (line, crates, alloc ms, slot) [(1, 33, 503.356, 'slot-1')]; all allocs [203, 503, 188, 203]
+
+== allocate ms per line, median (min..max)
+N=1: wt-plain 22 (22..23); wt-reflink 62 (61..62); wt-shared 22 (22..23); wt-sccache 22 (22..23); slot-fresh 20 (19..21); slot-seeded 51 (50..54); slot-leftover 10 (10..10); wt-retained 13 (13..13)
+N=2: wt-plain 23 (23..24); wt-reflink 77 (76..79); wt-shared 24 (23..24); wt-sccache 24 (23..24); slot-fresh 27 (26..28); slot-seeded 106 (101..107); slot-leftover 11 (11..12); wt-retained 13 (11..13)
+N=4: wt-plain 26 (25..30); wt-reflink 111 (99..117); wt-shared 27 (25..31); wt-sccache 26 (25..27); slot-fresh 43 (39..49); slot-seeded 203 (140..503); slot-leftover 12 (11..13); wt-retained 13 (13..15)
+N=8: wt-plain 52 (43..57); wt-reflink 290 (248..306); wt-shared 49 (44..52); wt-sccache 50 (43..56); slot-fresh 83 (68..102); slot-seeded 393 (313..426); slot-leftover 16 (13..19); wt-retained 24 (23..26)
+
+== vepo process counts / leftover / misc
+slot-fresh 1 procs at start [0] at end [1] after teardown [0] rss end [32.3, 34.4, 33.8, 32.7, 34.6] nlink [1] distinct targets [1] before_mb {} prev []
+slot-fresh 2 procs at start [0] at end [2] after teardown [0] rss end [51.6, 50.9, 53.6, 51.2, 53.6] nlink [1] distinct targets [2] before_mb {} prev []
+slot-fresh 4 procs at start [0] at end [4] after teardown [0] rss end [95.0, 94.0, 92.6, 93.4, 94.6] nlink [1] distinct targets [4] before_mb {} prev []
+slot-fresh 8 procs at start [0] at end [8] after teardown [0] rss end [175.5, 173.7, 172.1, 174.8, 173.5] nlink [1] distinct targets [8] before_mb {} prev []
+slot-seeded 1 procs at start [0] at end [1] after teardown [0] rss end [33.7, 32.4, 33.9, 34.0, 34.3] nlink [1] distinct targets [1] before_mb {} prev []
+slot-seeded 2 procs at start [0] at end [2] after teardown [0] rss end [53.6, 53.0, 53.5, 52.4, 53.5] nlink [1] distinct targets [2] before_mb {} prev []
+slot-seeded 4 procs at start [0] at end [4] after teardown [0] rss end [93.6, 92.6, 96.8, 95.0, 94.6] nlink [1] distinct targets [4] before_mb {} prev []
+slot-seeded 8 procs at start [0] at end [8] after teardown [0] rss end [175.5, 179.6, 172.9, 173.6, 172.6] nlink [1] distinct targets [8] before_mb {} prev []
+slot-leftover 1 procs at start [0] at end [1] after teardown [0] rss end [20.8, 21.0, 20.7, 20.6, 20.7] nlink [1] distinct targets [1] before_mb {'slot-0': 343.2} prev [(7203, 33)]
+slot-leftover 2 procs at start [0] at end [2] after teardown [0] rss end [41.5, 41.5, 41.5, 40.8, 41.5] nlink [1] distinct targets [2] before_mb {'slot-0': 343.2, 'slot-1': 343.2} prev [(7228, 33), (3547, 9)]
+slot-leftover 4 procs at start [0] at end [4] after teardown [0] rss end [82.9, 82.5, 82.6, 82.4, 83.1] nlink [1] distinct targets [4] before_mb {'slot-0': 343.2, 'slot-1': 343.2, 'slot-2': 343.2, 'slot-3': 343.2} prev [(7261, 33), (3485, 9), (3518, 9), (3468, 9)]
+slot-leftover 8 procs at start [0] at end [8] after teardown [0] rss end [166.4, 165.9, 165.7, 164.8, 166.0] nlink [1] distinct targets [8] before_mb {'slot-0': 343.2, 'slot-1': 343.2, 'slot-2': 343.2, 'slot-3': 343.2, 'slot-4': 343.2, 'slot-5': 343.2, 'slot-6': 343.2, 'slot-7': 343.2} prev [(7247, 33), (3498, 9), (3442, 9), (3476, 9), (3434, 9), (3490, 9), (3470, 9), (3512, 9)]
+
+== sccache stats sample {'requests': 488, 'hits': 192, 'misses': 0, 'not_cached': {'crate-type (bin)': 96, 'incremental': 160, 'missing input': 16, '-': 8}}
+recorded_ok all: True errors by method: [('wt-shared', 2), ('wt-shared', 4), ('wt-shared', 8)]
+finder {'slot_dir': '/work/cb/full1/work/pool-setup/skeletons/ripgrep/slot-0', 'target': '/work/cb/vhome-full1/.cache/vepo/cargo-target/8e044e55/slot-0', 'slot_fs': 'btrfs', 'source_nlink': 1, 'vepo_process_comms': ['vepo']} 0
+retained prev builds N=8: [(7176, 33), (3437, 9), (3465, 9), (3492, 9), (3511, 9), (3498, 9), (3487, 9), (3510, 9)]

@@ -1,0 +1,59 @@
+{
+ "revision": "659b6718bdb14ed0dba4495776ab856d4273270fb9fee21373388f850f7d5ab3",
+ "seed": "3ef231757231245eba8b7f70d604c649c2c4171f0d536d7504f3e79b60774db8",
+ "files": {
+  "research/diagnosis/README.md": "2106079c86af4f1741e495f76a2574a2ded9b8760a063915f5ac2181a92c7a47",
+  "research/diagnosis/rounds.py": "649c236653eed13582cafdcb2bc858a06dc4e280ca14bb978d52d7a2662d2a0f",
+  "research/diagnosis/test_reductions.py": "8928daa256d39f13cc527eced5236ab33656eb5c4051550ca752a46eeea196f3",
+  "research/diagnosis/test_rounds.py": "eb9b9c0c87f7848ade6ba87ac162caf9a645f4824355cc273f7cf39bdec5da9e",
+  "research/diagnosis/test_witness.py": "cc2790fc970d76dcf263661b706a5e6cb00fcda014b7189b3223aa830f6aaba3",
+  "research/diagnosis/witness.py": "06cfba3e64ea6617dbd65675a88dfedf49698f85202f14724354cd0295e125b9"
+ },
+ "syntax": {
+  "tool": "tree-sitter",
+  "results": [
+   {
+    "status": "clean",
+    "delta_id": "659b6718bdb14ed0dba4495776ab856d4273270fb9fee21373388f850f7d5ab3",
+    "draft": null,
+    "files": [
+     {
+      "path": "research/diagnosis/rounds.py",
+      "language": "Python",
+      "digest": "9b57951719116ffda32dc20707424cb665d6cc06329c354dac65854fafb8496f",
+      "executable": false,
+      "issue": null
+     },
+     {
+      "path": "research/diagnosis/test_reductions.py",
+      "language": "Python",
+      "digest": "0614e97c63fc8cadd25293a0a41a0c4bd5ad808a13ee8fd7650df1df463bb427",
+      "executable": false,
+      "issue": null
+     },
+     {
+      "path": "research/diagnosis/test_rounds.py",
+      "language": "Python",
+      "digest": "50f517e9abda64991f5ff58c05de0c961bc7b2e5437997ac8cbc4014ff139802",
+      "executable": false,
+      "issue": null
+     },
+     {
+      "path": "research/diagnosis/test_witness.py",
+      "language": "Python",
+      "digest": "002de073126d8e6cfb962db61ac9e48f9a5e525e8f7c44ee6e9a78f5556088ef",
+      "executable": false,
+      "issue": null
+     },
+     {
+      "path": "research/diagnosis/witness.py",
+      "language": "Python",
+      "digest": "5fa02e1398574ea1feee1e8e42c2b9ec3e62deb708bdce0443e9c4d9c5c5e4df",
+      "executable": false,
+      "issue": null
+     }
+    ]
+   }
+  ]
+ }
+}

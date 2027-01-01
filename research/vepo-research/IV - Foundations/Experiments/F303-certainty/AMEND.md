@@ -1,0 +1,2 @@
+Sun Dec 20 03:26:20 UTC 2026
+Large curve draft k=8 rejected before evaluation by the prior denominator guard. Initial accumulated usage 415291. Retain all eight gates. Bound perturbation denominator by 4096, compute all distinct products to check that all 2^k still occur and count those entries. No code or API limit changes. Revised draft and saved cap 680000 each, for aggregate ≤1775291. Preserve original offline.py and draft.txt.

@@ -1,0 +1,5 @@
+witness 1135.9468862826868 1136 1137
+core 1 843 Width(bags=4221, joins=5393, saved=6963, weights=46595, tests=1904, scans=11431, peak=1) 589
+dim 1136 1 1
+bands 1 874044 0 1135 1135.9468862826868 saved True
+ratio 1.0 work 11431

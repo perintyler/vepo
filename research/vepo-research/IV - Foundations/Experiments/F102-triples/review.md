@@ -1,0 +1,1 @@
+Sol triple_groups, cost unknown. Independently derived the sharp count and exceptional n=4, parity lower bound, construction, empty-pair argument for larger sets and equations for mixed triple probabilities. In particular exposures at block size ≥4 are bounded using two disjoint pairs and the fact that each is empty with probability at most p/2.

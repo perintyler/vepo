@@ -1,0 +1,4 @@
+kernel 1024 5126
+live 12 1 0 699 112 1 2
+sizes 16 24 136 40
+0 508 1054 174 13 728 21 63	30:1:unexpected syntax

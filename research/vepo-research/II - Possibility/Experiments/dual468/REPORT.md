@@ -1,0 +1,9 @@
+# A lower-bound audit using only 2658 masks
+
+Private 8c6dbf61bb3cd21ffcffc7c5aefe7182faad5efc5613627f55314cdcc2ebd8ee. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay.
+
+Recovered the concrete observations from budget466 by a logging-only run, verifying identical optimizer output after dropping the extra lines. Checker requires only masks and the proposed allowance curve. Recompute score differences against every first position. Price each row's near-optimal clause nonnegatively so no position receives more total price than its table entry count. Every cover's total cost is then at least the sum of prices by double counting. This specializes the [primal-dual approach](https://people.orie.cornell.edu/shmoys/pdf/dimacs.pdf). Greedily saturate at the cheapest remaining capacity in each clause, trying eight orders. At every right endpoint of a proposed local plateau the lower bound applies also to smaller allowances. Take monotone closure and min-plus over the full integer grid as in budget466.
+
+All 250 tiny comparisons sound, triangle with unit prices obtains one vs optimum two. Sol's family of all k-subsets on 2k unit positions needs k+1 positions but fractional price sum at most two, by summing capacity constraints. In the real case 2658 witnesses, 322 local points, 59 pricing gaps, 1040534 class term visits, 1517528 pricing charges and 404000 budget pairs. Exact independent floor 20080 at allowance zero. At 99 floor 5890 vs 6076, outside prediction. Just four global budgets have matching bounds. Price gaps do not refute the original optimum. Next split on binary inclusion only where pricing leaves room.
+
+Evidence a427971a6f159dff84aaf4e38b3ecab0003730234ed05a67eb2122146e57f8b2.

@@ -1,0 +1,1 @@
+Sol transition326 independently proved the even-case reduction. A low negative at rank ≤k forces a higher positive, excluding all central negatives by the dual. Conditioning on a positive at k−t with maximum distance t from center, the polynomial with roots k+1 through k+d, d largest odd ≤t, forces t even and a comparable positive at k+t. Their interval gives 2t<k. Cost unknown.

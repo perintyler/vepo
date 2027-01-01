@@ -1,0 +1,2 @@
+strict [6, 1, 1] 3 [7, 4, 5] Result(unconstrained=13, lower=15, leaders=(1, 0), blocks=Blocks(groups=(6, 1), cost=5))
+8733 [('certified', 569), ('feasible', 499), ('impossible', 31), ('strict', 216)]

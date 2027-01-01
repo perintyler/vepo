@@ -1,0 +1,302 @@
+{
+ "teams": {
+  "luna1": {
+   "members": [
+    "v4a0"
+   ],
+   "score": 2,
+   "points": {
+    "P": 1,
+    "Q": 0,
+    "R": 1,
+    "B": 0
+   },
+   "accepted": 0,
+   "usage": {
+    "input_tokens": 324106,
+    "cached_input_tokens": 301017,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 6625,
+    "reasoning_output_tokens": 1147,
+    "total_tokens": 330731
+   },
+   "net": 29714,
+   "budgets": {
+    "8000": [
+     0,
+     0
+    ],
+    "12000": [
+     0,
+     0
+    ],
+    "16000": [
+     0,
+     0
+    ],
+    "24000": [
+     0,
+     0
+    ],
+    "32000": [
+     0,
+     2
+    ],
+    "None": [
+     0,
+     2
+    ]
+   },
+   "bytes": 10486,
+   "lines": 203,
+   "verification": {
+    "count0": {
+     "total": 104,
+     "one_file_controls": 16,
+     "combined_points": 0,
+     "bytes": 294874
+    },
+    "countchecked": {
+     "total": 60,
+     "one_file_controls": 14,
+     "combined_points": 0,
+     "bytes": 254526
+    },
+    "countunion": {
+     "total": 34,
+     "one_file_controls": 11,
+     "combined_points": 0,
+     "bytes": 211720
+    }
+   }
+  },
+  "luna4": {
+   "members": [
+    "v4a1",
+    "v4a2",
+    "v4a4",
+    "v4a8"
+   ],
+   "score": 1,
+   "points": {
+    "P": 0,
+    "Q": 0,
+    "R": 1,
+    "B": 0
+   },
+   "accepted": 0,
+   "usage": {
+    "input_tokens": 549719,
+    "cached_input_tokens": 513346,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 10020,
+    "reasoning_output_tokens": 2006,
+    "total_tokens": 559739
+   },
+   "net": 46393,
+   "budgets": {
+    "8000": [
+     0,
+     0
+    ],
+    "12000": [
+     0,
+     0
+    ],
+    "16000": [
+     0,
+     0
+    ],
+    "24000": [
+     0,
+     0
+    ],
+    "32000": [
+     0,
+     0
+    ],
+    "None": [
+     0,
+     1
+    ]
+   },
+   "bytes": 15431,
+   "lines": 350,
+   "verification": {
+    "count0": {
+     "total": 176,
+     "one_file_controls": 64,
+     "combined_points": 0,
+     "bytes": 418828
+    },
+    "countchecked": {
+     "total": 114,
+     "one_file_controls": 56,
+     "combined_points": 0,
+     "bytes": 361974
+    },
+    "countunion": {
+     "total": 73,
+     "one_file_controls": 44,
+     "combined_points": 0,
+     "bytes": 300463
+    }
+   }
+  },
+  "sol1": {
+   "members": [
+    "v4a9"
+   ],
+   "score": 2,
+   "points": {
+    "P": 1,
+    "Q": 1,
+    "R": 0,
+    "B": 0
+   },
+   "accepted": 0,
+   "usage": {
+    "input_tokens": 392610,
+    "cached_input_tokens": 364099,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 8132,
+    "reasoning_output_tokens": 1836,
+    "total_tokens": 400742
+   },
+   "net": 36643,
+   "budgets": {
+    "8000": [
+     0,
+     0
+    ],
+    "12000": [
+     0,
+     0
+    ],
+    "16000": [
+     0,
+     0
+    ],
+    "24000": [
+     0,
+     0
+    ],
+    "32000": [
+     0,
+     0
+    ],
+    "None": [
+     0,
+     2
+    ]
+   },
+   "bytes": 15646,
+   "lines": 379,
+   "verification": {
+    "count0": {
+     "total": 104,
+     "one_file_controls": 16,
+     "combined_points": 0,
+     "bytes": 294874
+    },
+    "countchecked": {
+     "total": 60,
+     "one_file_controls": 14,
+     "combined_points": 0,
+     "bytes": 254526
+    },
+    "countunion": {
+     "total": 34,
+     "one_file_controls": 11,
+     "combined_points": 0,
+     "bytes": 211720
+    }
+   }
+  },
+  "sol4": {
+   "members": [
+    "v4a3",
+    "v4a5",
+    "v4a6",
+    "v4a7"
+   ],
+   "score": 2,
+   "points": {
+    "P": 1,
+    "Q": 1,
+    "R": 0,
+    "B": 0
+   },
+   "accepted": 0,
+   "usage": {
+    "input_tokens": 661833,
+    "cached_input_tokens": 619071,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 11441,
+    "reasoning_output_tokens": 2647,
+    "total_tokens": 673274
+   },
+   "net": 54203,
+   "budgets": {
+    "8000": [
+     0,
+     0
+    ],
+    "12000": [
+     0,
+     0
+    ],
+    "16000": [
+     0,
+     0
+    ],
+    "24000": [
+     0,
+     0
+    ],
+    "32000": [
+     0,
+     0
+    ],
+    "None": [
+     0,
+     2
+    ]
+   },
+   "bytes": 18443,
+   "lines": 465,
+   "verification": {
+    "count0": {
+     "total": 176,
+     "one_file_controls": 64,
+     "combined_points": 0,
+     "bytes": 418828
+    },
+    "countchecked": {
+     "total": 114,
+     "one_file_controls": 56,
+     "combined_points": 0,
+     "bytes": 361974
+    },
+    "countunion": {
+     "total": 73,
+     "one_file_controls": 44,
+     "combined_points": 0,
+     "bytes": 300463
+    }
+   }
+  }
+ },
+ "mix": {
+  "sol": {
+   "deviations": [],
+   "cross": 16
+  },
+  "luna": {
+   "deviations": [],
+   "cross": 16
+  }
+ },
+ "cpu": 5.468916,
+ "maxrss": 39206912
+}

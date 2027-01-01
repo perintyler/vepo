@@ -1,0 +1,31 @@
+# Exact reduction from numerical search to component search
+
+Take a finite connected graph H with a known root and a nonempty set of n marked vertices. Orient its edges. The input is an integer flow with net inflow plus a unit at the root equal to a unit at one hidden mark s and zero everywhere else. A query reads one edge value. Locate s. In a second game, querying removes the edge and reveals which component of the unqueried graph contains s. Algorithms may randomize and use feedback. Fix a cap q. Both games have **the same supremum worst-input success probability** for unrestricted integers. This holds also for fixed batch schedules. For the measured version require s isolated at the end in the second game and its entire equation read in the first.
+
+## Proof by transcript simulation
+
+Summing known contributions inside each component cancels unread edges and returns the second oracle's answer. Conversely fix a numerical algorithm's coins. Choose a spanning tree. For a given s and chord coefficients z there is exactly one flow realizing those chord values and that defect. Start with the tree path from root to s, then correct each chord by a fundamental circulation. Every edge magnitude is at most 1+Σ|z_i|.
+
+The simulator privately draws d independent uniform integers from [−M,M], where d is the number of chords. Start the corresponding flow at a canonical representative of all marks. On each query ask the component oracle. If the representative lies outside the returned component, move the unit from the representative to a canonical mark of that component along a fixed simple path inside the **previous** unqueried component. This may use the edge just requested. Return its new value. Earlier responses are preserved. For simultaneous queries use the same construction on the entire batch, moving before any of its replies. For analysis only, at termination move the representative to s within the final component. No additional response is needed.
+
+For fixed s and coins the map from the initial vector z to the final chord vector z' is injective. The final flow is determined by s,z'. Running the numerical algorithm on that flow reproduces all the same queries and replies. From the queries and s reconstruct every canonical move including the last. Subtract them to recover z. The simulator uses only component answers until the purely analytical last move.
+
+Each chord changes by at most q+1. Hence the uniform image and the original uniform cube have total variation at most
+
+    δ = min(1, 2d(q+1)/(2M+1)),
+
+by counting the starting boundary, since the two sets have equal cardinality. Thus for each s the simulator matches the algorithm run on a fixed-input distribution (independent of its coins) up to δ in success probability. Average over coins and let M grow. Equivalently this is a finite error bound if the algorithm handles integers up to 1+dM. For algorithms specified only on bounded inputs extend their action arbitrarily on other transcripts with the same cap. The argument also works for rational inputs with unrestricted magnitude since integers give the lower bound.
+
+## Linear randomized cost on actual splits
+
+Suppose every q deletions for q≤cn leave a component with at least n−Cq marks, Cc<1/2. A deterministic component algorithm with a uniform target can succeed for at most Cq+1 marks. Follow the nested majority replies. At most Cq marks depart and at most one remaining guess is correct. Thus numerical success under a uniform mark and the stated cube is at most (Cq+1)/n+δ. If a measured failure is required, the surviving guess is unnecessary. This distribution works against every choice of coins. Choose M=n³ when d=O(n). For q a sufficiently small constant times n the bound stays below 2/3 with a constant gap. Truncating any algorithm at this cap loses at most its expected number of reads divided by q, so worst-case expected cost at success 2/3 is also Ω(n).
+
+Apply to F72 with n=2k, C=2/h and c<h/4. The unique defect can be the only legal witness. Each equation involves at most three measurements but finding it takes linear randomized work. Even strict monotonicity and nonnegative integer costs can be arranged. Extend the discrepancy values by zero on unavailable sets and add (3+2dM)|S| everywhere. This known modular shift cancels from each defect, with grand and singleton observations shifted accordingly. This does not assert bounded interaction order, submodularity or native runtime semantics.
+
+[Göös, Jain and Watson, §7.2](https://arxiv.org/pdf/1604.07062) establish a linear randomized search lower bound for parity Tseitin on expanders via a stronger counting game. Our transfer concerns ordinary integer readings, a unique marked discrepancy, explicit finite-box error and equality with a component oracle on arbitrary graphs. No priority claim.
+
+## Checks
+
+Sol flow_random independently used interior path injections at transcript prefixes, charging marks when they first depart. That gives a slightly weaker linear lower bound without the full oracle simulation. Python 3.13.12, python3.13 -B verify.py. Exhaustive boxes under fixed adaptive selection rules on a path, cycle, two-cycle-rank graph and K₄. All maps injective and final-flow transcripts identical. Maximum measured transcript variation on a cycle at radii 10 and 50 was 1/21 and 1/101. Finite masking is imperfect. Charged 56332 structural units under 120000 plus unused 60000 reserve. Manifest 54519ef70adbe3779d33098b1efe64c38222c8cb3a68c70af766620fd1edc224. No timing or inference estimate. No source change. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved 892dc615b001f893e6a7992b84385bfce26c6db97f27aae7d5a096b9b06c90ef, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.
+
+Does the component abstraction extend beyond a single defect? Can a planner choose feedback batches for arbitrary allowed split families?

@@ -1,0 +1,4 @@
+Sat Dec 19 14:10:28 UTC 2026
+# Comparing information plans before running checks
+
+Implement private planner for a finite integer-weighted prior over hypotheses and a finite binary observation menu. Given a worst-case job cap and wave count, choose batches maximizing joint transcript entropy and optionally information about a target label. Seek exact arithmetic decisions using integer products. Rival immediate entropy, unconditional test scores or finest joint entropy always sufficient. Test on synthetic counterexamples plus controlled saved observations from F10 within their verified scope, no new native trials. Failure if optimum inaccurate, prediction uses wrong states, adaptive policy exceeds budget, unsupported observation silently accepted or replay not grounded. Python3.13 -B deterministic ≤180000 structural cases including reserve. Fresh reviewer. No timing.

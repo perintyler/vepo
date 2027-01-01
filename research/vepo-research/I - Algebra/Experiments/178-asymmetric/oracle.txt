@@ -1,0 +1,5 @@
+1 [((True, True), 1)]
+2 [((True, True), 4)]
+3 [((False, False), 21), ((True, True), 43)]
+4 [((False, False), 3087), ((True, False), 24), ((True, True), 985)]
+directed cost checks 200

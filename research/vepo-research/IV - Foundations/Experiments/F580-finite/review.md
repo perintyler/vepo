@@ -1,0 +1,1 @@
+Sol finite580 independently confirmed conditioning on the equality pattern of replacement draws and assignment of first visits by randomly ordering the count. Range contraction by averaging. One fixed hit inside versus outside a named target gives indistinguishable counts. Inference unknown.

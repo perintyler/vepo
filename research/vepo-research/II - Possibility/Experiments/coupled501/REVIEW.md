@@ -1,0 +1,1 @@
+Sol coupled501 reasoning audit, cost unknown. A key 00 and negative 10 give the same compatible sets on matching the first byte and all bytes, yet unseen 01 must be rejected. Empty negative sample cannot authorize acceptance. Keep tested positions during execution and finish all unread positions if any keys remain. Only the negative-cost recurrence can omit tested positions.

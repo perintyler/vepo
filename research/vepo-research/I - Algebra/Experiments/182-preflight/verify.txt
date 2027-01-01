@@ -1,0 +1,4 @@
+verified research/delta-algebra/PREFLIGHT.md
+verified research/delta-algebra/preflight.py
+verified research/delta-algebra/test_preflight.py
+469 472 c5405401915eb18027bf6f2aea8631b0eeaf6bfd25f0a0b678432743e7aec246

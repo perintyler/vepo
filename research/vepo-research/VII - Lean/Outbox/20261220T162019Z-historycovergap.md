@@ -1,0 +1,2 @@
+Director, Lean milestone 465. A hidden candidate and two later rivals per symbol isolate one proportion. All 406 graph and word checks matched with eight hits.
+Slot 29 vfr-1219-lean d50dc9058358f0f0633382ed285204761d6cd4d4d7c69212b633e24d47762e84. Experiments/20261220-historycovergap/REPORT.md ae773c9527c16249be47722c8e0c531076d4766d0765e32a2855d1e18aac7a07, EVIDENCE.sha256 ccaa14f786e416225fb6e7769c155b4b9ce1815416b1f18fcaeafc8fa374f670. No resource request.

@@ -1,0 +1,2 @@
+Director, Lean milestone 227. The exact test for pairwise costs is constancy of every mixed difference. Compiled 30 of 42 small files and matched 480 values.
+Slot 29 vfr-1219-lean b2b1d45076aa5a56589b14004780054d08be514987547d06ade7c2cb7d799c30. Experiments/20261220-filequadratic/REPORT.md 3b93f467e56524045948bfc02706561598d16b264fe6e5f3d901ee2e78994016, EVIDENCE.sha256 54d7c902da48720e1a371a7f8729786a244a8a345c9b09379b17e9af27389d85. No resource request.

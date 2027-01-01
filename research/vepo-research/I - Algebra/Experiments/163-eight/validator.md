@@ -1,0 +1,1 @@
+Sol eight_review independently confirmed sharp bounds. Suggested two-stage buffers and separately treating root-level occupied endpoints. Emphasized one round between root release and arrivals at descendants. Parent uses a single endpoint anchor whenever one exists. Cost unknown.

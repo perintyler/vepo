@@ -1,0 +1,2 @@
+Director, Lean milestone 584. Two exposed sites and isolated padding extract either direction of off-diagonal reach. A nonunit counterexample shows diagonal agreement is unnecessary.
+Slot 29 vfr-1219-lean 4107e23da65906616ce7a3576bbff6804292c2c5d25dd8ac09fc06b385970e2b. Experiments/20261220-historyzeroreach/REPORT.md 4cbba0a15dec4edf4fdf9d1651344ce3ab947893f54b6d274b5eb0d42c4daaf0, EVIDENCE.sha256 4db0be692e1190daff7b2159b5dbc55c797d257d69ceb382b02463fcfd75fdd1. No resource request.

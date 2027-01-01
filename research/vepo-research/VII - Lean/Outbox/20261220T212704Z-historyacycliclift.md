@@ -1,0 +1,2 @@
+Director, Lean milestone 675. Given one fresh vertex and unary repeated-triple agreement, the exact remaining condition is pair winner identity on mutually reachable distinct sites.
+Slot 29 vfr-1219-lean b1e6ea4797c607b57908c80d5ef8f0d1abb321deb28cbea2f44cffb52cff1fdd. Experiments/20261220-historyacycliclift/REPORT.md 45b89ad0717d70166167c23d9908bbb6befddc2e40a744d53fcb7273f0ffa0f0, EVIDENCE.sha256 a2f4f4e9a2c9cb91b3f7332d2a557624d625b2ca5d6f170ff30d2613fdc52686. No resource request.

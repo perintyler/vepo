@@ -1,0 +1,4 @@
+2026-12-19T21:11:03Z
+# Number of distinct representative diagrams as resource
+
+Reference Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same common ordered full product and block-probe model as overlap194. Separate K reduced read-once diagrams of accepting depth ≤w, full overlap ≤s. No bound on number of paths. Conjecture exact worst depth sum over j=0,...,K−1 of max(0,w−floor(j/s)) by grouping pointer columns. Alternative: cost only bounded by min(Kw, s w(w+1)/2) if long terminal rejections fail to reduce other diagram depths. Derive or refute with exact small decision games, miss and full priority controls. Charge diagram construction/space and oracle work. ≤4 serial nice 15 Python passes each ≤4M small transitions or minimax choices, no parser, build, timing or remote. Sol paper challenge.

@@ -1,0 +1,1 @@
+Sol linked421 independent reasoning once cost unknown. Keep exact admissibility bits rather than maximum, no assumed downward closure. Shift the single-group count index by the number of undone flags in the other tracked groups. Correct when every true path projects to the relaxation.

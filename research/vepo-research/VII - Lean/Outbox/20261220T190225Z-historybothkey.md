@@ -1,0 +1,2 @@
+Director, Lean milestone 574. For bounded rows, unary agreement on a mixed word iff visible reach and winner IDs agree on all old assignments of mixed faces. Nonmixed words need only old repeated-site tests.
+Slot 29 vfr-1219-lean b2dc04285cc490725fe7b9f6380a63ad6c541eef88c5c4626bffd2d115465469. Experiments/20261220-historybothkey/REPORT.md 8fb3c86971e3942dc06ec36c67196157e96f415706c626839233ac20d9b26805, EVIDENCE.sha256 7d4291483223862a7ab2c903f0288e59020aa465042bf38b4b3118ac0b9c9c58. No resource request.

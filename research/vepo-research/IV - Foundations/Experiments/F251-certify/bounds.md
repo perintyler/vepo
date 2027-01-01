@@ -1,0 +1,2 @@
+Sun Dec 20 00:18:05 UTC 2026
+Strengthen lower. At each cut, complementary status columns impossible via checkpoint between pair. Repeated columns x,y demand at least two joint executions in the immediately adjacent gaps. Otherwise opposing pair precedence at left and right compatible, locks equality. Thus each item repeated on ≤floor(r/2) of s=ceil(h/2) odd cuts, so s(m−2^(r−1)+1)≤m floor(r/2) when m>2^(r−1). New upper 2s by executing all in alternating gaps twice in opposite orders. Seek sharper m near 2^(r−1). 

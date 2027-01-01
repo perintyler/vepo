@@ -1,0 +1,92 @@
+import RecordNine
+namespace CutModel
+namespace Alignment
+open Records
+variable {t x y z : Word}
+
+theorem fit (t x : Word) : score t x≤x.length := by
+  obtain ⟨w,⟨_,a⟩,b⟩ := achieve t x
+  rw [← b]
+  exact a.length_le
+
+theorem more (t : Word) (p : x.Sublist y) : score t x≤score t y := by
+  obtain ⟨w,⟨a,b⟩,e⟩ := achieve t x
+  rw [← e]
+  exact bound _ _ _ ⟨a,b.trans p⟩
+
+theorem join (s t x y : Word) :
+    score s x+score t y≤score (s++t) (x++y) := by
+  obtain ⟨w,⟨a,b⟩,p⟩ := achieve s x
+  obtain ⟨v,⟨c,d⟩,q⟩ := achieve t y
+  have u := bound _ _ _ ⟨a.append c,b.append d⟩
+  rw [List.length_append,p,q] at u
+  exact u
+
+theorem splitWord (p : z.Sublist (x++y)) :
+    ∃ a b, z=a++b ∧ a.Sublist x ∧ b.Sublist y := List.sublist_append_iff.mp p
+
+theorem splitCost (t x y : Word) :
+    ∃ s r, t=s++r ∧ score t (x++y)=score s x+score r y := by
+  obtain ⟨z,⟨a,b⟩,e⟩ := achieve t (x++y)
+  obtain ⟨u,v,rfl,p,q⟩ := splitWord b
+  obtain ⟨s,r,rfl,l,h⟩ := List.append_sublist_iff.mp a
+  have := bound _ _ _ ⟨l,p⟩
+  have f := bound _ _ _ ⟨h,q⟩
+  have := join s r x y
+  rw [List.length_append] at e
+  exact ⟨s,r,rfl,by omega⟩
+
+theorem cap (t x y : Word) : score t (x++y)≤score t x+score t y := by
+  obtain ⟨s,r,rfl,e⟩ := splitCost t x y
+  rw [e]
+  exact Nat.add_le_add (mono (List.sublist_append_left ..) x) (mono (List.sublist_append_right ..) y)
+
+theorem cut (s r : Word) (A G B : Letter) :
+    score (s++r) [A,G,B]≤max (score s [A,G]+score r [G,B])
+      (max (score s [A,G]+1) (1+score r [G,B])) := by
+  obtain ⟨z,⟨a,b⟩,e⟩ := achieve (s++r) [A,G,B]
+  obtain ⟨u,v,rfl,p,q⟩ := splitWord a
+  rw [List.length_append] at e
+  rcases List.append_sublist_iff.mp b with ⟨w,t,h,l,m⟩
+  have d := bound _ _ _ ⟨p,l⟩
+  have f := bound _ _ _ ⟨q,m⟩
+  cases w with
+  | nil =>
+    simp at h;subst t
+    have := cap r [A] [G,B]
+    have c := fit r [A]
+    simp only [List.length_cons,List.length_nil] at c
+    have g := fit s []
+    simp at g
+    change score r [A,G,B]≤_ at this
+    omega
+  | cons i w =>
+    cases w with
+    | nil =>
+      simp at h
+      obtain ⟨rfl,rfl⟩ := h
+      have := fit s [A]
+      simp at this
+      omega
+    | cons j w =>
+      cases w with
+      | nil =>
+        simp at h
+        obtain ⟨rfl,rfl,rfl⟩ := h
+        have := fit r [B]
+        simp at this
+        omega
+      | cons k w =>
+        simp at h
+        obtain ⟨rfl,rfl,rfl,rfl,rfl⟩ := h
+        have := cap s [A,G] [B]
+        have c := fit s [B]
+        simp at c
+        have g := fit r []
+        change score s [A,G,B]≤_ at this
+        simp at g
+        omega
+
+#print axioms cut
+end Alignment
+end CutModel

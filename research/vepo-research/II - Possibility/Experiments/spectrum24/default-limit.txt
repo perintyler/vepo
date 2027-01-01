@@ -1,0 +1,80 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/spectrum24/validate.py", line 125, in <module>
+    else: real(Path(sys.argv[2]).read_text())
+          ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/spectrum24/validate.py", line 56, in real
+    p=Preferences(n,r)
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 207, in __init__
+    self._root = self._compile()
+                 ~~~~~~~~~~~~~^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 248, in _compile
+    return solve((1 << self.n) - 1)
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 233, in solve
+    result = m.combine(False, solve(component), solve(bits ^ component))
+                              ~~~~~^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 241, in solve
+    take = m.combine(False, weights, solve(bits ^ on))
+                                     ~~~~~^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 233, in solve
+    result = m.combine(False, solve(component), solve(bits ^ component))
+                              ~~~~~^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 242, in solve
+    result = m.combine(True, take, solve(bits ^ off))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 103, in combine
+    high = self.combine(maximum, q, _shift(y, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 103, in combine
+    high = self.combine(maximum, q, _shift(y, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 103, in combine
+    high = self.combine(maximum, q, _shift(y, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 103, in combine
+    high = self.combine(maximum, q, _shift(y, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 103, in combine
+    high = self.combine(maximum, q, _shift(y, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 103, in combine
+    high = self.combine(maximum, q, _shift(y, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 103, in combine
+    high = self.combine(maximum, q, _shift(y, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 103, in combine
+    high = self.combine(maximum, q, _shift(y, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 103, in combine
+    high = self.combine(maximum, q, _shift(y, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  [Previous line repeated 6 more times]
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 103, in combine
+    high = self.combine(maximum, q, _shift(y, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 103, in combine
+    high = self.combine(maximum, q, _shift(y, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 102, in combine
+    low = self.combine(maximum, p, _shift(x, relative))
+  [Previous line repeated 2 more times]
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 104, in combine
+    self.remember(key, self.node(level, low, high))
+                       ~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/regret22/preference.py", line 66, in node
+    raise OverflowError("diagram node limit")
+OverflowError: diagram node limit

@@ -1,0 +1,2 @@
+2026-12-20T21:43:40Z
+14 perturbations share 10 paths. Charge path union exactly. Grow a passive cube around those translations, keeping all caller activity invariant first. Preserve a signed private reader per free coordinate. Require old opposite pins from only invariant observations and chosen flipped terms. Compare direct paired solves at 16 points. Negative path-overlap and caller-breaking controls. Same bounds.

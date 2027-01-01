@@ -1,0 +1,3 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+1 Counter({'full': 2287998, 'compared': 652864, 'changed': 505818, 'evidence': 240749, 'index': 125378, 'factor': 120844, 'fullZ': 74226, 'evidenceZ': 54432, 'indexZ': 53897, 'factorZ': 51940, 'pairs': 10201}) layout bytes 795
+2 Counter({'full': 2287998, 'compared': 652864, 'changed': 505818, 'evidence': 240749, 'index': 125378, 'factor': 120844, 'fullZ': 74176, 'evidenceZ': 54369, 'indexZ': 53852, 'factorZ': 51799, 'pairs': 10201}) layout bytes 795

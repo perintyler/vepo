@@ -1,0 +1,4 @@
+1 Counter({'nodes': 4, 'steps': 3, 'bounded': 1, 'full': 1, 'graphs': 1, 'paths': 1})
+2 Counter({'nodes': 47, 'steps': 28, 'paths': 6, 'bounded': 5, 'graphs': 5, 'full': 2})
+3 Counter({'nodes': 2159, 'steps': 685, 'paths': 87, 'bounded': 69, 'graphs': 69, 'full': 2})
+4 Counter({'steps': 62949, 'paths': 5007, 'graphs': 4165, 'nodes': 2159, 'bounded': 69, 'full': 2})

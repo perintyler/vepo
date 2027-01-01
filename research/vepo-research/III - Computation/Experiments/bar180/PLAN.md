@@ -1,0 +1,4 @@
+2026-12-19T20:16:02Z
+# The entire returned-file frontier from one forest
+
+Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same arbitrary one-visit gate graph as root179. On each live mask let c be its number of nonempty components and L its size. Ask for optimal bytes among correct orders returning at most L+c+s files there. Predict prices of successive optional files are positive lifetimes in a marked merge process on the ordinary maximum spanning forest. Compare independently with order DP including all tie cases. Challenge whether one policy simultaneously optimizes this hard cap across every hidden mask. Rival unsupported frontier points, or online cap optimality also attainable. Try explicit counterexample or positive algorithm, identify Lean target. ≤6 serial passes ≤5M counted transitions ≤400k state keys each. No native builds or timing.

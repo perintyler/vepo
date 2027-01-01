@@ -1,0 +1,4 @@
+2026-12-19T11:20:51Z
+# Uniform unseen sampling decouples tree maintenance from the oracle
+
+Given exact disjoint coordinate decision tree leaves without order, discover all k labeled cells with k queries and near-linear total scheduling including writing n-bit queries. Reference 9c40f99c0bd4bd31382e8218e1ef8c3ec1d4a9fce45ec2f0304d853c66ef5704 unchanged. Suspect sampling uniformly from the currently uncovered population makes the insertion order oblivious to any random tree choices. Try random common split among fixed coords and restructure a subtree when its previous pivot disappears. Need exact distribution, charged arithmetic and a total rebuild argument or a family refuting it. Compare to ordered, guard26 and deterministic conditional. ≤750 small fixtures and 10 stress cases, no timings or builds. Seek proof before selecting bounded implementation.

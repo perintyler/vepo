@@ -1,0 +1,1 @@
+Sol dynamic758 cost unknown. Only the union of incident supports excluding the eliminated variable can change. Keep occurrence multiplicity. Where both branches forbidden a forbidden common factor suffices, avoid infinity subtraction. Count support discovery separately.

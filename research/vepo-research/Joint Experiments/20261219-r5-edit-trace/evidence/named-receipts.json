@@ -1,0 +1,137 @@
+{
+  "base": "package p\nvar _ = 02\nvar _ = 02\n",
+  "cases": [
+    {
+      "case": "first-compatible",
+      "coordinates": [
+        19
+      ],
+      "same_bytes_reordered_names_refused": true,
+      "source": "package p\nvar _ = 07\nvar _ = 02\n",
+      "splice": {
+        "end": 21,
+        "new": "var _ = 07\n",
+        "old": "var _ = 02\n",
+        "required": [
+          [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ]
+          ],
+          [
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ]
+        ],
+        "start": 10
+      }
+    },
+    {
+      "case": "first-rejected",
+      "coordinates": [
+        19
+      ],
+      "same_bytes_reordered_names_refused": true,
+      "source": "package p\nvar _ = 08\nvar _ = 02\n",
+      "splice": {
+        "end": 21,
+        "new": "var _ = 08\n",
+        "old": "var _ = 02\n",
+        "required": [
+          [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ]
+          ],
+          [
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ]
+        ],
+        "start": 10
+      }
+    },
+    {
+      "case": "second-rejected",
+      "coordinates": [
+        30
+      ],
+      "same_bytes_reordered_names_refused": true,
+      "source": "package p\nvar _ = 02\nvar _ = 08\n",
+      "splice": {
+        "end": 32,
+        "new": "var _ = 08\n",
+        "old": "var _ = 02\n",
+        "required": [
+          [
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          [
+            [
+              0,
+              3
+            ],
+            [
+              -1,
+              1
+            ]
+          ]
+        ],
+        "start": 21
+      }
+    },
+    {
+      "case": "inserted",
+      "coordinates": null,
+      "same_bytes_reordered_names_refused": true,
+      "source": "package p\nvar _ = 02\nvar _ = 02\nvar _ = 02\n",
+      "splice": {
+        "end": 21,
+        "new": "var _ = 02\n",
+        "old": "",
+        "required": [
+          [
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ]
+        ],
+        "start": 21
+      }
+    }
+  ]
+}

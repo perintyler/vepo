@@ -1,0 +1,106 @@
+from adapter import Family,hasher
+from fixture import restore
+from pathlib import Path
+import contextlib,subprocess,sys,json,os,hashlib
+root,exe,probe,lib,output=map(lambda x:Path(x).resolve(),sys.argv[1:])
+root.mkdir(mode=0o700)
+env={k:v for k,v in os.environ.items() if not k.startswith(('VEPO_','GIT_'))}
+env.update(HOME=str(root),GIT_CONFIG_NOSYSTEM='1')
+calls=requests=occurrences=0
+recipe=('b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6',hashlib.sha256(probe.read_bytes()).hexdigest())
+print('tools',recipe,flush=True)
+digest=hasher(lib)
+def args(*a):
+    global calls
+    assert calls<300
+    calls+=1
+    return [exe,'-C',root,*a]
+def call(*a,data=None,check=True):
+    r=subprocess.run(args(*a),input=data,text=True,capture_output=True,timeout=20,cwd=root,env=env)
+    if check and r.returncode:raise RuntimeError((a,r.returncode,r.stderr))
+    return r
+def read(pin,path):
+    return call('read',pin,path,'--json',check=False)
+def latest(ref):
+    return json.loads(call('op','log','--ref',ref,'-l','1','--json').stdout)[0]
+@contextlib.contextmanager
+def stream():
+    with subprocess.Popen(args('syntax','--stream'),cwd=root,env=env,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as process:
+        def ask(ids,paths):
+            global requests,occurrences
+            requests+=1
+            occurrences+=len(paths)*len(ids)
+            assert occurrences<=500
+            process.stdin.write(json.dumps(dict(paths=paths,deltas=ids))+'\n')
+            process.stdin.flush()
+            row=json.loads(process.stdout.readline())
+            assert [r['delta_id'] for r in row['report']['results']]==ids,row
+            return row
+        try:yield ask
+        finally:
+            process.stdin.close()
+            assert process.wait(timeout=10)==0
+subprocess.run(['git','init','-q','-b','main'],env=env,cwd=root,check=True)
+base=restore(root)
+assert base=='9b3d5493b7862cc53c4bd4f6e7ea62e73d35703f'
+call('init')
+call('new','left','--base',base)
+parent=latest('left')['new_delta_id']
+assert json.loads(read(parent,'a.rs').stdout)['content']=='fn broken(\n'
+pattern=b'package p\n'+(b'/*@@\n*/\nvar a int\n'*2)+b'var x = )\n'
+policy=b'package p\n//@@\nvar x = )\n'
+def make(model,j):
+    bits=iter(range(model.count(b'@')))
+    return bytes((10 if j>>next(bits)&1 else 32) if b==64 else b for b in model)
+sources=[make(pattern,j) for j in range(16)]+[b'package p\nvar a int\n',make(policy,1)]
+pins=[]
+for j,src in enumerate(sources):
+    ref=f'fork{j}'
+    call('fork',parent,ref)
+    call('edit',ref,'case.go','--expected-delta-id',parent,'--expected-digest','<missing>','--stdin',data=src.decode())
+    item=latest(ref)
+    assert item['old_delta_id']==parent
+    pin=item['new_delta_id']
+    assert json.loads(read(pin,'case.go').stdout)==dict(delta_id=pin,path='case.go',content=src.decode(),executable=False)
+    pins.append(pin)
+assert len(set(pins))==len(pins)
+print('setup',base,parent,calls,flush=True)
+def family(model):
+    return Family(read,digest,pins,model,exe,probe,recipe)
+engine=family(pattern)
+records={}
+def trial(tag,who,ids,path='case.go',key=recipe):
+    before=calls
+    actual=who.run(ids,path,fallback,key)
+    adapter_calls=calls-before
+    expected=oracle(ids,[path])
+    with stream() as fresh:cold=fresh(ids,[path])
+    records[tag]=dict(adapter=actual,warm=expected,cold=cold,reads_launched=adapter_calls)
+    output.write_text(json.dumps(records,sort_keys=True,indent=1)+'\n')
+    assert expected['report']==cold['report']==actual['report'],(tag,[(a,b) for a,b in zip(actual['report']['results'],expected['report']['results']) if a!=b][:1])
+    print(tag,'n',len(ids),'cold',cold['parses'],'warm',expected['parses'],'new processes',adapter_calls,'accumulated',actual['cost'],flush=True)
+    return actual['report']['results']
+with stream() as oracle,stream() as fallback:
+    ids=[pins[5],*pins[:16],pins[5]]
+    first=trial('matrix',engine,ids)
+    assert engine.cost['probes']==1 and not engine.cost['fallback']
+    assert len({r['files'][0]['issue']['line'] for r in first})==5
+    assert trial('repeat',engine,ids)==first
+    sample=[pins[0],pins[3],pins[0]]
+    blob=digest(sources[3])
+    path=root/'.vepo'/'objects'/blob[:2]/blob[2:]
+    assert path.is_file(),(blob,list((root/'.vepo'/'objects').glob('*/*'))[:2])
+    hold=root/'unavailable'
+    path.rename(hold)
+    try:
+        lost=trial('loss',engine,sample)
+        assert [x['status'] for x in lost]==['parse_error','unavailable','parse_error']
+    finally:hold.rename(path)
+    restored=trial('restored',engine,sample)
+    assert restored==[first[1],first[4],first[1]]
+    trial('off_template',engine,[pins[16],pins[3],pins[16]])
+    trial('changed_recipe',engine,[pins[5],pins[4]],key=('changed',recipe[1]))
+    trial('missing_path',engine,sample,path='absent.go')
+    trial('guard',family(policy),[pins[17]])
+print('processes',calls,'syntax requests',requests,'occurrences',occurrences)
+

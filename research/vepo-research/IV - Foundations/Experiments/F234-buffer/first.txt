@@ -1,0 +1,9 @@
+30 buffer-history diagnostic heavy_len=4623035 late_len=35 late_capacity=4695243
+pooled-zero 0 false (2, 2) 1
+pooled-one 1 false (2, 2) 1
+pooled-two 2 false (2, 1) 2
+no-freelist 1 true (1, 1) 2
+small-only 1 true (1, 1) 2
+retention [('FSFS', [(0, False), (2, False), (0, False), (2, True)], [(0, False), (2, False), (0, False), (2, False)])]
+counts [('FSFSF', [0, 2, 0, 2, 1], [0, 2, 0, 2, 0]), ('FSFSS', [0, 2, 0, 2, 1], [0, 2, 0, 2, 2])]
+92

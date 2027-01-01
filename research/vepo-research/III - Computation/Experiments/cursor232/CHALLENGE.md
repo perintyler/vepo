@@ -1,0 +1,2 @@
+2026-12-19T23:05:51Z
+Sol inline paper review summarized by lead. One assignment, inference unknown. Confirmed monotone preorder and predecessor/successor test. The submitted abstraction mentioned unconditional delivery at the first zero-width child. In the actual C code delivery only enqueues it. The subsequent pop rejects a noop at end plus lookahead, requiring positive lookahead even for the first seed. Check both interpretations directly.

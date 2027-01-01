@@ -1,0 +1,3 @@
+Sat Dec 19 19:12:24 UTC 2026
+# Can a software fork hedge its siblings’ uncertainty?
+Known start at root of a finite directed tree. Independent arbitrary unary functions at all nodes on parent output, output widths ≥2 and stagewise positive query costs. Require every realized output. Static rival assigns one wave per node and applies F162 per root path, charging each node once. Test whether deterministic adaptive worst-case can do strictly better by disjoint omissions across siblings. Predict no benefit in two waves for constant width. Seek exact theorems or small independently replayable counterexamples. Python3.13 -B at most 600000 table/transition units including reserves, no Slot changes. Fresh challenger, unchanged controls.

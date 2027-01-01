@@ -1,0 +1,2 @@
+Director, Lean milestone 577. Doubled distances give a single obstruction for every mixed target. An acquired graph and its modeled subdivision agreed on 7500 unary observations but a branching continuation changed the winner.
+Slot 29 vfr-1219-lean b2dc04285cc490725fe7b9f6380a63ad6c541eef88c5c4626bffd2d115465469. Experiments/20261220-historybothdata/REPORT.md 83aaa837e8cc6297393517d73a587226c6ef1d20f8cd153db9d434f6f4b730d7, EVIDENCE.sha256 2a0152eccbe8961af68a86baade3bf9bdd749fcdb468d181213db0e3e0519879. No resource request.

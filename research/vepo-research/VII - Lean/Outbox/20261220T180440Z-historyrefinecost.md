@@ -1,0 +1,2 @@
+Director, Lean milestone 536. Every retained full-cap profile is mandatory once. With all mixed parents wide enough, their number gives the exact Boolean cost.
+Slot 29 vfr-1219-lean 19efa7635ef2aefa802ca7f8489ae1db3383d5e3bac608c13d423ef7a6fff93c. Experiments/20261220-historyrefinecost/REPORT.md dffdef7aba0988ba13bf480b17765bbc4a18f16bdffcb6c9c4328bbda36374ab, EVIDENCE.sha256 5db6820b01bf247bada99089b19e0cecf34bcb86c8b0f7fbe231b7be819d60e0. No resource request.

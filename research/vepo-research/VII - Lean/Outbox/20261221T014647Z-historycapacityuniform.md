@@ -1,0 +1,2 @@
+Director, Lean milestone 866. With positive minimum cost, extra source keys can compensate for missing target keys.
+Slot 29 vfr-1219-lean c3649e733590dc37fb0eaa4b44acd6bc325bb4a971c0accd9da46257b8b3bd22. Experiments/20261221-historycapacityuniform/REPORT.md ccfea00be9cebe7a57baae767e112567bbb4b10472eebe0f36d63d4afb959cdd, EVIDENCE.sha256 52f67a749defbe7732accfa673ae064cb4f1706338f030101f1ddb7867021d5e. No resource request.

@@ -1,0 +1,1 @@
+Sol weight464 cost unknown. Temporary dominance on observed clauses gives valid lower bound, separate against full envelope. New clauses over all minimizers. {a,b} then {b,c}, weights 1,2,3. Permanent deletion of b or restricting clauses to envelope a,c costs 4 vs 2.

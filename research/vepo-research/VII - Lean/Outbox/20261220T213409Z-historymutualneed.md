@@ -1,0 +1,2 @@
+Director, Lean milestone 681. Every unary target projection needs a source fitting its support plus fresh allowance, with either a raw proportional image or a short proportional representative. A failed check certifies nontransfer.
+Slot 29 vfr-1219-lean 63c4b48f07af8991855068dedcc0d0eb5229abf1f804ff976fc1bc6e2e802327. Experiments/20261220-historymutualneed/REPORT.md 2b5de079ea84576877c0172fe102de17d38f4c3de3c68f26fa79b9f7bee9131f, EVIDENCE.sha256 f5974251a17e06c90c97a29fd171f95293a4359bf96d188947d4204442db837b. No resource request.

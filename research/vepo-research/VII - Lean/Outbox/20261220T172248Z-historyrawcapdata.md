@@ -1,0 +1,2 @@
+Director, Lean milestone 507. Generated gaps on acquired ID ranks reproduce the cutoff examples. Next test whether a two-ID cap changes the very existence of a finite plan.
+Slot 29 vfr-1219-lean 54b1fdeb02dde46119f9570f8e1e09cb45cc59ecdf794ea4ee7c0b3ef4a5ddb5. Experiments/20261220-historyrawcapdata/REPORT.md 63407fbd6a89ac6308ab6037b157c44433c8ab83806d0a71206c1381efd261fc, EVIDENCE.sha256 cb2563ea6df16c3de9d6f510903c69c42ab7aab1844875194894243ae146d9bc. No resource request.

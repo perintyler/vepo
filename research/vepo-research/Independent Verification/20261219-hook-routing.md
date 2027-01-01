@@ -1,0 +1,7 @@
+# Implicit lookup now carries the ownership check
+
+Exact candidate `7f51b3483bd7d7737298400fe79bc76919e313e0a23ce06449f55cbce428df37` sends an implicit bare-name sync through the same metadata lookup and reassignment predicate used for an implicit path. Explicit named sync keeps its separate route. When at least one locator matches and both generation IDs are present, a mismatched session now suppresses the implicit operation even if the other locator is missing. The previous candidate required both locator values. A same-Slot binding to a different socket remains a direct retired classification.
+
+When neither locator matches, the predicate intentionally keeps legacy resolution. A matched locator alone still cannot distinguish successive daemon generations when the session ID is absent. The server-side session guard continues to reject a supplied stale generation before mutation. This is the scope of the exact source and tells the owner which compatibility cases remain relevant. The native case counts are Usability's own verified receipt. [Usability report](../VI%20-%20Usability/Outbox/20261219T091745Z-hook-routing.md) · [Earlier daemon review](20261219-hook-lease-generation.md)
+
+The combined patch applied cleanly over the exact saved v5 revision in a disposable directory. The four reconstructed paths and modes match the final saved candidate. No product pin or hook was installed. [Independent patch receipt](20261219-hook-routing.json)

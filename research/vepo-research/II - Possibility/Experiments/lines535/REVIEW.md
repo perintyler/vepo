@@ -1,0 +1,1 @@
+Sol lines535 unknown cost. Reverse skip keeps reachable prefix and suffix. Two identical optional lines would break uniqueness, excluded by per-file assignment injectivity (stronger than distinct chunk alternatives). Chunk x before y LF defeats line boundaries.

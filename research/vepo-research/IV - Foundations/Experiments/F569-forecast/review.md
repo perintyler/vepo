@@ -1,0 +1,1 @@
+Sol forecast569 independently derived [10,10,10,10,10,10,4,4,10] for d=0, including six remaining A sites on the two incompatible B0 cases. Full batch charging and no support inference. Inference unknown.

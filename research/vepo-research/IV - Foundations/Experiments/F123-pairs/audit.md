@@ -1,0 +1,1 @@
+Sol variance_upper proved the potential inequality in three regions. For small children hold sum fixed and maximize product because z−g(z) increases. In mixed case differentiate in the larger child. For two large children use the log AM-GM difference. Costs unknown.

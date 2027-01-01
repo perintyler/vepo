@@ -1,0 +1,1 @@
+Sol feedback459 ruled out two batches on the simple path. A direct first question leaves 18>16. One XOR answered equal leaves 15 states, so every simultaneous second question must split 7/8. No direct question does. Two XORs answered equal leave 8 states, requiring three balanced second questions, and only the unpaired middle site splits 4/4. Inference unknown.

@@ -1,0 +1,4 @@
+small widths 180
+tree 53 signed 6
+sets 13 closed 6 terms 7
+sets 15 closed 7 terms 9

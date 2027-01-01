@@ -1,0 +1,6 @@
+1 6 18 9 {'logic': 666, 'visits': 18, 'peak': 1}
+2 36 156 39 {'logic': 9324, 'visits': 258, 'peak': 2}
+3 248 1192 169 {'logic': 89536, 'visits': 2494, 'peak': 3}
+4 1792 8864 759 {'logic': 763792, 'visits': 21338, 'peak': 4}
+5 13136 65488 3449 {'logic': 6133168, 'visits': 171590, 'peak': 5}
+noncanonical rejected 75718

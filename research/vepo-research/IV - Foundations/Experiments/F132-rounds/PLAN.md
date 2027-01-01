@@ -1,0 +1,3 @@
+Sat Dec 19 17:09:03 UTC 2026
+# Price of bounded feedback
+Same composite iid test as F131 paid reads, but at most R≥1 batches total with each allocation committed before seeing that batch. Trials can be revisited in later batches, with no limit on parallelism except C total reads. Prediction cost Θ((ε/Δ²) D_R(⌈log₂(1/ε)⌉)), where D_R(s) is least expected number of fair reads to find the first hit or check s bits in R batches under null. Rival global adaptation across trials beats the per-trial tradeoff. Seek proof uniform in R, exact DP checks and lower bound counterexamples. Fresh Sol, deterministic Python3.13 -B ≤250000 charged transitions incl reserve. Same controls as F131.

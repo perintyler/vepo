@@ -1,0 +1,1 @@
+Sol ablate796 cost unknown. For spans a,b product pairs ab+a+b+1. Over tree ab sums to all leaf pair weights at their LCA, constants n−1, remaining weighted depth optimized by Huffman. Sharing or target slicing changes accounting.

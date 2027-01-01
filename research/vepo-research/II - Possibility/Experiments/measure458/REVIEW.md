@@ -1,0 +1,1 @@
+Sol measure458 one answer, cost unknown. Need a guaranteed winner and constant gap on every completion. Even both O candidates attaining minimum 2 somewhere (2,2) vs (3,3) does not imply constant loss with P tied at zero and H tied at five. Equality must cover the entire cube.

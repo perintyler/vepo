@@ -1,0 +1,10 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+p s k R Q positions repeats excess appearances distinct calls feasible 10 2 2 0 3 24.9423828125 0.0 0 7044 156 162 True
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/exchange147/test.py", line 118, in <module>
+    run(p,s,2+B-R,R,3)
+    ~~~^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/exchange147/test.py", line 90, in run
+    q=min(p-i,max(1,ceil(log2(p-i)+c[left])))
+                                   ~^^^^^^
+TypeError: 'int' object is not subscriptable

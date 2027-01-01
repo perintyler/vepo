@@ -1,0 +1,47 @@
+{
+ "note": {
+  "format": "observation-v1",
+  "origin": "41241376319e2a8ab7fd8d499c0388ef15b57a2505b27a6cab7dc2ae2338f00e",
+  "targets": {
+   "scripts/replay_trace.py": [
+    "parse_trace_file_with_stats"
+   ],
+   "scripts/test_replay_trace.py": [
+    "TraceTimingTests"
+   ]
+  },
+  "guards": {
+   "scripts/replay_trace.py": "33094663c4d6dc0705223dca8fc98649e3ddb1baa754ad3abb224ceb460b5da2",
+   "scripts/test_replay_trace.py": "b0e7714911e89924456e2b1b39c43286d67845bcf1962e9f6ad2cd11742b642e"
+  },
+  "context": "CPython 3.11-3.14 standard JSON decoder",
+  "text": "Historical observation for this exact target. Five independent suites failed on a valid reference by predicting the JSON decoder's nesting limit from a fixed depth or sys.getrecursionlimit(). Even depth 10000 decoded here on CPython 3.14. Protect portability by avoiding that assumption.\n"
+ },
+ "results": {
+  "origin": {
+   "pin": "41241376319e2a8ab7fd8d499c0388ef15b57a2505b27a6cab7dc2ae2338f00e",
+   "context": "CPython 3.11-3.14 standard JSON decoder",
+   "observations": [
+    {
+     "origin": "41241376319e2a8ab7fd8d499c0388ef15b57a2505b27a6cab7dc2ae2338f00e",
+     "text": "Historical observation for this exact target. Five independent suites failed on a valid reference by predicting the JSON decoder's nesting limit from a fixed depth or sys.getrecursionlimit(). Even depth 10000 decoded here on CPython 3.14. Protect portability by avoiding that assumption.\n"
+    }
+   ]
+  },
+  "unrelated": {
+   "pin": "58a726f7e9c3eeefd3b73c9ce85d92efb57c84308949b3660ca1be2e2f4e0efd",
+   "context": "CPython 3.11-3.14 standard JSON decoder",
+   "observations": [
+    {
+     "origin": "41241376319e2a8ab7fd8d499c0388ef15b57a2505b27a6cab7dc2ae2338f00e",
+     "text": "Historical observation for this exact target. Five independent suites failed on a valid reference by predicting the JSON decoder's nesting limit from a fixed depth or sys.getrecursionlimit(). Even depth 10000 decoded here on CPython 3.14. Protect portability by avoiding that assumption.\n"
+    }
+   ]
+  },
+  "changed": {
+   "pin": "be6aa8d4fa57f512f1346daf85c582932f7c7e1dd4f5ce40ef239e0202cb5ee6",
+   "context": "CPython 3.11-3.14 standard JSON decoder",
+   "observations": []
+  }
+ }
+}

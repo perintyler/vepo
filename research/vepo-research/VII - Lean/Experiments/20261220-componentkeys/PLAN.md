@@ -1,0 +1,2 @@
+Sun Dec 20 04:52:48 UTC 2026
+Improve the cut criterion by computing connected components of all feasible merged blocks. Predict a single subset scan can produce a key by merging current classes whenever a feasible subset is found. Prove equality of partitions with the cut criterion or supply counterexample. Include pair tests inadequate for connectivity and crossing mergers. Sol challenge and type audit, exact controls below 1000000, unknown cost.

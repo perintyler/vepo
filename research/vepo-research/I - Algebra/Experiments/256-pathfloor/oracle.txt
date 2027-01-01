@@ -1,0 +1,8 @@
+tiny 133120 133120
+layered 1 1 3 1
+layered 2 3 12 12
+layered 3 7 35 84
+layered 4 15 90 480
+layered 5 31 217 2480
+layered 6 63 504 12096
+fork 205 36

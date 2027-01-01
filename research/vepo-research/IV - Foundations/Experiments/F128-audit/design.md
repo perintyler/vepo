@@ -1,0 +1,2 @@
+Sat Dec 19 16:56:18 UTC 2026
+Build rational row polynomial certificates Σ I_i g_i(K) ≤ 1_{K>0}, using k−1 degree per hit. Optimize rowwise via count pivots, consolidate slack by sorted separation and accept joint proof inputs. Verify at n≤64, k≤10, ≤256 edges, parent vector from ancestry.plan or receipt chain via ancestry.run, no observational inference. Native replay via preexisting receipts if available ≤4 syntax calls. Complementary small direct checks. Preserve initial plan and reviewer.

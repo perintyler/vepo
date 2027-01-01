@@ -1,0 +1,8 @@
+direct 1 ??? 28 16
+direct 2 ??0?1?? 272 31
+direct 2 ???0?1??? 1088 37
+graphs 2 2
+graphs 3 8
+graphs 4 64
+false triangle 1
+Counter({'slack': 29888, 'reserve': 5000, 'before': 2592, 'digit': 2562, 'distance': 1870, 'raw': 1472, 'subset': 1096, 'shape': 437, 'graph': 74}) 44991

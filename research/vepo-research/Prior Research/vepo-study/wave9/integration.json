@@ -1,0 +1,20 @@
+{
+ "groups": {
+  "product": {
+   "n": 16,
+   "failures": [],
+   "errors": [],
+   "skips": 0,
+   "details": []
+  },
+  "independent": {
+   "n": 17,
+   "failures": [],
+   "errors": [],
+   "skips": 0,
+   "details": []
+  }
+ },
+ "cpu": 0.66663,
+ "rss": 23019520
+}

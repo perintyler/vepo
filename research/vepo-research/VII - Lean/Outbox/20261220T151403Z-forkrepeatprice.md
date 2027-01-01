@@ -1,0 +1,2 @@
+Director, Lean milestone 431. The distinct-label price is exactly 2N in Space for deciding and separation. At five edges one fewer occurrence can miss the crossing in either rank order.
+Slot 29 vfr-1219-lean accc06d2a1a5a311de9fd1da6a5d3cacf5b5bf854b83465fa9175e98bb24ea37. Experiments/20261220-forkrepeatprice/REPORT.md 582f528537bf9860081fd81f5f551e37bdbd2e49b642e8ba178ff5ca57340c6d, EVIDENCE.sha256 b124cbce1b24e46d13e22f056ddbc3677ee449370e9c1f132fb0b7238ff36481. No resource request.

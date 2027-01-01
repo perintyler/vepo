@@ -1,0 +1,2037 @@
+diff --git a/README.md b/README.md
+index 9d008ea..409f657 100644
+--- a/README.md
++++ b/README.md
+@@ -38,7 +38,7 @@ Things to know:
+ - After a prune, a shell still sitting in a Slot whose lease has ended has a dangling `target` link until the next `vepo run` or `vepo slot create` recreates the directory.
+ - On Linux, the overlay Slot index used by `vepo run` and a lease on pool Slot 0 can map to the same `CARGO_TARGET_DIR` (both derive the path from the Slot index); do not rely on per-Slot isolation between those two.
+ 
+-When two lines of work edit the same file, `vepo queue` composes changes per declaration and tests combinations in a warm Slot. It reports which candidates passed.
++When two lines of work edit the same file, `vepo queue` composes changes per declaration and tests each combination in a fresh directory. It reports which candidates passed.
+ 
+ ```console
+ $ vepo queue agent-a agent-b -- pytest
+@@ -176,12 +176,16 @@ check_cmd = "scripts/check.sh"
+ ```
+ 
+ ```console
+-$ vepo check fix-auth                   # runs check_cmd in a Slot of the Delta (Delta defaults to $VEPO_DELTA or the current leased Slot's)
++$ vepo check fix-auth                   # checks the current saved version in a fresh directory
+ [vepo check] passed in 12.3s
+ $ vepo check fix-auth -- my_test        # extra args are appended to check_cmd
+ ```
+ 
+-`vepo check` goes through the same path as `vepo run` (same Slot, environment and `CARGO_TARGET_DIR`) but always with `--no-capture`: a check verifies, so source writes it makes are discarded instead of lifted into the Delta. A formatter that rewrites files should therefore run as `fmt --check`, not `fmt`. The exit code is the command's, the last line is the wall time, and the MCP tool `vepo_check` (`delta`, `args`) returns `exit_code`, `passed`, `wall_ms` and the output. Without `check_cmd`, it fails and says what to add.
++`vepo check` first saves pending edits from an active lease. It runs the check in a new directory and discards command writes. Use a check such as `fmt --check` if a rewrite should fail the check. The CLI returns the command's exit code and reports elapsed time. The MCP tool `vepo_check` returns `exit_code`, `passed`, `wall_ms` and output.
++
++**What stays warm?** Live Slots and ordinary capture-enabled runs retain their existing behavior. With the native backend, `run --no-capture` gets fresh source but named builds can still hand generated output to later builds. Tracked paths win over cached artifacts. Use `run --no-capture` for a build that intentionally consumes prior output.
++
++**What runs privately?** `check`, `verify`, `compare` and queue checks use pinned Git and Delta contents, a private Git index and separate build directories. They do not import prior Delta artifacts. Vepo compares projected files, link targets and executable bits to the directory after setup. This costs a full materialization and can cause cold builds. Configure `sync_files` for local inputs a check needs. Private checks require `auto` or `mac-skeleton` and refuse unresolved submodules. A passing command is still diagnostic. Private source directories do not isolate external services, every environment variable or mutations that are undone during the check.
+ 
+ `check_cmd` is read from the host checkout's `vepo.toml`, not the Delta's, so a Delta cannot change what the check runs; a Delta that adds or edits `check_cmd` takes effect once it lands.
+ 
+diff --git a/crates/vepo-cli/src/main.rs b/crates/vepo-cli/src/main.rs
+index bda8ab1..9afdcf7 100644
+--- a/crates/vepo-cli/src/main.rs
++++ b/crates/vepo-cli/src/main.rs
+@@ -8,9 +8,10 @@ use vepo_core::{BaseRef, Provenance, VepoConfig, VepoStore};
+ use vepo_direct::VirtualView;
+ use vepo_git::{current_head, export_to_branch, resolve_commit};
+ use vepo_project::{
+-    detect_fskit_status, run_in_virtual_checkout, FskitMountRecord, LinuxOverlayProjector,
+-    MacFSKitProjector, MacMicroVMProjector, MacWarmSkeletonProjector, MountOpts, PluginProjector,
+-    Projector, RemoteOverlayProjector, ServiceLease,
++    detect_fskit_status, require_private_backend, run_in_virtual_checkout, run_private_checkout,
++    FskitMountRecord, LinuxOverlayProjector, MacFSKitProjector, MacMicroVMProjector,
++    MacWarmSkeletonProjector, MountOpts, PluginProjector, PrivateUse, Projector,
++    RemoteOverlayProjector, RunIntent, ServiceLease,
+ };
+ 
+ #[derive(Parser)]
+@@ -562,7 +563,7 @@ enum Cmd {
+         /// Shell hook executed before unmounting the slot
+         #[arg(long)]
+         on_teardown: Option<String>,
+-        /// Skip lifting source writes back into the Delta (read-only verification mode)
++        /// Discard source writes in a separate checkout. Named builds can share artifacts.
+         #[arg(long)]
+         no_capture: bool,
+         /// With `--no-capture`, still persist cacheable build artifacts (`dist/`, `*.tsbuildinfo`) for reuse
+@@ -580,7 +581,7 @@ enum Cmd {
+         #[arg(last = true, required = true)]
+         command: Vec<String>,
+     },
+-    /// Run the repo's `check_cmd` (vepo.toml) in a Slot of a Delta without capturing writes; prints wall time, exits with the command's exit code
++    /// Run check_cmd in a private checkout and discard writes. Returns the command exit code.
+     Check {
+         /// Delta (or Git rev) to check; defaults to `$VEPO_DELTA`, `$VEPO_TASK`, or the current leased Slot's Delta
+         delta: Option<String>,
+@@ -730,10 +731,10 @@ enum Cmd {
+         /// Emit structured Verdict / CounterfactualMatrix JSON
+         #[arg(long)]
+         json: bool,
+-        /// Backend: auto | mac-skeleton | linux-overlay | mac-vm | remote | plugin:<cmd>
++        /// Private native checkout (auto or mac-skeleton). Other backends refuse.
+         #[arg(long, default_value = "auto")]
+         backend: String,
+-        /// Lima VM instance name when using `--backend mac-vm`
++        /// Reserved for VM verification (currently unavailable)
+         #[arg(long)]
+         vm: Option<String>,
+         /// Optional path to write the structured JSON runtime manifest (also exposed via $VEPO_MANIFEST)
+@@ -3696,6 +3697,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                     stamp.verify(&checkout, &cur.base.git_oid).map(|()| raw)
+                 });
+                 let raw = match captured {
++                    Ok(Err(vepo_project::ProjectError::ObservationChanged(_))) if !done => {
++                        // A write crossed the scan. Restart the two-poll settling
++                        // window instead of publishing a partial save or losing the editor.
++                        pending_settle.clear();
++                        std::thread::sleep(poll_dur);
++                        continue;
++                    }
++                    Ok(Err(error)) if done => {
++                        let saved = vepo_project::slot_head::preserve_slot(&checkout)?;
++                        bail!("{error}. Unsaved files preserved at {}", saved.display());
++                    }
+                     Ok(raw) => {
+                         head_warned = false;
+                         raw?
+@@ -4229,7 +4241,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                     env_file,
+                     on_mount,
+                     on_teardown,
+-                    no_capture,
++                    intent: if no_capture { RunIntent::Build } else { RunIntent::Capture },
+                     keep_artifacts,
+                     writable_deps,
+                     pty,
+@@ -4276,7 +4288,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                     env_file: None,
+                     on_mount: None,
+                     on_teardown: None,
+-                    no_capture: true,
++                    intent: RunIntent::Diagnostic,
+                     keep_artifacts: false,
+                     writable_deps: false,
+                     pty: false,
+@@ -5352,14 +5364,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+             };
+ 
+             let refs: Vec<&str> = deltas.iter().map(String::as_str).collect();
+-            let mut pinned_ids = Vec::new();
+-            for r in &refs {
+-                if let Ok(d) = store.resolve(r) {
+-                    pinned_ids.push(d.id.0);
+-                }
+-            }
+-            let composed =
+-                vepo_direct::compose_resolved(&repo_root, &store, &refs, None, "vepo-verify")?;
++            let inputs = store.pin_inputs(&refs)?;
++            let pinned_ids = inputs.iter().map(|d| d.id.0.clone()).collect();
++            let composed = vepo_direct::compose_pinned(
++                &repo_root, &store, &inputs, &refs, None, "vepo-verify",
++            )?;
+             if composed.has_conflicts() {
+                 eprintln!(
+                     "[vepo verify] {} structural conflict(s) detected before execution:",
+@@ -5376,17 +5385,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                 }
+                 return Err(CliExit::new(2, vepo_core::events::Outcome::Conflict).into());
+             }
+-            let (projector, supports_streaming) = select_projector(
+-                &repo_root,
+-                &composed.base.git_oid,
+-                &backend,
+-                &cfg,
+-                vm.as_deref(),
+-                None,
+-                None,
+-                false,
+-                false,
+-            )?;
++            require_private_backend(if backend == "auto" { &cfg.backend } else { &backend })?;
++            if vm.is_some() {
++                bail!("PRIVATE_EXECUTION_UNAVAILABLE: VM verification is unsupported");
++            }
+             let advisories = assumptions::compute_advisories(
+                 &repo_root,
+                 &store,
+@@ -5404,7 +5406,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                     &repo_root,
+                     &store,
+                     &cfg,
+-                    projector.as_ref(),
+                     &composed,
+                     pinned_ids,
+                     policy,
+@@ -5442,22 +5443,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                     services: cfg.services.clone(),
+                     sync_files: cfg.sync_files.clone(),
+                     manifest_path: manifest,
+-                    stream_output: supports_streaming && !json,
++                    stream_output: !json,
++                    readonly_paths: cfg.readonly_paths.clone(),
++                    env_templates: cfg.env.clone(),
+                     setup_cmd: cfg.setup_cmd.clone(),
+                     parent_op_id: Some(op_id.to_string()),
+                     ..Default::default()
+                 };
+-                let outcome = run_in_virtual_checkout(
+-                    projector.as_ref(),
+-                    &store,
+-                    &repo_root,
+-                    &composed,
+-                    None,
+-                    &effective_cmd[0],
+-                    &effective_cmd[1..],
+-                    &BTreeMap::new(),
+-                    &verify_opts,
+-                    false,
++                let outcome = run_private_checkout(
++                    &store, &repo_root, &composed, PrivateUse::Diagnostic,
++                    &effective_cmd[0], &effective_cmd[1..], &verify_opts,
+                 )?;
+                 let rec = verify_engine::record_standard_verdict(
+                     &repo_root,
+@@ -5471,7 +5466,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                     &outcome.exec.stdout,
+                     &outcome.exec.stderr,
+                     outcome.exec.exit_code,
+-                    outcome.new_delta_id.is_some(),
++                    outcome.inputs_changed.context("missing private input observation")?,
+                     t0.elapsed().as_millis() as u64,
+                     advisories,
+                 );
+@@ -5531,32 +5526,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+             if effective_cmd.is_empty() {
+                 bail!("POLICY_REQUIRED: specify `--policy <name>` or `-- <cmd...>`");
+             }
+-            let mut cands = Vec::new();
+-            for r in &deltas {
+-                let d = store.resolve(r)?;
+-                cands.push((Some(r.clone()), d));
+-            }
+-            let tf = if let Some(ref tf_ref) = test_from {
+-                Some((Some(tf_ref.clone()), store.resolve(tf_ref)?))
+-            } else {
+-                None
+-            };
+-            let (projector, _) = select_projector(
+-                &repo_root,
+-                &cands[0].1.base.git_oid,
+-                "auto",
+-                &cfg,
+-                None,
+-                None,
+-                None,
+-                false,
+-                false,
+-            )?;
++            require_private_backend(&cfg.backend)?;
++            let mut names: Vec<&str> = deltas.iter().map(String::as_str).collect();
++            names.extend(test_from.as_deref());
++            let mut inputs = store.pin_inputs(&names)?;
++            let tf = test_from.map(|name| (Some(name), inputs.pop().expect("pinned test source")));
++            let cands: Vec<_> = deltas.into_iter().map(Some).zip(inputs).collect();
+             let res = verify_engine::run_compare(
+                 &repo_root,
+                 &store,
+                 &cfg,
+-                projector.as_ref(),
+                 &cands,
+                 cross_test,
+                 tf,
+@@ -5974,8 +5953,15 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+             let mut solo_failures: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+             let mut incompatible: Vec<serde_json::Value> = Vec::new();
+ 
+-            for name in &deltas {
+-                let d = store.resolve(name)?;
++            if verify_cmd.is_some() {
++                require_private_backend(&cfg.backend)?;
++            }
++            let mut seen = std::collections::BTreeSet::new();
++            if let Some(name) = deltas.iter().find(|name| !seen.insert(*name)) {
++                bail!("duplicate queue input: {name}");
++            }
++            let names: Vec<_> = deltas.iter().map(String::as_str).collect();
++            for (name, d) in deltas.iter().zip(store.pin_inputs(&names)?) {
+                 if d.base.git_oid != pinned_head {
+                     // Same rule as `vepo rebase`: only a base strictly behind HEAD is
+                     // re-anchored; any other relation would drop commits the Delta is built on.
+@@ -6041,7 +6027,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                             );
+                             continue;
+                         }
+-                        let _ = store.cas_ref(name, &d.id, &rebased.id);
++                        store.cas_ref(name, &d.id, &rebased.id)?;
+                         pinned_ids.insert(name.clone(), rebased.id.clone());
+                         eligible_deltas.push(name.clone());
+                     } else {
+@@ -6064,19 +6050,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+             }
+ 
+             if !eligible_deltas.is_empty() {
+-                let (projector, _) = select_projector(
+-                    &repo_root,
+-                    &pinned_head,
+-                    "auto",
+-                    &cfg,
+-                    None,
+-                    None,
+-                    None,
+-                    false,
+-                    false,
+-                )?;
+                 let verify_opts = MountOpts {
+                     capture_writes: false,
++                    readonly_paths: cfg.readonly_paths.clone(),
+                     no_sandbox: cfg.sandbox.as_deref() == Some("off"),
+                     direct_seatbelt: true,
+                     env_templates: cfg.env.clone(),
+@@ -6097,8 +6073,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                     names.iter().map(|n| pinned_ids[n].0.as_str()).collect()
+                 };
+                 let compose_for_queue = |s: &VepoStore, ids: &[&str]| -> Result<vepo_core::Delta> {
+-                    let composed =
+-                        vepo_direct::compose_resolved(&repo_root, s, ids, None, "vepo-queue")?;
++                    let inputs = ids.iter().map(|id| s.get_delta(&vepo_core::HashId((*id).to_owned())))
++                        .collect::<Result<Vec<_>, _>>()?;
++                    let composed = vepo_direct::compose_pinned(&repo_root, s, &inputs, ids, None, "vepo-queue")?;
+                     if regen_lockfiles && composed.has_conflicts() {
+                         let all_lockfiles = composed
+                             .conflicts
+@@ -6126,10 +6103,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                                                   cand: &vepo_core::Delta,
+                                                   opts: &MountOpts|
+                  -> Result<VerifyOutcome> {
+-                    let mut key: Vec<String> =
+-                        names.iter().map(|n| pinned_ids[n].0.clone()).collect();
+-                    key.sort();
+-                    key.dedup();
++                    let key: Vec<String> = names.iter().map(|n| pinned_ids[n].0.clone()).collect();
+                     if let Some(cached) = verify_cache.lock().unwrap().get(&key).cloned() {
+                         return Ok(cached);
+                     }
+@@ -6143,31 +6117,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                             )),
+                         }
+                     } else if let Some(ref vcmd) = verify_cmd {
++                        let run = |program: &str, args: &[String]| {
++                            run_private_checkout(s, &repo_root, cand, PrivateUse::Diagnostic, program, args, opts)
++                        };
+                         let outcome = match vcmd {
+-                            VerifyCmd::Direct(prog, args) => run_in_virtual_checkout(
+-                                projector.as_ref(),
+-                                s,
+-                                &repo_root,
+-                                cand,
+-                                None,
+-                                prog,
+-                                args,
+-                                &BTreeMap::new(),
+-                                opts,
+-                                false,
+-                            )?,
+-                            VerifyCmd::Shell(cmd_str) => run_in_virtual_checkout(
+-                                projector.as_ref(),
+-                                s,
+-                                &repo_root,
+-                                cand,
+-                                None,
+-                                "sh",
+-                                &["-c".to_string(), cmd_str.clone()],
+-                                &BTreeMap::new(),
+-                                opts,
+-                                false,
+-                            )?,
++                            VerifyCmd::Direct(prog, args) => run(prog, args)?,
++                            VerifyCmd::Shell(cmd) => run("sh", &["-c".into(), cmd.clone()])?,
+                         };
+                         let ok = outcome.exec.exit_code == 0;
+                         let error_tail = if ok {
+@@ -6202,23 +6157,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                     verify_candidate_with_opts(s, names, cand, &verify_opts)
+                 };
+ 
+-                // If a clean warm slot already exists, clone sibling slots BEFORE Wave 1 so
+-                // `cand_all`'s newly-added intent-to-add files don't pollute sibling slots.
+-                if verify_cmd.is_some() && eligible_deltas.len() > 1 {
+-                    let prewarm_n = std::thread::available_parallelism()
+-                        .map(|n| n.get())
+-                        .unwrap_or(4)
+-                        .min(eligible_deltas.len())
+-                        .max(1);
+-                    projector.prewarm_slots(prewarm_n);
+-                }
+-
+                 let all_ids = pinned_id_strs(&eligible_deltas);
+                 let cand_all = compose_for_queue(&store, &all_ids)?;
+                 if verify_candidate(&store, &eligible_deltas, &cand_all)?.ok {
+                     accepted = eligible_deltas.clone();
+                 } else {
+-                    // Parallel solo verification across warm flock-safe slots.
++                    // Parallel solo checks each own a fresh source directory.
+                     let solo_results: Vec<Result<VerifyOutcome>> =
+                         if verify_cmd.is_some() && eligible_deltas.len() > 1 {
+                             let next_idx = std::sync::atomic::AtomicUsize::new(0);
+@@ -6231,9 +6175,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
+                                 .unwrap_or(4)
+                                 .min(eligible_deltas.len())
+                                 .max(1);
+-                            // Pre-warm worker slots via O(1) APFS sibling clone from warm slot-0 BEFORE
+-                            // worker threads acquire exclusive slot locks (prevents concurrent cold rebuilds).
+-                            projector.prewarm_slots(num_workers);
+                             std::thread::scope(|scope| {
+                                 for _ in 0..num_workers {
+                                     scope.spawn(|| {
+@@ -7279,7 +7220,7 @@ struct RunArgs {
+     env_file: Option<PathBuf>,
+     on_mount: Option<String>,
+     on_teardown: Option<String>,
+-    no_capture: bool,
++    intent: RunIntent,
+     keep_artifacts: bool,
+     writable_deps: bool,
+     pty: bool,
+@@ -7302,13 +7243,14 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
+         env_file,
+         on_mount,
+         on_teardown,
+-        no_capture,
++        intent,
+         keep_artifacts,
+         writable_deps,
+         pty,
+         manifest,
+         command,
+     } = args;
++    let no_capture = intent != RunIntent::Capture;
+     // Fast-path: if an active lease exists for `target` (and no custom backend/readonly/env overrides),
+     // execute directly inside the leased slot with 0 full-tree snapshots and 0 redundant DB opens!
+     // A `--no-capture` run never does: its writes would stay in the leased Slot and be saved
+@@ -7395,29 +7337,13 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
+     } else {
+         &backend
+     };
+-    let backend = if cfg!(target_os = "linux")
+-        && matches!(effective, "auto" | "linux-overlay")
+-        && deps_diverge_from_host(repo_root, &d, &store)
+-    {
+-        if net_isolate || sudo || effective == "linux-overlay" {
+-            bail!("Linux overlay cannot isolate changed dependencies. Use the directory backend without --net-isolate or --sudo.");
+-        }
+-        "mac-skeleton".to_string()
+-    } else {
+-        backend
+-    };
+-    let (projector, supports_streaming) = select_projector(
+-        repo_root,
+-        &d.base.git_oid,
+-        &backend,
+-        &cfg,
+-        vm.as_deref(),
+-        remote_host.as_deref(),
+-        remote_repo.as_deref(),
+-        sudo,
+-        net_isolate,
+-    )?;
+-    let opts = MountOpts {
++    if intent == RunIntent::Diagnostic {
++        require_private_backend(effective)?;
++    }
++    let private = no_capture
++        && matches!(effective, "auto" | "mac-skeleton")
++        && !(cfg!(target_os = "linux") && (net_isolate || sudo));
++    let mut opts = MountOpts {
+         virtual_env_file,
+         env_templates,
+         readonly_paths: eff_readonly,
+@@ -7431,7 +7357,7 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
+         services: cfg.services.clone(),
+         sync_files: cfg.sync_files.clone(),
+         manifest_path: manifest,
+-        stream_output: supports_streaming,
++        stream_output: true,
+         setup_cmd: cfg.setup_cmd.clone(),
+         keep_artifacts,
+         pty,
+@@ -7449,18 +7375,58 @@ fn run_in_slot(repo_root: &Path, op_id: &str, args: RunArgs) -> Result<i32> {
+         Some(target.as_str())
+     };
+     vepo_project::trace_slot_phase("cli_init_resolve", t_init_resolve);
+-    let outcome = run_in_virtual_checkout(
+-        projector.as_ref(),
+-        &store,
+-        repo_root,
+-        &d,
+-        ref_update,
+-        &command[0],
+-        &command[1..],
+-        &BTreeMap::new(),
+-        &opts,
+-        !no_capture,
+-    )?;
++    let outcome = if private {
++        let purpose = if intent == RunIntent::Diagnostic {
++            PrivateUse::Diagnostic
++        } else {
++            PrivateUse::Build(ref_update)
++        };
++        run_private_checkout(
++            &store,
++            repo_root,
++            &d,
++            purpose,
++            &command[0],
++            &command[1..],
++            &opts,
++        )?
++    } else {
++        let backend = if cfg!(target_os = "linux")
++            && matches!(effective, "auto" | "linux-overlay")
++            && deps_diverge_from_host(repo_root, &d, &store)
++        {
++            if net_isolate || sudo || effective == "linux-overlay" {
++                bail!("Linux overlay cannot isolate changed dependencies. Use the directory backend without --net-isolate or --sudo.");
++            }
++            "mac-skeleton".to_string()
++        } else {
++            backend
++        };
++        let (projector, stream) = select_projector(
++            repo_root,
++            &d.base.git_oid,
++            &backend,
++            &cfg,
++            vm.as_deref(),
++            remote_host.as_deref(),
++            remote_repo.as_deref(),
++            sudo,
++            net_isolate,
++        )?;
++        opts.stream_output = stream;
++        run_in_virtual_checkout(
++            projector.as_ref(),
++            &store,
++            repo_root,
++            &d,
++            ref_update,
++            &command[0],
++            &command[1..],
++            &BTreeMap::new(),
++            &opts,
++            !no_capture,
++        )?
++    };
+     if !opts.stream_output {
+         print!("{}", outcome.exec.stdout);
+         eprint!("{}", outcome.exec.stderr);
+diff --git a/crates/vepo-cli/src/verify_engine.rs b/crates/vepo-cli/src/verify_engine.rs
+index 392a73e..335e0f1 100644
+--- a/crates/vepo-cli/src/verify_engine.rs
++++ b/crates/vepo-cli/src/verify_engine.rs
+@@ -2,7 +2,7 @@
+ //! candidate comparison (`vepo compare`), structured test parsers, and bounded log storage.
+ //! Implements §2.2, §3.5, and §6.3 of `docs/INTERFACE_SPEC.md`.
+ 
+-use anyhow::{bail, Result};
++use anyhow::{bail, Context, Result};
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::fs;
+ use std::path::Path;
+@@ -14,7 +14,7 @@ use vepo_core::{
+     StandardVerdict, VepoConfig, VepoStore, VerdictRecord, WorkerTier, SCHEMA_VERSION,
+ };
+ use vepo_direct::VirtualView;
+-use vepo_project::{run_in_virtual_checkout, MountOpts, Projector};
++use vepo_project::{run_private_checkout, MountOpts, PrivateUse};
+ 
+ /// Persist command output to `<repo>/.vepo/logs/<log_id>.log` and return `(log_id, truncated_stdout, truncated_stderr, truncated)`.
+ pub fn persist_bounded_log(
+@@ -310,30 +310,30 @@ pub fn compute_ad_hoc_policy_digest(
+ fn run_single_check(
+     repo_root: &Path,
+     store: &VepoStore,
+-    projector: &dyn Projector,
+     role: &str,
+     removed_op: Option<String>,
+     candidate: &Delta,
+     command: &[String],
+-    readonly_paths: &[String],
++    cfg: &VepoConfig,
+ ) -> Result<(CounterfactualCheck, ParsedTestOutput, bool)> {
+     let t0 = Instant::now();
+     let opts = MountOpts {
+-        readonly_paths: readonly_paths.to_vec(),
++        readonly_paths: cfg.readonly_paths.clone(),
++        setup_cmd: cfg.setup_cmd.clone(),
++        sync_files: cfg.sync_files.clone(),
++        env_templates: cfg.env.clone(),
++        services: cfg.services.clone(),
+         stream_output: false,
+         ..Default::default()
+     };
+-    let run_res = run_in_virtual_checkout(
+-        projector,
++    let run_res = run_private_checkout(
+         store,
+         repo_root,
+         candidate,
+-        None,
++        PrivateUse::Diagnostic,
+         &command[0],
+         &command[1..],
+-        &BTreeMap::new(),
+         &opts,
+-        false,
+     )?;
+     let elapsed_ms = t0.elapsed().as_millis() as u64;
+     let stdout_str = &run_res.exec.stdout;
+@@ -361,7 +361,7 @@ fn run_single_check(
+         skipped_test_ids: parsed.skipped_test_ids.clone(),
+         setup_or_compile_error: parsed.setup_or_compile_error,
+         execution: Some(ExecutionMeta {
+-            worker_tier: WorkerTier::Warm,
++            worker_tier: WorkerTier::Cold,
+             previous_delta_id: None,
+             changed_paths_count: candidate.ops.len(),
+             reuse_reason: "private_verify_checkout".to_string(),
+@@ -378,7 +378,13 @@ fn run_single_check(
+         }),
+         log_id,
+     };
+-    Ok((check, parsed, run_res.new_delta_id.is_some()))
++    Ok((
++        check,
++        parsed,
++        run_res
++            .inputs_changed
++            .context("missing private input observation")?,
++    ))
+ }
+ 
+ /// Execute `--mode counterfactual` verification on a pinned candidate Delta (§3.5 & §6.3).
+@@ -387,7 +393,6 @@ pub fn run_counterfactual_verify(
+     repo_root: &Path,
+     store: &VepoStore,
+     cfg: &VepoConfig,
+-    projector: &dyn Projector,
+     candidate: &Delta,
+     pinned_delta_ids: Vec<String>,
+     policy_name: Option<String>,
+@@ -492,23 +497,21 @@ pub fn run_counterfactual_verify(
+     let (base_check, base_parsed, base_mutated) = run_single_check(
+         repo_root,
+         store,
+-        projector,
+         "base_plus_test",
+         None,
+         &base_plus_test,
+         command,
+-        &cfg.readonly_paths,
++        cfg,
+     )?;
+ 
+     let (fix_check, fix_parsed, fix_mutated) = run_single_check(
+         repo_root,
+         store,
+-        projector,
+         "fix_plus_test",
+         None,
+         candidate,
+         command,
+-        &cfg.readonly_paths,
++        cfg,
+     )?;
+ 
+     let mut checks = vec![base_check.clone(), fix_check.clone()];
+@@ -593,12 +596,11 @@ pub fn run_counterfactual_verify(
+             let (ab_check, _, ab_mut) = run_single_check(
+                 repo_root,
+                 store,
+-                projector,
+                 "ablation",
+                 Some(target_op),
+                 &ablated,
+                 command,
+-                &cfg.readonly_paths,
++                cfg,
+             )?;
+             runner_mutated_inputs |= ab_mut;
+             if ab_check.exit_code == 0 {
+@@ -670,7 +672,6 @@ pub fn run_compare(
+     repo_root: &Path,
+     store: &VepoStore,
+     cfg: &VepoConfig,
+-    projector: &dyn Projector,
+     candidates: &[(Option<String>, Delta)],
+     cross_test: bool,
+     test_from: Option<(Option<String>, Delta)>,
+@@ -680,6 +681,13 @@ pub fn run_compare(
+         bail!("vepo compare requires at least one candidate");
+     }
+     let base_oid = candidates[0].1.base.git_oid.clone();
++    if candidates
++        .iter()
++        .chain(test_from.iter())
++        .any(|(_, d)| d.base.git_oid != base_oid || d.has_conflicts())
++    {
++        bail!("compare requires resolved candidates on one Git base");
++    }
+     let cand_summaries: Vec<CompareCandidate> = candidates
+         .iter()
+         .map(|(r, d)| CompareCandidate {
+@@ -691,16 +699,7 @@ pub fn run_compare(
+     let mut matrix = Vec::new();
+     if !cross_test {
+         for (r, d) in candidates {
+-            let (chk, _, _) = run_single_check(
+-                repo_root,
+-                store,
+-                projector,
+-                "compare",
+-                None,
+-                d,
+-                command,
+-                &cfg.readonly_paths,
+-            )?;
++            let (chk, _, _) = run_single_check(repo_root, store, "compare", None, d, command, cfg)?;
+             matrix.push(CompareCell {
+                 test_source_delta_id: d.id.0.clone(),
+                 test_source_ref: r.clone(),
+@@ -769,12 +768,11 @@ pub fn run_compare(
+                 let (chk, _, _) = run_single_check(
+                     repo_root,
+                     store,
+-                    projector,
+                     "cross_test",
+                     None,
+                     &combined,
+                     command,
+-                    &cfg.readonly_paths,
++                    cfg,
+                 )?;
+                 matrix.push(CompareCell {
+                     test_source_delta_id: td.id.0.clone(),
+@@ -874,7 +872,7 @@ pub fn record_standard_verdict(
+         log_id,
+         created_at: chrono::Utc::now().to_rfc3339(),
+         execution: Some(ExecutionMeta {
+-            worker_tier: WorkerTier::Warm,
++            worker_tier: WorkerTier::Cold,
+             previous_delta_id: None,
+             changed_paths_count: candidate.ops.len(),
+             reuse_reason: "private_verify_checkout".to_string(),
+diff --git a/crates/vepo-cli/tests/verification_boundary.rs b/crates/vepo-cli/tests/verification_boundary.rs
+index b392c23..d6e9c20 100644
+--- a/crates/vepo-cli/tests/verification_boundary.rs
++++ b/crates/vepo-cli/tests/verification_boundary.rs
+@@ -199,6 +199,7 @@ fn mutating_check_is_diagnostic_only() {
+         "--delete",
+     ]);
+     assert_eq!(record["publication_eligible"], false);
++    assert_eq!(record["runner_mutated_inputs"], true);
+     assert_eq!(f.ok(&["read", "beta", "marker"]), "beta\n");
+ }
+ 
+@@ -212,6 +213,7 @@ fn clean_diagnostic_does_not_enable_automatic_publication() {
+     assert_eq!(verdict["verdict"], "passed");
+     f.refusal(&["land", "beta", "--require-verified"]);
+     assert_eq!(verdict["publication_eligible"], false);
++    assert_eq!(verdict["runner_mutated_inputs"], false);
+     f.refusal(&["land", "beta", "--policy", "default"]);
+     f.refusal(&["land", "beta", "--require-verified", "--policy", "default"]);
+     f.refusal(&[
+@@ -298,3 +300,163 @@ fn switching_branches_does_not_make_a_pass_reusable() {
+     ]);
+     assert_eq!(f.git(&["rev-parse", "main"]), head);
+ }
++
++#[test]
++fn private_jobs_discard_writes_and_never_reuse_a_source_path() {
++    let f = Fixture::new();
++    let (code, first, _) = f.run(
++        env!("CARGO_BIN_EXE_vepo"),
++        &[
++            "verify",
++            "alpha",
++            "--",
++            "sh",
++            "-c",
++            "pwd -P; mkdir -p target; echo bad > target/foreign; echo dirty > source; exit 42",
++        ],
++    );
++    assert_eq!(code, 42);
++    let path = std::path::Path::new(first.trim());
++    assert!(path.is_absolute());
++    assert!(!path.exists(), "failed check retained {path:?}");
++    let second = f.ok(&[
++        "verify",
++        "beta",
++        "--",
++        "sh",
++        "-c",
++        "pwd -P; test ! -e target/foreign && grep -qx base source && grep -qx beta marker",
++    ]);
++    assert_ne!(first.trim(), second.trim());
++    assert!(!std::path::Path::new(second.trim()).exists());
++    assert_eq!(f.ok(&["read", "alpha", "source"]), "base\n");
++}
++
++#[test]
++fn private_jobs_ignore_artifacts_but_build_runs_keep_the_handoff() {
++    let f = Fixture::with_config("check_cmd = 'test ! -e dist/marker.js'\n");
++    f.ok(&[
++        "run",
++        "beta",
++        "--no-capture",
++        "--keep-artifacts",
++        "--",
++        "sh",
++        "-c",
++        "mkdir -p dist && echo cache > dist/marker.js",
++    ]);
++    assert_eq!(
++        f.ok(&["run", "beta", "--no-capture", "--", "cat", "dist/marker.js"]),
++        "cache\n"
++    );
++    f.ok(&["verify", "beta", "--", "test", "!", "-e", "dist/marker.js"]);
++    f.ok(&["queue", "beta", "--", "test", "!", "-e", "dist/marker.js"]);
++    f.ok(&["check", "beta"]);
++    let root = f.0.path().join("repo");
++    fs::create_dir_all(root.join("dist")).unwrap();
++    fs::write(root.join("dist/marker.js"), "tracked\n").unwrap();
++    f.git(&["add", "-f", "dist/marker.js"]);
++    f.git(&["commit", "-qm", "track build output"]);
++    f.ok(&["rebase", "beta"]);
++    fs::write(root.join("dist/marker.js"), "dirty host\n").unwrap();
++    for args in [
++        &["verify", "beta", "--", "cat", "dist/marker.js"][..],
++        &["run", "beta", "--no-capture", "--", "cat", "dist/marker.js"],
++    ] {
++        assert_eq!(f.ok(args), "tracked\n");
++    }
++    assert_eq!(
++        fs::read_to_string(root.join("dist/marker.js")).unwrap(),
++        "dirty host\n"
++    );
++}
++
++#[test]
++fn private_jobs_reject_source_drift_after_setup() {
++    let f = Fixture::with_config("setup_cmd = 'echo modified > source'\n");
++    f.ok(&["run", "beta", "--", "sh", "-c", "echo '{}' > package.json"]);
++    let (code, out, err) = f.run(
++        env!("CARGO_BIN_EXE_vepo"),
++        &["verify", "beta", "--", "echo", "ran-child"],
++    );
++    assert_ne!(code, 0);
++    assert!(!out.contains("ran-child"));
++    assert!(err.contains("SOURCE_MISMATCH"), "{err}");
++}
++
++#[test]
++fn private_jobs_compare_candidates_in_separate_directories() {
++    let f = Fixture::new();
++    let out = f.ok(&[
++        "compare",
++        "alpha",
++        "beta",
++        "--json",
++        "--",
++        "sh",
++        "-c",
++        "pwd -P; cat marker; mkdir -p target; test ! -e target/stale && touch target/stale",
++    ]);
++    let comparison: Value = serde_json::from_str(&out).unwrap();
++    let cells = comparison["matrix"].as_array().unwrap();
++    assert_eq!(cells.len(), 2);
++    let mut roots = std::collections::BTreeSet::new();
++    for cell in cells {
++        assert_eq!(cell["exit_code"], 0);
++        let text = f.ok(&[
++            "logs",
++            cell["log_id"].as_str().unwrap(),
++            "--stream",
++            "stdout",
++        ]);
++        let (root, name) = text.split_once('\n').unwrap();
++        assert_eq!(name.trim(), cell["impl_ref"].as_str().unwrap());
++        assert!(!std::path::Path::new(root).exists());
++        assert!(roots.insert(root.to_owned()));
++    }
++}
++
++#[test]
++fn private_jobs_hooks_cannot_silently_change_the_inputs() {
++    let f = Fixture::new();
++    let (code, out, err) = f.run(
++        env!("CARGO_BIN_EXE_vepo"),
++        &[
++            "run",
++            "--no-capture",
++            "beta",
++            "--on-mount",
++            "echo hook > source",
++            "--",
++            "echo",
++            "ran-child",
++        ],
++    );
++    assert_ne!(code, 0);
++    assert!(!out.contains("ran-child"));
++    assert!(err.contains("SOURCE_MISMATCH"), "{err}");
++    assert_eq!(
++        fs::read_to_string(f.0.path().join("repo/source")).unwrap(),
++        "base\n"
++    );
++}
++
++#[test]
++fn private_jobs_reject_unsupported_verification_backend() {
++    let f = Fixture::new();
++    let (code, out, err) = f.run(
++        env!("CARGO_BIN_EXE_vepo"),
++        &[
++            "verify",
++            "beta",
++            "--backend",
++            "linux-overlay",
++            "--",
++            "echo",
++            "ran-child",
++        ],
++    );
++    assert_ne!(code, 0);
++    assert!(!out.contains("ran-child"));
++    assert!(err.contains("PRIVATE_EXECUTION_UNAVAILABLE"), "{err}");
++}
+diff --git a/crates/vepo-core/src/store.rs b/crates/vepo-core/src/store.rs
+index fd77262..8fffbf0 100644
+--- a/crates/vepo-core/src/store.rs
++++ b/crates/vepo-core/src/store.rs
+@@ -1362,10 +1362,35 @@ impl VepoStore {
+         output_ref: Option<&str>,
+         author: &str,
+     ) -> Result<Delta, StoreError> {
+-        let mut resolved = Vec::with_capacity(refs_or_ids.len());
+-        for r in refs_or_ids {
+-            resolved.push(self.resolve(r)?);
++        let inputs = self.pin_inputs(refs_or_ids)?;
++        self.compose_pinned(&inputs, output_ref, author, refs_or_ids)
++    }
++
++    /// Resolve each distinct spelling once, keeping order and multiplicity.
++    pub fn pin_inputs(&self, names: &[&str]) -> Result<Vec<Delta>, StoreError> {
++        let mut inputs: Vec<Delta> = Vec::with_capacity(names.len());
++        let mut seen = std::collections::HashMap::<&str, usize>::new();
++        for name in names {
++            let input = match seen.get(name) {
++                Some(&index) => inputs[index].clone(),
++                None => {
++                    seen.insert(name, inputs.len());
++                    self.resolve(name)?
++                }
++            };
++            inputs.push(input);
+         }
++        Ok(inputs)
++    }
++
++    /// Labels are used only for provenance. Never resolve an ID as a mutable ref.
++    pub fn compose_pinned(
++        &self,
++        resolved: &[Delta],
++        output_ref: Option<&str>,
++        author: &str,
++        labels: &[&str],
++    ) -> Result<Delta, StoreError> {
+         if resolved.is_empty() {
+             return Err(StoreError::NotFound("no deltas to compose".into()));
+         }
+@@ -1416,7 +1441,7 @@ impl VepoStore {
+         let composed = compose_deltas_with_lca(&delta_refs, lca.as_ref());
+         let parents: Vec<DeltaId> = resolved.iter().map(|d| d.id.clone()).collect();
+         let base = resolved[0].base.clone();
+-        let msg = format!("compose({})", refs_or_ids.join(" + "));
++        let msg = format!("compose({})", labels.join(" + "));
+         let new_delta = Delta::new(
+             parents,
+             base,
+diff --git a/crates/vepo-direct/src/lib.rs b/crates/vepo-direct/src/lib.rs
+index 8c5b6dc..164414a 100644
+--- a/crates/vepo-direct/src/lib.rs
++++ b/crates/vepo-direct/src/lib.rs
+@@ -3448,14 +3448,23 @@ pub fn compose_resolved(
+     as_ref: Option<&str>,
+     actor: &str,
+ ) -> Result<Delta, DirectError> {
+-    let input_deltas: Vec<Delta> = refs
+-        .iter()
+-        .map(|r| store.resolve(r))
+-        .collect::<Result<Vec<_>, _>>()?;
+-    let composed = store.compose(refs, as_ref, actor)?;
++    let inputs = store.pin_inputs(refs)?;
++    compose_pinned(repo_root, store, &inputs, refs, as_ref, actor)
++}
++
++/// Use the same immutable inputs for algebra, projection checks and merge repair.
++pub fn compose_pinned(
++    repo_root: &Path,
++    store: &VepoStore,
++    input_deltas: &[Delta],
++    labels: &[&str],
++    as_ref: Option<&str>,
++    actor: &str,
++) -> Result<Delta, DirectError> {
++    let composed = store.compose_pinned(input_deltas, as_ref, actor, labels)?;
+ 
+     let mut touch_count: BTreeMap<String, usize> = BTreeMap::new();
+-    for d in &input_deltas {
++    for d in input_deltas {
+         let unique: std::collections::BTreeSet<&str> =
+             d.ops.iter().map(|o| o.path.as_str()).collect();
+         for p in unique {
+@@ -3473,7 +3482,7 @@ pub fn compose_resolved(
+         // against that base and cannot overlap, so re-projecting them proves nothing new.
+         if *count >= 2
+             && !conflicted_paths.contains(path)
+-            && !only_disjoint_decl_bodies(&input_deltas, &composed.base.git_oid, path)
++            && !only_disjoint_decl_bodies(input_deltas, &composed.base.git_oid, path)
+         {
+             if let Err(e) = view.read_file(path) {
+                 projection_failures.insert(path.clone(), e.to_string());
+@@ -3508,7 +3517,7 @@ pub fn compose_resolved(
+             }
+             // Both sides only replace bodies of different, non-nested declarations: the merge is
+             // base with two disjoint replacements, which any clean 3-way merge reproduces exactly.
+-            if only_disjoint_decl_bodies(&input_deltas, &composed.base.git_oid, path) {
++            if only_disjoint_decl_bodies(input_deltas, &composed.base.git_oid, path) {
+                 continue;
+             }
+             let Ok(Some((projected, _))) = view.read_file(path) else {
+@@ -3533,7 +3542,7 @@ pub fn compose_resolved(
+             };
+             let Some((base, _)) = base else { continue };
+             let mut sides = Vec::with_capacity(2);
+-            for d in &input_deltas {
++            for d in input_deltas {
+                 match VirtualView::for_delta(repo_root, d, store.cas()).read_file(path) {
+                     Ok(Some((b, _))) => sides.push(b),
+                     _ => break,
+@@ -3630,7 +3639,7 @@ pub fn compose_resolved(
+                 if let Ok(merge_base_str) = std::str::from_utf8(&merge_base_bytes) {
+                     let mut side_strings: Vec<String> = Vec::new();
+                     let mut eligible = true;
+-                    for d in &input_deltas {
++                    for d in input_deltas {
+                         if !d.ops.iter().any(|o| o.path == path) {
+                             continue;
+                         }
+@@ -3722,7 +3731,7 @@ pub fn compose_resolved(
+         } else if let Some(err_msg) = projection_failures.get(&path) {
+             next_ops.retain(|o| o.path != path);
+             let mut sides = Vec::new();
+-            for d in &input_deltas {
++            for d in input_deltas {
+                 for op in d.ops.iter().filter(|o| o.path == path) {
+                     sides.push(vepo_core::ConflictSide {
+                         delta_id: d.id.clone(),
+@@ -5600,6 +5609,43 @@ mod tests {
+     use tempfile::TempDir;
+     use vepo_core::BaseRef;
+ 
++    #[test]
++    fn pinned_composition_keeps_order_and_ignores_later_ref_moves() {
++        let dir = TempDir::new().unwrap();
++        let store = VepoStore::init(dir.path()).unwrap();
++        let base = BaseRef {
++            repo_root: dir.path().display().to_string(),
++            git_oid: "0000".into(),
++        };
++        let first = store
++            .create_delta(
++                Some("first"),
++                vec![],
++                base.clone(),
++                vec![],
++                Provenance::new("test", "first"),
++            )
++            .unwrap();
++        let other = store
++            .create_delta(
++                Some("other"),
++                vec![first.id.clone()],
++                base,
++                vec![],
++                Provenance::new("test", "other"),
++            )
++            .unwrap();
++        let names = ["first", "first"];
++        let inputs = store.pin_inputs(&names).unwrap();
++        store.set_ref("first", &other.id).unwrap();
++        store.set_ref(first.id.as_str(), &other.id).unwrap();
++        assert_ne!(first.id, other.id);
++        assert_eq!(inputs.len(), 2);
++        let result = compose_pinned(dir.path(), &store, &inputs, &names, None, "test").unwrap();
++        assert_eq!(result.id, first.id);
++        assert_eq!(store.resolve("first").unwrap().id, other.id);
++    }
++
+     #[test]
+     fn zero_checkout_read_grep_symbols_and_edit() {
+         let dir = TempDir::new().unwrap();
+diff --git a/crates/vepo-mcp/src/lib.rs b/crates/vepo-mcp/src/lib.rs
+index eef6b0d..7d6aa52 100644
+--- a/crates/vepo-mcp/src/lib.rs
++++ b/crates/vepo-mcp/src/lib.rs
+@@ -6,6 +6,7 @@ use std::path::Path;
+ use vepo_core::{BaseRef, CasStore, Provenance, VepoStore};
+ use vepo_direct::VirtualView;
+ use vepo_git::{current_head, resolve_commit};
++use vepo_project::{require_private_backend, run_private_checkout, PrivateUse, RunIntent};
+ use vepo_project::{
+     run_in_virtual_checkout, LinuxOverlayProjector, MacWarmSkeletonProjector, MountOpts, Projector,
+ };
+@@ -722,11 +723,12 @@ fn run_in_delta_slot(
+     store: &VepoStore,
+     dref: &str,
+     cmd: &[String],
+-    capture: bool,
++    intent: RunIntent,
+     readonly_paths: Vec<String>,
+ ) -> Result<Value, String> {
+     // A run with capture off never executes in an active leased Slot: its writes would
+     // stay there and be saved later. `plan_capture_off_run` decides where it executes.
++    let capture = intent == RunIntent::Capture;
+     if !capture {
+         match vepo_project::lease_client::plan_capture_off_run(repo_root, dref)? {
+             // Falls through to `run_in_virtual_checkout` below with capture disabled.
+@@ -767,6 +769,18 @@ fn run_in_delta_slot(
+         ..Default::default()
+     };
+ 
++    if !capture {
++        require_private_backend(&cfg.backend).map_err(|e| e.to_string())?;
++        let purpose = if intent == RunIntent::Diagnostic {
++            PrivateUse::Diagnostic
++        } else {
++            PrivateUse::Build(Some(dref))
++        };
++        let outcome =
++            run_private_checkout(store, repo_root, &d, purpose, &cmd[0], &cmd[1..], &opts)
++                .map_err(|e| e.to_string())?;
++        return serde_json::to_value(outcome).map_err(|e| e.to_string());
++    }
+     let dep_view = VirtualView::for_delta(repo_root, &d, store.cas());
+     let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
+         && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
+@@ -1431,8 +1445,12 @@ fn dispatch_tool<'a>(
+             let cmd_arr = args["command"].as_array().ok_or("missing `command`")?;
+             let cmd: Vec<String> = cmd_arr
+                 .iter()
+-                .filter_map(|v| v.as_str().map(str::to_string))
+-                .collect();
++                .map(|v| {
++                    v.as_str()
++                        .map(str::to_string)
++                        .ok_or("invalid command argument")
++                })
++                .collect::<Result<_, _>>()?;
+             if cmd.is_empty() {
+                 return Err("`command` cannot be empty".into());
+             }
+@@ -1451,7 +1469,11 @@ fn dispatch_tool<'a>(
+                 store,
+                 &dref,
+                 &cmd,
+-                capture,
++                if capture {
++                    RunIntent::Capture
++                } else {
++                    RunIntent::Build
++                },
+                 readonly_paths,
+             )
+         }
+@@ -1473,8 +1495,15 @@ fn dispatch_tool<'a>(
+             let store = ensure_writable_store(repo_root, store)?;
+             let started = std::time::Instant::now();
+             // Verification only: never lift the check command's source writes into the Delta.
+-            let mut out =
+-                run_in_delta_slot(repo_root, op_id, store, &dref, &cmd, false, Vec::new())?;
++            let mut out = run_in_delta_slot(
++                repo_root,
++                op_id,
++                store,
++                &dref,
++                &cmd,
++                RunIntent::Diagnostic,
++                Vec::new(),
++            )?;
+             let wall_ms = started.elapsed().as_millis() as u64;
+             let exit_code = out["exec"]["exit_code"].as_i64().unwrap_or(-1);
+             out["exit_code"] = json!(exit_code);
+@@ -1684,21 +1713,31 @@ fn dispatch_tool<'a>(
+         "vepo_verify" => {
+             let store = ensure_writable_store(repo_root, store)?;
+             let arr = args["deltas"].as_array().ok_or("missing `deltas`")?;
+-            let refs: Vec<&str> = arr.iter().filter_map(|v| v.as_str()).collect();
++            let refs = arr
++                .iter()
++                .map(|v| v.as_str().ok_or("invalid Delta input"))
++                .collect::<Result<Vec<_>, _>>()?;
+             let cmd_arr = args["command"].as_array().ok_or("missing `command`")?;
+             let cmd: Vec<String> = cmd_arr
+                 .iter()
+-                .filter_map(|v| v.as_str().map(str::to_string))
+-                .collect();
++                .map(|v| {
++                    v.as_str()
++                        .map(str::to_string)
++                        .ok_or("invalid command argument")
++                })
++                .collect::<Result<_, _>>()?;
+             if cmd.is_empty() {
+                 return Err("`command` cannot be empty".into());
+             }
++            let inputs = store.pin_inputs(&refs).map_err(|e| e.to_string())?;
++            let pinned: Vec<_> = inputs.iter().map(|d| d.id.as_str()).collect();
+             let composed =
+-                vepo_direct::compose_resolved(repo_root, store, &refs, None, "mcp-verify")
++                vepo_direct::compose_pinned(repo_root, store, &inputs, &refs, None, "mcp-verify")
+                     .map_err(|e| e.to_string())?;
+             if composed.has_conflicts() {
+                 return Ok(json!({
+                     "verified": false,
++                    "pinned_delta_ids": pinned,
+                     "publication_eligible": false,
+                     "reason": "conflicts",
+                     "delta_id": composed.id.0,
+@@ -1715,38 +1754,21 @@ fn dispatch_tool<'a>(
+                 parent_op_id: Some(op_id.to_string()),
+                 ..Default::default()
+             };
+-            let dep_view = VirtualView::for_delta(repo_root, &composed, store.cas());
+-            let projector: Box<dyn Projector> = if cfg!(target_os = "linux")
+-                && MacWarmSkeletonProjector::compute_dep_env_key_from_view(&dep_view)
+-                    == MacWarmSkeletonProjector::compute_dep_inputs_key_from_host_files(repo_root)
+-            {
+-                Box::new(LinuxOverlayProjector::new(
+-                    repo_root,
+-                    &composed.base.git_oid,
+-                    false,
+-                    false,
+-                ))
+-            } else {
+-                Box::new(MacWarmSkeletonProjector::new(
+-                    repo_root,
+-                    &composed.base.git_oid,
+-                ))
+-            };
+-            let outcome = run_in_virtual_checkout(
+-                projector.as_ref(),
++            require_private_backend(&cfg.backend).map_err(|e| e.to_string())?;
++            let outcome = run_private_checkout(
+                 store,
+                 repo_root,
+                 &composed,
+-                None,
++                PrivateUse::Diagnostic,
+                 &cmd[0],
+                 &cmd[1..],
+-                &BTreeMap::new(),
+                 &opts,
+-                false,
+             )
+             .map_err(|e| e.to_string())?;
+             Ok(json!({
+                 "verified": outcome.exec.exit_code == 0,
++                "pinned_delta_ids": pinned,
++                "runner_mutated_inputs": outcome.inputs_changed,
+                 "publication_eligible": false,
+                 "delta_id": composed.id.0,
+                 "exit_code": outcome.exec.exit_code,
+diff --git a/crates/vepo-project/src/git_lower.rs b/crates/vepo-project/src/git_lower.rs
+index 6f91272..1e5605f 100644
+--- a/crates/vepo-project/src/git_lower.rs
++++ b/crates/vepo-project/src/git_lower.rs
+@@ -43,26 +43,7 @@ impl GitLower {
+         let git_dir = tempfile::Builder::new()
+             .prefix("vepo-git-")
+             .tempdir_in(path.join(".vepo"))?;
+-        let dir = git_dir.path();
+-        fs::create_dir_all(dir.join("objects/info"))?;
+-        fs::create_dir(dir.join("refs"))?;
+-        fs::create_dir(dir.join("info"))?;
+-        let mut exclude = String::new();
+-        for m in vepo_core::SLOT_MARKER_FILES {
+-            exclude.push('/');
+-            exclude.push_str(m);
+-            exclude.push('\n');
+-        }
+-        exclude.push_str("/.fseventsd/\n/.Spotlight-V100/\n/.Trashes/\n");
+-        fs::write(dir.join("info/exclude"), exclude)?;
+-        fs::write(dir.join("HEAD"), format!("{base}\n"))?;
+-        fs::write(
+-            dir.join("objects/info/alternates"),
+-            format!(
+-                "{}\n",
+-                repo.common_dir().join("objects").canonicalize()?.display()
+-            ),
+-        )?;
++        init_detached_git(git_dir.path(), &repo.common_dir().join("objects"), base)?;
+         Ok(Self {
+             repo,
+             root,
+@@ -176,3 +157,24 @@ impl GitLower {
+         Ok(self.repo.find_blob(id).map_err(io)?.take_data())
+     }
+ }
++
++/// Stock Git sees a private detached HEAD. Only Git objects come from the host.
++pub(crate) fn init_detached_git(dir: &Path, objects: &Path, base: &str) -> std::io::Result<()> {
++    fs::create_dir_all(dir.join("objects/info"))?;
++    fs::create_dir(dir.join("refs"))?;
++    fs::create_dir(dir.join("info"))?;
++    let mut exclude = String::new();
++    for m in vepo_core::SLOT_MARKER_FILES {
++        exclude.push('/');
++        exclude.push_str(m);
++        exclude.push('\n');
++    }
++    exclude.push_str("/.fseventsd/\n/.Spotlight-V100/\n/.Trashes/\n");
++    fs::write(dir.join("info/exclude"), exclude)?;
++    fs::write(dir.join("HEAD"), format!("{base}\n"))?;
++    fs::write(
++        dir.join("objects/info/alternates"),
++        format!("{}\n", objects.canonicalize()?.display()),
++    )?;
++    Ok(())
++}
+diff --git a/crates/vepo-project/src/lib.rs b/crates/vepo-project/src/lib.rs
+index 678bd84..674573c 100644
+--- a/crates/vepo-project/src/lib.rs
++++ b/crates/vepo-project/src/lib.rs
+@@ -12,6 +12,8 @@ pub mod linux_overlay;
+ pub mod local_files;
+ pub mod mac_fskit;
+ pub mod mac_skeleton;
++#[cfg(unix)]
++pub use mac_skeleton::private::{run_private_checkout, PrivateUse};
+ pub mod mac_vm;
+ pub mod python_venv;
+ pub mod reconcile;
+@@ -61,6 +63,8 @@ pub enum ProjectError {
+     Backend(String),
+     #[error("{0}")]
+     SlotHeadMoved(String),
++    #[error("source changed during observation: {0}")]
++    ObservationChanged(String),
+ }
+ 
+ /// Map a typed `ProjectError` directly to a privacy-safe `Outcome` without substring matching.
+@@ -70,12 +74,27 @@ pub fn outcome_from_project_error(err: &ProjectError) -> vepo_core::events::Outc
+         ProjectError::SlotHeadMoved(_) => Outcome::HeadMoved,
+         ProjectError::Store(e) => Outcome::from_store_error(e),
+         ProjectError::InvalidPath(_) => Outcome::InvalidInput,
+-        ProjectError::Io(_) => Outcome::Io,
++        ProjectError::Io(_) | ProjectError::ObservationChanged(_) => Outcome::Io,
+         ProjectError::Direct(_) | ProjectError::Lift(_) => Outcome::Store,
+         ProjectError::Backend(_) => Outcome::Lease,
+     }
+ }
+ 
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub enum RunIntent {
++    Capture,
++    Build,
++    Diagnostic,
++}
++
++/// A private directory must be the actual directory in which the child runs.
++pub fn require_private_backend(backend: &str) -> Result<(), ProjectError> {
++    match backend {
++        "auto" | "mac-skeleton" => Ok(()),
++        _ => Err(ProjectError::Backend(format!("PRIVATE_EXECUTION_UNAVAILABLE: backend {backend} cannot validate a private native source tree"))),
++    }
++}
++
+ #[derive(Debug, Clone)]
+ pub struct MountOpts {
+     /// Optional synthesized `.env` content projected only inside the virtual checkout.
+@@ -301,6 +320,10 @@ pub struct RunOutcome {
+     pub source_files_lifted: Vec<String>,
+     pub artifact_files_ignored: Vec<String>,
+     pub new_delta_id: Option<String>,
++    /// Net change to projected inputs at command exit. Cannot exclude an
++    /// edit followed by a restore. None when the backend didn't observe it.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub inputs_changed: Option<bool>,
+ }
+ 
+ /// Emit a single timing line to stderr when `VEPO_SLOT_TRACE=1`.
+@@ -330,9 +353,9 @@ pub trait Projector {
+     ) -> Result<ExecReport, ProjectError>;
+     fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet, ProjectError>;
+     fn unmount(&self, checkout: MountedCheckout) -> Result<(), ProjectError>;
+-    /// Optional hint to pre-warm `count` slots (e.g., O(1) APFS sibling clones before parallel
+-    /// verification waves) so worker threads don't contend on cold builds.
+-    fn prewarm_slots(&self, _count: usize) {}
++    fn inputs_changed(&self, _checkout: &MountedCheckout) -> Result<Option<bool>, ProjectError> {
++        Ok(None)
++    }
+ }
+ 
+ /// Copy a file using zero-copy APFS `clonefile(2)` on macOS (sharing physical extents so
+@@ -430,7 +453,9 @@ pub fn run_in_virtual_checkout(
+     let view = VirtualView::for_delta(repo_root, delta, store.cas());
+     let mut mount_opts = opts.clone();
+     mount_opts.capture_writes = capture_to_delta;
+-    if mount_opts.artifact_overlay_dir.is_none() {
++    if mount_opts.artifact_overlay_dir.is_none()
++        && (capture_to_delta || ref_to_update.is_some() || opts.keep_artifacts)
++    {
+         mount_opts.artifact_overlay_dir = find_artifact_cache_dir(store, delta);
+     }
+     let t_mount = std::time::Instant::now();
+@@ -610,12 +635,30 @@ pub fn run_in_virtual_checkout(
+                 .entry("VEPO_MANIFEST".to_string())
+                 .or_insert_with(|| manifest_path.display().to_string());
+         }
+-        if let Some(hook) = &opts.on_mount_hook {
+-            let _ = std::process::Command::new("sh")
++        let run_hook = |hook: &str| -> Result<(), ProjectError> {
++            let mut command = std::process::Command::new("sh");
++            command
+                 .args(["-c", hook])
+                 .env("VEPO_MOUNT_PATH", &checkout.mount_path)
+-                .env("VEPO_SLOT", checkout.slot_index.to_string())
+-                .status();
++                .env("VEPO_SLOT", checkout.slot_index.to_string());
++            if !capture_to_delta {
++                // Relative hook writes must stay in the disposable checkout.
++                let status = command
++                    .current_dir(&checkout.mount_path)
++                    .envs(&eff_env)
++                    .status()?;
++                if !status.success() {
++                    return Err(ProjectError::Backend(format!(
++                        "checkout hook failed: {status}"
++                    )));
++                }
++            } else {
++                let _ = command.status();
++            }
++            Ok(())
++        };
++        if let Some(hook) = &opts.on_mount_hook {
++            run_hook(hook)?;
+         }
+ 
+         trace_slot_phase("run_env_setup", t_env_setup);
+@@ -625,6 +668,7 @@ pub fn run_in_virtual_checkout(
+         recorded_exec_us = exec.duration_us;
+         recorded_exit_class = vepo_core::events::ExitClass::from_exit_code(exec.exit_code);
+ 
++        let inputs_changed = projector.inputs_changed(&checkout)?;
+         let mut source_files_lifted = Vec::new();
+         let mut artifact_files_ignored = Vec::new();
+         let mut cacheable_artifacts: Vec<(String, Vec<u8>)> = Vec::new();
+@@ -853,11 +897,7 @@ pub fn run_in_virtual_checkout(
+         }
+ 
+         if let Some(hook) = &opts.on_teardown_hook {
+-            let _ = std::process::Command::new("sh")
+-                .args(["-c", hook])
+-                .env("VEPO_MOUNT_PATH", &checkout.mount_path)
+-                .env("VEPO_SLOT", checkout.slot_index.to_string())
+-                .status();
++            run_hook(hook)?;
+             // A teardown hook may write additional files; force a fresh scan at unmount.
+             if let Ok(mut g) = checkout.captured_changed_paths.lock() {
+                 *g = None;
+@@ -871,6 +911,7 @@ pub fn run_in_virtual_checkout(
+             source_files_lifted,
+             artifact_files_ignored,
+             new_delta_id,
++            inputs_changed,
+         })
+     })();
+ 
+diff --git b/crates/vepo-project/src/mac_skeleton/private.rs b/crates/vepo-project/src/mac_skeleton/private.rs
+new file mode 100644
+index 0000000..99662a7
+--- /dev/null
++++ b/crates/vepo-project/src/mac_skeleton/private.rs
+@@ -0,0 +1,361 @@
++//! One command, one fresh directory. A Slot lock reserves an index for services
++//! and ports only. No reusable checkout supplies source or receives cleanup.
++use super::*;
++use crate::reconcile::native::{working, Base, Leaf};
++use crate::RunOutcome;
++use vepo_core::{Delta, VepoStore};
++
++type Result<T> = std::result::Result<T, ProjectError>;
++
++struct Job<'a> {
++    native: MacWarmSkeletonProjector,
++    delta: &'a Delta,
++    store: &'a VepoStore,
++    root: tempfile::TempDir,
++    diagnostic: bool,
++}
++
++/// A diagnostic has no artifact input or output. Ordinary capture-off builds
++/// can still hand generated files to the next build of the named Delta.
++pub enum PrivateUse<'a> {
++    Diagnostic,
++    Build(Option<&'a str>),
++}
++
++pub fn run_private_checkout(
++    store: &VepoStore,
++    repo: &Path,
++    delta: &Delta,
++    purpose: PrivateUse<'_>,
++    program: &str,
++    args: &[String],
++    opts: &MountOpts,
++) -> Result<RunOutcome> {
++    if delta.has_conflicts() || !is_full_git_oid(&delta.base.git_oid) {
++        return Err(ProjectError::Backend(
++            "private execution requires a resolved Git candidate".into(),
++        ));
++    }
++    let job = Job {
++        native: MacWarmSkeletonProjector::new(repo, &delta.base.git_oid),
++        delta,
++        store,
++        root: tempfile::Builder::new().prefix("vepo-job-").tempdir()?,
++        diagnostic: matches!(purpose, PrivateUse::Diagnostic),
++    };
++    let mut opts = opts.clone();
++    let name = match purpose {
++        PrivateUse::Diagnostic => {
++            opts.keep_artifacts = false;
++            opts.artifact_overlay_dir = None;
++            None
++        }
++        PrivateUse::Build(name) => name,
++    };
++    let mut env = BTreeMap::new();
++    if job.diagnostic {
++        for key in [
++            "CARGO_TARGET_DIR",
++            "GOCACHE",
++            "CCACHE_DIR",
++            "GRADLE_USER_HOME",
++            "PYTHONPYCACHEPREFIX",
++        ] {
++            env.insert(key.into(), job.root.path().join(key).display().to_string());
++        }
++    }
++    let outcome = crate::run_in_virtual_checkout(
++        &job, store, repo, delta, name, program, args, &env, &opts, false,
++    );
++    let path = job.root.path().display().to_string();
++    if let Err(e) = job.root.close() {
++        return Err(ProjectError::Backend(format!(
++            "private checkout cleanup failed at {path}: {e}"
++        )));
++    }
++    outcome
++}
++
++fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
++    let out = crate::slot_head::git_command()
++        .current_dir(root)
++        .env("GIT_NO_REPLACE_OBJECTS", "1")
++        .env("GIT_LITERAL_PATHSPECS", "1")
++        .args(args)
++        .output()?;
++    if !out.status.success() {
++        return Err(ProjectError::Backend(format!(
++            "private Git {}: {}",
++            args[0],
++            String::from_utf8_lossy(&out.stderr)
++        )));
++    }
++    Ok(out.stdout)
++}
++
++// Create ancestors one component at a time. A link or file in the way
++// cannot redirect writes through it, including a case-folded alias.
++fn destination(root: &Path, rel: &str) -> Result<PathBuf> {
++    let path = validate_rel_path(rel)?;
++    if path != rel || vepo_core::is_slot_marker_path(&path) {
++        return Err(ProjectError::Backend(format!(
++            "invalid private path {rel:?}"
++        )));
++    }
++    let mut dir = root.to_owned();
++    for part in Path::new(rel).parent().unwrap().components() {
++        dir.push(part);
++        match fs::create_dir(&dir) {
++            Ok(()) => (),
++            Err(e)
++                if e.kind() == std::io::ErrorKind::AlreadyExists
++                    && dir.symlink_metadata()?.is_dir() => {}
++            Err(e) => return Err(e.into()),
++        }
++    }
++    Ok(root.join(rel))
++}
++
++impl Job<'_> {
++    fn project(&self, root: &Path) -> Result<BTreeMap<String, Entry>> {
++        let oid = &self.delta.base.git_oid;
++        let repo = gix::open_opts(&self.native.repo_root, gix::open::Options::isolated())
++            .map_err(|e| ProjectError::Backend(e.to_string()))?;
++        let base = Base::open(&repo, oid, self.store.cas())?;
++        crate::git_lower::init_detached_git(
++            &root.join(".git"),
++            &repo.common_dir().join("objects"),
++            oid,
++        )?;
++        git(root, &["read-tree", "HEAD"])?;
++        // Enumerate the commit, independent of index stat or sparse-checkout state.
++        let listed = git(root, &["ls-tree", "-r", "-z", oid])?;
++        let mut paths = BTreeMap::<String, Vec<_>>::new();
++        for raw in listed.split(|b| *b == 0).filter(|s| !s.is_empty()) {
++            let row = std::str::from_utf8(raw)
++                .map_err(|_| ProjectError::Backend("non-UTF-8 Git path".into()))?;
++            let (metadata, name) = row
++                .split_once('\t')
++                .ok_or_else(|| ProjectError::Backend("invalid Git tree record".into()))?;
++            // Like an uninitialized Git checkout, a build retains the gitlink
++            // in its index with an empty directory. Never copy a host submodule.
++            if metadata.starts_with("160000 ") {
++                if self.diagnostic
++                    || self
++                        .delta
++                        .ops
++                        .iter()
++                        .any(|op| Path::new(&op.path).starts_with(name))
++                {
++                    return Err(ProjectError::Backend(format!(
++                        "PRIVATE_EXECUTION_UNAVAILABLE: unresolved submodule {name}"
++                    )));
++                }
++                fs::create_dir(destination(root, name)?)?;
++                continue;
++            }
++            paths.insert(name.to_owned(), Vec::new());
++        }
++        let mut added = BTreeSet::new();
++        for op in &self.delta.ops {
++            if !paths.contains_key(&op.path) {
++                added.insert(op.path.clone());
++            }
++            paths.entry(op.path.clone()).or_default().push(op.clone());
++        }
++        let mut expected = BTreeMap::new();
++        for (path, ops) in paths {
++            let leaf = base.project(&path, &ops)?;
++            if !matches!(leaf, Leaf::Absent) {
++                leaf.create(&destination(root, &path)?, false)?;
++            } else {
++                added.remove(&path);
++            }
++            expected.insert(path, leaf.entry());
++        }
++        for batch in added
++            .iter()
++            .map(String::as_str)
++            .collect::<Vec<_>>()
++            .chunks(128)
++        {
++            let mut args = vec!["add", "--intent-to-add", "--force", "--"];
++            args.extend_from_slice(batch);
++            git(root, &args)?;
++        }
++        Ok(expected)
++    }
++
++    fn prepare(
++        &self,
++        root: &Path,
++        view: &VirtualView<'_>,
++        opts: &MountOpts,
++        index: usize,
++        expected: &mut BTreeMap<String, Entry>,
++    ) -> Result<()> {
++        let source = |rel: &str| {
++            expected.contains_key(rel)
++                || Path::new(rel)
++                    .ancestors()
++                    .skip(1)
++                    .any(|p| expected.contains_key(p.to_str().unwrap()))
++                || expected
++                    .range(format!("{rel}/")..)
++                    .next()
++                    .is_some_and(|(p, _)| p.starts_with(&format!("{rel}/")))
++        };
++        let mut extras = BTreeMap::new();
++        let touched = view.touched_paths().into_iter().collect();
++        let sync = if self.diagnostic && opts.sync_files.is_empty() {
++            Vec::new()
++        } else {
++            self.native.sync_paths(&opts.sync_files, &touched)
++        };
++        for path in sync {
++            if !source(&path) && self.native.repo_root.join(&path).is_file() {
++                extras.insert(path.clone(), self.native.repo_root.join(path));
++            }
++        }
++        if let Some(art) = &opts.artifact_overlay_dir {
++            for entry in WalkDir::new(art) {
++                let entry = entry.map_err(std::io::Error::from)?;
++                if !entry.file_type().is_file() {
++                    continue;
++                }
++                let Some(path) = entry.path().strip_prefix(art).unwrap().to_str() else {
++                    continue;
++                };
++                if !source(path) {
++                    extras
++                        .entry(path.to_owned())
++                        .or_insert_with(|| entry.into_path());
++                }
++            }
++        }
++        let rendered = opts.virtual_env_file.clone().or_else(|| {
++            vepo_core::VepoConfig::render_env_map(
++                &opts.env_templates,
++                index,
++                opts.delta_name.as_deref().unwrap_or("delta"),
++            )
++        });
++        let env_free = !source(".env");
++        crate::python_venv::isolate_slot_venvs_filtered(&self.native.repo_root, root, source)?;
++        for (path, from) in extras {
++            let dst = destination(root, &path)?;
++            let bytes = fs::read(from)?;
++            let leaf = Leaf::File(bytes, false);
++            leaf.create(&dst, false)?;
++            expected.insert(path, leaf.entry());
++        }
++        if let Some(rendered) = rendered.filter(|_| env_free) {
++            let path = root.join(".env");
++            let merged = if expected.contains_key(".env") {
++                merge_env_content(&fs::read_to_string(&path)?, &rendered)
++            } else {
++                rendered
++            };
++            fs::write(path, &merged)?;
++            expected.insert(
++                ".env".into(),
++                Leaf::File(merged.into_bytes(), false).entry(),
++            );
++        }
++        let mut deps = opts.clone();
++        // Even a diagnostic child can write packages. Never use a host-linked
++        // pnpm projection as a substitute for an owned dependency directory.
++        deps.writable_deps = true;
++        deps.install_diverged_deps = !opts.writable_deps;
++        self.native.sync_slot_deps(root, view, &deps)?;
++        Ok(())
++    }
++}
++
++impl Projector for Job<'_> {
++    fn mount(&self, view: &VirtualView<'_>, opts: &MountOpts) -> Result<MountedCheckout> {
++        let start = Instant::now();
++        MacWarmSkeletonProjector::check_external_deps(view)?;
++        let (index, _, lock) = self.native.acquire_slot(&Default::default())?;
++        let root = self.root.path().join("tree");
++        fs::create_dir(&root)?;
++        let mut expected = self.project(&root)?;
++        self.prepare(&root, view, opts, index, &mut expected)?;
++        if !self.diagnostic {
++            self.native.seed_cargo_target_dir(index);
++        }
++        Ok(MountedCheckout {
++            mount_path: root,
++            canonical_path: self.native.repo_root.clone(),
++            applied_paths: view.touched_paths(),
++            deleted_paths: Vec::new(),
++            pre_snapshot: expected,
++            upper_dir: None,
++            work_dir: None,
++            cold_ms: 0,
++            mount_ms: start.elapsed().as_millis(),
++            warmth: vepo_core::events::RunWarmth::Cold,
++            slot_index: index,
++            readonly_slot: false,
++            slot_lock: Some(lock),
++            captured_changed_paths: Default::default(),
++            stream_output: opts.stream_output,
++            pty: opts.pty,
++            net_isolate: opts.net_isolate,
++            no_sandbox: opts.no_sandbox,
++            direct_seatbelt: opts.direct_seatbelt,
++        })
++    }
++
++    fn exec(
++        &self,
++        checkout: &MountedCheckout,
++        program: &str,
++        args: &[String],
++        env: &BTreeMap<String, String>,
++        readonly: &[String],
++    ) -> Result<ExecReport> {
++        // After setup, services and hooks, in the actual native command directory.
++        let mut actual = MacWarmSkeletonProjector::snapshot_source_tree(&checkout.mount_path)?;
++        for (path, expected) in &checkout.pre_snapshot {
++            let found = match actual.remove(path) {
++                Some(entry) => entry,
++                None => working(&checkout.mount_path, path)?,
++            };
++            if found != *expected {
++                return Err(ProjectError::Backend(format!(
++                    "SOURCE_MISMATCH after setup: {path}"
++                )));
++            }
++        }
++        if self.diagnostic {
++            if let Some(path) = actual.keys().next() {
++                return Err(ProjectError::Backend(format!(
++                    "SOURCE_MISMATCH unexpected file after setup: {path}"
++                )));
++            }
++        }
++        self.native.exec(checkout, program, args, env, readonly)
++    }
++
++    fn inputs_changed(&self, checkout: &MountedCheckout) -> Result<Option<bool>> {
++        if !self.diagnostic {
++            return Ok(None);
++        }
++        for (path, expected) in &checkout.pre_snapshot {
++            if working(&checkout.mount_path, path)? != *expected {
++                return Ok(Some(true));
++            }
++        }
++        Ok(Some(false))
++    }
++
++    fn capture_writes(&self, checkout: &MountedCheckout) -> Result<RawWriteSet> {
++        self.native.capture_writes(checkout)
++    }
++
++    fn unmount(&self, _: MountedCheckout) -> Result<()> {
++        // The owning TempDir is closed by run_private_checkout on every path.
++        Ok(())
++    }
++}
+diff --git a/crates/vepo-project/src/mac_skeleton.rs b/crates/vepo-project/src/mac_skeleton.rs
+index 1598a2d..accbebe 100644
+--- a/crates/vepo-project/src/mac_skeleton.rs
++++ b/crates/vepo-project/src/mac_skeleton.rs
+@@ -1,3 +1,5 @@
++#[cfg(unix)]
++pub(crate) mod private;
+ use crate::reconcile::Entry;
+ use crate::{
+     ExecReport, MountOpts, MountedCheckout, ProjectError, Projector, RawWrite, RawWriteSet,
+@@ -908,7 +910,10 @@ impl MacWarmSkeletonProjector {
+         let diverged_cache_ready =
+             !need_workspace_install && self.dep_cache_dir(&delta_key).join("node_modules").is_dir();
+         let delta_changed_dep_inputs = changed;
++        // A matching root key cannot supply the missing workspace install.
++        let needs_setup = missing_ws_nm && opts.setup_cmd.is_some() && opts.install_diverged_deps;
+         if opts.writable_deps
++            && !needs_setup
+             && (!opts.install_diverged_deps || diverged_cache_ready || !delta_changed_dep_inputs)
+         {
+             let cache_dir = self.dep_cache_dir(&delta_key);
+@@ -2552,9 +2557,7 @@ impl MacWarmSkeletonProjector {
+                     }
+                 };
+                 if entry == Entry::Absent {
+-                    return Err(ProjectError::Backend(format!(
+-                        "Slot path disappeared during scan: {rel}"
+-                    )));
++                    return Err(ProjectError::ObservationChanged(rel));
+                 }
+                 Ok((rel, entry))
+             })
+@@ -3339,9 +3342,7 @@ impl Projector for MacWarmSkeletonProjector {
+                         ProjectError::Backend(format!("cannot capture non-UTF-8 link at {path}"))
+                     })?;
+                     if blake3::hash(text.as_bytes()) != target {
+-                        return Err(ProjectError::Backend(format!(
+-                            "link changed during capture: {path}"
+-                        )));
++                        return Err(ProjectError::ObservationChanged(path));
+                     }
+                     (None, false, Some(text.to_owned()))
+                 }
+@@ -3351,9 +3352,7 @@ impl Projector for MacWarmSkeletonProjector {
+                 } => {
+                     let bytes = fs::read(&full)?;
+                     if blake3::hash(&bytes) != content {
+-                        return Err(ProjectError::Backend(format!(
+-                            "file changed during capture: {path}"
+-                        )));
++                        return Err(ProjectError::ObservationChanged(path));
+                     }
+                     (Some(bytes), executable, None)
+                 }
+@@ -3642,101 +3641,6 @@ impl Projector for MacWarmSkeletonProjector {
+         drop(checkout.slot_lock);
+         Ok(())
+     }
+-
+-    fn prewarm_slots(&self, count: usize) {
+-        #[cfg(target_os = "macos")]
+-        {
+-            if count <= 1 {
+-                return;
+-            }
+-            let target_count = count.min(16);
+-            // Find an unlocked clean warm slot already at `self.base_oid` to serve as APFS clone source.
+-            let mut src_slot: Option<(usize, PathBuf, File)> = None;
+-            for idx in 0..8 {
+-                let candidate = self.pool_root.join(format!("slot-{idx}"));
+-                if !candidate.is_dir() {
+-                    continue;
+-                }
+-                let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
+-                let Ok(lock) = OpenOptions::new()
+-                    .create(true)
+-                    .read(true)
+-                    .write(true)
+-                    .truncate(false)
+-                    .open(&lock_path)
+-                else {
+-                    continue;
+-                };
+-                if !try_flock_shared(&lock) {
+-                    continue;
+-                }
+-                let is_clean = slot_available(&candidate)
+-                    && slot_at_base(&candidate, &self.base_oid)
+-                    && fs::read_to_string(candidate.join(".vepo-skeleton-ready"))
+-                        .map(|s| s.trim() == self.base_oid)
+-                        .unwrap_or(false);
+-                if is_clean {
+-                    src_slot = Some((idx, candidate, lock));
+-                    break;
+-                }
+-            }
+-            let Some((src_idx, src_dir, _src_lock)) = src_slot else {
+-                return;
+-            };
+-            // Clone into up to `target_count` warm slots via O(1) APFS `clonefile(2)`.
+-            let mut warm_count = 1usize;
+-            for idx in 0..16 {
+-                if warm_count >= target_count {
+-                    break;
+-                }
+-                if idx == src_idx {
+-                    continue;
+-                }
+-                let dst_dir = self.pool_root.join(format!("slot-{idx}"));
+-                let lock_path = self.pool_root.join(format!("slot-{idx}.lock"));
+-                let Ok(dst_lock) = OpenOptions::new()
+-                    .create(true)
+-                    .read(true)
+-                    .write(true)
+-                    .truncate(false)
+-                    .open(&lock_path)
+-                else {
+-                    continue;
+-                };
+-                if !try_flock_exclusive(&dst_lock) {
+-                    continue;
+-                }
+-                if !slot_available(&dst_dir) {
+-                    continue;
+-                }
+-                let already_warm = fs::read_to_string(dst_dir.join(".vepo-skeleton-ready"))
+-                    .map(|s| s.trim() == self.base_oid)
+-                    .unwrap_or(false);
+-                if already_warm {
+-                    warm_count += 1;
+-                    continue;
+-                }
+-                if dst_dir.exists() {
+-                    let _ = fs::remove_dir_all(&dst_dir);
+-                }
+-                if apfs_clonefile(&src_dir, &dst_dir).is_ok() {
+-                    let _ = fs::remove_file(dst_dir.join(".vepo-slot-cookie"));
+-                    let _ = fs::remove_file(dst_dir.join(".vepo-slot-meta"));
+-                    let _ = crate::python_venv::retarget_or_isolate_slot_venvs_filtered(
+-                        &self.repo_root,
+-                        &src_dir,
+-                        &dst_dir,
+-                        |name| self.has_tracked_under(Path::new(name)),
+-                    );
+-                    warm_count += 1;
+-                }
+-            }
+-        }
+-        #[cfg(not(target_os = "macos"))]
+-        {
+-            let _ = count;
+-        }
+-    }
+ }
+ 
+ /// Remove `paths` from `slot_dir/.git/index` (`git update-index --force-remove`) and return
+diff --git a/crates/vepo-project/src/reconcile/native.rs b/crates/vepo-project/src/reconcile/native.rs
+index cd2973e..abbf7e2 100644
+--- a/crates/vepo-project/src/reconcile/native.rs
++++ b/crates/vepo-project/src/reconcile/native.rs
+@@ -46,6 +46,11 @@ impl Leaf {
+     }
+ 
+     fn stage(&self, path: &Path) -> Result<()> {
++        self.create(path, true)
++    }
++
++    /// Exclusive creation. Disposable jobs need no durable journal entry.
++    pub(crate) fn create(&self, path: &Path, durable: bool) -> Result<()> {
+         match self {
+             Leaf::Absent => (),
+             Leaf::File(bytes, executable) => {
+@@ -54,7 +59,9 @@ impl Leaf {
+                 if *executable {
+                     f.set_permissions(fs::Permissions::from_mode(0o755))?;
+                 }
+-                f.sync_all()?;
++                if durable {
++                    f.sync_all()?;
++                }
+             }
+             Leaf::Link(target) => symlink(OsStr::from_bytes(target), path)?,
+         }
+diff --git a/docs/INTERFACE_SPEC.md b/docs/INTERFACE_SPEC.md
+index 47e7d17..23cd55e 100644
+--- a/docs/INTERFACE_SPEC.md
++++ b/docs/INTERFACE_SPEC.md
+@@ -267,14 +267,17 @@ All execution commands include `execution` observability metadata (`worker_tier`
+ #### `vepo run [-t <target>] [--readonly <path>...] [--allow-readonly-warn] [--no-capture] [--timeout <sec>] -- <cmd...>`  (`partial`)
+ Executes `<cmd...>` in an exclusive Private Session Workspace.
+ - With capture (default): `<target>` is a `WriteTarget`; source edits are 3-way reconciled into `<target>`. *(`implemented`: writes are lifted back into the Delta.)*
+-- With `--no-capture`: `<target>` is a `ReadTarget`. *(`implemented`)*
++- With `--no-capture`, `<target>` is a `ReadTarget`. The default local directory path checkpoints pending leased work, resolves the saved target and creates a private directory. Named builds retain artifact handoff and the ordinary build caches. Current Git and Delta paths, including deletions, take precedence over imported artifacts. An uninitialized submodule remains an empty directory with an index gitlink. Capture-off hooks run from the checkout. Explicit alternative CLI run backends and Linux options requiring OverlayFS retain backend-specific behavior.
+ - `--readonly <path>`: Enforced via OS sandbox; if unavailable in a nested sandbox, exits `125` (`SANDBOX_UNAVAILABLE`) unless `--allow-readonly-warn` is passed. *(`partial`: `--readonly` exists (Seatbelt on macOS, overlay on Linux); `--allow-readonly-warn` and exit `125` are `planned`.)*
+ - Background child processes spawned by `<cmd...>` that remain alive prevent the workspace from returning to `idle_clean` (workspace stays `active` until process group exits or is stopped). *(not verified)*
+ 
+ > Target is positional (`vepo run <target> -- <cmd>`); `-t` and `--timeout` are `planned`. The binary has many flags this spec does not describe (`--backend`, `--sudo`, `--net-isolate`, `--no-sandbox`, `--env-file`, `--on-mount`, `--on-teardown`, `--keep-artifacts`, `--writable-deps`, `--pty`, `--manifest`, ...).
+ 
+ #### `vepo verify [read_target...] [--mode <standard|counterfactual>] [--policy <name>] [--test-paths <glob>...] [--test-ops <op_id>...] [--test-ids <id>...] [--ablate <op_id|decl_key>...] [--ablate-all] [--allow-opaque-exit-code] [--reruns <n>] [--timeout <sec>] -- [cmd...]`  (`partial`)
+-Runs a diagnostic against a projection of the selected candidate. Both JSON modes report `publication_eligible: false`. Stored records remain readable. **Never mutates author refs.** *(`--reruns` and `--timeout` are `planned`; the rest of the flags exist.)*
++Runs a diagnostic against a projection of the selected candidate. Each distinct input spelling is resolved once per composition. Ordered inputs drive both projection and reporting. This does not provide an atomic multi-ref snapshot. Both JSON modes report `publication_eligible: false`. Stored records remain readable. **Never mutates author refs.** *(`--reruns` and `--timeout` are `planned`; the rest of the flags exist.)*
++- **Private checks.** Every standard or counterfactual variant, compare cell and executed queue candidate gets a fresh root. CLI and MCP checks first save pending lease edits. Only the native directory path (`auto` or `mac-skeleton`) supports these diagnostics. Unsupported backend selections and unresolved submodules refuse with `PRIVATE_EXECUTION_UNAVAILABLE`. Compare requires resolved inputs on one base. Queue without a command performs composition only.
++- **Source observation.** Vepo enumerates the pinned commit, projects typed Delta leaves, prepares dependencies and declared configuration, then compares the native source directory before launch. A mismatch fails with `SOURCE_MISMATCH`. Diagnostics avoid implicit build artifacts and default host config discovery. Dependency and build directories are excluded from the general extra-file walk, but explicitly projected entries there are checked individually. An interrupted job can leave temporary files. Vepo never selects that directory for another job.
++- **Mutation limits.** For newly executed private checks, `runner_mutated_inputs` reports a net difference in projected inputs at command exit. Added outputs outside the input set, edits restored before inspection and writes after inspection can escape detection. A false value cannot authorize landing. Stored legacy verdicts may never have observed inputs.
+ - Either `--policy <name>` or `-- <cmd...>` is REQUIRED (exit `2` `POLICY_REQUIRED` if neither). *(`partial`: refused with a `POLICY_REQUIRED` message, exit `1`.)*
+ - **`--mode standard`:** Privately composes targets (exit `3` on conflict), executes command, records `Verdict` (`passed` | `failed` | `inconclusive`), returns `advisories`. *(`partial`: conflicts exit `2`; a failing command's own exit code is passed through instead of `6`.)*
+ - **`--mode counterfactual`:** *(`partial`: implemented in `verify_engine.rs` with the exit-code mapping of §6.3; not checked end to end in this review.)*

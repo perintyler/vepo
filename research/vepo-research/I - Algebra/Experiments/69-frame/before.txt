@@ -1,0 +1,11 @@
+test_bytes (test_frame.FramingTests.test_bytes) ... ok
+test_carry (test_frame.FramingTests.test_carry) ... ok
+test_commuting (test_frame.FramingTests.test_commuting) ... ok
+test_empty_and_fixed (test_frame.FramingTests.test_empty_and_fixed) ... ok
+test_invalid (test_frame.FramingTests.test_invalid) ... ok
+test_rotate (test_frame.FramingTests.test_rotate) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.000s
+
+OK

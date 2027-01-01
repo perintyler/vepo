@@ -1,0 +1,78 @@
+{
+  "platform": "Darwin",
+  "machine": "arm64",
+  "identity": {
+    "pin": {
+      "reported_version": "vepo 0.1.0 (2bb27f6, clean)",
+      "sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6"
+    },
+    "candidate": {
+      "reported_version": "vepo 0.1.0 (2bb27f6, dirty)",
+      "sha256": "8b2ed6cc2402d892360c2467bcaac2f2d134ba5c25878084412bca998fd453c4"
+    }
+  },
+  "results": [
+    {
+      "case": "rg_bypass",
+      "side": "pin",
+      "native_rg_bypasses": 0,
+      "disabled_shim_bypasses": 0,
+      "enabled_shim_bypasses": 1,
+      "verified_files": 1
+    },
+    {
+      "case": "rg_bypass",
+      "side": "candidate",
+      "native_rg_bypasses": 0,
+      "disabled_shim_bypasses": 0,
+      "enabled_shim_bypasses": 1,
+      "verified_files": 1
+    },
+    {
+      "case": "namespaced_orphan",
+      "side": "pin",
+      "saved_id": "2d32e8ce5e030fc7339e8432eeb6e47dde4e014ac2ff62183f904d6bf940a9b2",
+      "commands_to_locate_checkout": 2,
+      "reclaimed_path_suppressed": true,
+      "hook_quiet": true,
+      "status_found_old_path_after": false,
+      "orphan_bytes_survived": true
+    },
+    {
+      "case": "namespaced_orphan",
+      "side": "candidate",
+      "saved_id": "cdf059a7a43832fc6e63132382a9dae0ab121666e5240ad7a0183bcf69e93e41",
+      "commands_to_locate_checkout": 1,
+      "reclaimed_path_suppressed": true,
+      "hook_quiet": true,
+      "status_found_old_path_after": false,
+      "orphan_bytes_survived": true
+    },
+    {
+      "case": "late_checkpoint",
+      "side": "pin",
+      "binary_sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6",
+      "tool_time": "2026-12-19T08:30:25.628736Z",
+      "save_time": "2026-12-19T08:30:25.695641Z",
+      "late_success": true,
+      "guidance": false,
+      "linked_checkpoint": 0,
+      "reported_failures": {
+        "timeout": 1
+      }
+    },
+    {
+      "case": "late_checkpoint",
+      "side": "candidate",
+      "binary_sha256": "8b2ed6cc2402d892360c2467bcaac2f2d134ba5c25878084412bca998fd453c4",
+      "tool_time": "2026-12-19T08:30:28.026892Z",
+      "save_time": "2026-12-19T08:30:28.089103Z",
+      "late_success": true,
+      "guidance": true,
+      "linked_checkpoint": 1,
+      "reported_failures": {
+        "timeout": 1
+      }
+    }
+  ]
+}

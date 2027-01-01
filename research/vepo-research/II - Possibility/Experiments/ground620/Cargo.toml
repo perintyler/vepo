@@ -1,0 +1,18 @@
+[package]
+name = "parse617"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "parse617"
+path = "reader.rs"
+
+[dependencies]
+syn = {version = "=3.0.10", default-features = false, features = ["parsing", "full", "visit"]}
+proc-macro2 = {version = "=1.0.107", default-features = false, features = ["span-locations"]}
+unicode-ident = "=1.0.27"
+
+[profile.dev]
+debug = false
+incremental = false

@@ -1,0 +1,1 @@
+Sol product491, unknown cost. Canonicalize sets of distinct flag bits, aggregate signed coefficients per support per score and retain constant terms. Update support counts once and change scores only at crossings. Independently compute presence and maintain latent values through empty states.

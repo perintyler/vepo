@@ -1,0 +1,9 @@
+# Minimum panels and simultaneous label recovery
+
+Saved 2af64d6196312a3829ef1438d011618b5407687ef91fbfa43714d4664bd70cb7, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence f0ff2aace0803590c2045ee0fac26e0aea00a942c5c2742b9a1172c5fe610e37.
+
+From 73985ad44d7e951bf312e98fe50c780941b081c72436d43e572b4396f12c8edc add research/foundations/local_panel.py, test_local_panel.py and LOCAL_PANEL.md. Given ordered full IDs and positive incident error budget D, calculate exact comparison count before reads, supply the F633–634 panel and decode masks via F635's clipped [prefix scans](https://www.cs.cmu.edu/afs/cs.cmu.edu/project/scandal/public/papers/CMU-CS-90-190.html). Return one mask per gap and offending pairs in request order. Reject malformed inputs and return None on impossible observations. This is a sequential Python implementation with sorting and allocation overhead. The F635 logarithmic-depth circuit is a separate theoretical construction.
+
+Python3.13.12 -B -m unittest discover -s research/foundations -v passed 508 tests plus the guide. Five additions check all 128 and 512 single-label observation tables at n=5,6 with D=1. Sol's counts 56 and 135 valid agreed. Twenty graph fixtures check every boundary and size. Fifteen cases check 131 simultaneous labels and shared endpoint errors to the bound. Includes incompatible per-bit fits and guard refusals. 923534 incremental units inclusive draft and direct. Saved bytes and modes verified, named sync lifted zero. Clean saved syntax across 208 paths. Configured vepo check formatting only with existing host lock warning. Inference unknown.
+
+The guarantee requires exactly one change per label. Constant histories can mimic a final change by flipping the leaf edge in either small graph. A path may also disappear after introduction. Next quantify the cost of relaxing this model.

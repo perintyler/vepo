@@ -1,0 +1,1 @@
+Sol fork_hedge supplied the complete two-branch, cost-two-parent, three-wave example and static lower bound. Independently translated to a table-based checker and generalized by the lead. Inference cost unknown.

@@ -1,0 +1,1 @@
+Sol makespan_review independent proof confirmed layer formula, padded unit scheduling hardness, matching and lag split. Warned complete layering may impose unnecessary order. Parent only adds precedence between adjacent occupied marked layers and measures transitive loss. Cost unknown.

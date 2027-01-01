@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F76-design/verify.py", line 63, in <module>
+    ok+=check([vec()+(unit() if off else vec()) for i in range(n)],off)
+        ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F76-design/verify.py", line 40, in check
+    assert opt==result
+           ^^^^^^^^^^^
+AssertionError

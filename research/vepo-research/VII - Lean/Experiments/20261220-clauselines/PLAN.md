@@ -1,0 +1,2 @@
+Sun Dec 20 05:27:09 UTC 2026
+Represent each Boolean clause by a run, one optional a per literal, and fixed b. Complementary optional a choices after the last b should neutralize length and leave twice the number of violated clauses plus a constant. Rival extra tail matches or differing lengths break it. Include tautologies, empty and repeated clauses. Fresh Sol challenge and type review, under 1000000 deterministic tests, costs unknown.

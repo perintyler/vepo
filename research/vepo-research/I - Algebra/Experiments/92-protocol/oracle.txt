@@ -1,0 +1,2 @@
+Counter({'tuples': 13465, 'residuals': 2303, 'cases': 1089, 'constant': 1014, 'hub': 56, 'neither': 9})
+Counter({'tuples': 59865, 'residuals': 3933, 'cases': 1814, 'constant': 1014, 'hub': 335, 'neither': 280})

@@ -1,0 +1,7 @@
+2 2 1024 [('blocked', 236), ('optimal', 5684)]
+3 1 60 [('blocked', 4), ('optimal', 524)]
+3 2 60 [('blocked', 31), ('optimal', 1739)]
+4 2 60 [('blocked', 132), ('extra', 2), ('optimal', 3200)]
+4 3 50 [('blocked', 88), ('extra', 1), ('optimal', 3341)]
+5 2 20 [('blocked', 54), ('optimal', 1306)]
+147670

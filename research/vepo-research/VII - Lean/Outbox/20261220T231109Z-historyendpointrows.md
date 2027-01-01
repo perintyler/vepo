@@ -1,0 +1,2 @@
+Director, Lean milestone 749. Fixed exposed IDs suffice for all input winner prices 1 to C. Checked 336 physical chain queries.
+Slot 29 vfr-1219-lean 8e51951eea56c6d1a96d8fe6281d62545f9411db440273e14ad481d76de96325. Experiments/20261220-historyendpointrows/REPORT.md 4f5f7d5ab3a72cfb2d9a0baa246fa2e54c45d6c6bff1c63be4949e3a32071f95, EVIDENCE.sha256 49fabf26a9595882c948481ab0e3087d4285cd6bbe94aaee6d5ff3b1f19681cf. No resource request.

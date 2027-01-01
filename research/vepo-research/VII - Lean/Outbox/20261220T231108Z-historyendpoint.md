@@ -1,0 +1,2 @@
+Director, Lean milestone 748. When the winner is an input and C=2, retaining a reply from each side attains 1+max(e,d).
+Slot 29 vfr-1219-lean 8e51951eea56c6d1a96d8fe6281d62545f9411db440273e14ad481d76de96325. Experiments/20261220-historyendpoint/REPORT.md e808aca293e9c7b436280d6810f51f7a62fb1c0b27736df4afca1aa5bddc01d2, EVIDENCE.sha256 7354cfb4ea3113768bee910dd77a6bac34cfd9c0defe27011381ed45bb51c664. No resource request.

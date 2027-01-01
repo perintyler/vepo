@@ -1,0 +1,6 @@
+2026-12-19T21:33:58Z
+# Synchronization price of blind discovery
+
+Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. blind199 interface with R≥1 synchronous probing rounds. N rows, each native cost 1, fixed B≥1 per probe. Probe of any opaque serviceable member reveals and enables the full class. Unsupported probe flags itself only. Duplicate probes in one round all pay. Native completion has no information, no binding cost or deadline. Compare against informed OPT=sum min(size,B) plus unsupported count. Oblivious input. Even reveal histogram. Predict for fixed R a sharp polynomial order (N/B)^(1/(R+1)) when N≥B. Rival adaptive skipping based on membership feedback eliminates this gap. Aim for bounds also when R grows. Falsify by a violating partition or adaptive strategy.
+
+Plan randomized geometric cutoffs and hidden sizes. Compare exact hypergeometric adaptive DP on small planted instances including nuisance and low-sharing controls with geometric envelope and native. One nice 15 local Python 3.13 process, ≤3 runs each ≤2M transition outcomes and ≤1M scalar checks. No builds, remote, timing or Slot edits. Independent Sol inline paper review without tools.

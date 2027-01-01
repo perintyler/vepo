@@ -1,0 +1,61 @@
+int measured(${qualifier}State *s, const unsigned char *x, size_t n, unsigned *steps) {
+    *steps = 0;
+    if (!live(s, n)) return 0;
+    unsigned j = best(s, (unsigned)n), r = rootpos[j], b = x[r], i = first[j];
+    while (i < first[j+1] && label[i] != b) i++;
+    if (i == first[j+1]) return 2;
+
+    unsigned q = program[i];
+    while (q >= ARRAY_LEN(pos)) {
+        unsigned t = q - ARRAY_LEN(pos);
+        q = $decision ? hi[t] : lo[t];
+    }
+
+    uint16_t keys[FILE_KEY_LIMIT];
+    unsigned base = firstword[n], w = textbase[n], len = 0;
+    for (unsigned k = posting[i]; k < posting[i+1]; k++) {
+        unsigned u = member[k];
+        (*steps)++;
+        if (holds(s, guard[base+u])) keys[len++] = (uint16_t)u;
+    }
+
+    uint64_t seen[2] = {0, 0};
+    unsigned cursor = 0, used = 1;
+    seen[r >> 6] |= UINT64_C(1) << (r & 63);
+    while (len && used < n) {
+        if (q > 1) {
+            r = pos[q];
+        } else {
+            /* No compatible sampled negatives remain. */
+            while (seen[cursor >> 6] & (UINT64_C(1) << (cursor & 63))) cursor++;
+            r = cursor;
+        }
+        seen[r >> 6] |= UINT64_C(1) << (r & 63);
+        b = x[r];
+        used++;
+        unsigned prev = q;
+        q = 1;
+        for (unsigned h = offset[prev]; h < offset[prev+1]; h++) {
+            if (testbyte[h] == b) {
+                q = nextid[h];
+                break;
+            }
+        }
+        unsigned keep = 0;
+        *steps += len;
+        for (unsigned h = 0; h < len; h++) {
+            unsigned u = keys[h];
+            if (text[w+u*n+r] == b) keys[keep++] = (uint16_t)u;
+        }
+        len = keep;
+    }
+    return (int)(2 * used + (len != 0));
+}
+
+/* Return twice the number of input byte probes plus the membership bit. */
+int lookup(${qualifier}State *s, const unsigned char *x, size_t n) {
+    unsigned steps;
+    return measured(s, x, n, &steps);
+}
+#undef ARRAY_LEN
+#undef FILE_KEY_LIMIT

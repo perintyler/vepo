@@ -1,0 +1,11 @@
+# Every donor mixture reduces to a signed difference
+
+Private 08689c5c753a7b86ebf7f17ed98a7060df825836339b27bbfde8350aa61a3be9. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From the assigned Slot on this revision, set E here and run bash "$E/replay.sh". Uses local Vepo projection and verified grammar archives. Verified replay. Both553 masks verified by the response557 full-line digests and cached occurrence541 table reconstructed the pinned screen556 problem. The first old reversal pair directly reproduced at 1/4000 and 3/10000.
+
+For donors A and B and any map X, d(X,A)+d(X,B) equals d(A,B) plus twice the length of labels on which the donors agree but X differs. In this pair 201 common chunks totalling 1419383 bytes are all present, each with full population vote. Independent check on the original clauses alone before screening by two rounds of unit propagation. All necessary literals are forced except 2196, forced by contradiction on its negation. Total 21744 scanned literals. Six open chunks shared that literal. Thus every map lies on a shortest path in the ambient weighted cube and d(A,B)=4188592. This need not describe legal edit sequences.
+
+For any fixed score plus nonnegative p and q times donor distances, subtract min(p,q) times the constant. The remaining cost is the base plus |p−q| times distance to the heavier donor. Equal weights recover every minimizer of the base. For the screened uniform mean this gives 777 unique open strips with boundary caveats. At (3/10,2/10) and (1/10,4/10) direct cover optimization gave exactly one extension each, equal in cost and mask to the predicted witness. Charged 3061238 and 367660 reason units. All 777 masks had zero violations and 7500 tiny equality cases passed. Sol supplied a four-point counterexample with general base scores when the consensus condition fails.
+
+This specializes [multicriteria optimization](https://arxiv.org/abs/1802.08637) through an elementary metric identity and a checked real instance property. No compiler claim. At crossing 81 a 66597-byte jump skips half distance by 820 bytes on the nearer side. Seek a balanced minimax representative.
+
+Evidence d140189ef65fac4026cdc042a41b627256605b04eb47cba41b1c847cab5e6d76.

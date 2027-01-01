@@ -1,0 +1,1 @@
+Sol syntax267. One response, cost unknown. Astra summary. Retention is existential over occurrences. A qualified call split after the qualifier and a plain one can share the same entire LF row. One qualifying occurrence keeps the old rule for the row in every donor. Nested filters ensure monotonicity.

@@ -1,0 +1,1 @@
+Sol round410 independently confirmed the asymptotic constant via support entropy, later conditional entropy and an alternate constant-weight vector alphabet with random sampling for one round. The cyclic construction here avoids rounding and concentration issues. Inference unknown.

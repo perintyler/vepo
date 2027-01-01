@@ -1,0 +1,29 @@
+2026-12-19T19:41:58Z
+
+# Independent paper challenge
+
+Paper only. Inference cost unknown. Under the finite product assumptions in sync168, the proposed square-root versus bounded classification follows from a predictable reference word and an exponential bound on the number of groups that depart from a shared optimal prefix. This proves no sharper decay in the bounded case.
+
+Give every terminal local failure an additional finite penalty P>C/p. Every incorrect deterministic one-group policy costs more in expectation than C, and the optimal penalized value of every feasible fixed word is its original value. An infeasible word has value above C. On every reached transcript of a correct adaptive schedule the penalty is zero by the product posterior argument of sync168. Use the penalized fixed-word Bellman values V_w throughout. Conditional on the global past and current joint action, local responses are independent and have their respective local laws. Internal randomization can be included in the conditioning.
+
+For group i and round s along a realized prefix consistent with w, let g_w(i,s) be its nonnegative Bellman action gap. Define D_w(s)=M(V_w(root)−v)+Σ_{i,j≤s}g_w(i,j). This is predictable before round s responses, after the symbol and actions have been chosen. The incurred cost plus the change in V_w equals the gap plus a centered response increment ξ_w(i,s). Denote the sum over groups by ξ_w(s). Include any response-dependent immediate cost in this increment.
+
+Fix w,u with equal symbols through round t, and first suppose both words are optimal. On a local history define L_s after round s to be the minimum expected sum of the two words' future gaps through t, using the common symbols, with L_t=0. Finiteness gives a positive minimum among all strictly positive root values L_0 and one-step values g_w+g_u+E[L_s given the action]. If these sets are empty, the marking below never occurs.
+
+Mark a group at the root if L_0>0. Otherwise mark it at the first action with g_w+g_u+E[L_s given the action]>0. Each unmarked history has L_s=0 almost surely and every selected action so far extends to an optimal common strategy through depth t. This extension is a single local strategy. To complete it away from the realized branch, at every positive-probability successor use a zero-L continuation, which exists by the backward recursion. The two distinct fixed-word optimal continuations may begin after t.
+
+Let B_s be the number marked by the time actions in round s have been chosen. Put G=Σ_{i,s≤t}(g_w+g_u)(i,s). Define N as the sum of the increments L_s−E[L_s given the past and current action], over groups and rounds through t. Telescoping gives
+$$
+G=ML_0+\sum_{i,s\le t}\big(g_w+g_u+\mathbb E[L_s\mid \text{past, action}]-L_{s-1}\big)+N\ \ge\ \delta B_t+N.
+$$
+Every drift term is nonnegative by minimization. A first action mark contributes at least δ, as does a root mark via L_0. Each round's conditional log moment generating function for its contribution to −N is bounded by Kλ²B_s since unmarked terms vanish and the other terms are independent and bounded. The exponential supermartingale gives −N≤KλtB_t+r/λ except with probability e^(−r). A fixed sufficiently small λ yields B_t≤K'(G+r). These statements on reached prefixes follow by stopping the exponential process before the response of the first round whose symbol disagrees with the common prefix. No conditioning on completing the prefix is needed.
+
+When the square-root condition fails, ξ_w(i,t)−ξ_u(i,t) vanishes for each group still unmarked as the round t actions are chosen. Indeed every possible response extends the chosen local branch inside a single common optimal strategy through t, so the two conditional values at its end coincide. The immediate cost cancels. Therefore the same bounded independent increments argument in round t gives
+$$
+|\xi_w(t)-\xi_u(t)|\le \epsilon B_t+K_\epsilon r
+$$
+except with probability 2e^(−r), for any fixed ε>0. If either word is suboptimal, simply take B_t=M. Its initial excess in D_w+D_u is at least M times a positive gap from the finite menu. Consequently for every pair reaching t and every preassigned η>0 the discrepancy has the uniform bound η(D_w(t)+D_u(t))+K_ηr except with probability at most 3e^(−r), after choosing ε sufficiently small. Identical word pairs have discrepancy zero.
+
+After selecting each round's symbol and actions, designate as reference a consistent word minimizing D_w(s). Its summed increment is conditionally centered, and the sum A of these reference increments has expectation zero. The eventual word J remains a candidate in every round. Apply the finite union bound to all pairs and rounds. On the event where their discrepancy bounds hold, the difference of the reference and J increments over all rounds is at most 2kηD_J(k)+K''r, using monotonicity and the reference's smaller D. Set 2kη≤1. Total cost, which equals Mv+D_J(k)+Σ_s ξ_J(s), is then at least Mv+A−K''r. The negative deficiency relative to Mv+A has tail bounded by a fixed multiple of exp(−r) at K''r, uniformly in M and in the policy. Integrating and using E A=0 proves O(1) total savings. The argument uses full support for the penalty reduction and allows arbitrary cross-group feedback.
+
+For the converse, run the shared local prefix strategy independently per group. Prefix costs are common to both words. The difference of their conditional continuation values on one group's prefix is bounded, centered by optimality, and has positive variance if it differs at a supported history. After the prefix choose the word with smaller summed conditional continuation value and execute its correct continuation. The saving is half the expected absolute sum of the independent centered differences, which is Θ(√M) by the central limit theorem and bounded second moments of the normalized sums. The sync168 upper bound matches this order.

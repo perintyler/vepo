@@ -1,0 +1,11 @@
+tree 2 1 5 3
+tree 2 2 13 7
+tree 2 3 29 11
+tree 2 4 61 15
+tree 2 5 125 19
+tree 2 6 253 23
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F152-span/check.py", line 67, in <module>
+    assert H==4*h-1 and stats(g,[0]*n)==(n,1)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

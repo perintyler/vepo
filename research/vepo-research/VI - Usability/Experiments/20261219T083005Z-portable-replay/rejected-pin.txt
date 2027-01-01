@@ -1,0 +1,2 @@
+usage: run.py [-h] --pin PIN --candidate CANDIDATE --rg RG
+run.py: error: the baseline must be a clean build

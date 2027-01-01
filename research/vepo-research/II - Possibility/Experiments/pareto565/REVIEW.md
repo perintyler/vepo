@@ -1,0 +1,1 @@
+Sol, unknown cost. Discard a local alternative only if replacement is feasible with no more distance and strictly lower original cost, or a valid suffix lower bound excludes it. At fixed P=1 alternatives (0,0) and (1,1) tie in original cost and both win for budget 1. Retain both. Same key merges sum counts, cross products multiply.

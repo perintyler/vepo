@@ -1,0 +1,1 @@
+Independent Sol incidence_probe confirmed the component union lemma and corrected the generic worst-case upper bound to handle powers of two. Supplied penultimate singleton obstruction, exact two-loss strategy, and Fano-plane degree-three counterexample. No native or file access. Lead extended to volume. Inference unknown.

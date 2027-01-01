@@ -1,0 +1,3 @@
+Sun Dec 20 10:14:32 UTC 2026
+Prove order convexity of a scored history class between two histories ordered by improvement of every candidate distance. Derive exact endpoint criterion for substitution even where hidden distances change. Seek counterexamples for winner-only or maxima-only endpoint checks.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

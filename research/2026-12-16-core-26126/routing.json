@@ -1,0 +1,346 @@
+[
+  {
+    "id": "4774122379",
+    "revision": "5d8630cfda",
+    "path": "app/services/data_warehouse_export/provisioning/record_region_state.rb",
+    "units": [
+      "region"
+    ]
+  },
+  {
+    "id": "4774709777",
+    "revision": "17404021d1",
+    "path": "app/temporal/temporal_workflow.rb",
+    "units": [
+      "base"
+    ]
+  },
+  {
+    "id": "4775143582",
+    "revision": "5934d78392",
+    "path": "app/temporal/data_warehouse_export/databricks/connect_workflow.rb",
+    "units": [
+      "connect"
+    ]
+  },
+  {
+    "id": "4775143599",
+    "revision": "5934d78392",
+    "path": "app/temporal/data_warehouse_export/databricks/connect_workflow.rb",
+    "units": [
+      "connect"
+    ]
+  },
+  {
+    "id": "4775143615",
+    "revision": "5934d78392",
+    "path": "app/temporal/data_warehouse_export/provisioning/ensure_region_workflow.rb",
+    "units": [
+      "region"
+    ]
+  },
+  {
+    "id": "4775143622",
+    "revision": "5934d78392",
+    "path": "app/temporal/data_warehouse_export/databricks/record_connection_failure_activity.rb",
+    "units": [
+      "sync"
+    ]
+  },
+  {
+    "id": "4775730966",
+    "revision": "6a1b2089f2",
+    "path": "app/services/data_warehouse_export/databricks/ensure_metastore.rb",
+    "units": [
+      "workspace"
+    ]
+  },
+  {
+    "id": "4775730988",
+    "revision": "6a1b2089f2",
+    "path": "app/services/data_warehouse_export/databricks/enqueue_export_synchronization.rb",
+    "units": [
+      "sync"
+    ]
+  },
+  {
+    "id": "4786993327",
+    "revision": "a248053b28",
+    "path": "app/services/data_warehouse_export/databricks/provisioner.rb",
+    "units": [
+      "connect"
+    ]
+  },
+  {
+    "id": "4787488057",
+    "revision": "8853cd6353",
+    "path": "app/temporal/data_warehouse_export/databricks/synchronize_mount_workflow.rb",
+    "units": [
+      "sync"
+    ]
+  },
+  {
+    "id": "4801166173",
+    "revision": "753d9348c4",
+    "path": "app/services/data_warehouse_export/databricks/account_client.rb",
+    "units": [
+      "account"
+    ]
+  },
+  {
+    "id": "4801166206",
+    "revision": "753d9348c4",
+    "path": "app/services/data_warehouse_export/databricks/ensure_metastore.rb",
+    "units": [
+      "workspace"
+    ]
+  },
+  {
+    "id": "4803458466",
+    "revision": "cac2f474ac",
+    "path": "app/temporal/data_warehouse_export/databricks/record_connection_failure_activity.rb",
+    "units": [
+      "sync"
+    ]
+  },
+  {
+    "id": "4805019837",
+    "revision": "25bc46e0f2",
+    "path": "app/services/data_warehouse_export/databricks/ensure_share_plane.rb",
+    "units": [
+      "share"
+    ]
+  },
+  {
+    "id": "4805019849",
+    "revision": "25bc46e0f2",
+    "path": "app/services/data_warehouse_export/databricks/ensure_metastore.rb",
+    "units": [
+      "workspace"
+    ]
+  },
+  {
+    "id": "4805239022",
+    "revision": "1c1486f033",
+    "path": "app/services/data_warehouse_export/databricks/ensure_mount_access.rb",
+    "units": [
+      "mount"
+    ]
+  },
+  {
+    "id": "4805239043",
+    "revision": "1c1486f033",
+    "path": "app/services/data_warehouse_export/databricks/ensure_share_plane.rb",
+    "units": [
+      "share"
+    ]
+  },
+  {
+    "id": "4805571225",
+    "revision": "c622a188ed",
+    "path": "app/services/data_warehouse_export/databricks/ensure_workspace.rb",
+    "units": [
+      "workspace"
+    ]
+  },
+  {
+    "id": "4820265879",
+    "revision": "d28e324ba2",
+    "path": "app/services/data_warehouse_export/databricks/ensure_mount_runtime.rb",
+    "units": [
+      "mount"
+    ]
+  },
+  {
+    "id": "4820357752",
+    "revision": "28ac43d6a9",
+    "path": "app/services/data_warehouse_export/provisioning/customer_iceberg.rb",
+    "units": [
+      "writer"
+    ]
+  },
+  {
+    "id": "4820525081",
+    "revision": "5940ded859",
+    "path": "app/services/data_warehouse_export/databricks/ensure_share_plane.rb",
+    "units": [
+      "share"
+    ]
+  },
+  {
+    "id": "4820525086",
+    "revision": "5940ded859",
+    "path": "app/services/data_warehouse_export/provisioning/customer_iceberg.rb",
+    "units": [
+      "writer"
+    ]
+  },
+  {
+    "id": "4820623564",
+    "revision": "b579aad4a5",
+    "path": "app/services/data_warehouse_export/provisioning/ensure_emr_network.rb",
+    "units": [
+      "base"
+    ]
+  },
+  {
+    "id": "4820712202",
+    "revision": "584a111271",
+    "path": "app/services/data_warehouse_export/databricks/ensure_metastore.rb",
+    "units": [
+      "workspace"
+    ]
+  },
+  {
+    "id": "4820712204",
+    "revision": "584a111271",
+    "path": "app/services/data_warehouse_export/databricks/prepare_regional_connection.rb",
+    "units": [
+      "connect"
+    ]
+  },
+  {
+    "id": "4830167723",
+    "revision": "43123a7bc6",
+    "path": "app/services/data_warehouse_export/databricks/ensure_sql_warehouse.rb",
+    "units": [
+      "workspace"
+    ]
+  },
+  {
+    "id": "4831064184",
+    "revision": "be46cd09f0",
+    "path": "app/services/data_warehouse_export/provisioning/record_region_state.rb",
+    "units": [
+      "region"
+    ]
+  },
+  {
+    "id": "4831309636",
+    "revision": "7ae84d5e1d",
+    "path": "app/services/data_warehouse_export/databricks/provisioner.rb",
+    "units": [
+      "connect"
+    ]
+  },
+  {
+    "id": "4831309656",
+    "revision": "7ae84d5e1d",
+    "path": "app/services/data_warehouse_export/databricks/prepare_regional_connection.rb",
+    "units": [
+      "connect"
+    ]
+  },
+  {
+    "id": "4842707910",
+    "revision": "27428fcdff",
+    "path": "app/services/data_warehouse_export/provisioning/ensure_regional_bucket.rb",
+    "units": [
+      "aws"
+    ]
+  },
+  {
+    "id": "4842707943",
+    "revision": "27428fcdff",
+    "path": "app/services/data_warehouse_export/provisioning/customer_iceberg.rb",
+    "units": [
+      "writer"
+    ]
+  },
+  {
+    "id": "4849706534",
+    "revision": "c7b99f9cf8",
+    "path": ".github/workflows/kubernetes-production.yml",
+    "units": [
+      "deploy"
+    ]
+  },
+  {
+    "id": "4849774770",
+    "revision": "c0b033e57f",
+    "path": "app/services/data_warehouse_export/databricks/ensure_mount_secret.rb",
+    "units": [
+      "mount"
+    ]
+  },
+  {
+    "id": "4850781255",
+    "revision": "2560393c85",
+    "path": ".github/workflows/kubernetes-production.yml",
+    "units": [
+      "deploy"
+    ]
+  },
+  {
+    "id": "4850781270",
+    "revision": "2560393c85",
+    "path": "app/services/data_warehouse_export/databricks/provider_environment.rb",
+    "units": [
+      "mount"
+    ]
+  },
+  {
+    "id": "4857919763",
+    "revision": "7687f904d4",
+    "path": "app/services/data_warehouse_export/provisioning/ensure_emr_application.rb",
+    "units": [
+      "aws"
+    ]
+  },
+  {
+    "id": "4862523186",
+    "revision": "2e43527835",
+    "path": "app/services/data_warehouse_export/databricks/ensure_workspace.rb",
+    "units": [
+      "workspace"
+    ]
+  },
+  {
+    "id": "4862523220",
+    "revision": "2e43527835",
+    "path": "app/services/data_warehouse_export/databricks/create_once.rb",
+    "units": [
+      "account"
+    ]
+  },
+  {
+    "id": "4863068791",
+    "revision": "539c963449",
+    "path": "app/services/data_warehouse_export/databricks/prepare_regional_connection.rb",
+    "units": [
+      "connect"
+    ]
+  },
+  {
+    "id": "4863563903",
+    "revision": "0531f20d02",
+    "path": "app/services/data_warehouse_export/databricks/provisioner.rb",
+    "units": [
+      "connect"
+    ]
+  },
+  {
+    "id": "4877893823",
+    "revision": "dcccfb395b",
+    "path": "app/services/data_warehouse_export/provisioning/record_region_state.rb",
+    "units": [
+      "region"
+    ]
+  },
+  {
+    "id": "4877893847",
+    "revision": "dcccfb395b",
+    "path": "app/services/data_warehouse_export/databricks/provisioner.rb",
+    "units": [
+      "connect"
+    ]
+  },
+  {
+    "id": "4877893862",
+    "revision": "dcccfb395b",
+    "path": "app/services/data_warehouse_export/databricks/prepare_regional_connection.rb",
+    "units": [
+      "connect"
+    ]
+  }
+]

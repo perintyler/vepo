@@ -1,0 +1,1 @@
+Sol contract572 reasoning only, unknown cost. Factor only a shared destination reach. With pairs (false,true) and (true,false) both reach and guard sets pass while neither conjunction holds. With identical reach, negate both caller literals then add destination reach in one clause and all provider guards in another. Simplify constants and complementary literals.

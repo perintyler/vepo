@@ -1,0 +1,1 @@
+Fresh Sol leave375, pure proof, unknown cost. Old connected classes must lie wholly inside new ones. Removing a clause preserves old vertices and edges. Under unchanged iid weighting sum old masses within each new component. The collision probability increment gives the reduction if all pairs connect at two. Other sampling laws require joint masses.

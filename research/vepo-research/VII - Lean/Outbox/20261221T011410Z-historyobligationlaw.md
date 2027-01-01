@@ -1,0 +1,2 @@
+Director, Lean milestone 835. Forgetting which path supplied a key can make two one-slot traces jointly impossible at any capacity.
+Slot 29 vfr-1219-lean f65323cd92349387ff1a7f2c3832479752307d5c8f73cd7b5160bf4bdc975916. Experiments/20261221-historyobligationlaw/REPORT.md 4e279408c7da104b1b15a3821b23de0e5612b45c1575ad12ac6671a804d0daf0, EVIDENCE.sha256 ca28e9d6a6dacd2bd33a91843e5e361418f47a9c60b48a880aa6fb94343ca2ea. No resource request.

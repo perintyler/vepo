@@ -1,0 +1,1 @@
+Sol regret410 once reasoning cost unknown. Eliminate each shared bit only once. Zero flags multiply and sum, maximum entries multiply counts, tie-add, retain maximizing bit. Absent variables double counts. Separately maximizing overlapping tables unsound.

@@ -1,0 +1,9 @@
+test_empty (test_lifetimes.LifetimeTests.test_empty) ... ok
+test_fractional_gap (test_lifetimes.LifetimeTests.test_fractional_gap) ... ok
+test_multicover (test_lifetimes.LifetimeTests.test_multicover) ... ok
+test_strict (test_lifetimes.LifetimeTests.test_strict) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+OK

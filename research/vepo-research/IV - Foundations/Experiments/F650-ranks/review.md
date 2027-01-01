@@ -1,0 +1,1 @@
+Fresh Sol ranks650 independently gave factorial gaps and binomial inversion via choosing k of j matched rows. For n=3 and f=1 reported {a},{a,b} admits 3 orders and {a},{b,c} admits 4 despite identical rank schedule and individual match counts. Inference unknown.

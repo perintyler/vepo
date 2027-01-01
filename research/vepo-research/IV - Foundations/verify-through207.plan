@@ -1,0 +1,2 @@
+Sat Dec 19 21:34:58 UTC 2026
+Offline continuation audit F196–207. Predict all freeze, ledger, seal and saved byte checks and recent replays match. Only replay successful deterministic scripts. Bound 5M aggregate structural cases using frozen counts plus reserves checked before replay. Same controls. No fresh native experiments.

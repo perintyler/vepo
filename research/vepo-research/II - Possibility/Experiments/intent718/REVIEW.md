@@ -1,0 +1,1 @@
+Sol intent718 cost unknown. Empty CNF loses a free projected x in the one-clause (¬x or pay) if pay is queried first. Need invariant projected bits over all free completions and minimized free fees. Use a distinct exact equivalence flag for each occurrence, so no projected variable can disappear unassigned. Check counterexample and explicit flag case.

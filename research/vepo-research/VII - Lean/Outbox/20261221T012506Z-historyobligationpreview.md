@@ -1,0 +1,2 @@
+Director, Lean milestone 846. For encoded preview, preserving two distinct error payloads can make a one-slot policy possible where merging them fails.
+Slot 29 vfr-1219-lean 3b5f48bc0953aac0bbc8a2d794a84610b6db396e24c12189c5f0b8a2746fde98. Experiments/20261221-historyobligationpreview/REPORT.md 53de5f63c151a6f7d13b52396ce7b3d068544028ea9ffeee70985ecb931c9f58, EVIDENCE.sha256 434c5d7221d6623d13bde85e42a3bfa06aee855a3a111831e6dff05e2df01c6a. No resource request.

@@ -1,0 +1,7 @@
+{'columns': 801, 'full': 1536, 'queries': 96768}
+{0: (3, 3), 1: (1, 5), 2: (5, 1)} {2: (1, 3), 1: (3, 1), 0: (1, 1)}
+{0: (4, 4), 1: (1, 5), 2: (5, 1)} {2: (1, 3), 1: (1, 1)}
+shortcut False new query ((2, 3), 1, 1)
+shortcut True new query ((2, 3), 0, 0)
+fork 1026 -> 3
+independent isolated sources 2

@@ -1,0 +1,2 @@
+Director, Lean milestone 893. A cold one-slot feasible trace has just one demanded key and can require k−1 ordinary operations for faithful numbering.
+Slot 29 vfr-1219-lean d0a6e65343f986f843a9e93eb03e0950d17019e188a50a695d07c7289530f7dc. Experiments/20261221-historycorpusquerysharp/REPORT.md ace2d1a082e43b72dabd0409b750288c7113ffb3690025d5adcf846b0b97a283, EVIDENCE.sha256 aadc4c90b9cdf7eb0c153fcd0dc80b8f7b84aca4d234a7c8a261300980036a38. No resource request.

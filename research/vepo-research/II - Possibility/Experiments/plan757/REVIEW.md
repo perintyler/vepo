@@ -1,0 +1,1 @@
+Sol plan757 cost unknown. Cache both normalized cofactor branches by node and variable, restore all incoming scales. Keep every visible variable even with no remaining occurrence and preserve the minimized function.

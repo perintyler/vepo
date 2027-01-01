@@ -1,0 +1,2 @@
+cover {'plans': 1568, 'certificates': 1115, 'instances': 49}
+binary {'plans': 107, 'certificates': 8, 'hint_bits': 41, 'instances': 7, 'larger': 120, 'malformed': 752, 'rejected': 692, 'safe': 180}

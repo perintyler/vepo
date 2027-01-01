@@ -1,0 +1,1 @@
+Sol parallel585 confirmed the entropy and incidence lower via counting distinct columns, row entropy subadditivity and perspective Jensen for random designs. Used m pairs in his notation, here m is total sites. His proof allows empty-only columns separately. Our bound uses the actual .8-empty distribution directly. Inference unknown.

@@ -1,0 +1,2 @@
+Sat Dec 19 09:21:09 UTC 2026
+Before pair evaluations. Replace exponential taper by exact linear taper 1−(−1)^Y (1−Y/d). Conditional on ≥2 split pairs, parity kills an affine factor. Exactly one split leaves magnitude 1/(2d), no split and 0<t<2d contributes ≤(1−1/d)/(2d−1)≤1/(2d). Split parity is fixed by t. Predict bias ≤1/(2d), exact at singleton and its complement, score range ≤2. Under [0,2] and zero when no hits, t=1,2 alone imply worst bias ≥1/(4d−1).

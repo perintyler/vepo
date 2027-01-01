@@ -1,0 +1,1 @@
+Sol guide751 cost unknown. Preserve phases, use class ranks only for priority and carry every target variable. Success cannot certify speedup from restriction. Kept unranked variables at their original positions.

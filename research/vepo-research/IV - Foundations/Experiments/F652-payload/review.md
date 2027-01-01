@@ -1,0 +1,1 @@
+Fresh Sol payload652 derived both costs independently by conditioning on required first and last items. The hard branch chooses x in A intersection B and y outside their union. Additivity follows by maintaining the sum of local minimax depths and decreasing this by at most one on each adversarial reply. Inference unknown.

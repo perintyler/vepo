@@ -1,0 +1,1 @@
+Sol direct271 proposed embedding uniformly chosen child, simulating all other data, aborting when touched in first batch, then summing charges on a common parent run. Child independence requires local oracle simulation. Can use success advantage bounded linearly by expected probes instead of threshold slack. Inference unknown.

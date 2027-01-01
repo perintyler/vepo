@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F139-intersections/check.py", line 6, in <module>
+    assert len(inputs)==13 and all(sum((x>>i)&1 for x in inputs)==5 for i in range(5))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

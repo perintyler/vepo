@@ -1,0 +1,6 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 432 82 499 142 [('mixed', 15), ('share', 15), ('star', 49), ('terminal', 432), ('unary', 3)]
+success 0 142 1073 {'shape': 130, 'value': 12, 'write': 425, 'count_update': 506}
+success 164 499 1430 {'shape': 450, 'value': 49, 'write': 425, 'count_update': 506}
+success 1 146 1077 {'shape': 133, 'value': 13, 'write': 425, 'count_update': 506}
+success 1 146 1077 {'shape': 135, 'value': 11, 'write': 425, 'count_update': 506}
+failure 946 2 142

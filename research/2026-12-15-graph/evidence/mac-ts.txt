@@ -1,0 +1,10 @@
+✔ four real Vepo snapshots match tsc on disk, independent of host edits (4914.111208ms)
+✔ incomplete evidence always stays unknown (841.657708ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6067.625

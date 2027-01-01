@@ -1,0 +1,864 @@
+{
+  "120": {
+    "backward": 574,
+    "baseline": {
+      "incidence": 5340,
+      "moves": 240
+    },
+    "graph_visits": 46241,
+    "insertion": 574,
+    "refs": [
+      "aec0599ec5eb89090b4f6954f3c2ade2dd8e1e7f",
+      "b27c5e17f8f07d3adf06a093a89a45dd4c0db001"
+    ],
+    "schedule": {
+      "plan": {
+        "core": 65479,
+        "lower": 2,
+        "misses": [
+          0,
+          0,
+          564,
+          567,
+          574,
+          76,
+          76,
+          38,
+          18,
+          9,
+          6,
+          4,
+          3,
+          2,
+          0,
+          0,
+          0
+        ],
+        "order": [
+          "crates/vepo-core/src/cas.rs",
+          "crates/vepo-lift/src/lib.rs",
+          "crates/vepo-core/src/store.rs",
+          "crates/vepo-direct/src/lib.rs",
+          "crates/vepo-lift/src/ts_lift.rs",
+          "crates/vepo-project/src/lib.rs",
+          "crates/vepo-core/src/config.rs",
+          "crates/vepo-project/src/mac_skeleton.rs",
+          "crates/vepo-mcp/src/lib.rs",
+          "crates/vepo-cli/src/lease.rs",
+          "crates/vepo-cli/tests/lifecycle_chaos.rs",
+          "crates/vepo-cli/src/main.rs",
+          "crates/vepo-git/src/lib.rs",
+          "crates/vepo-cli/src/mount.rs",
+          "crates/vepo-cli/tests/qa_pipelines.rs",
+          "crates/vepo-cli/tests/e2e.rs"
+        ],
+        "pairs": {
+          "1": [],
+          "11": [],
+          "14": [],
+          "15": [],
+          "16": [],
+          "2": [],
+          "3": [],
+          "8": []
+        },
+        "upper": 574
+      },
+      "refs": [
+        "aec0599ec5eb89090b4f6954f3c2ade2dd8e1e7f",
+        "b27c5e17f8f07d3adf06a093a89a45dd4c0db001"
+      ],
+      "work": {
+        "calls": 43136,
+        "cuts": 16968,
+        "deltas": 12037,
+        "file_bits": 16,
+        "functions": 1387,
+        "graph_visits": 34709,
+        "lower_checks": 10504,
+        "parse_flags": 17,
+        "parsed": 63,
+        "parser": "nodes 516524 missed 32 outside 17",
+        "paths": 47,
+        "prefix_checks": 13736,
+        "roots": 808,
+        "scores": 7038,
+        "work": 60283
+      }
+    },
+    "twins": {
+      "joint_traces": 65536,
+      "main_traces": 4608,
+      "minimum": 4608,
+      "plan": {
+        "donor": 1,
+        "individual": [],
+        "shared": [
+          4,
+          5,
+          6,
+          7,
+          11
+        ],
+        "switch": null
+      },
+      "status": "certified",
+      "work": {
+        "apply": 20,
+        "attempts": 8,
+        "calls": 43136,
+        "edge_visits": 28736,
+        "feasible": 8,
+        "file_bits": 16,
+        "functions": 1387,
+        "hidden": 7,
+        "moments": 3,
+        "nodes": 33,
+        "pair_tests": 0,
+        "parse_flags": 17,
+        "parsed": 63,
+        "parser": "nodes 516524 missed 32 outside 17",
+        "paths": 47,
+        "possible_roots": 15,
+        "roots": 808
+      },
+      "worst": 2
+    }
+  },
+  "144": {
+    "backward": 422,
+    "baseline": {
+      "incidence": 25725,
+      "moves": 930
+    },
+    "graph_visits": 40311,
+    "insertion": 422,
+    "refs": [
+      "fc12fb57b7b20cd9ead979e1860dcd6b921de906",
+      "626be683fc5993d1eeb6b566347c50e0a7b99927"
+    ],
+    "schedule": {
+      "plan": {
+        "core": 1623702176,
+        "lower": 422,
+        "misses": [
+          0,
+          47,
+          57,
+          116,
+          327,
+          333,
+          340,
+          347,
+          355,
+          363,
+          372,
+          382,
+          397,
+          422,
+          75,
+          74,
+          46,
+          37,
+          30,
+          25,
+          24,
+          24,
+          24,
+          20,
+          17,
+          11,
+          6,
+          5,
+          4,
+          2,
+          1,
+          0
+        ],
+        "order": [
+          "crates/vepo-lift/src/lib.rs",
+          "crates/vepo-lift/src/ts_lift.rs",
+          "crates/vepo-cli/tests/rg_shim_parity.rs",
+          "crates/vepo-cli/tests/lifecycle_chaos.rs",
+          "crates/vepo-project/src/mac_fskit.rs",
+          "crates/vepo-project/src/vfs_server.rs",
+          "crates/vepo-project/src/mac_skeleton.rs",
+          "crates/vepo-lift/src/vue_lift.rs",
+          "crates/vepo-direct/src/query_plan.rs",
+          "crates/vepo-cli/tests/agent_contract.rs",
+          "crates/vepo-lift/src/yaml_lift.rs",
+          "crates/vepo-direct/src/vsym2.rs",
+          "crates/vepo-project/src/vfs_engine.rs",
+          "crates/vepo-direct/src/lib.rs",
+          "crates/vepo-project/src/lib.rs",
+          "crates/vepo-core/src/config.rs",
+          "crates/vepo-cli/src/lease.rs",
+          "crates/vepo-project/src/split_plane.rs",
+          "crates/vepo-git/src/lib.rs",
+          "crates/vepo-project/src/linux_overlay.rs",
+          "crates/vepo-project/src/remote_overlay.rs",
+          "crates/vepo-project/src/plugin.rs",
+          "crates/vepo-project/src/mac_vm.rs",
+          "crates/vepo-project/src/services.rs",
+          "crates/vepo-mcp/src/lib.rs",
+          "crates/vepo-cli/src/rg_shim.rs",
+          "crates/vepo-cli/src/setup.rs",
+          "crates/vepo-cli/src/mount.rs",
+          "crates/vepo-cli/src/main.rs",
+          "crates/vepo-cli/tests/qa_pipelines.rs",
+          "crates/vepo-cli/tests/e2e.rs"
+        ],
+        "pairs": {
+          "12": [
+            [
+              202,
+              158
+            ]
+          ]
+        },
+        "upper": 422
+      },
+      "refs": [
+        "fc12fb57b7b20cd9ead979e1860dcd6b921de906",
+        "626be683fc5993d1eeb6b566347c50e0a7b99927"
+      ],
+      "work": {
+        "calls": 34470,
+        "cuts": 10175,
+        "deltas": 8338,
+        "file_bits": 31,
+        "functions": 1107,
+        "graph_visits": 29669,
+        "lower_checks": 9493,
+        "parse_flags": 18,
+        "parsed": 64,
+        "parser": "nodes 415957 missed 19 outside 13",
+        "paths": 44,
+        "prefix_checks": 21696,
+        "roots": 678,
+        "scores": 3584,
+        "work": 53286
+      }
+    },
+    "twins": {
+      "joint_traces": 2147483648,
+      "main_traces": 253755392,
+      "minimum": 253755392,
+      "plan": {
+        "donor": 1,
+        "individual": [],
+        "shared": [
+          4,
+          7,
+          9,
+          18,
+          19,
+          28
+        ],
+        "switch": null
+      },
+      "status": "certified",
+      "work": {
+        "apply": 154,
+        "attempts": 11,
+        "calls": 34470,
+        "edge_visits": 24213,
+        "feasible": 11,
+        "file_bits": 31,
+        "functions": 1107,
+        "hidden": 10,
+        "moments": 9,
+        "nodes": 112,
+        "pair_tests": 0,
+        "parse_flags": 18,
+        "parsed": 64,
+        "parser": "nodes 415957 missed 19 outside 13",
+        "paths": 44,
+        "possible_roots": 60,
+        "roots": 678
+      },
+      "worst": 2
+    }
+  },
+  "168": {
+    "backward": 206,
+    "baseline": {
+      "incidence": 7770,
+      "moves": 306
+    },
+    "graph_visits": 11179,
+    "insertion": 206,
+    "refs": [
+      "5115f4592b596771d276a5b9f62f7e1579645a40",
+      "ad75d9a768500e64fc0a082ed7c58277eb0e745b"
+    ],
+    "schedule": {
+      "plan": {
+        "core": 262031,
+        "lower": 1,
+        "misses": [
+          0,
+          206,
+          79,
+          68,
+          59,
+          41,
+          23,
+          18,
+          18,
+          18,
+          14,
+          8,
+          5,
+          4,
+          3,
+          2,
+          1,
+          0,
+          0
+        ],
+        "order": [
+          "crates/vepo-project/src/linux_overlay.rs",
+          "crates/vepo-project/src/mac_skeleton.rs",
+          "crates/vepo-core/src/store.rs",
+          "crates/vepo-direct/src/lib.rs",
+          "crates/vepo-lift/src/ts_lift.rs",
+          "crates/vepo-core/src/cas.rs",
+          "crates/vepo-project/src/lib.rs",
+          "crates/vepo-project/src/remote_overlay.rs",
+          "crates/vepo-project/src/plugin.rs",
+          "crates/vepo-project/src/mac_vm.rs",
+          "crates/vepo-mcp/src/lib.rs",
+          "crates/vepo-cli/src/lease.rs",
+          "crates/vepo-cli/tests/real_dev_simulation.rs",
+          "crates/vepo-cli/tests/e2e.rs",
+          "crates/vepo-cli/src/mount.rs",
+          "crates/vepo-cli/src/main.rs",
+          "crates/vepo-cli/src/setup.rs",
+          "crates/vepo-cli/tests/qa_pipelines.rs"
+        ],
+        "pairs": {
+          "1": [],
+          "10": [],
+          "11": [],
+          "12": [],
+          "13": [],
+          "16": [],
+          "17": [],
+          "18": [],
+          "2": [],
+          "3": [],
+          "4": [],
+          "8": [],
+          "9": []
+        },
+        "upper": 206
+      },
+      "refs": [
+        "5115f4592b596771d276a5b9f62f7e1579645a40",
+        "ad75d9a768500e64fc0a082ed7c58277eb0e745b"
+      ],
+      "work": {
+        "calls": 20155,
+        "cuts": 9184,
+        "deltas": 27728,
+        "file_bits": 18,
+        "functions": 604,
+        "graph_visits": 8418,
+        "lower_checks": 4920,
+        "parse_flags": 13,
+        "parsed": 50,
+        "parser": "nodes 253290 missed 15 outside 9",
+        "paths": 33,
+        "prefix_checks": 6232,
+        "roots": 328,
+        "scores": 16492,
+        "work": 64556
+      }
+    },
+    "twins": {
+      "joint_traces": 262144,
+      "main_traces": 24576,
+      "minimum": 24576,
+      "plan": {
+        "donor": 1,
+        "individual": [],
+        "shared": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "switch": null
+      },
+      "status": "certified",
+      "work": {
+        "apply": 15,
+        "attempts": 13,
+        "calls": 20155,
+        "edge_visits": 7737,
+        "feasible": 13,
+        "file_bits": 18,
+        "functions": 604,
+        "hidden": 12,
+        "moments": 2,
+        "nodes": 25,
+        "pair_tests": 0,
+        "parse_flags": 13,
+        "parsed": 50,
+        "parser": "nodes 253290 missed 15 outside 9",
+        "paths": 33,
+        "possible_roots": 24,
+        "roots": 328
+      },
+      "worst": 2
+    }
+  },
+  "192": {
+    "backward": 84,
+    "baseline": {
+      "incidence": 11464,
+      "moves": 462
+    },
+    "graph_visits": 10677,
+    "insertion": 80,
+    "refs": [
+      "91749b20fb38317ede9cbbfaf4faf5be8d15d796",
+      "55407210db028c80f62a619b89bcfafea5e93586"
+    ],
+    "schedule": {
+      "plan": {
+        "core": 3620256,
+        "lower": 9,
+        "misses": [
+          0,
+          9,
+          9,
+          9,
+          12,
+          19,
+          63,
+          78,
+          78,
+          78,
+          78,
+          79,
+          82,
+          30,
+          18,
+          14,
+          11,
+          10,
+          9,
+          8,
+          7,
+          3,
+          0
+        ],
+        "order": [
+          "crates/vepo-project/src/remote_overlay.rs",
+          "crates/vepo-project/src/mac_vm.rs",
+          "crates/vepo-project/src/linux_overlay.rs",
+          "crates/vepo-project/src/split_plane.rs",
+          "crates/vepo-project/src/mac_skeleton.rs",
+          "crates/vepo-cli/tests/qa_pipelines.rs",
+          "crates/vepo-core/src/types.rs",
+          "crates/vepo-lift/src/ts_lift.rs",
+          "crates/vepo-lift/src/toml_lift.rs",
+          "crates/vepo-lift/src/json_lift.rs",
+          "crates/vepo-direct/src/lib.rs",
+          "crates/vepo-lift/src/lib.rs",
+          "crates/vepo-core/src/cas.rs",
+          "crates/vepo-core/src/algebra.rs",
+          "crates/vepo-cli/src/lease.rs",
+          "crates/vepo-git/src/lib.rs",
+          "crates/vepo-cli/src/main.rs",
+          "crates/vepo-cli/tests/e2e.rs",
+          "crates/vepo-core/src/lib.rs",
+          "crates/vepo-project/src/lib.rs",
+          "crates/vepo-project/src/plugin.rs",
+          "crates/vepo-mcp/src/lib.rs"
+        ],
+        "pairs": {
+          "11": [],
+          "12": [],
+          "13": [],
+          "14": [],
+          "17": [],
+          "18": [],
+          "19": [],
+          "21": [],
+          "22": [],
+          "6": [
+            [
+              234,
+              219
+            ]
+          ],
+          "9": []
+        },
+        "upper": 82
+      },
+      "refs": [
+        "91749b20fb38317ede9cbbfaf4faf5be8d15d796",
+        "55407210db028c80f62a619b89bcfafea5e93586"
+      ],
+      "work": {
+        "calls": 17349,
+        "cuts": 8072,
+        "deltas": 28185,
+        "file_bits": 22,
+        "functions": 547,
+        "graph_visits": 8032,
+        "lower_checks": 3421,
+        "parse_flags": 9,
+        "parsed": 54,
+        "parser": "nodes 219021 missed 8 outside 8",
+        "paths": 32,
+        "prefix_checks": 6555,
+        "roots": 285,
+        "scores": 21804,
+        "work": 68037
+      }
+    },
+    "twins": {
+      "joint_traces": 4194304,
+      "main_traces": 524288,
+      "minimum": 524288,
+      "plan": {
+        "donor": 9,
+        "individual": [
+          [
+            3,
+            1
+          ],
+          [
+            4,
+            2
+          ]
+        ],
+        "shared": [
+          7
+        ],
+        "switch": null
+      },
+      "status": "certified",
+      "work": {
+        "apply": 15,
+        "attempts": 17,
+        "calls": 17349,
+        "edge_visits": 7372,
+        "feasible": 17,
+        "file_bits": 22,
+        "functions": 547,
+        "hidden": 16,
+        "moments": 1,
+        "nodes": 36,
+        "pair_tests": 34,
+        "parse_flags": 9,
+        "parsed": 54,
+        "parser": "nodes 219021 missed 8 outside 8",
+        "paths": 32,
+        "possible_roots": 47,
+        "roots": 285
+      },
+      "worst": 2
+    }
+  },
+  "216": {
+    "backward": 32,
+    "baseline": {
+      "incidence": 9131,
+      "moves": 380
+    },
+    "graph_visits": 6757,
+    "insertion": 27,
+    "refs": [
+      "c90230c4d9c5fb541be73fd5e33d9fc3ad5718ad",
+      "278a6802ca5000231cb1e8ab848ee8d3e4e3e914"
+    ],
+    "schedule": {
+      "plan": {
+        "core": 1039441,
+        "lower": 10,
+        "misses": [
+          0,
+          27,
+          27,
+          25,
+          26,
+          25,
+          19,
+          19,
+          18,
+          16,
+          15,
+          15,
+          15,
+          8,
+          5,
+          3,
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        "order": [
+          "crates/vepo-lift/src/ts_lift.rs",
+          "crates/vepo-lift/src/json_lift.rs",
+          "crates/vepo-lift/src/ipynb_lift.rs",
+          "crates/vepo-core/src/algebra.rs",
+          "crates/vepo-core/src/store.rs",
+          "crates/vepo-cli/src/lease.rs",
+          "crates/vepo-project/src/mac_skeleton.rs",
+          "crates/vepo-project/src/lib.rs",
+          "crates/vepo-core/src/config.rs",
+          "crates/vepo-project/src/linux_overlay.rs",
+          "crates/vepo-project/src/remote_overlay.rs",
+          "crates/vepo-project/src/plugin.rs",
+          "crates/vepo-project/src/mac_vm.rs",
+          "crates/vepo-direct/src/lib.rs",
+          "crates/vepo-git/src/lib.rs",
+          "crates/vepo-mcp/src/lib.rs",
+          "crates/vepo-cli/src/main.rs",
+          "crates/vepo-cli/tests/e2e.rs",
+          "crates/vepo-core/src/lib.rs",
+          "crates/vepo-core/src/types.rs"
+        ],
+        "pairs": {
+          "1": [],
+          "15": [],
+          "16": [],
+          "17": [],
+          "18": [],
+          "19": [],
+          "20": [],
+          "5": []
+        },
+        "upper": 27
+      },
+      "refs": [
+        "c90230c4d9c5fb541be73fd5e33d9fc3ad5718ad",
+        "278a6802ca5000231cb1e8ab848ee8d3e4e3e914"
+      ],
+      "work": {
+        "calls": 11862,
+        "cuts": 4528,
+        "deltas": 18268,
+        "file_bits": 20,
+        "functions": 438,
+        "graph_visits": 5109,
+        "lower_checks": 2712,
+        "parse_flags": 4,
+        "parsed": 50,
+        "parser": "nodes 153161 missed 9 outside 7",
+        "paths": 31,
+        "prefix_checks": 4746,
+        "roots": 226,
+        "scores": 13041,
+        "work": 43295
+      }
+    },
+    "twins": {
+      "joint_traces": 524288,
+      "main_traces": 131072,
+      "minimum": 131072,
+      "plan": {
+        "donor": 1,
+        "individual": [],
+        "shared": [
+          3,
+          6
+        ],
+        "switch": null
+      },
+      "status": "certified",
+      "work": {
+        "apply": 32,
+        "attempts": 16,
+        "calls": 11862,
+        "edge_visits": 4956,
+        "feasible": 16,
+        "file_bits": 20,
+        "functions": 438,
+        "hidden": 15,
+        "moments": 1,
+        "nodes": 42,
+        "pair_tests": 0,
+        "parse_flags": 4,
+        "parsed": 50,
+        "parser": "nodes 153161 missed 9 outside 7",
+        "paths": 31,
+        "possible_roots": 13,
+        "roots": 226
+      },
+      "worst": 2
+    }
+  },
+  "240": {
+    "backward": 73,
+    "baseline": {
+      "incidence": 17187,
+      "moves": 650
+    },
+    "graph_visits": 5186,
+    "insertion": 73,
+    "refs": [
+      "049d75f3baf4c3e73e1f385fe91941cb3e10f40b",
+      "17aa6811bad7a613477080a8d60571f3473d7722"
+    ],
+    "schedule": {
+      "plan": {
+        "core": 66975268,
+        "lower": 7,
+        "misses": [
+          0,
+          73,
+          73,
+          52,
+          54,
+          56,
+          45,
+          39,
+          36,
+          36,
+          36,
+          36,
+          34,
+          25,
+          16,
+          12,
+          12,
+          11,
+          10,
+          9,
+          6,
+          4,
+          2,
+          1,
+          0,
+          0,
+          0
+        ],
+        "order": [
+          "crates/vepo-project/src/remote_overlay.rs",
+          "crates/vepo-project/src/plugin.rs",
+          "crates/vepo-project/src/mac_skeleton.rs",
+          "crates/vepo-cli/tests/chaos_simulator.rs",
+          "crates/vepo-cli/tests/webapp_serve.rs",
+          "crates/vepo-cli/tests/real_dev_simulation.rs",
+          "crates/vepo-core/src/store.rs",
+          "crates/vepo-lift/src/ts_lift.rs",
+          "crates/vepo-lift/src/toml_lift.rs",
+          "crates/vepo-lift/src/ipynb_lift.rs",
+          "crates/vepo-lift/src/hunk_lift.rs",
+          "crates/vepo-lift/src/lib.rs",
+          "crates/vepo-direct/src/lib.rs",
+          "crates/vepo-core/src/algebra.rs",
+          "crates/vepo-project/src/services.rs",
+          "crates/vepo-project/src/mac_vm.rs",
+          "crates/vepo-project/src/linux_overlay.rs",
+          "crates/vepo-project/src/split_plane.rs",
+          "crates/vepo-project/src/lib.rs",
+          "crates/vepo-core/src/config.rs",
+          "crates/vepo-git/src/lib.rs",
+          "crates/vepo-mcp/src/lib.rs",
+          "crates/vepo-cli/src/main.rs",
+          "crates/vepo-cli/examples/history_replay.rs",
+          "crates/vepo-core/src/lib.rs",
+          "crates/vepo-cli/tests/e2e.rs"
+        ],
+        "pairs": {
+          "10": [],
+          "11": [],
+          "13": [],
+          "14": [],
+          "15": [],
+          "16": [],
+          "17": [],
+          "19": [
+            [
+              142,
+              92
+            ]
+          ],
+          "20": [],
+          "22": [],
+          "25": [],
+          "26": [],
+          "3": [],
+          "6": []
+        },
+        "upper": 73
+      },
+      "refs": [
+        "049d75f3baf4c3e73e1f385fe91941cb3e10f40b",
+        "17aa6811bad7a613477080a8d60571f3473d7722"
+      ],
+      "work": {
+        "calls": 6980,
+        "cuts": 5523,
+        "deltas": 54437,
+        "file_bits": 26,
+        "functions": 321,
+        "graph_visits": 3987,
+        "lower_checks": 2942,
+        "parse_flags": 1,
+        "parsed": 44,
+        "parser": "nodes 90061 missed 4 outside 6",
+        "paths": 29,
+        "prefix_checks": 4671,
+        "roots": 173,
+        "scores": 37665,
+        "work": 105238
+      }
+    },
+    "twins": {
+      "joint_traces": 33554432,
+      "main_traces": 4128768,
+      "minimum": 4128768,
+      "plan": {
+        "donor": 7,
+        "individual": [
+          [
+            4,
+            1
+          ],
+          [
+            5,
+            2
+          ]
+        ],
+        "shared": [
+          13,
+          14,
+          16,
+          26
+        ],
+        "switch": null
+      },
+      "status": "certified",
+      "work": {
+        "apply": 43,
+        "attempts": 15,
+        "calls": 6980,
+        "edge_visits": 3872,
+        "feasible": 15,
+        "file_bits": 26,
+        "functions": 321,
+        "hidden": 14,
+        "moments": 4,
+        "nodes": 70,
+        "pair_tests": 30,
+        "parse_flags": 1,
+        "parsed": 44,
+        "parser": "nodes 90061 missed 4 outside 6",
+        "paths": 29,
+        "possible_roots": 26,
+        "roots": 173
+      },
+      "worst": 2
+    }
+  }
+}

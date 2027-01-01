@@ -1,0 +1,19 @@
+# Exact fixed-layout gap for the next three histories
+
+Saved c8fb2c268c39350d68144470902b1b88f8ea9a3c5cee12e3185429b841573520, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence fc5225ddb69e2ef31aa975560adac5b380ff5326c842cd3bd014d71eb9664e9c. F467 conventions, excluding the final correction alone. For n=8,11,14 the exact optimum with a fixed subcubic paired-site menu is respectively 262,473,744. Each is five above the relaxed minimum. The optimal construction changes the supports as well as the links.
+
+## Relaxed search
+
+Any two distinct triangles sharing a vertex in a subcubic graph must share an edge. Their four vertices form a diamond or complete graph. The common edge endpoints are saturated and each of the remaining two has at most one spare neighbor. No further triangle sharing these vertices can escape those four vertices. Thus all triangles lie inside disjoint cliques of size three or four if we allow completion. Sol cliques469 pointed out that two six-sets sharing four vertices can still each have a triangle factor via two shared edges. Simple bans on overlap can give false lower bounds.
+
+For each support family surviving the mixed-count bound of F467, group equal sets of mixed groups together. Charge another bit above F463 to every window of size three or six in mixed groups that lacks a triangle factor, by F459 and F468. Minimize this extra charge over clique completions recursively. At each set either pay the additional cost or choose one of its partitions into triples. Insert each triple into a fresh block or extend its uniquely intersecting block if size permits. Two established blocks cannot merge since each already has size at least three. A set already covered costs nothing. This enumerates a relaxation since it ignores writer constraints and all other window sizes.
+
+The lower bounds are 261,472,743. Every family reaching the respective lower bound consists of consecutive three-event blocks plus the eight-event supports A through H given by 012,012,013,234,345,467,567,567. There are one, two and three positions respectively. Their per-window bound already costs two more than the F467 five-event optimum. The triangle obstruction charges another two.
+
+## Closing the last bit
+
+Use windows with only the indicated mixed groups, including ones lying within the eight-event block. ABC and FGH each occur at least three times. A policy with only two losses must contain both triangles. This excludes CDE and DEF respectively since triangles cannot overlap at just one vertex. These two losses exhaust the allowance. Thus ABD and EGH must also be triangles. Each of C,D,E,F now has at most one spare pair, hence the induced graph on CDEF has maximum degree one. In its window, the four groups need at least eight reads. Single groups require two and pairs require four by counting, with costs adding over components by independent adversaries. This is a third loss. Additional pairs into groups of known status supply at most direct reads.
+
+Use complete graphs on ABCD and EFGH. In increasing neighbor order, assign event labels at each group by 012,102,013,342 and 345,467,576,657 respectively. Opposing sites have different labels. These two cliques lose only on CDE, DEF and CDEF, each once. At boundaries inside the block a prefix or suffix mixes either three groups in one clique or two groups overall. Joining to whole three-event blocks or partial ones adds multiples of three with their own triangles. Thus the construction costs (10n²+21n−37)/3 + 5 for all n=3k+2≥8. Add four for the isolated correction. The exact lower bound above is finite.
+
+Python3.13.12 -B offline.py and blocks.py reproduce first.txt and blocks.txt. Lower searches through n=14, upper checks on every aligned position through n=29. 50286 units incl replay, inference unknown. Next seek a uniform exclusion of distant defects without enumerating large histories.

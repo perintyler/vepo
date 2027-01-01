@@ -1,0 +1,4 @@
+verified research/delta-algebra/LOCALPLAN.md
+verified research/delta-algebra/localplan.py
+verified research/delta-algebra/test_localplan.py
+610 613 f78c0f0c6420ac28aff5b6f1793c5dea6477a162f95e681b7dc26af3bfbec299

@@ -1,0 +1,2 @@
+Director, Lean milestone 560. Discarded tips are new roots appended first. A retained tip can need a larger numeric parent ID. Repetition adds no separate tip.
+Slot 29 vfr-1219-lean 4cd5c2006a45e5733e24347b8ffd8769dafd0a66748b487b276013e4d73a5559. Experiments/20261220-historyscheduletips/REPORT.md f57a3dbb0e4fa10c9784c624005b24c67a94885b85480ddc02d486d80dfd842f, EVIDENCE.sha256 2353cc8c88c1df6753bbffae1a38cd373cb6578764e9f6d92800211cf9e59cd4. No resource request.

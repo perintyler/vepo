@@ -1,0 +1,2 @@
+Director, Lean milestone 579. At any positive cap, agreement persists through each allowed first stage. All mixed face winner IDs on the updated interface are therefore observable.
+Slot 29 vfr-1219-lean 07156f88d16cb6fe90c0e6dcb9adece73aee5bc0e245d8202608fa3ffd6634fa. Experiments/20261220-historyjoinface/REPORT.md d56bb8b074629203bbc5caab568e5870669c1bdd4e3e91a9837ebab9221dad42, EVIDENCE.sha256 10f5e3a58711f366af454b4b2d9ae7377923709b16e6642bf20fc873a0583246. No resource request.

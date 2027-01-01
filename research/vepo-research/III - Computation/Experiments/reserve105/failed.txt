@@ -1,0 +1,11 @@
+0 35 0
+1 245 210
+2 1505 2730
+3 9065 25410
+4 54425 206850
+5 326585 1567650
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/reserve105/test.py", line 53, in <module>
+    assert ns['plan'](xs,v)[1]=={}
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

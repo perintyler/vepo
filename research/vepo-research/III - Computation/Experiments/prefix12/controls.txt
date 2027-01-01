@@ -1,0 +1,3 @@
+immediate {'nodes': 65, 'versions': 64, 'length': 514, 'links': 65, 'accepted': 2, 'oracle': 64, 'literal': 63, 'unary': 575, 'fresh': 638, 'previous': 638, 'best': 638}
+late_known {'nodes': 5, 'versions': 3, 'length': 514, 'links': 5, 'accepted': 1, 'oracle': 3, 'literal': 3, 'unary': 512, 'fresh': 1028, 'previous': 515, 'best': 515}
+known last branch control, literal-first reads 0

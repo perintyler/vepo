@@ -1,0 +1,1 @@
+Sol warm_review confirmed growth by legal merges to the largest ideal lacking a differing outgoing vertex and the exterior cover test. Explicitly begin by merging both with the smaller-side original x' to make the two projections nested. Cost unknown.

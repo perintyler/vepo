@@ -1,0 +1,3 @@
+# Receipt completeness and source-cut validity
+
+One stable-outage replay recovered readable siblings by splitting paths. A second replay demonstrated that even a complete object error and both path orders do not map a shared missing object to its individual consumers. The final acquisition experiment verified that equally pinned, clean single-path receipts may describe different availability states. Claim a common source cut only when the acquisition contract guarantees one. Ran five matched exact binaries per fixture and arranged blind analysis followed by independent pinned native reproductions. [Acquisition experiment](../../Joint%20Experiments/20261219-syntax-acquisition-cut/REPORT.md) · [Coordination and current resources](../../STATUS.md)

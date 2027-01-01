@@ -1,0 +1,1 @@
+Sol front773 cost unknown. Take the maximum scalar ceiling across all incoming contexts and keep equality. Child allowance equals root bound less minimum compatible outside cost. Dominance is safe at the same node and degree. Equal pairs must preserve all multiplicity.

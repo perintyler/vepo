@@ -1,0 +1,4 @@
+input 419 13 {'blob_reads': 1591, 'records': 6, 'lifecycle': 7, 'unique_bytes': 48886358}
+context 3 {'occurrences': 34011, 'context': 9372550, 'cases': 902, 'input': 22580220, 'output': 24668265, 'all': 33985, 'unique_only': 19, 'names': 0, 'names_cases': 0, 'bytes': 0, 'bytes_cases': 0, 'strict_byte_gain': 0}
+context 1 {'occurrences': 34151, 'context': 3756594, 'cases': 902, 'input': 22580220, 'output': 24668265, 'all': 33985, 'unique_only': 94, 'names': 24, 'names_cases': 24, 'bytes': 24, 'bytes_cases': 24, 'strict_byte_gain': 0}
+context 0 {'occurrences': 1652768, 'context': 0, 'cases': 902, 'input': 22580220, 'output': 24668265, 'all': 33985, 'unique_only': 27071, 'names': 1059, 'names_cases': 661, 'bytes': 1059, 'bytes_cases': 661, 'strict_byte_gain': 0}

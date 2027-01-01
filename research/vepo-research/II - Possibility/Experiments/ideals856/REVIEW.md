@@ -1,0 +1,1 @@
+Fresh independent Sol ideals856, reasoning only, cost unknown. Every ideal can move first within a linear extension. One witness edge per clause suffices, and simultaneous pairs require no precedence. Clause x or y or not z with x before z can exclude the routable y,z prefix.

@@ -1,0 +1,21 @@
+{
+  "utc": "2026-12-19T10:22:53.938767+00:00",
+  "path": "/Users/tyler/repos/vepo-research/III - Computation/Experiments/ambiguity19",
+  "platform": "darwin",
+  "unavailable": {},
+  "advisories": [],
+  "disk": {
+    "total_bytes": 994662584320,
+    "free_bytes": 43747635200
+  },
+  "cpu": {
+    "logical_cpus": 10,
+    "load_averages_1_5_15_min": [
+      4.73388671875,
+      4.86767578125,
+      5.46435546875
+    ]
+  },
+  "memory_pressure_level": 1,
+  "swap_usage": "total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)"
+}

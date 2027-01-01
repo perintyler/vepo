@@ -1,0 +1,1 @@
+Fresh Sol local636 counted 14 possible matchings on K4 plus a leaf, and 27 on the six-vertex nine-edge panel. Disjoint correction balls predict 56 and 135 decodable tables, validated by exhaustive enumeration. The exactly-one-change premise is necessary on these panels, as flipping the leaf edge can turn a constant into the observed final change. Inference unknown.

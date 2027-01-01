@@ -1,0 +1,1 @@
+Independent Sol pairs432, brief reasoning, cost unknown. Nonzero mixed second difference at some background iff a monomial contains both flags, hence nonzero monomial components are the finest additive partition. Factor and component sizes can be exponential. With xy+xyz and 1-xy the sum is 1+xyz, invisible to every pair test on an all-zero background.

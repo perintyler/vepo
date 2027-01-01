@@ -1,0 +1,23 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+two demands 28 54 33 1 build 144 210 replay 89 68 lookup 7 1 keys 2 with prep 89 212 362
+past reset 28 54 32 1 build 143 209 replay 85 63 lookup 3 0 keys 1 with prep 85 206 355
+one 7 59 15 1 build 89 79 replay 72 28 lookup 6 0 keys 1 with prep 72 117 174
+many 7 59 15 18 build 89 79 replay 1324 532 lookup 136 3 keys 17 with prep 1324 621 307
+tiny 7 59 15 22 build 89 79 replay 1496 528 lookup 44 0 keys 19 with prep 1496 617 212
+full 7 59 15 5 build 89 79 replay 400 180 lookup 70 35 keys 20 with prep 400 269 273
+one 31 218 68 1 build 349 346 replay 279 129 lookup 30 11 keys 5 with prep 279 478 736
+many 31 218 68 18 build 349 346 replay 5044 2344 lookup 562 109 keys 69 with prep 5044 2693 1366
+tiny 31 218 68 22 build 349 346 replay 5522 2222 lookup 44 0 keys 9 with prep 5522 2571 739
+full 31 218 68 5 build 349 346 replay 1555 805 lookup 310 385 keys 115 with prep 1555 1154 1390
+one 128 971 261 1 build 1489 1383 replay 1227 517 lookup 128 42 keys 15 with prep 1227 2006 3042
+many 128 971 261 18 build 1489 1383 replay 22128 9348 lookup 2346 749 keys 269 with prep 22128 10837 5967
+tiny 128 971 261 22 build 1489 1383 replay 24222 8602 lookup 44 0 keys 17 with prep 24222 10091 2916
+full 128 971 261 5 build 1489 1383 replay 6775 3225 lookup 1280 2025 keys 420 with prep 6775 4714 6177
+revisited 96 1153 97 24 build 1443 835 replay 33048 7704 lookup 3072 0 keys 24 with prep 33048 9147 5350
+short 96 193 97 3 build 483 675 replay 870 582 lookup 3 0 keys 0 with prep 870 1065 1161
+signatures 1 1
+signatures 2 2
+signatures 3 6
+signatures 4 24
+signatures 5 120
+charged 196288

@@ -1,0 +1,1 @@
+Sol spectrum517 independently gave exact normalization using positive support and diagonal sign conjugation. All dual optima on covered pairs are bounded on signs. For an uncovered pair choose an explicit product. Inference unknown.

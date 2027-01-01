@@ -1,0 +1,4 @@
+2026-12-19T17:53:40Z
+# Submission complexity under independent loss
+
+Reference Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. One row, p paths, independent fair healthy bits. Every healthy diagnostic and failed payload required. A call succeeds with all selected cells or yields the first failure, certifying earlier statuses only. On every realization r+k calls permitted for r failures, no distributional error. Minimize expected submitted positions over adaptive policies. Predict mean 3p²/8+O(p) at k=1, p log₂p at k=2, (p/2) log₂p for fixed k≥3 to leading order. Rival fixed-width grouping remains optimal or known healthy payloads change the rates. Derive lower and constructive upper bounds, compare exact recurrences, simple adaptive policies and balanced blocks. Three light serial Python passes plus one repair, ≤500000 states and ≤3000000 actions per pass with preguards. No heavy work or timing.

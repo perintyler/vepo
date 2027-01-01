@@ -1,0 +1,1 @@
+Fresh Sol branch877 reasoning only, cost unknown. Keep free variables in scope even if they vanish from the clauses. Place forced visible labels and costs on incoming edges. Memo scope requires a single fixed cost vector. Minimize all hidden ties once.

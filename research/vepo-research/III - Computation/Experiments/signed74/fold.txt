@@ -1,0 +1,3 @@
+gaps 16
+both synthetic 12288
+post 7x7 (False, 168)

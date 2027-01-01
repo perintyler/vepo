@@ -1,0 +1,5 @@
+research/possibility/MINIMUM_ROUTE.md
+research/possibility/route_cuts.py
+research/possibility/minimum_route.py
+research/possibility/guard_pair.json
+research/possibility/test_minimum_route.py

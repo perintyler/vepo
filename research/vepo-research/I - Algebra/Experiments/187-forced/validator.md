@@ -1,0 +1,1 @@
+Sol forced_review verified linear recurrence and gave comparable-job exchange: freeze outside vector, classes 00,10,11 of ideal inclusion. Moving one retained file from later to unsaturated earlier cannot raise the count, as the gain of at most one at 11 is covered by the reduction at 10. Cost unknown.

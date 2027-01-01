@@ -1,0 +1,9 @@
+checked 3 5 56
+checked 4 6 84
+checked 5 7 120
+checked 4 8 165
+checked 6 6 84
+checked 2 5 56
+1 1806 2187
+7 1806 2187
+Counter({'pair': 56930, 'coarse': 24525, 'aligned': 18584, 'subsamples': 16534, 'weight_permutation': 8628, 'reserve': 5000, 'trial': 4374, 'coefficient': 2893, 'elevate': 2035, 'profile': 785, 'late': 442, 'early': 442, 'alternative': 205, 'simplex': 165, 'relabel': 72}) 141614

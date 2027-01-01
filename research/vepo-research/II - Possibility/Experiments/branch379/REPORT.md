@@ -1,0 +1,11 @@
+# One additional method boundary admits 44.28 percent more maps
+
+Private 1b1ca6c3cc6c02549853c0cb05519d2b61407d635fa4953fe5836e8fbdc11c07. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh". Passed on checksum-verified context366 input 1fb85c6cccddeb679f738b8699b9848205395918f6405b09c14f6d8e2739a0af.
+
+On the nine strata from extra378, keep all four one-file component coordinates and use protect374 [bucket elimination](https://ics.uci.edu/~csp/R48a.pdf). On its two known failures split a supported nonquery switch, propagate, rebuild min-fill on every still free variable and repeat on live-limit failure to depth five. Rank the union of two shortlists by product of one plus the two numbers of literals removed, with ties favoring the stronger weak branch and lower ID. The shortlists use occurrence count and the smaller of forward and backward binary reach. Each split partitions the models. Fixed positive queries rejoin the signature and all free bits retain their two choices. Sol's control and 36 tiny exhaustive checks passed.
+
+20 terminal buckets and nine unsuccessful attempts. The seven old bit lengths matched. Counted 14612145 apply calls, 6850791 cumulative nodes, 4949554 unit literal visits, 4930812 neighbor rank charges, 44159 closure entries. Prior discovery and extra378 are separate. The new assignments with 1399 on and 2183 off number about 1.27560 × 10^533, a ratio of 0.442788 to the original directory. The prediction of a ratio above one failed. Diagonal inclusion and injectivity checked by detour363 give about 4.15646 × 10^533 distinct projected byte maps, including 30.6897 percent new maps. Exact integers and all sixteen added counts are in main.log, old counts from protect374. This measures possibilities only.
+
+With uniform independent draws over this larger set, one minus the sum of squared component frequencies is 0.5993009794846551. By the checked component proof and optimal372 this is the fraction requiring a two-file step with arbitrary reversals, up from 0.5622760261508752 over original endpoints. No compilation or use distribution claim. Next check both populations by a different signed incidence contraction.
+
+Evidence 62f4f3ff377c18d04b6cc8bcc19776fb1999431bc8589de71e94fc5184f690ab.

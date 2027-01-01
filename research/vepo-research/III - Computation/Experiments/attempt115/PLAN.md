@@ -1,0 +1,4 @@
+2026-12-19T16:31:50Z
+# Minimize logical prefix attempts separately
+
+Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same stable snapshot model and adversarial r≤d with r+k allowed calls as batch113. Minimize total logical paths reached, including successes, first failure and preceding silent healthy prefixes. Predict one may defer all known-healthy unresolved records behind unknowns and worst-position loss can be taken last among the unknowns. Seek exact minimax, simultaneous submission and attempt optima or counterexample, and fixed-d,k leading excess n*d/(d+k−1). Verify against full small DP allowing interleavings and known-healthy-only queries. Falsify via a cheaper interleaving, unattainable strategy, larger excess or budget overrun. Two passes and one diagnostic repair each ≤4M transitions and ≤500000 schedules. No direct Vepo runs.

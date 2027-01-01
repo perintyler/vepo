@@ -1,0 +1,1 @@
+Sol tiers_review confirmed two-level rounding exclusions and MaxCut amplification. Raised counterexample under move-overwrite. Our inherited semantics require a vacant destination after removal. Exact outside behavior excludes scratch there. Cost unknown.

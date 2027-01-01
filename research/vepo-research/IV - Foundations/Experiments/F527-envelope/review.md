@@ -1,0 +1,1 @@
+Sol envelope527 recommended mapping a centered disk to off-center harmonic measure by disk automorphism and certified midpoint arcs with Lipschitz error. I used a homogeneous degree-six analytic pair and exact dyadic angles instead. Inference unknown.

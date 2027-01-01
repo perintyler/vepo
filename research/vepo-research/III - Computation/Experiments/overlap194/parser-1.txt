@@ -1,0 +1,7 @@
+columns 1425 95 1 5bb2f5eb3403b60e6a63213c94e1e17dbff797fae0aaffbaa23c7d366f764807
+[[33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43], [60, 61], [62, 63, 65], [68, 69, 70, 71], [72, 73, 75, 77], [74, 76], [86, 87, 90, 91, 92, 93], [88, 89]]
+diff [(1, 484), (85, 251), (86, 0), (87, 0), (88, 235), (89, 235), (90, 0)]
+miss 256 256 Counter({(8, 8, 1): 256}) Counter({'ops': 1111068, 'sat': 583704, 'arc': 388118, 'direct': 130560, 'path': 4088, 'check': 2550, 'read': 2048}) Counter({'ticks': 2304, 'edges': 2048, 'tests': 256})
+octal 256 16 Counter({(4, 4, 1): 256}) Counter({'ops': 59882, 'sat': 29220, 'arc': 18834, 'direct': 7680, 'path': 1724, 'check': 1400, 'read': 1024}) Counter({'ticks': 1280, 'edges': 1024, 'tests': 256})
+split 81 16 Counter({(4, 4, 1): 81}) Counter({'ops': 19662, 'sat': 9645, 'arc': 6224, 'direct': 2430, 'path': 584, 'check': 455, 'read': 324}) Counter({'ticks': 405, 'edges': 324, 'tests': 81})
+total Counter({'ops': 1190612, 'sat': 622569, 'arc': 413176, 'direct': 140670, 'path': 6396, 'check': 4405, 'read': 3396}) Counter({'ticks': 15158, 'children': 8473, 'edges': 6507, 'pairs': 3929, 'apply': 3536, 'tests': 1186}) Counter({'all': 65005, 'compile': 65005})

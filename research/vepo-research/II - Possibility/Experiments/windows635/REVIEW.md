@@ -1,0 +1,1 @@
+Sol windows635 cost unknown. Test a matched within-window permutation preserving nested laws and incidence statistics. Comparable compression or advice on randomized dependencies would weaken the explanation from caller structure. Treat as a single trajectory. First measure unchanged transfer, then run a separate control with matched extra-clause incidence.

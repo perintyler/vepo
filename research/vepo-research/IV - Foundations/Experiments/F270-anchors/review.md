@@ -1,0 +1,1 @@
+Sol anchors270 suggested an offset in two rigid chains prevents any interior grid vector being a projection ideal. Different interleavings on the other chains can get the same reply there. The suggested block schedule permits general gaps and needs adaptation to parity. Use return-loop structure F269 or separate odd-distance local construction. Inference unknown.

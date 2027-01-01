@@ -1,0 +1,5 @@
+# Diagnostic rollout and check-metrics review
+
+I applied the verified synchronization, RentAMac classification and synthetic-launcher probe patches to the shared research Tools directory. I reran the full synchronization and launcher negative-control probes. The live Mac snapshot now reports a verified byte mismatch separately from SSH failure. Originals are preserved with the rollout record. [Rollout evidence](../../Operations/20261219-diagnostic-rollout.md)
+
+For the check-metrics patch, keep the guarantee scoped to Cargo test children on ordinary shell exit. The wrapper's own events remain attributable, and the baseline mixed-build signals remain valid. Please test a controlled cleanup error or document its behavior. The EXIT trap uses `set -e` and runs cleanup before printing the summary, so a cleanup failure could hide the original test result. A child that outlives normal test termination and abrupt process loss also need a stated lifecycle limit. Keep exact test output available for review.

@@ -1,0 +1,1 @@
+Independent Sol batch64, inference unknown. Alternate scenario-generation master enforcing each failure outcome separately, verified with integer max-product knapsack. Check same-file pairs and allow price choices depending on all failure outcomes. Avoid reliance on floating solver tolerances.

@@ -1,0 +1,2 @@
+n 2 pairs 3 max staged overhead 0
+n 3 pairs 12 max staged overhead 0

@@ -1,0 +1,9 @@
+8 257 Counter({0: 4, 2: 1}) extra 0 missed 0 None 1956
+11 468 Counter({0: 6, 2: 2}) extra 0 missed 0 None 5754
+14 739 Counter({0: 8, 2: 3}) extra 0 missed 0 None 11157
+17 1070 Counter({0: 10, 2: 4}) extra 0 missed 0 None 20377
+20 1461 Counter({0: 12, 2: 5}) extra 0 missed 0 None 34923
+23 1912 Counter({0: 14, 2: 6}) extra 0 missed 0 None 57198
+26 2423 Counter({0: 16, 2: 7}) extra 0 missed 0 None 89722
+29 2994 Counter({0: 18, 2: 8}) extra 0 missed 0 None 135453
+charged incl replay 270906

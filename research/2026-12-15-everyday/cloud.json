@@ -1,0 +1,53 @@
+{
+  "checked_utc": "2026-12-15T21:55:17Z",
+  "created": "2026-12-15T13:26:42.344-08:00",
+  "machine": "t2a-standard-4",
+  "deadline": {
+    "instanceTerminationAction": "DELETE",
+    "maxRunDuration": {
+      "nanos": 0,
+      "seconds": "2700"
+    }
+  },
+  "automatic_disk_deletion": true,
+  "budget": {
+    "specifiedAmount": {
+      "currencyCode": "USD",
+      "units": "5"
+    }
+  },
+  "scope": "Vepo project",
+  "period": {
+    "endDate": {
+      "day": 17,
+      "month": 12,
+      "year": 2026
+    },
+    "startDate": {
+      "day": 15,
+      "month": 12,
+      "year": 2026
+    }
+  },
+  "alerts": [
+    {
+      "spendBasis": "CURRENT_SPEND",
+      "thresholdPercent": 0.25
+    },
+    {
+      "spendBasis": "CURRENT_SPEND",
+      "thresholdPercent": 0.5
+    },
+    {
+      "spendBasis": "CURRENT_SPEND",
+      "thresholdPercent": 1.0
+    }
+  ],
+  "actual_billed_cost": null,
+  "instance_deletion_confirmed": true,
+  "remaining": {
+    "vms": 0,
+    "disks": 0,
+    "addresses": 0
+  }
+}

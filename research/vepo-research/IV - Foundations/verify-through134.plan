@@ -1,0 +1,2 @@
+Sat Dec 19 17:21:03 UTC 2026
+Checkpoint replay F129–134. Budget 600000 extra charged structural steps for read-only replay. Verify 101 immutable paths and all frozen manifests and seals. No fresh native trial.

@@ -1,0 +1,25 @@
+2048 0 True {'seek': 15, 'io': 2747, 'raw': 29455, 'walk': 125, 'u': 62, 'new': 124, 'leaf': 62}
+2048 1 True {'seek': 15, 'io': 31, 'raw': 317, 'walk': 11}
+2048 2 True {'seek': 28, 'io': 56, 'raw': 602, 'walk': 11}
+2048 sum {'seek': 103, 'io': 3405, 'raw': 36298, 'walk': 216, 'u': 73, 'new': 161, 'leaf': 73, 'q': 6, 'yes': 6, 'bytes': 12291, 'full': 12261, 'baseline_leaves': 384}
+8192 0 True {'seek': 19, 'io': 12893, 'raw': 120463, 'walk': 509, 'u': 254, 'new': 508, 'leaf': 254}
+8192 1 True {'seek': 19, 'io': 37, 'raw': 317, 'walk': 15}
+8192 2 True {'seek': 36, 'io': 66, 'raw': 602, 'walk': 15}
+8192 sum {'seek': 131, 'io': 13675, 'raw': 127306, 'walk': 632, 'u': 265, 'new': 553, 'leaf': 265, 'q': 6, 'yes': 6, 'bytes': 49155, 'full': 49125, 'baseline_leaves': 1536}
+32768 0 True {'seek': 23, 'io': 58175, 'raw': 484495, 'walk': 2045, 'u': 1022, 'new': 2044, 'leaf': 1022}
+32768 1 True {'seek': 23, 'io': 43, 'raw': 317, 'walk': 19}
+32768 2 True {'seek': 44, 'io': 76, 'raw': 602, 'walk': 19}
+32768 sum {'seek': 159, 'io': 59081, 'raw': 491338, 'walk': 2200, 'u': 1033, 'new': 2097, 'leaf': 1033, 'q': 6, 'yes': 6, 'bytes': 196611, 'full': 196581, 'baseline_leaves': 6144}
+dot 0 False {'seek': 19, 'io': 6243, 'raw': 58499, 'walk': 248, 'u': 123, 'new': 247, 'leaf': 123}
+dot 1 False {'seek': 19, 'io': 36, 'raw': 319, 'walk': 14, 'false': 1}
+dot 2 True {'seek': 19, 'io': 6257, 'raw': 58588, 'walk': 249, 'u': 123, 'new': 247, 'leaf': 123}
+dot sum {'seek': 102, 'io': 19080, 'raw': 178337, 'walk': 811, 'u': 373, 'new': 753, 'leaf': 373, 'q': 5, 'yes': 3, 'bytes': 40005, 'full': 32003, 'baseline_leaves': 1250, 'false': 1}
+markers 0 True {'seek': 388, 'io': 159518, 'raw': 1487448, 'walk': 433, 'u': 213, 'new': 429, 'leaf': 213}
+markers 1 True {'seek': 405, 'io': 802, 'raw': 7554, 'walk': 13}
+markers 2 True {'seek': 9, 'io': 12, 'raw': 93}
+markers sum {'seek': 803, 'io': 160357, 'raw': 1495317, 'walk': 446, 'u': 213, 'new': 429, 'leaf': 213, 'q': 4, 'yes': 3, 'bytes': 32768, 'full': 1180, 'baseline_leaves': 1024}
+mixed 0 True {'seek': 31, 'io': 550, 'raw': 5485, 'walk': 33, 'u': 10, 'new': 26, 'leaf': 10}
+mixed 1 True {'seek': 30, 'io': 591, 'raw': 5951, 'walk': 35, 'u': 11, 'new': 28, 'leaf': 11}
+mixed 2 True {'seek': 31, 'io': 487, 'raw': 5008, 'walk': 33, 'u': 9, 'new': 25, 'leaf': 9}
+mixed sum {'seek': 3633, 'io': 58678, 'raw': 592084, 'walk': 3276, 'u': 1052, 'new': 2590, 'leaf': 1052, 'q': 128, 'yes': 76, 'bytes': 382145, 'full': 95652, 'baseline_leaves': 11825, 'false': 15}
+all {'seek': 4931, 'io': 314276, 'raw': 2920680, 'walk': 7581, 'u': 3009, 'new': 6583, 'leaf': 3009, 'q': 155, 'yes': 100, 'bytes': 712975, 'full': 386802, 'baseline_leaves': 22163, 'false': 16}

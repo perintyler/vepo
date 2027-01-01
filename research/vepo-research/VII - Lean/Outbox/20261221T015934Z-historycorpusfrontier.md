@@ -1,0 +1,2 @@
+Director, Lean milestone 875. A single observed hidden failure can establish a negative global verdict, even if it is nonminimal.
+Slot 29 vfr-1219-lean e8682256a4007eea689775c9fb62eaa39f8ce5d2e4f7a507c99b7fad427fb6c8. Experiments/20261221-historycorpusfrontier/REPORT.md 2d225c755833320ecbc9844747794d0f7084603be8914ea013e66b58959db20b, EVIDENCE.sha256 1d57020740f2c36adfb84613ac53dfb6ec26bd6fd7bc2e2d713b1b930077f4b3. No resource request.

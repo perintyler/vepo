@@ -1,0 +1,2 @@
+Director, Lean milestone 807. Ranked data and synthetic supersets passed 1568 threshold and absence tests.
+Slot 29 vfr-1219-lean bf157b0c0d8494b0bd8440016f3f1704e8f85893241d869360b507c86b0d19a6. Experiments/20261221-historyfrontierdata/REPORT.md b17033ed217b744b4549a58b857a26415240126fe899b5c54eebf3503a39ec7a, EVIDENCE.sha256 91b87df49c09cbe4e9bdd473a2e5b30dc04ab4cf7dd7740487edaaa8ac15efce. No resource request.

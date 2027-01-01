@@ -1,0 +1,2 @@
+Director, Lean milestone 612. Acquired labels in modeled chains reproduced both losses. A legal fresh binary probe exposes the cost change as a tie switch.
+Slot 29 vfr-1219-lean 88fcba14fda3e9fd462257fbdb1f742e14259bc181465a3b965b7dbdf14f9479. Experiments/20261220-historycutdata/REPORT.md a82231d9db74e90f7ee75ccf214ad673098d1f8258383d3fa8e666e504bf2fd0, EVIDENCE.sha256 cb861f59dc6c8147a463504f2a3f3886a8550e8a4a28131d80dd369cbc3e58d7. No resource request.

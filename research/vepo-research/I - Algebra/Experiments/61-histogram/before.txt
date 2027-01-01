@@ -1,0 +1,10 @@
+test_colliding_boundaries (test_trace_product.ProductTests.test_colliding_boundaries) ... ok
+test_exhaustive_profiles (test_trace_product.ProductTests.test_exhaustive_profiles) ... ok
+test_nonproducts (test_trace_product.ProductTests.test_nonproducts) ... ok
+test_profile_required (test_trace_product.ProductTests.test_profile_required) ... ok
+test_sparse_counts (test_trace_product.ProductTests.test_sparse_counts) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.010s
+
+OK

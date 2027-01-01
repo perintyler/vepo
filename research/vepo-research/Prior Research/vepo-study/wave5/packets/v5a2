@@ -1,0 +1,124 @@
+Vepo maintenance. Python 3.11 stdlib. Fix each assigned issue in its listed module. Keep public interfaces and compatibility outside stated changes. Include focused deterministic unittest tests in a NEW test_evidence_X.py (X=issue letter), runnable in scripts/, no benchmark runs, no real process sampling. No changes to other files.
+
+P proc_sampler.py TreeTracker must never charge root or ancestors (even transient cycles, including root self-parent), but still include ordinary children. Detached CPU accounting must be nondecreasing. When an already tracked detached PID's cumulative CPU drops below its previous detached sample, preserve prior charges and count the new lifetime from zero, including if the counter is already lower than a preexisting baseline on first detached observation. CPU counters are nonnegative. Preserve ordinary pre-window baseline subtraction, RSS, child reparenting and quiet logic. Do not claim to detect every PID reuse.
+
+These are exact relevant excerpts from your modules. All omitted code remains in place.
+
+proc_sampler.py
+from __future__ import annotations
+
+import os
+
+import re
+
+import subprocess
+
+import sys
+
+import threading
+
+import time
+
+from dataclasses import dataclass
+
+from pathlib import Path
+
+from typing import Callable
+
+QUIET_WINDOW_S = 0.5
+
+QUIET_CPU_FRACTION = 0.05
+
+@dataclass(frozen=True)
+class Proc:
+    ppid: int
+    rss_kb: int
+    cpu_s: float  # user + system, cumulative since the process started
+    cmd: str
+
+def descendants(procs: dict[int, Proc], root: int) -> set[int]:
+    kids: dict[int, list[int]] = {}
+    for pid, p in procs.items():
+        kids.setdefault(p.ppid, []).append(pid)
+    out: set[int] = set()
+    todo = [root]
+    while todo:
+        for kid in kids.get(todo.pop(), ()):
+            if kid not in out:
+                out.add(kid)
+                todo.append(kid)
+    return out
+
+def ancestors(procs: dict[int, Proc], pid: int) -> set[int]:
+    out: set[int] = set()
+    while pid in procs and pid not in out:
+        out.add(pid)
+        pid = procs[pid].ppid
+    return out
+
+Match = Callable[[int, Proc], bool]
+
+class TreeTracker:
+    """Accumulates snapshots for one measured window.
+
+    Tracked processes are the descendants of `root`, anything that was once a descendant
+    and has been re-parented since (a daemon that detached), any other process `match`
+    accepts, and the descendants of those. `root` and its ancestors are never tracked.
+    Detached means tracked but not below `root`: nobody will wait for it, so its CPU time
+    is counted here.
+    """
+
+    def __init__(self, root: int, match: Match | None = None, baseline: dict[int, Proc] | None = None):
+        self.root = root
+        self.match = match or (lambda pid, proc: False)
+        self.baseline = baseline or {}
+        self.seen: set[int] = set()  # every pid tracked so far
+        self.first_cpu: dict[int, float] = {}
+        self.last_cpu: dict[int, float] = {}
+        self.peak_rss_kb = 0
+        self.samples = 0
+        # (time, CPU seconds used by detached processes so far, live detached count, their RSS)
+        self.history: list[tuple[float, float, int, int]] = []
+
+    def detached_cpu_s(self) -> float:
+        return sum(self.last_cpu[pid] - self.first_cpu[pid] for pid in self.last_cpu)
+
+    def observe(self, procs: dict[int, Proc], now: float) -> None:
+        tree = descendants(procs, self.root)
+        skip = ancestors(procs, self.root)
+        detached: set[int] = set()
+        for pid, p in procs.items():
+            if pid not in skip and pid not in tree and pid not in detached and (pid in self.seen or self.match(pid, p)):
+                detached.add(pid)
+                detached |= descendants(procs, pid) - tree - skip  # a daemon's own helpers
+        self.seen |= tree | detached
+        total = sum(procs[pid].rss_kb for pid in tree)
+        detached_rss = live = 0
+        for pid in detached:
+            p = procs[pid]
+            total += p.rss_kb
+            detached_rss += p.rss_kb
+            live += 1
+            if pid not in self.first_cpu:
+                # A process that was already running when the window opened is charged
+                # only for what it uses from then on.
+                self.first_cpu[pid] = self.baseline[pid].cpu_s if pid in self.baseline else 0.0
+            self.last_cpu[pid] = max(p.cpu_s, self.first_cpu[pid])
+        self.peak_rss_kb = max(self.peak_rss_kb, total)
+        self.samples += 1
+        self.history.append((now, self.detached_cpu_s(), live, detached_rss))
+
+    def quiet_at(self, since: float, window: float = QUIET_WINDOW_S, fraction: float = QUIET_CPU_FRACTION) -> float | None:
+        """Time of the first sample at or after `since` from which the detached processes
+        were quiet: none left, or under `fraction` of a core over the next `window` seconds.
+        None if that has not been seen yet."""
+        obs = [h for h in self.history if h[0] >= since]
+        for i, (t, cpu, live, _) in enumerate(obs):
+            if live == 0:
+                return t
+            for t2, cpu2, _, _ in obs[i + 1:]:
+                if t2 - t >= window:
+                    if cpu2 - cpu <= fraction * (t2 - t):
+                        return t
+                    break
+        return None

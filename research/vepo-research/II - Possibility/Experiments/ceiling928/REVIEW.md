@@ -1,0 +1,1 @@
+Sol ceiling928, fresh independent proof. Unknown cost. Reuse is exact across budgets b<c iff no x in the minuend has minimum reachable move cost in (b,c]. Two unit bits, Y={00} and X={11} distinguish budgets one and two even though both pay for any individual bit.

@@ -1,0 +1,1 @@
+Sol preflight_review confirmed construction. Flagged overlap beyond empty for full-test encoding and incomplete direct counting argument. Parent addresses overlap by distinguishing globally detectable checks from certificates at the pure cut. Cost unknown.

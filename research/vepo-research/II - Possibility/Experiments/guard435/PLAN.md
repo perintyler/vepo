@@ -1,0 +1,2 @@
+2026-12-20T05:19:30Z
+Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Reverse project onto 28 six-byte flags, optimize other lengths' paired costs at outside count. Strengthen by requiring common outside across each local edge for all four endpoint pairings. Predict dies at 620 within 100 reverse steps, rival frontier explosion or compatible. Compare node only and edge guarded. Try 600,620,650. Tiny explicit projected search. Max 200k masks tested, 40M counter per phase, serial target 512MiB. No timing.

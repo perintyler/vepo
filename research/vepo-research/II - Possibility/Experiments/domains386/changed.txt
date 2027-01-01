@@ -1,0 +1,5 @@
+research/possibility/ROUTING_DOMAINS.md
+research/possibility/routing_domains.py
+research/possibility/domain_pairs.json
+research/possibility/test_routing_domains.py
+research/possibility/splice_proof.py

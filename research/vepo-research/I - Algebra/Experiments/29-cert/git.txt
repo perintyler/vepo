@@ -1,0 +1,13 @@
+(347, 124) 335 71 58 79
+(377, 280) 332 80 68 88
+(318, 107) 328 159 159 160
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/29-cert/run_git.py", line 129, in <module>
+    test(g,I,stats,totals)
+    ~~~~^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/29-cert/run_git.py", line 91, in test
+    forward=minimum_subset(opened,I,tuple(opened),stats)
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/29-cert/run_git.py", line 71, in minimum_subset
+    assert all(not check(trim(rows,I,v),I,stats) for v in rows)
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

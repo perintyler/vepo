@@ -1,0 +1,8 @@
+tiny {'orders': 33280, 'demands': 145728, 'all': 5040, 'subsets': 6720}
+late versions=64 length=1094 accepted=64 nodes=127 links=127 fresh=68922 previous=435 best=435 literal=120 unary=315 oracle=6
+early versions=64 length=1094 accepted=64 nodes=127 links=127 fresh=68922 previous=68607 best=68349 literal=120 unary=68229 oracle=6
+binary versions=64 length=6 accepted=64 nodes=127 links=127 fresh=378 previous=120 best=120 literal=120 unary=0 oracle=6
+alternating versions=64 length=1095 accepted=64 nodes=127 links=127 fresh=68985 previous=68985 best=1581 literal=120 unary=1461 oracle=7
+disjoint versions=64 length=1079 accepted=64 nodes=65 links=65 fresh=67977 previous=67977 best=67977 literal=63 unary=67914 oracle=63
+reject versions=64 length=1079 accepted=1 nodes=65 links=65 fresh=63 previous=63 best=63 literal=63 unary=0 oracle=63
+unary_reject versions=10 length=515 accepted=1 nodes=14 links=14 fresh=12 previous=5 best=5 literal=5 unary=0 oracle=5

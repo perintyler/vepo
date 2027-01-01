@@ -1,0 +1,599 @@
+{
+  "pages_checked_per_matcher": 156,
+  "native": {
+    "current": {
+      "raw": "fail",
+      "qualified": "fail",
+      "rows": [
+        [
+          1,
+          10,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 10,
+        "id": 1,
+        "limit": 3
+      },
+      "expected": [
+        2,
+        4,
+        3
+      ],
+      "page": [
+        3
+      ]
+    },
+    "shelved": {
+      "raw": "pass",
+      "qualified": "pass",
+      "rows": [
+        [
+          1,
+          10,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 10,
+        "id": 1,
+        "limit": 3
+      },
+      "expected": [
+        2,
+        4,
+        3
+      ],
+      "page": [
+        2,
+        4,
+        3
+      ]
+    },
+    "old_fixture": {
+      "raw": "pass",
+      "qualified": "unknown",
+      "rows": [
+        [
+          1,
+          9,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 9,
+        "id": 1,
+        "limit": 3
+      },
+      "expected": [
+        2,
+        4,
+        3
+      ],
+      "page": [
+        2,
+        4,
+        3
+      ],
+      "reason": "fixture or request changed"
+    },
+    "old_matcher": {
+      "raw": "pass",
+      "qualified": "unknown",
+      "rows": [
+        [
+          1,
+          10,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 10,
+        "id": 1,
+        "limit": 3
+      },
+      "expected": [
+        2,
+        4,
+        3
+      ],
+      "page": [
+        4,
+        2,
+        3
+      ],
+      "reason": "weaker assertion",
+      "extra_accepted": [
+        [
+          2,
+          3,
+          4
+        ],
+        [
+          3,
+          2,
+          4
+        ],
+        [
+          3,
+          4,
+          2
+        ],
+        [
+          4,
+          2,
+          3
+        ],
+        [
+          4,
+          3,
+          2
+        ]
+      ],
+      "lost": []
+    },
+    "pre_tenant": {
+      "raw": "unavailable",
+      "qualified": "unknown",
+      "reason": "incompatible SQL",
+      "error": "table events has no column named tenant"
+    },
+    "shortcut": {
+      "raw": "pass",
+      "qualified": "pass",
+      "rows": [
+        [
+          1,
+          10,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 10,
+        "id": 1,
+        "limit": 3
+      },
+      "expected": [
+        2,
+        4,
+        3
+      ],
+      "page": [
+        2,
+        4,
+        3
+      ]
+    }
+  },
+  "external": {
+    "current": {
+      "raw": "fail",
+      "qualified": "fail",
+      "rows": [
+        [
+          1,
+          10,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 10,
+        "id": 1,
+        "limit": 3
+      },
+      "expected": [
+        2,
+        4,
+        3
+      ],
+      "page": [
+        3
+      ]
+    },
+    "shelved": {
+      "raw": "pass",
+      "qualified": "pass",
+      "rows": [
+        [
+          1,
+          10,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 10,
+        "id": 1,
+        "limit": 3
+      },
+      "expected": [
+        2,
+        4,
+        3
+      ],
+      "page": [
+        2,
+        4,
+        3
+      ]
+    },
+    "old_fixture": {
+      "raw": "fail",
+      "qualified": "fail",
+      "rows": [
+        [
+          1,
+          10,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 10,
+        "id": 1,
+        "limit": 3
+      },
+      "expected": [
+        2,
+        4,
+        3
+      ],
+      "page": [
+        3
+      ]
+    },
+    "old_matcher": {
+      "raw": "fail",
+      "qualified": "fail",
+      "rows": [
+        [
+          1,
+          10,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 10,
+        "id": 1,
+        "limit": 3
+      },
+      "expected": [
+        2,
+        4,
+        3
+      ],
+      "page": [
+        4,
+        2,
+        3
+      ]
+    },
+    "pre_tenant": {
+      "raw": "unavailable",
+      "qualified": "unknown",
+      "reason": "incompatible SQL",
+      "error": "table events has no column named tenant"
+    },
+    "shortcut": {
+      "raw": "pass",
+      "qualified": "pass",
+      "rows": [
+        [
+          1,
+          10,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 10,
+        "id": 1,
+        "limit": 3
+      },
+      "expected": [
+        2,
+        4,
+        3
+      ],
+      "page": [
+        2,
+        4,
+        3
+      ]
+    }
+  },
+  "second_cursor_for_survivors": {
+    "shelved": {
+      "raw": "pass",
+      "qualified": "pass",
+      "rows": [
+        [
+          1,
+          10,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 10,
+        "id": 4,
+        "limit": 3
+      },
+      "expected": [
+        3
+      ],
+      "page": [
+        3
+      ]
+    },
+    "shortcut": {
+      "raw": "fail",
+      "qualified": "fail",
+      "rows": [
+        [
+          1,
+          10,
+          "a"
+        ],
+        [
+          2,
+          10,
+          "a"
+        ],
+        [
+          3,
+          11,
+          "a"
+        ],
+        [
+          4,
+          10,
+          "a"
+        ],
+        [
+          5,
+          10,
+          "b"
+        ]
+      ],
+      "request": {
+        "tenant": "a",
+        "stamp": 10,
+        "id": 4,
+        "limit": 3
+      },
+      "expected": [
+        3
+      ],
+      "page": []
+    }
+  }
+}

@@ -1,0 +1,1 @@
+Sol budget670 cost unknown. A dominator of a feasible cost satisfies all upper bounds and wins the strict lexicographic comparison. All optimum masks therefore remain as long as each price stores every tied alternative. Keeping one representative per triple invalidates rank. State the decision order.

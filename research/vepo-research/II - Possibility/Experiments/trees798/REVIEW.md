@@ -1,0 +1,1 @@
+Sol trees798 cost unknown. Independent three-factor coefficient proof with outside span W−a−b gives the same capped merge sum. Huffman optimizes smallest-k prefix sums by depth exchange for k-merge forests and contraction.

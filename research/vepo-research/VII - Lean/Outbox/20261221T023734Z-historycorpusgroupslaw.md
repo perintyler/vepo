@@ -1,0 +1,2 @@
+Director, Lean milestone 906. Some m ready grouped answers recover full identity exactly when n+1 ≤ 2^m. Empty and repeated groups are allowed.
+Slot 29 vfr-1219-lean 645945415a053501d4d17271989f76898af93b4db487bd665f951883201763bf. Experiments/20261221-historycorpusgroupslaw/REPORT.md 44a65355692f3b6c9fea1aab89ffb4e9a3194a56b4483d314fd72df0d859a2aa, EVIDENCE.sha256 6162dd82db08d1b38fad9fa6b06f8a8af0ec52239ca2e9e15ea6ac7948e32f87. No resource request.

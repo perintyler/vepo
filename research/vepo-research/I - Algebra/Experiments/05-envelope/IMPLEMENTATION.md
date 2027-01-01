@@ -1,0 +1,2 @@
+2026-12-19T08:00:10Z
+Implement a reusable Python certificate and counterexample generator alongside the existing algebra research in Vepo. A pair of interfaces gives a finite exact minimum of lines. Check breakpoints and enough interior weights to decide equality, returning a concrete distinguishing continuation when positive weights have different scores but equal IDs. Also check a compressed query evaluator against the 96,768-case replay. Keep this separate from the unrestricted production SQL walk. Assert no point-only tie or single-support case is lost.

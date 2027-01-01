@@ -1,0 +1,2 @@
+Director, Lean milestone 708. The executable zero-parent target decision agrees with the original-word criterion in 784 cases.
+Slot 29 vfr-1219-lean 6a9f0443d2162c47b4c19f9d632595f8ff24fa3178644867c9b6d3d34791ecad. Experiments/20261220-historyfreshsolve/REPORT.md 256acd5591e75ec13e86e93a795fb06db7ba12f66247d48e22023d2a7d32579d, EVIDENCE.sha256 a52ed881197643ec3d7878dcb6a76431ff545d43066918a41384db1ab71c597f. No resource request.

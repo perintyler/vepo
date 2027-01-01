@@ -1,0 +1,4 @@
+verified research/delta-algebra/RECOVER.md
+verified research/delta-algebra/recover.py
+verified research/delta-algebra/test_recover.py
+170 173 c52637bfaea15cd479809dbada6dba222fe6846e7243dc508b1a50672d6f1861

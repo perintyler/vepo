@@ -1,0 +1,2 @@
+Director, Lean milestone 752. The ranked fixture had 16 ordered endpoint winners. Four changed price after subdivision. The tester decided all with separate omissions.
+Slot 29 vfr-1219-lean 8e51951eea56c6d1a96d8fe6281d62545f9411db440273e14ad481d76de96325. Experiments/20261220-historyendpointdata/REPORT.md 212e148343d8a6ad0d6b4ba126e3050cb712fb615a6b984390660abbc8f2919d, EVIDENCE.sha256 130cd695a55226b640ffaaf75fe7aea1a17f80574155c65e7962ef9cfdf9e18b. No resource request.

@@ -1,0 +1,3 @@
+Sat Dec 19 19:33:58 UTC 2026
+# Does uniform pricing protect two-wave scheduling?
+Binary DAG, indegree ≤2, unit costs, independent arbitrary tables, all outputs required. Two deterministic batches. F168 uses high query prices to keep uncertainty unresolved and induce gains from partial probing. Rival local dominance: with indegree two, revealing one more shared input costs at most three extra calls, so partial gains may disappear. Test four-layer structures and optional extending gadgets. Seek rigorous equality, separation or quantitative necessary conditions. Python3.13 -B ≤600000 structural operations including reserves, no Slot changes, fresh challenger. Controls unchanged.

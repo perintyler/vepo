@@ -1,0 +1,100 @@
+@@ D.py
+"""Exact anchor placement and span translation helpers."""
+
+
+def locate(text, anchors):
+    """Return the unique ordered, non-overlapping placement of anchors."""
+    if not anchors:
+        return ()
+    n = len(text)
+    earliest = []
+    cursor = 0
+    for anchor in anchors:
+        if not anchor:
+            raise ValueError("anchors must be nonempty")
+        pos = text.find(anchor, cursor)
+        if pos < 0:
+            raise ValueError("anchors cannot be placed")
+        earliest.append(pos)
+        cursor = pos + len(anchor)
+
+    latest = [0] * len(anchors)
+    cursor = n
+    for i in range(len(anchors) - 1, -1, -1):
+        anchor = anchors[i]
+        pos = text.rfind(anchor, 0, cursor)
+        if pos < 0:
+            raise ValueError("anchors cannot be placed")
+        latest[i] = pos
+        cursor = pos
+
+    if earliest != latest:
+        raise ValueError("anchor placement is ambiguous")
+    return tuple(earliest)
+
+
+def translate(old, current, spans):
+    """Relocate sorted disjoint ranges by uniquely locating their old text."""
+    anchors = []
+    previous_end = 0
+    old_length = len(old)
+    for span in spans:
+        if not isinstance(span, tuple) or len(span) != 2:
+            raise ValueError("each span must be a pair")
+        start, end = span
+        if (isinstance(start, bool) or not isinstance(start, int)
+                or isinstance(end, bool) or not isinstance(end, int)):
+            raise ValueError("span indices must be integers")
+        if start < 0 or end > old_length or start >= end or start < previous_end:
+            raise ValueError("spans must be nonempty, sorted, disjoint, and in bounds")
+        anchors.append(old[start:end])
+        previous_end = end
+
+    starts = locate(current, anchors)
+    return tuple((start, start + len(anchor))
+                 for start, anchor in zip(starts, anchors))
+@@ test_D.py
+import unittest
+
+from D import locate, translate
+
+
+class LocateTests(unittest.TestCase):
+    def test_empty_and_unique(self):
+        self.assertEqual(locate("abcde", ["bc", "e"]), (1, 4))
+        self.assertEqual(locate("abc", []), ())
+
+    def test_repeated_and_overlapping_occurrences(self):
+        self.assertEqual(locate("aaaa", ["aa", "aa"]), (0, 2))
+
+    def test_ambiguous_or_impossible(self):
+        for text, anchors in (("aaaa", ["a"]), ("ab", ["a", "a"]),
+                              ("", ["x"])):
+            with self.subTest(text=text, anchors=anchors):
+                with self.assertRaises(ValueError):
+                    locate(text, anchors)
+
+    def test_empty_anchor(self):
+        with self.assertRaises(ValueError):
+            locate("abc", [""])
+
+
+class TranslateTests(unittest.TestCase):
+    def test_relocates_as_group(self):
+        self.assertEqual(translate("aa|bb", "x aa|bb y", [(0, 2), (3, 5)]),
+                         ((2, 4), (5, 7)))
+
+    def test_validates_ranges(self):
+        for spans in ([(0, 0)], [(0, 6)], [(2, 3), (1, 2)],
+                      [(0, 2), (1, 3)], [(False, 1)], [(0, 1.0)]):
+            with self.subTest(spans=spans):
+                with self.assertRaises(ValueError):
+                    translate("abcde", "abcde", spans)
+
+    def test_equal_text_can_still_be_ambiguous(self):
+        with self.assertRaises(ValueError):
+            translate("abcabc", "abcabc", [(0, 3)])
+
+
+if __name__ == "__main__":
+    unittest.main()

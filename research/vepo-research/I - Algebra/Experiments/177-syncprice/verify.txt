@@ -1,0 +1,4 @@
+verified research/delta-algebra/SYNCPRICE.md
+verified research/delta-algebra/syncprice.py
+verified research/delta-algebra/test_syncprice.py
+454 457 fd10cbefce702b8d257a21f76b1804316d3eafec16c7de19ea904305d04aa943

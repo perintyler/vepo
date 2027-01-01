@@ -1,0 +1,1 @@
+Sol price_loss sorted by decreasing depth, assigning each path its incremental length l relative to the union of earlier paths. For a bounded window of log width W the expected maximum normalized progress has a deficit relative to m of at least exp(−W) Σ_{i>1} exp(−l_i), by conditioning on the earlier path sharing the longest prefix. Unknown costs.

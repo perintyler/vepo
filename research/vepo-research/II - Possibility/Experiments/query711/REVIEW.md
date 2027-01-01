@@ -1,0 +1,1 @@
+Sol query711 cost unknown. Each trace must have jointly attainable Hamming and one accepting trace per change set. Keep every branch contributing to a price. Here each occurrence charges its own weight, paths charge once.

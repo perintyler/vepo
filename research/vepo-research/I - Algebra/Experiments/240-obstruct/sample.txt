@@ -1,0 +1,13 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf
+1 1 1 1 True 0
+31 4 1 8 True 385
+62 5 1 56 True None
+62 5 2 9 True 412
+93 5 1 7 True 289
+124 4 1 9 True 133
+155 5 1 32 True None
+155 5 2 6 True 91
+186 5 1 13 True 185
+217 5 1 25 True None
+217 5 2 6 True 59
+total 172

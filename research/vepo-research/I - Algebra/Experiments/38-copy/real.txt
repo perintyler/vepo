@@ -1,0 +1,4 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6}) 1.2.12
+{'aligned': 2491948, 'cases': 120, 'index': 1421620, 'hunks': 1010, 'literals': 249917, 'stale_failure': 117, 'strict': 101, 'lost': 117, 'beats_zlib': 73, 'metadata': 2921}
+{'raw': 252838, 'zlib': 105482, 'fixed': 121630, 'greedy': 130745, 'invariant': 249064, 'tail': 121890, 'output': 170355}
+[{'states': 2154348, 'priced': 1036491, 'instructions': 21499, 'copies': 17135}, {'states': 2500077, 'priced': 705659, 'instructions': 1390, 'copies': 641}, {'states': 378152, 'priced': 943967, 'instructions': 20205, 'copies': 14208}]

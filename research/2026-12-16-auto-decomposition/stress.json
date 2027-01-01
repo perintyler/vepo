@@ -1,0 +1,72 @@
+{
+  "added_method": {
+    "call": 220,
+    "consumer": "app/services/data_warehouse_export/databricks/ensure_share_plane.rb",
+    "line": 160,
+    "name": "assert_share_contents!",
+    "provider": "lib/integrations/databricks/openshare_provider_client.rb",
+    "with_base_provider": false,
+    "with_head_provider": true
+  },
+  "filename_only": {
+    "app/temporal/data_warehouse_export/databricks/ensure_mount_secret_activity.rb": [
+      "app/temporal/data_warehouse_export/databricks/connect_workflow.rb",
+      "test/temporal/data_warehouse_export/databricks/connect_workflow_integration_test.rb",
+      "test/temporal/data_warehouse_export/databricks/connect_workflow_test.rb"
+    ]
+  },
+  "kwargs": [
+    {
+      "consumer": "app/services/data_warehouse_export/databricks/ensure_share_plane.rb",
+      "consumer_lines": [
+        97,
+        133
+      ],
+      "matrix": [
+        [
+          true,
+          false
+        ],
+        [
+          false,
+          true
+        ]
+      ],
+      "method": "ensure_table_on_share!",
+      "precedence": [
+        true,
+        false
+      ],
+      "provider": "lib/integrations/databricks/openshare_provider_client.rb",
+      "provider_lines": [
+        304,
+        363
+      ],
+      "required": [
+        "recipient_name"
+      ],
+      "waves": {
+        "3": [
+          1,
+          1
+        ],
+        "4": [
+          2,
+          2
+        ],
+        "5": [
+          3,
+          3
+        ],
+        "6": [
+          3,
+          3
+        ],
+        "8": [
+          4,
+          4
+        ]
+      }
+    }
+  ]
+}

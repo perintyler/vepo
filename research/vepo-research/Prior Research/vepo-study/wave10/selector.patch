@@ -1,0 +1,288 @@
+diff --git a/crates/vepo-cli/tests/check_script.rs b/crates/vepo-cli/tests/check_script.rs
+index 51674c0..679f63b 100644
+--- a/crates/vepo-cli/tests/check_script.rs
++++ b/crates/vepo-cli/tests/check_script.rs
+@@ -1,5 +1,6 @@
+ //! Crate selection of `scripts/check.sh` (dry-run mode: prints the commands, runs no cargo step).
+-use std::path::PathBuf;
++use std::fs;
++use std::path::{Path, PathBuf};
+ use std::process::Command;
+ 
+ fn repo_root() -> PathBuf {
+@@ -119,3 +120,137 @@ fn script_run_by_cli_tests_selects_vepo_cli() {
+     assert_eq!(code, 0, "{out}");
+     assert!(out.contains("scripts/vepo-wt -> vepo-cli"), "{out}");
+ }
++
++fn fixture_command(root: &Path, program: &str) -> Command {
++    let mut command = Command::new(program);
++    command.current_dir(root);
++    for (key, _) in std::env::vars_os() {
++        if key.to_string_lossy().starts_with("GIT_") {
++            command.env_remove(key);
++        }
++    }
++    command
++        .env("GIT_CONFIG_NOSYSTEM", "1")
++        .env("GIT_CONFIG_GLOBAL", "/dev/null");
++    command
++}
++
++fn run_fixture_command(command: &mut Command) -> String {
++    let out = command.output().unwrap();
++    let stdout = String::from_utf8_lossy(&out.stdout);
++    assert!(
++        out.status.success(),
++        "{command:?} exited with {}\n{stdout}\n{}",
++        out.status,
++        String::from_utf8_lossy(&out.stderr),
++    );
++    stdout.into_owned()
++}
++
++#[cfg(unix)]
++#[test]
++fn git_changed_paths_keep_control_characters_inside_filenames() {
++    let temp = tempfile::tempdir().unwrap();
++    let root = temp.path();
++
++    fs::create_dir(root.join("scripts")).unwrap();
++    for script in ["check.sh", "check-select.py"] {
++        fs::copy(
++            repo_root().join("scripts").join(script),
++            root.join("scripts").join(script),
++        )
++        .unwrap();
++    }
++
++    fs::write(
++        root.join("Cargo.toml"),
++        "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"2\"\n",
++    )
++    .unwrap();
++    for (name, dependencies) in [
++        ("check-lib", ""),
++        ("check-other", ""),
++        (
++            "check-app",
++            "\n[dependencies]\ncheck-lib = { path = \"../check-lib\" }\n",
++        ),
++    ] {
++        let dir = root.join("crates").join(name);
++        fs::create_dir_all(dir.join("src")).unwrap();
++        fs::write(
++            dir.join("Cargo.toml"),
++            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n{dependencies}"),
++        )
++        .unwrap();
++        fs::write(dir.join("src/lib.rs"), "").unwrap();
++    }
++
++    fs::write(root.join(".gitignore"), "/Cargo.lock\n").unwrap();
++    let tracked = root.join(
++        "crates/check-lib/src/tracked\nCLIPPY=check-app\nTEST=check-app\nWHY=INJECTED\nsource.rs",
++    );
++    fs::write(&tracked, "// before\n").unwrap();
++    run_fixture_command(fixture_command(root, "git").args(["init", "--quiet", "--template="]));
++    run_fixture_command(fixture_command(root, "git").args(["add", "."]));
++    run_fixture_command(fixture_command(root, "git").args([
++        "-c",
++        "user.name=Check Test",
++        "-c",
++        "user.email=check-test@example.invalid",
++        "commit",
++        "--quiet",
++        "-m",
++        "fixture",
++    ]));
++
++    fs::write(tracked, "// after\n").unwrap();
++    #[cfg(target_os = "linux")]
++    let untracked = {
++        use std::os::unix::ffi::OsStrExt;
++        std::ffi::OsStr::from_bytes(b"crates/check-other/src/new\xff\rfile\t.rs")
++    };
++    #[cfg(not(target_os = "linux"))]
++    let untracked = "crates/check-other/src/new\rfile\t.rs";
++    fs::write(root.join(untracked), "").unwrap();
++    fs::create_dir(root.join("docs")).unwrap();
++    fs::write(root.join("docs/note\nCargo.toml"), "").unwrap();
++
++    let out = run_fixture_command(
++        fixture_command(root, "bash")
++            .args(["-O", "xpg_echo", "scripts/check.sh"])
++            .env("CHECK_BASE", "HEAD")
++            .env("CHECK_DRY_RUN", "1")
++            .env("CARGO_NET_OFFLINE", "true")
++            .env_remove("CHECK_ALL")
++            .env_remove("CHECK_CHANGED_FILES"),
++    );
++
++    assert!(out.contains(", 3 changed path(s)"), "{out}");
++    assert_eq!(
++        would_run(&out),
++        vec![
++            FMT,
++            "cargo clippy -p check-lib -p check-other --all-targets -- -D warnings",
++            "cargo test -p check-app -p check-lib -p check-other",
++        ],
++        "{out}",
++    );
++    for (path, package) in [
++        ("crates/check-lib/src/tracked", "check-lib"),
++        ("crates/check-other/src/new", "check-other"),
++    ] {
++        assert!(
++            out.lines().any(|line| {
++                line.starts_with("check: ")
++                    && line.contains(path)
++                    && line.ends_with(&format!(" -> {package}"))
++            }),
++            "{out}",
++        );
++    }
++    assert!(!out.contains("\ncheck: INJECTED"), "{out}");
++    assert!(
++        !out.chars().any(|ch| ch.is_control() && ch != '\n'),
++        "{out}"
++    );
++}
+diff --git a/scripts/check-select.py b/scripts/check-select.py
+index d03ddf1..de38569 100755
+--- a/scripts/check-select.py
++++ b/scripts/check-select.py
+@@ -1,17 +1,45 @@
+ #!/usr/bin/env python3
+ """Crate selection for scripts/check.sh.
+ 
+-Reads the environment (CHECK_ALL_FLAG, CHANGED_PATHS newline-separated, META_JSON from
+-`cargo metadata --format-version 1 --no-deps`, ROOT_DIR) and prints:
++Runs from the workspace root with the base revision as its argument. Honors CHECK_ALL_FLAG
++and the newline-separated CHECK_CHANGED_FILES override. Prints:
++  COUNT=<number of changed paths, when selecting by path>
+   CLIPPY=<crates to lint>
+   TEST=<crates to test: changed crates plus their workspace dependents>
+   WHY=<one reason per line>
+ """
+ import json
+ import os
++import subprocess
++import sys
+ 
+-meta = json.loads(os.environ["META_JSON"])
+-root = os.path.realpath(os.environ["ROOT_DIR"])
++
++def command_output(*args):
++    result = subprocess.run(args, stdout=subprocess.PIPE)
++    if result.returncode:
++        sys.exit(result.returncode if result.returncode > 0 else 128 - result.returncode)
++    return result.stdout
++
++
++force_all = "whole workspace requested" if os.environ.get("CHECK_ALL_FLAG") else None
++override = os.environ.get("CHECK_CHANGED_FILES")
++if force_all:
++    changed = []
++elif override:
++    paths = [path for path in override.split("\n") if path]
++    print(f"COUNT={len(paths)}")
++    changed = [path for path in paths if path.strip()]
++else:
++    # Working tree vs base covers commits since base plus staged and unstaged edits.
++    tracked = command_output("git", "diff", "--name-only", "--no-renames", "-z", sys.argv[1], "--")
++    untracked = command_output("git", "ls-files", "--others", "--exclude-standard", "-z")
++    paths = set(tracked.split(b"\0")) | set(untracked.split(b"\0"))
++    paths.discard(b"")
++    print(f"COUNT={len(paths)}")
++    changed = [os.fsdecode(path) for path in sorted(paths)]
++
++meta = json.loads(command_output("cargo", "metadata", "--format-version", "1", "--no-deps"))
++root = os.path.realpath(".")
+ pkgs = {p["name"]: p for p in meta["packages"]}
+ dir_to_name = {}
+ for name, p in pkgs.items():
+@@ -30,24 +58,24 @@ ALL_TRIGGERS_EXACT = {
+ SCRIPTS_RUN_BY_CLI_TESTS = {"scripts/vepo-wt", "scripts/vepo-codex"}
+ ALL_TRIGGER_PREFIXES = (".github/workflows/", ".cargo/", "rust-toolchain")
+ 
+-changed = [l for l in os.environ["CHANGED_PATHS"].split("\n") if l.strip()]
+ direct, reasons = set(), []
+-force_all = "whole workspace requested" if os.environ.get("CHECK_ALL_FLAG") else None
+ for path in changed:
++    # Keep control characters and undecodable bytes out of the line-based output.
++    display_path = path if path.isprintable() else repr(path)
+     if path in ALL_TRIGGERS_EXACT or path.startswith(ALL_TRIGGER_PREFIXES):
+-        force_all = force_all or f"{path} changed"
++        force_all = force_all or f"{display_path} changed"
+         continue
+     parts = path.split("/")
+     if len(parts) >= 3 and parts[0] == "crates":
+         d = "/".join(parts[:2])
+         if d in dir_to_name:
+             direct.add(dir_to_name[d])
+-            reasons.append(f"{path} -> {dir_to_name[d]}")
++            reasons.append(f"{display_path} -> {dir_to_name[d]}")
+         else:
+-            force_all = force_all or f"{path} is in an unknown crate directory"
++            force_all = force_all or f"{display_path} is in an unknown crate directory"
+     elif path in SCRIPTS_RUN_BY_CLI_TESTS and "vepo-cli" in pkgs:
+         direct.add("vepo-cli")
+-        reasons.append(f"{path} -> vepo-cli (its tests run this script)")
++        reasons.append(f"{display_path} -> vepo-cli (its tests run this script)")
+     # anything else (docs, markdown): no Rust effect, formatting only
+ 
+ if force_all:
+diff --git a/scripts/check.sh b/scripts/check.sh
+index 503b9ac..3738a4a 100755
+--- a/scripts/check.sh
++++ b/scripts/check.sh
+@@ -74,10 +74,8 @@ run_step() {
+ 
+ # --- changed paths ---------------------------------------------------------------------------
+ BASE=""
+-CHANGED=""
+ ALL="${CHECK_ALL:-}"
+ if [ -n "${CHECK_CHANGED_FILES:-}" ]; then
+-  CHANGED="$CHECK_CHANGED_FILES"
+   BASE="(CHECK_CHANGED_FILES)"
+ elif [ -z "$ALL" ]; then
+   if [ -n "${CHECK_BASE:-}" ]; then
+@@ -95,34 +93,23 @@ elif [ -z "$ALL" ]; then
+   if [ -z "$BASE" ] || ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null 2>&1; then
+     echo "check: cannot determine a base revision (set CHECK_BASE=<rev>); checking all crates"
+     ALL=1
+-  else
+-    # Working tree vs base covers commits since base plus staged and unstaged edits.
+-    CHANGED="$(
+-      {
+-        git -c core.quotepath=off diff --name-only --no-renames "$BASE"
+-        git -c core.quotepath=off ls-files --others --exclude-standard
+-      } | sort -u
+-    )"
+   fi
+ fi
+ if [ -n "$ALL" ]; then
+   echo "check: whole workspace (CHECK_ALL or no base revision)"
+-else
+-  echo "check: base $BASE, $(printf '%s\n' "$CHANGED" | grep -c . || true) changed path(s)"
+ fi
+ 
+ # --- select crates -----------------------------------------------------------------------------
+-META="$(cargo metadata --format-version 1 --no-deps)"
+-SELECTION="$(CHECK_ALL_FLAG="$ALL" CHANGED_PATHS="$CHANGED" META_JSON="$META" ROOT_DIR="$ROOT" \
+-  python3 "$ROOT/scripts/check-select.py")"
++SELECTION="$(CHECK_ALL_FLAG="$ALL" python3 "$ROOT/scripts/check-select.py" "$BASE")"
+ 
+ CLIPPY_CRATES=""
+ TEST_CRATES=""
+ while IFS= read -r line; do
+   case "$line" in
++    COUNT=*) echo "check: base $BASE, ${line#COUNT=} changed path(s)" ;;
+     CLIPPY=*) CLIPPY_CRATES="${line#CLIPPY=}" ;;
+     TEST=*) TEST_CRATES="${line#TEST=}" ;;
+-    WHY=*) echo "check: ${line#WHY=}" ;;
++    WHY=*) printf 'check: %s\n' "${line#WHY=}" ;;
+   esac
+ done <<<"$SELECTION"
+ echo "check: clippy crates: ${CLIPPY_CRATES:-(none)}"

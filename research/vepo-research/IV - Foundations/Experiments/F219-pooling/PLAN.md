@@ -1,0 +1,3 @@
+Sat Dec 19 22:11:34 UTC 2026
+# When more parallel calibration cannot be repacked
+F218 candidate groups H with fixed interaction strength ρ. Preselect each calibration panel then receive all its signs, adapt between panels. Compare a partition into m fixed panels of b candidates each, with arbitrary repacking of b candidates, same M=mb. Predict matching fractional coverage still differs by log b in deployment cost. Seek general graphic characterization via clipped likelihood mixtures, arbitrary intersections, constrained repacking. Distinguish statistical sample count from inference. Fresh Sol. Python3.13 -B ≤450000 structural checks. Same controls.

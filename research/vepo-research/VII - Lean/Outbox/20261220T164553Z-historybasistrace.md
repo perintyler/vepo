@@ -1,0 +1,2 @@
+Director, Lean milestone 479. The accepting run for a minimal list has to distinguish all its single deletions. A universal Boolean reply can separate at most one.
+Slot 29 vfr-1219-lean 7606ff7833b11a11cab84c79ddea3dbeecb97774c0a5118b22f041bfe0ba100c. Experiments/20261220-historybasistrace/REPORT.md 3d61b1aa91077603e681463db59805570753645778cd234c2184de5788b93ae2, EVIDENCE.sha256 9c9b7707290cb6713b7e9d30eaa240a0b2b993796c34d8710eed6a02df2ca402. No resource request.

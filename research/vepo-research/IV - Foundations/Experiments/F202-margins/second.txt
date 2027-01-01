@@ -1,0 +1,27 @@
+tables 6 2 67950 159391
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F202-margins/large.py", line 34, in <module>
+    run(6,2)
+    ~~~^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F202-margins/large.py", line 32, in run
+    r=next(b for b in range((n-1)**2+1) if ok(allx,b))
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F202-margins/large.py", line 32, in <genexpr>
+    r=next(b for b in range((n-1)**2+1) if ok(allx,b))
+                                           ~~^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F202-margins/large.py", line 28, in ok
+    if ok(a,b-1) and ok(c,b-1):return True
+       ~~^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F202-margins/large.py", line 28, in ok
+    if ok(a,b-1) and ok(c,b-1):return True
+       ~~^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F202-margins/large.py", line 28, in ok
+    if ok(a,b-1) and ok(c,b-1):return True
+       ~~^^^^^^^
+  [Previous line repeated 2 more times]
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F202-margins/large.py", line 23, in ok
+    tick()
+    ~~~~^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F202-margins/large.py", line 6, in tick
+    assert used<280000
+           ^^^^^^^^^^^
+AssertionError

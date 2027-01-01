@@ -1,0 +1,1 @@
+Sol progress_review independently verified minimal lifts, meet refinement and the need for one changed new key per first job. Supplied a guard-only first-job counterexample to necessity without it. Cost unknown.

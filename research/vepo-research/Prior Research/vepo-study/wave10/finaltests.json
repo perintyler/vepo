@@ -1,0 +1,26 @@
+{
+ "finalfmt": {
+  "code": 0,
+  "stdout": "",
+  "stderr": ""
+ },
+ "finalbuild": {
+  "code": 0,
+  "stdout": "",
+  "stderr": ""
+ },
+ "basefinal": {
+  "code": 101,
+  "stdout": "\nrunning 7 tests\ntest docs_and_markdown_only_runs_fmt_only ... ok\ntest extra_args_go_to_the_test_step_and_check_all_overrides_changes ... ok\ntest git_changed_paths_keep_control_characters_inside_filenames ... FAILED\ntest cargo_lock_change_checks_all_crates ... ok\ntest only_vepo_mcp_changed_tests_mcp_and_cli ... ok\ntest script_run_by_cli_tests_selects_vepo_cli ... ok\ntest vepo_core_changed_tests_every_dependent ... ok\n\nfailures:\n\n---- git_changed_paths_keep_control_characters_inside_filenames stdout ----\n\nthread 'git_changed_paths_keep_control_characters_inside_filenames' (17271995) panicked at /Users/tyler/.cache/vepo-investigations/three.psur2dmR/wave10/final/crates/vepo-cli/tests/check_script.rs:229:5:\nassertion `left == right` failed: check: base HEAD, 3 changed path(s)\ncheck: no Rust crate changed: formatting check only\ncheck: clippy crates: (none)\ncheck: test crates:   (none)\n\n==> fmt: cargo fmt --all -- --check\nwould run: cargo fmt --all -- --check\n\n== check summary ==\ncheck passed in 0.2s total\n\n  left: [\"cargo fmt --all -- --check\"]\n right: [\"cargo fmt --all -- --check\", \"cargo clippy -p check-lib -p check-other --all-targets -- -D warnings\", \"cargo test -p check-app -p check-lib -p check-other\"]\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n\nfailures:\n    git_changed_paths_keep_control_characters_inside_filenames\n\ntest result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.61s\n\n",
+  "stderr": ""
+ },
+ "finalfinal": {
+  "code": 0,
+  "stdout": "\nrunning 7 tests\ntest docs_and_markdown_only_runs_fmt_only ... ok\ntest extra_args_go_to_the_test_step_and_check_all_overrides_changes ... ok\ntest git_changed_paths_keep_control_characters_inside_filenames ... ok\ntest cargo_lock_change_checks_all_crates ... ok\ntest only_vepo_mcp_changed_tests_mcp_and_cli ... ok\ntest script_run_by_cli_tests_selects_vepo_cli ... ok\ntest vepo_core_changed_tests_every_dependent ... ok\n\ntest result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.73s\n\n",
+  "stderr": ""
+ },
+ "resources": {
+  "cpu": 4.434787,
+  "rss": 171687936
+ }
+}

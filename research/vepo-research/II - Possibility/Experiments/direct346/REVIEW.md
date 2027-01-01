@@ -1,0 +1,1 @@
+Sol direct346 one answer cost unknown. For no true agreement, a gap exists exactly between removal of the last old witness and arrival of the earliest new one. Equality is safe under atomic batches. Check coverage, grouping, labels and original clauses on the lift. Greedy completeness needs separate proof.

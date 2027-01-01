@@ -1,0 +1,6 @@
+('ab', 'ba') (((('a', 'b'), ('b', 'a')),), (1, 0))
+('aaa', 'aaa') (((('a',),), (('a',),), (('a',),)), (3, 2, 1, 0))
+('abccdab', 'baccdba') (((('a', 'b', 'c', 'c', 'd', 'a', 'b'), ('b', 'a', 'c', 'c', 'd', 'b', 'a')),), (5, 0))
+('abbc', 'abbac', 'bacb') (((('a', 'b'), ('b', 'a')), (('b', 'c'), ('c', 'b'))), (2, 1, 0))
+('aabbaa', 'aaabba') (((('a',),), (('a',),), (('b', 'b', 'a'), ('a', 'b', 'b')), (('a',),)), (5, 4, 3, 1, 0))
+Counter({'raw_tokens': 10729, 'searches': 10560, 'missing_probes': 3906, 'raw': 3031, 'kept': 2943, 'raw_edges': 2757, 'min_edges': 2654, 'min_states': 2608, 'boundaries': 1387, 'cases': 1000, 'nontrivial': 308})

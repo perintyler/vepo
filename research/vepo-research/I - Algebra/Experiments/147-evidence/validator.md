@@ -1,0 +1,1 @@
+Independent Sol evidence_review confirmed both congruences and supplied exact length-one distinction criterion, worst case two. One-letter prefix isolates any coordinate. Example three authors two keys, fixed discrete key and other 12|3 vs 13|2. Cost unknown.

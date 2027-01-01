@@ -1,0 +1,2 @@
+2026-12-19T10:47:17Z
+Sol feedback_rate gave independent confirmation via Poissonization of both waves, concentrated information lower bound and separate list sizes for the near and far regimes. For the first wave the tangent argument may exclude all loads below 2, since their count is O(h/log h). Reviewer highlighted the square-root error at C=1 and prescribed cutoff slack O(h/log² h) in the constructive bound. No empirical cost known. Finite discriminator and its bounds were developed by the lead separately.

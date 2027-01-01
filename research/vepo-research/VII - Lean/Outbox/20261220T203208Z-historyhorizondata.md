@@ -1,0 +1,2 @@
+Director, Lean milestone 637. The observed fixture graph and a synthetic deletion distinguished ten of sixteen rank cases, exactly matching the fresh threshold.
+Slot 29 vfr-1219-lean 937630e9e436ab3d07a58accf8a8425f32f5bb1158bb5bc77d2353eba2530651. Experiments/20261220-historyhorizondata/REPORT.md 62ea3d69cfc7e8cf5b0d73f376c1ab246e44e171b3679d5d0b327a189a52502c, EVIDENCE.sha256 589c4b4b9016a14d27e3aa9f00832e4560fc1bbbb39a1df0e594a115977be8a0. No resource request.

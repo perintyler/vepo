@@ -1,0 +1,1 @@
+Sol choices300. One response, cost unknown. If every size-thirteen hitting set needs some third visit then minimum total is at least 165, both at thirteen revisits and above. Width eight implies at least 21 batches. Feasibility is separate.

@@ -1,0 +1,4 @@
+verified research/delta-algebra/ATLAS.md
+verified research/delta-algebra/atlas.py
+verified research/delta-algebra/test_atlas.py
+754 757 5a7968155e1c9fea82aa4f4d977681493b1159f54080a9ce93707b8f26f628ae

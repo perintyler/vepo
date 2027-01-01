@@ -1,0 +1,3 @@
+Sat Dec 19 12:45:30 UTC 2026
+# Second correction
+Saved c7e4239225beeab1f0e2978c2bc45f991e0d0224114fa08961be6a14444f53b6 passed scoped formatting, unit suite reported one error from the new limit-8 fixture. Final verified basis width 7 in the preceding fixture is not a bound on intermediate hypotheses, a distinction worth recording. Use the same limit 128 verified in the original variable-length case for successful dispatch. Add an explicit regression for the limit 8 rejection. Preserve earlier version. Direct checks share the preallocated 40000 test units including this correction. No additional fixture replay.

@@ -1,0 +1,21 @@
+{
+  "utc": "2026-12-19T09:58:34.241196+00:00",
+  "path": "/Users/tyler/repos/vepo-research/III - Computation/Experiments/order15",
+  "platform": "darwin",
+  "unavailable": {},
+  "advisories": [],
+  "disk": {
+    "total_bytes": 994662584320,
+    "free_bytes": 44204589056
+  },
+  "cpu": {
+    "logical_cpus": 10,
+    "load_averages_1_5_15_min": [
+      16.14990234375,
+      9.5146484375,
+      7.53857421875
+    ]
+  },
+  "memory_pressure_level": 1,
+  "swap_usage": "total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)"
+}

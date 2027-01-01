@@ -1,0 +1,1 @@
+Fresh Sol planner429 proposed the 12-site triple example in the guide and tests. Correct split counts even in every top-bit class, and both ends of each requested bit-zero pair request it. The two sites on the left in the top class cannot satisfy those requests together. Inference cost unknown. No tools.

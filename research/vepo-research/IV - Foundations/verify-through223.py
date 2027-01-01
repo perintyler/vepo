@@ -1,0 +1,236 @@
+"""Check the continuation's frozen records and read immutable sources from the Slot."""
+from pathlib import Path
+import csv, hashlib, json, subprocess, sys
+
+if not __debug__:
+    raise RuntimeError("requires assertions")
+here=Path(__file__).resolve().parent
+ex=here/"Experiments"
+head="980f19b83994270fed054fd7d96e8a8ef09516be88a5c43d60874ffee3c410d7"
+folders={int(d.name.split("-")[0][1:]):d for d in ex.glob("F*-*")
+         if d.name.split("-")[0][1:].isdigit() and 8<=int(d.name.split("-")[0][1:])<=223}
+assert set(folders)==set(range(8,224))
+def verify(d,lines):
+    for line in lines:
+        digest,name=line.split("  ",1)
+        assert Path(name).name==name
+        assert hashlib.sha256((d/name).read_bytes()).hexdigest()==digest, (d,name)
+
+for number,d in sorted(folders.items()):
+    verify(d,(d/"FREEZE").read_text().splitlines()[1:])
+    verify(d,(d/"EVIDENCE.sha256").read_text().splitlines())
+    if number==222:
+        verify(d,(d/"ERRATUM.sha256").read_text().splitlines())
+        assert hashlib.sha256((d/"ERRATUM.md").read_bytes()).hexdigest()=="3541cbdffbfea25bf56899ba4438bf0d5ced075256463d43baf145ddf330933c"
+    if number==193:
+        for name in ('DEADLINE.sha256','ERRATUM.sha256'):
+            verify(d,(d/name).read_text().splitlines())
+        assert (d/"ERRATUM.md").read_bytes()==(folders[194]/"review.md").read_bytes()
+    if number==114:
+        verify(d,(d/"CORRECTED.sha256").read_text().splitlines())
+    if number==52:
+        verify(d,(d/"EXTENDED.sha256").read_text().splitlines())
+    print("evidence",d.name,flush=True)
+for n in range(1,18):
+    record=json.loads((here/"Outbox"/f"round-{n:03}.json").read_text())
+    assert record["role"]=="foundations" and record["round"]==n
+    report=(ex/record["run"]/"REPORT.md").read_bytes()
+    assert hashlib.sha256(report).hexdigest()==record["sha256"]
+    if n<=16:
+        subprocess.run([sys.executable,"-B",here.parent/"Tools/exchange.py","check",str(n)],check=True)
+        assert (here.parent/"Exchange"/f"round-{n:03}"/"foundations.md").read_bytes()==report
+rows=list(csv.reader((here/"LEDGER.csv").open()))
+for r in rows[1:]:
+    assert len(r)==len(rows[0]) and (here/r[-1]).is_file(), r
+print("ledger rows",len(rows)-1)
+items={9:"capacity.py",10:"native_trial.py portfolio.py test_capacity.py README.md",
+       12:"allocation.py test_allocation.py ALLOCATION.md",13:"signals.py test_signals.py SIGNALS.md",
+       14:"moments.py test_moments.py MOMENTS.md",15:"sampling.py test_sampling.py SAMPLING.md",
+       17:"outages.py test_outages.py OUTAGES.md",20:"policy.py test_policy.py POLICY.md",23:"guards.py test_guards.py GUARDS.md",25:"packing.py test_packing.py PACKING.md",26:"anonymous.py test_anonymous.py ANONYMOUS.md",29:"feedback.py test_feedback.py FEEDBACK.md",30:"cells.py test_cells.py CELLS.md",33:"bundles.py test_bundles.py BUNDLES.md"}
+items[39]="grid.py test_grid.py GRID.md"
+items[41]="diversity.py test_diversity.py DIVERSITY.md"
+items[45]="trace_pairs.py test_trace_pairs.py TRACE_PAIRS.md"
+items[49]="safe_pair.py test_safe_pair.py SAFE_PAIR.md"
+items[51]="safe_batch.py test_safe_batch.py SAFE_BATCH.md"
+items[54]="frontier.py test_frontier.py FRONTIER.md"
+items[59]="segments.py test_segments.py SEGMENTS.md"
+items[60]="support.py test_support.py SUPPORT.md"
+items[62]="learned.py test_learned.py LEARNED.md"
+items[69]="receipts.py test_receipts.py RECEIPTS.md"
+items[74]="planner.py test_planner.py PLANNER.md"
+items[77]="offsets.py test_offsets.py OFFSETS.md"
+items[87]="information.py test_information.py INFORMATION.md"
+items[90]="audit.py test_audit.py AUDIT.md"
+items[97]="visibility.py test_visibility.py VISIBILITY.md"
+items[105]="triple_setup.py test_triple_setup.py TRIPLE_SETUP.md"
+items[111]="ancestry.py test_ancestry.py ANCESTRY.md"
+items[122]="wave_game.py test_wave_game.py WAVE_GAME.md"
+items[128]="joint.py test_joint.py JOINT.md"
+items[134]="inspection.py test_inspection.py INSPECTION.md"
+items[142]="provenance.py test_provenance.py PROVENANCE.md"
+items[149]="reads.py test_reads.py READS.md"
+items[159]="streaks.py test_streaks.py STREAKS.md"
+items[165]="routes.py test_routes.py ROUTES.md"
+items[175]="witness.py test_witness.py WITNESS.md"
+items[186]="alternatives.py test_alternatives.py ALTERNATIVES.md"
+items[191]="directed.py test_directed.py DIRECTED.md"
+items[194]="switch.py test_switch.py SWITCH.md"
+items[200]="summaries.py test_summaries.py SUMMARIES.md"
+items[207]="permutation.py test_permutation.py PERMUTATION.md"
+items[210]="certify.py test_certify.py CERTIFY.md"
+items[215]="witness_plan.py test_witness_plan.py WITNESS_PLAN.md"
+items[223]="calibration.py test_calibration.py CALIBRATION.md"
+assert sum(len(names.split()) for names in items.values())==140
+for i,names in items.items():
+    for name in names.split():
+        path="research/foundations/"+name
+        r=json.loads(subprocess.check_output(["vepo","read",head,path,"--json"]))
+        assert r["delta_id"]==head and r["path"]==path and r["executable"] is False
+        assert r["content"].encode()==(folders[i]/name).read_bytes(),path
+print("140 immutable paths verified",head,flush=True)
+jobs=[(8,"check.py","results.txt"),(10,"validate.py","validated-final.txt","final.log"),
+      (11,"replay.py","second.txt"),(12,"ratio.py","ratio.txt"),(13,"replay.py","results.txt"),
+      (14,"replay.py","first.txt"),(14,"rank.py","rank.txt"),(15,"replay.py","first.txt"),
+      (16,"replay.py","results.txt"),(17,"replay.py","final.txt"),(19,"ensemble.py","first.txt"),(20,"oracle.py","oracle.txt"),(21,"audit.py","first.txt"),(22,"many.py","first.txt"),(23,"check.py","first.txt"),(24,"cross.py","first.txt"),(24,"fixed.py","fixed.txt"),(25,"independent.py","oracle.txt")]
+jobs.extend([(26,"check.py","first.txt"),(26,"window.py","window.txt"),(27,"code.py","first.txt"),(28,"tilt.py","first.txt"),(29,"check.py","first.txt")])
+jobs.extend([(30,"check.py","first.txt"),(31,"cut.py","first.txt"),(31,"reverse.py","reverse.txt"),(33,"check.py","first.txt")])
+jobs.extend([(34,"verify.py","verified.txt"),(37,"half.py","first.txt"),(38,"rate.py","first.txt"),(39,"verified.py","verified.txt"),(40,"check.py","first.txt"),(40,"position.py","position.txt"),(41,"check.py","first.txt")])
+jobs.extend([(42,"verify.py","first.txt"),(43,"verify.py","first.txt"),(44,"verify.py","first.txt"),(44,"multi.py","multi.txt"),(45,"verify.py","first.txt"),(46,"search.py","search.txt"),(46,"verify.py","first.txt"),(47,"verify.py","first.txt"),(48,"verify.py","first.txt"),(48,"waves.py","waves.txt"),(49,"verify.py","first.txt")])
+jobs.extend([(50,"verify.py","first.txt"),(51,"verify.py","first.txt"),(52,"verify.py","first.txt"),(52,"star.py","star.txt"),(53,"verify.py","first.txt"),(54,"verify.py","first.txt")])
+if "--extended" in sys.argv:
+    jobs.extend([(9,"replay.py","results.txt"),(12,"check.py","check.txt"),(15,"pair.py","pair.txt")])
+import os
+os.environ["PYTHONPATH"]=str(Path("research/foundations").resolve())
+if "--recent" in sys.argv: jobs=[]
+jobs.extend([(55,"corrected.py","second.txt"),(56,"verify.py","first.txt"),(58,"verify.py","first.txt"),(59,"verify.py","first.txt"),(60,"verify.py","first.txt"),(60,"sharp.py","sharp.txt"),(61,"corrected.py","second.txt"),(62,"verify.py","second.txt"),(63,"verify.py","first.txt"),(63,"extra.py","extra.txt")])
+jobs.extend((n,"verify.py","first.txt") for n in range(64,69))
+if "--recent" in sys.argv: jobs=[]
+jobs.extend((i,"verify.py","first.txt") for i in (69,70,71,72,73,75,77))
+jobs.extend((i,"corrected.py","second.txt") for i in (74,76))
+if "--recent" in sys.argv: jobs=[]
+jobs.extend((i,"verify.py","first.txt") for i in (79,80,81,82,84,85,86))
+jobs.extend([(78,"upper.py","second.txt"),(83,"remainder.py","second.txt"),(87,"corrected.py","second.txt")])
+if "--recent" in sys.argv: jobs=[]
+jobs.extend([(88,"verify.py","first.txt"),(88,"upper.py","second.txt"),(89,"verify.py","first.txt"),
+             (91,"verify.py","first.txt"),(91,"corrected.py","third.txt"),(92,"verify.py","first.txt"),
+             (93,"verify.py","first.txt"),(94,"corrected.py","second.txt"),(95,"verify.py","first.txt"),
+             (96,"direct.py","third.txt")])
+if "--recent" in sys.argv: jobs=[]
+jobs.extend([(98,"adjacent.py","first.txt"),(98,"dual.py","second.txt"),(99,"verify.py","first.txt"),
+             (99,"revised.py","second.txt"),(99,"parity.py","fourth.txt"),(99,"six.py","fifth.txt"),
+             (99,"det6.py","sixth.txt"),(100,"verify.py","first.txt"),(101,"verify.py","first.txt"),
+             (101,"adjusted.py","second.txt"),(102,"verify.py","first.txt"),(103,"verify.py","first.txt"),
+             (104,"verify.py","first.txt")])
+if "--recent" in sys.argv: jobs=[]
+jobs.extend([(106,"verify.py","first.txt"),(106,"exact.py","second.txt"),(107,"exact.py","first.txt"),
+             (107,"tree.py","second.txt"),(108,"bounds.py","first.txt"),(109,"verify.py","first.txt"),
+             (110,"verify.py","first.txt")])
+if "--recent" in sys.argv: jobs=[]
+jobs.extend([(112,"verify.py","first.txt"),(113,"verify.py","first.txt"),(114,"corrected.py","second.txt"),
+             (115,"verify.py","first.txt"),(115,"bounds.py","second.txt"),(116,"verify.py","first.txt"),
+             (117,"verify.py","first.txt"),(118,"corrected.py","second.txt"),(119,"verify.py","first.txt"),
+             (120,"verify.py","first.txt"),(120,"exact.py","second.txt"),(121,"verify.py","first.txt"),
+             (122,"initial.py","fallback.txt")])
+if "--recent" in sys.argv: jobs=[]
+jobs.extend((i,"verify.py","first.txt") for i in (123,124,125))
+jobs.extend([(126,"check.py","first.txt"),(127,"check.py","first.txt"),
+             (128,"charge.py","charge.txt"),(128,"probe.py","probe.txt")])
+if "--recent" in sys.argv: jobs=[]
+jobs.extend((i,"check.py","first.txt") for i in (129,130,131,132))
+jobs.extend([(133,"verify.py","first.txt"),(133,"tilt.py","second.txt"),
+             (134,"probe.py","first.txt")])
+if "--recent" in sys.argv: jobs=[]
+jobs.extend((i,"check.py","first.txt") for i in (135,136,137,138,140))
+jobs.extend([(139,"final.py","third.txt"),(141,"fixed.py","second.txt"),
+             (141,"rare.py","third.txt"),(142,"probe.py","first.txt")])
+if "--recent" in sys.argv: jobs=[]
+jobs.extend([(143,"check.py","first.txt"),(144,"scan.py","first.txt"),(144,"local.py","local.txt"),
+             (144,"fixed.py","certificate.txt"),(145,"separate.py","result.txt"),(146,"check.py","result.txt"),
+             (146,"paths.py","more.txt"),(147,"check.py","result.txt"),(147,"large.py","large.txt"),
+             (148,"check.py","result.txt"),(148,"small.py","small.txt"),(149,"probe.py","first.txt"),
+             (149,"structured.py","structured.txt")])
+if "--recent" in sys.argv: jobs=[]
+jobs.extend([(150,"check.py","first.txt"),(150,"recursive.py","explicit.txt"),
+             (151,"check.py","first.txt"),(151,"chain.py","result.txt"),
+             (152,"fixed.py","second.txt"),(153,"small.py","second.txt"),
+             (154,"check.py","first.txt"),(154,"catalog.py","second.txt"),
+             (155,"check.py","first.txt"),(156,"check.py","first.txt"),(156,"chain.py","second.txt"),
+             (157,"check.py","first.txt"),(158,"check.py","first.txt"),
+             (158,"line.py","second.txt"),(159,"small.py","second.txt")])
+if "--recent" in sys.argv: jobs=[]
+jobs.extend([(160,"solve.py","first.txt"),(160,"replay.py","more.txt"),
+             (161,"check.py","first.txt"),(162,"check.py","first.txt"),
+             (163,"check.py","first.txt"),(163,"family.py","family.txt"),
+             (164,"saddle.py","first.txt"),(165,"holdout.py","holdout.txt"),
+             (166,"check.py","first.txt"),(167,"check.py","first.txt"),
+             (168,"check.py","first.txt"),(168,"game.py","game.txt"),
+             (169,"check.py","first.txt"),(169,"certify.py","corners.txt"),
+             (170,"adversary.py","first.txt"),(170,"curve.py","curve.txt")])
+if "--recent" in sys.argv: jobs=[]
+units=[53800,409930,364840,209502,1487496,117732,147404,352505,249318,59532,130000,949746,678946,670116,5000,5000]
+assert sum(units)<8000000 and 16*12+sum(t*4**t for t in range(1,9))==units[13]
+print("replay allowance",sum(units))
+jobs.extend([(171,"check.py","first.txt"),(172,"exact.py","exact.txt"),(173,"check.py","first.txt"),
+             (174,"check.py","first.txt"),(175,"holdout.py","holdout.txt"),(176,"check.py","first.txt"),
+             (177,"fixed.py","second.txt"),(178,"verify.py","first.txt"),(178,"signed.py","signed.txt"),
+             (179,"check.py","first.txt"),(180,"check.py","first.txt"),(180,"tight.py","second.txt"),
+             (181,"check.py","first.txt"),(181,"cycle.py","second.txt"),(182,"dp.py","first.txt"),
+             (182,"reverse.py","reverse.txt"),(182,"try.py","scan.txt"),(183,"solve.py","first.txt"),
+             (183,"bounds.py","bounds.txt"),(184,"check.py","first.txt"),(185,"check.py","first.txt"),
+             (185,"hard.py","second.txt"),(185,"menu.py","menu.txt"),(186,"holdout.py","holdout.txt")])
+if "--recent" in sys.argv: jobs=[]
+units=[246728,126785,275558,1145364,882000]
+assert sum(units)<3000000
+print("F187-191 replay allowance",sum(units))
+jobs.extend([(187,"check.py","first.txt"),(187,"bounds.py","second.txt"),(188,"check.py","first.txt"),
+             (189,"check.py","first.txt"),(189,"fixed.py","second.txt"),(190,"code.py","first.txt"),
+             (190,"chain.py","second.txt"),(191,"holdout.py","holdout.txt")])
+if "--recent" in sys.argv: jobs=[]
+units=[47775,60313+25400+5305+23171+3993+2981,153784,19905]
+assert sum(units)<1000000
+print("F192-195 replay allowance",sum(units))
+jobs.extend([(192,"solve.py","first.txt"),(192,"policy.py","policy.txt"),(192,"simple.py","simple.txt"),
+             (193,"residual.py","second.txt"),(193,"triple.py","triple.txt"),(193,"more.py","more.txt"),
+             (193,"waves.py","waves.txt"),(193,"schedule.py","schedule.txt"),(193,"opposite.py","opposite.txt"),
+             (194,"holdout.py","holdout.txt"),(195,"game.py","first.txt"),(195,"pairs.py","pairs.txt"),
+             (195,"compare.py","third.txt"),(195,"rate.py","rate.txt")])
+if "--recent" in sys.argv: jobs=[]
+units=[2000,400000,60000,30000,200,50000,150000,300000,50000,10000,30000,140000,800000,320000,440000,80000]
+assert sum(units)<5000000
+print("F196-207 replay allowance",sum(units))
+jobs.extend([(196,"bound.py","first.txt"),(196,"channel.py","second.txt"),(197,"check.py","first.txt"),
+ (197,"interval.py","second.txt"),(198,"fixed.py","second.txt"),(198,"small.py","small.txt"),
+ (199,"build.py","first.txt"),(200,"holdout.py","holdout.txt"),(200,"offline.py","offline.txt"),
+ (200,"small.py","small.txt"),(201,"probe.py","first.txt"),(202,"solve.py","first.txt"),
+ (203,"check.py","first.txt"),(203,"finite.py","second.txt"),(204,"check.py","first.txt"),
+ (204,"many.py","second.txt"),(205,"check.py","first.txt"),(206,"check.py","first.txt"),
+ (207,"offline.py","offline.txt")])
+if "--recent" in sys.argv: jobs=[]
+units=[60000,65000,170000,325000,30000,200000,335000,220000]
+assert sum(units)<3000000
+print("F208-215 replay allowance",sum(units))
+jobs.extend([(208,"first.py","first.txt"),(208,"solve.py","second.txt"),(208,"adjust.py","fourth.txt"),
+ (209,"revised.py","second.txt"),(209,"law.py","third.txt"),(210,"offline.py","offline.txt"),
+ (211,"check.py","first.txt"),(211,"sample.py","second.txt"),(211,"full.py","third.txt"),(211,"exact.py","fourth.txt"),
+ (212,"reduced.py","second.txt"),(213,"check.py","first.txt"),(213,"waves.py","second.txt"),
+ (214,"masks.py","first.txt"),(214,"five.py","third.txt"),(214,"tangent.py","fourth.txt"),
+ (215,"check.py","first.txt")])
+if "--recent" in sys.argv: jobs=[]
+units=[241676,8150,239466,135966,256433,116005,180022,271833]
+assert sum(units)<3000000
+print("F216-223 replay allowance",sum(units))
+jobs.extend([(216,"search.py","first.txt"),(216,"examples.py","second.txt"),(217,"verify.py","first.txt"),
+ (218,"kernel.py","first.txt"),(218,"stop.py","second.txt"),(219,"test.py","first.txt"),
+ (220,"multi.py","first.txt"),(220,"mixture.py","second.txt"),(221,"blocks.py","first.txt"),
+ (221,"likelihood.py","second.txt"),(222,"code.py","first.txt"),(222,"check.py","second.txt"),
+ (223,"offline.py","offline.txt")])
+for i,program,expected,*args in jobs:
+    if i==223: os.environ["PYTHONPATH"]=str(Path("research/foundations").resolve())
+    if i==195:
+        os.environ["PYTHONPATH"]=str(folders[193])
+    if i==196: os.environ["PYTHONPATH"]=str(Path("research/foundations").resolve())
+    d=folders[i]
+    out=subprocess.check_output([sys.executable,"-B",program,*args],cwd=d)
+    assert out==(d/expected).read_bytes(), (d,expected)
+    print("matched",i,expected,flush=True)
+print("Native traces checked offline. No fresh native trial or workspace suite.")

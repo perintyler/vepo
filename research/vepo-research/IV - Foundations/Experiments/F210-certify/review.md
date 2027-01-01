@@ -1,0 +1,1 @@
+Fresh Sol cap_audit verified the feasible-branch accounting at minimum h and cautioned against charging free-rectangle hits again. He distinguished attaining the bound with this strategy from a lower bound across all verifiers, addressed separately by F209. Inference unknown.

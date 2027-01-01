@@ -1,0 +1,1 @@
+Sol policy524 unknown cost. Single remaining key ab after reading a also allows ax. Preserve path masks independently per dictionary and verify all predicates and terminals. We'll compare unread positions against full singleton bytes at runtime and structurally certify compatible keysets on all incoming paths.

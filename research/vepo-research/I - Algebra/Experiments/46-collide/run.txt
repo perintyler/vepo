@@ -1,0 +1,7 @@
+literal 1 5 [1] 28
+literal 2 9 [2] 624
+literal 2 9 [2, 4] 340
+literal 3 11 [3] 3184
+literal 3 11 [3, 5] 1756
+literal 3 11 [3, 6] 1790
+Counter({'vectors': 137280, 'nodes': 110774, 'subsets': 21714, 'maxq': 18000, 'maxP': 12401, 'packed': 126, 'graphs': 99, 'literal': 6})

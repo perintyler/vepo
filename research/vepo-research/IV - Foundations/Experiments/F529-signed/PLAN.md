@@ -1,0 +1,4 @@
+Sun Dec 20 13:43:16 UTC 2026
+# Can alternating eigenvalues beat type selection?
+
+F528. Test whether signed weights u with absolute value O(1) and normalized L=3^d can strictly beat nonnegative base. Use homogeneous binary forms raised to powers. Rival positivity optimal. Falsify by coefficient growth or no certified energy gain. Deterministic Python3.13.12 -B, presummed ≤320000 units including replay. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved aadb80eeffb72cdc66c514d5c9d07d6bea2d91351a06f77c46efb64548e7c79c, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

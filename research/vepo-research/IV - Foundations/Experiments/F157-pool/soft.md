@@ -1,0 +1,3 @@
+Sat Dec 19 18:45:17 UTC 2026
+# Distinguish hard from typical support
+Initial guess that R/k→∞ suffices with a fixed absolute pool is wrong. t-blocks require a probed cut and many t-blocks have no zeros at designated positions unless R is nearly n. Seek hard omission threshold tr/n≤t−log₂n−ω(1) for r omitted jobs. Then distinguish soft pool: permit o(k) probes outside fixed R positions in probability. Biased simulation on pool plus unbiased elsewhere yields f(R/k) lower bound. Adapt F156 via compressed indices for o(k) failures, local searches to each side of an actually empty window, for R/k diverging arbitrarily slowly. Fresh Sol on hard threshold.

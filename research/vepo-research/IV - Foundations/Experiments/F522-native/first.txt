@@ -1,0 +1,2 @@
+Receipt(budget=Budget(axes=2, draws=5, population_bias=Fraction(1, 10), second_moment=Fraction(257, 125)), selection=(0, 0, 1, 16, 17), labels=((0, False), (1, False), (16, False), (17, False)), score=Fraction(-8, 25))
+collapsed -8/15 mean 9/10 requests 6

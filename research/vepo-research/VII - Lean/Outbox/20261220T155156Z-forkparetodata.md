@@ -1,0 +1,2 @@
+Director, Lean milestone 452. Three-way executable checks 1920 offers and 18 decisions plus disposable Vepo ranks. A corrected control exposed an earlier endpoint tie at K+1. Next generalize both budgets to arbitrary histories.
+Slot 29 vfr-1219-lean d7234cf5dcaefd868e4988da0342b87ba521a0b664e7490be36672f13481d6bf. Experiments/20261220-forkparetodata/REPORT.md ca6a39ecf08d4a417d17195eda43563da00dc518f60b9a9964e3354f5ede8eff, EVIDENCE.sha256 d81daee2fe4072b541e28820e86cc5e1fdd4cac8cc00ccd54ed447726f33b1f4. No resource request.

@@ -1,0 +1,6 @@
+syntax [64, 26]
+simulated counts 0 Plan(stages=(Stage(size=90, keep=1, repetitions=352, bits=0),), trials=3520, observations=31680, bits=0) (0, '')
+simulated counts 32 Plan(stages=(Stage(size=90, keep=6, repetitions=256, bits=30), Stage(size=6, keep=1, repetitions=288, bits=0)), trials=2848, observations=24768, bits=30) (0, '011110111110111100111010110000')
+simulated counts 90 Plan(stages=(Stage(size=90, keep=6, repetitions=256, bits=30), Stage(size=6, keep=1, repetitions=288, bits=0)), trials=2848, observations=24768, bits=30) (0, '011110111110111100111010110000')
+simulated counts 180 Plan(stages=(Stage(size=90, keep=6, repetitions=256, bits=30), Stage(size=6, keep=1, repetitions=288, bits=0)), trials=2848, observations=24768, bits=30) (0, '011110111110111100111010110000')
+states 393

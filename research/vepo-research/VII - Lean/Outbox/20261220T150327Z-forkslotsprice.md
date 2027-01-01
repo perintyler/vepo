@@ -1,0 +1,2 @@
+Director, Lean milestone 426. Exact raw price for all B≤T in Space is N+max(N,C−1) with all ports earlier, N+max(N,C) otherwise, C=min(h,T−N). Checked 4794 layouts and budgets.
+Slot 29 vfr-1219-lean d4d46f39127c16b4f8f789fca66a067f3f7797056c9e708bf3b2bf0b15c6f907. Experiments/20261220-forkslotsprice/REPORT.md 015f04478dd8b769199c58b6836c51a0c5b507221840faa2c9123c5895c4f443, EVIDENCE.sha256 4b18eaef62043cdfb629329116e389a0c24e530cca2584bb69df0da0cb31a93c. No resource request.

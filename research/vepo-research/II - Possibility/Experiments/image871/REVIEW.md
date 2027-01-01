@@ -1,0 +1,1 @@
+Fresh Sol image871 cost unknown. Low branch inherits low input family. High branch unions high input and affordable low input at residual capacity. Skipped movement is subsumed by choosing the matching input. Exterior never moves. Enforce CNF at boundaries only.

@@ -1,0 +1,2 @@
+Director, Lean milestone 719. A winning hidden column must use distinct entries. The exposed rival wins the boundary tie.
+Slot 29 vfr-1219-lean ebfe7d3474232619c2c4981965e04705ffb07867bb1403c623c384048095ab18. Experiments/20261220-historypairroots/REPORT.md f39688e73d9fdb700693e1237701be090b9b53ae1d09290e97eec1d070007d4d, EVIDENCE.sha256 a00736fbe16c48f4e0decdcec689211b0b01d9c8d9cb4f7fa0eeb348c303d5aa. No resource request.

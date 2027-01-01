@@ -1,0 +1,1 @@
+Fresh Sol depth627 independently proved the cap via serial simulation skipping known members and viable-history dominance, and the tight adversary via packing all observed nonisolates into as few groups as possible. Cleanup remains mandatory since the final singleton group exposes at most one member on this history. Inference unknown.

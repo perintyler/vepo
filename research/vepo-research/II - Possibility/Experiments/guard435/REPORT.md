@@ -1,0 +1,11 @@
+# Twenty-eight correlated switches force peak at least 713
+
+Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay.
+
+Project every actual order in reverse onto six-byte switched keys and a count of outside undo steps, through total depth 100. For each outside count and weights (1,0),(0,1),(235,111),(3,2),(3,1),(1,1),(5,1) precompute exact minimum outside weighted endpoint costs via pairs432. Require that adding the local weighted costs never exceeds weighted global optima plus the scaled proposed peak. This is necessary simultaneously even though the relaxed witnesses may differ. At local transitions also test mixed before/after endpoints as in cross434 since outside mask stays fixed. Sol's inconsistent three-cap example shows pair tests remain insufficient.
+
+For each local undone mask track an integer bitset of reachable outside counts. Local steps union incoming allowed bits, then guarded doubling closes along consecutive valid outside steps as in slice417 [symbolic reachability](https://www.sciencedirect.com/science/article/pii/089054019290017A). Pre-sort all right-hand thresholds by local undo count and use lookup of cumulative bitsets. Update the six candidate first-column scores by the single changed branch per column. Every actual path survives by induction. No fixed incumbent in the lower bound. Tiny explicit searches agree in 400 comparisons.
+
+All thresholds through 650 fail, amended search identifies transition at **713**, with or without edge guards. At 712 reach only 63 reverse steps even without edge guards, at 713 reach 100 in relaxation. Edge guards did reduce some counts. Without edges at 712 test 17127 masks, 31622 moves and 102762 term changes over 1458 live masks. Above mixture427 charge 3273220 convolution pairs, 3180532 transform additions, 371076 table rows, 3112501 prefix visits. No timing. Robust optimum now in [713,809]. Next improve upper by reordering selected flips against the outside sequence.
+
+Evidence 3e41415ee50dd534bb770da3cc1f3a0da5886070b8ed353d91c67a5e2052e8a1.

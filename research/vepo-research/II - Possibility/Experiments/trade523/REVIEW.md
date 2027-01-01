@@ -1,0 +1,1 @@
+Sol trade523 unknown cost. Mutual exclusion alone insufficient. Verify common mapping inside each class. Flag goes to encoder alone. Decoder uses its own context and message, never receives extra flag.

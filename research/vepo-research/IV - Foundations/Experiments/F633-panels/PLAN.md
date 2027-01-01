@@ -1,0 +1,4 @@
+Sun Dec 20 18:34:55 UTC 2026
+# Exact graph cost beyond stars
+
+F632 boundary criterion. Predict ≥ceil((n−1)(2Δ+1)/2) and cyclic attainment for n≥4Δ+3. Challenge in short cases n=4Δ+1 and n=4Δ+2, including whether equality can fail. Test explicit panels on bounded grid and small exceptions with exact enumeration where affordable. Python3.13.12 -B -P ≤1500000 inclusive units, precharge before execution. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved 73985ad44d7e951bf312e98fe50c780941b081c72436d43e572b4396f12c8edc, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

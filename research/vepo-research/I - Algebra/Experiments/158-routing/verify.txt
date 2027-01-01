@@ -1,0 +1,4 @@
+verified research/delta-algebra/ROUTING.md
+verified research/delta-algebra/routing.py
+verified research/delta-algebra/test_routing.py
+397 400 81053fccf4b5f332a183a216515dab726075ec6ab23bfcceea0002258770ae4f

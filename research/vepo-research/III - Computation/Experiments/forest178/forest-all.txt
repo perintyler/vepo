@@ -1,0 +1,4 @@
+multi Counter({'branch': 75636, 'replay': 44024, 'state': 30483, 'masks': 7936})
+square Counter({'branch': 605556, 'state': 174243, 'replay': 117752, 'masks': 16128})
+orders 149287 265 Counter({0: 34, 6: 21, 56: 9})
+end Counter({'branch': 605556, 'state': 174243, 'replay': 118520, 'masks': 16128})

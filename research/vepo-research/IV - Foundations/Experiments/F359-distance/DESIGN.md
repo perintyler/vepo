@@ -1,0 +1,2 @@
+Sun Dec 20 06:26:23 UTC 2026
+First test family. Each i in 1..n chooses i−1,i+1,i+2,i−2 in that order along a local path. Clamp below one to zero, remove states pointing beyond n. Start all first, require first module at last, others first. Prediction superlinear by alternating forced skips. Compare distance to any finish for first module and exact restoration. Guard n≤9, product 4^(n−2)*6, one candidate plus one expansion ≤262150 summed n=2..9, doubled for replay.

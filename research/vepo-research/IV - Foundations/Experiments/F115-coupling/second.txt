@@ -1,0 +1,4 @@
+lower excess 0.07006942585862949
+interleaving 0.20424587445012904 0.2056407663955091
+bottom improvement sample 0.0
+charged 79868

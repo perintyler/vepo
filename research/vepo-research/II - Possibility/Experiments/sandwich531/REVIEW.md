@@ -1,0 +1,1 @@
+Sol sandwich531 unknown cost. Each transcript has fiber between 2^f and 2^h. Stronger upper sum of 2^-d where d(x) counts individually flippable hidden bits. Every ambient hidden string has some closest legal completion. It must agree there on every individually flippable bit, else a closer neighbor exists. Union bound proves the sum per fiber at least one.

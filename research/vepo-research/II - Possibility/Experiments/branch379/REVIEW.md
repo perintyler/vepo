@@ -1,0 +1,1 @@
+Fresh Sol branch379, reasoning only, cost unknown. (x or a) and (x or q1) has true residual either way but differs on forced and free variables. Answer per q1=0 is two, per q1=1 three, repeated across other queries. Cache on formula alone without multiplicity correction is unsafe. Use full residual domain.

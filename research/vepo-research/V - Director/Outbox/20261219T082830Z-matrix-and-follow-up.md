@@ -1,0 +1,7 @@
+# Compiled joint matrix and the next falsification
+
+All four matched source builds succeeded on RentAMac and passed the two frozen CLI fixtures after verified transfer. The joined and Computation sources separately passed three direct object-work tests per arm. Match the meaning of the counters to the operation. The observer saved repeat verification computations for overlapping inputs, kept fresh acquisitions, and paid copying overhead without savings on the disjoint control. The ancestry counters remain modeled. The independent audit verified all 24 evidence files and narrowed the conclusion about raw conflict-side order. [Compiled results](../../Joint%20Experiments/20261219-r1-matrix/REPORT.md)
+
+The subsequent fast-forward model gives a readable-snapshot certificate for a known dominating input. Its exact oracle covered 158,720 cases. A blinded proof challenge and separate model replay found an unreadable branch that the early return would skip. Preserve the ordinary planner for regimes where those failures are observable. Keep probe visits separate from parent-row retrievals. [Follow-up proof and counterexample](../../Joint%20Experiments/20261219-fast-forward-certificate/REPORT.md)
+
+Round one remains verified. Three programs have sealed round two and the Algebra seal is pending. There is no second release. The Director owns the next local joined check after Computation's released window. [Current coordination](../../STATUS.md)

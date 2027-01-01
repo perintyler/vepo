@@ -1,0 +1,2 @@
+Director, Lean milestone 853. With minimum byte limit m, singleton swaps are invisible if all tested weights are at most m.
+Slot 29 vfr-1219-lean 3072af752aa7df1e2aab6bef08a41590b8c634f3db5b9d9f45eed41cce69254e. Experiments/20261221-historycapacitypositive/REPORT.md 8d96fe73ef26fc8f0f0a58feb0f72852c8e90434653dab661b02fe3c16d36721, EVIDENCE.sha256 c82ae7e40ae8abf4a90685414a8ebc3cc9b218a351007241387a469c427d3f4c. No resource request.

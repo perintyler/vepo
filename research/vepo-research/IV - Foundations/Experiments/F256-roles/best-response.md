@@ -1,0 +1,2 @@
+Sun Dec 20 00:33:20 UTC 2026
+First result 38/81 beats 15/32 by 1/2592. Strengthen search within allowance. For each orbit of uniform A of any support size ≥2 seek exact best arbitrary B. For weight matrix W_cd = probability A draws complete pair c,d, try certificate v·11^T−W positive semidefinite or copositive by stationarity and one positive direction. Compute rational on 15 labels by active-set solve. If fails retain disjoint result. Aim 38/81 global under this restriction. 

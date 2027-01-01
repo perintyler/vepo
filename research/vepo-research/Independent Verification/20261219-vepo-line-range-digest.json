@@ -1,0 +1,26 @@
+[
+  {
+    "label": "Director config",
+    "delta": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a",
+    "path": "vepo.toml",
+    "full_digest": "48c1e6fa6e6480010639fdd5a81c3bd3fb220354d0776cf5deed7aeb10999f14",
+    "slice_digest": null,
+    "same_prefix": true,
+    "slice_range": [
+      1,
+      3
+    ]
+  },
+  {
+    "label": "Guarded preview fixture",
+    "delta": "882d464502ea6a5b8e95dfbc6c3e899d0e4189341be97e5d330ca9c7c558efdc",
+    "path": "crates/vepo-project/src/syntax/tests/preview_namespace.rs",
+    "full_digest": "a907b7beac55e1e2f65f963d5dfb23520fb56b02c37c93ee5b6a1edd1f983800",
+    "slice_digest": null,
+    "same_prefix": true,
+    "slice_range": [
+      1,
+      3
+    ]
+  }
+]

@@ -1,0 +1,5 @@
+tiny 79666 349852
+popular 200
+02 1390 195 1275 scan sum/max 24392 713
+15 678 88 646 scan sum/max 12252 162
+30 457 94 439 scan sum/max 9081 162

@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F91-randomness/extra.py", line 11, in <module>
+    assert 1<2*peak-k
+           ^^^^^^^^^^
+AssertionError

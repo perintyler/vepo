@@ -1,0 +1,1 @@
+Fresh Sol sparse864, cost unknown, reasoning only. Maximum cap from all consumers, nonnegative exponents in fixed coordinates and separate evaluation at one. If 1+t^5 loses its constant branch, a cap two has zero coefficients but one remaining output.

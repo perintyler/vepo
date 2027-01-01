@@ -1,0 +1,3 @@
+1 {'instances': 72, 'tuples': 72, 'pin sets': 288, 'byte cheaper': 0, 'unweighted': 0}
+2 {'instances': 2232, 'tuples': 3672, 'pin sets': 8928, 'byte cheaper': 640, 'unweighted': 448}
+3 {'instances': 38088, 'tuples': 97704, 'pin sets': 152352, 'byte cheaper': 16848, 'unweighted': 15832}

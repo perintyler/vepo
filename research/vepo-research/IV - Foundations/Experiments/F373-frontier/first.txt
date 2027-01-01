@@ -1,0 +1,6 @@
+width threshold best unmixed 3 6/7 1
+width threshold best unmixed 4 5/4 3/2
+width threshold best unmixed 5 18/11 2
+width threshold best unmixed 6 2 2
+width threshold best unmixed 7 12/5 20/7
+units with replay 487744

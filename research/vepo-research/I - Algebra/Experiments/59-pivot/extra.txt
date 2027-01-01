@@ -1,0 +1,3 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+git Counter({'bytes': 1998209, 'triple': 199992, 'cells': 159608, 'cases': 60, 'skipped': 18})
+extra Counter({'searches': 334362, 'v_tests': 301532, 'cells': 181452, 'raw_edges': 73867, 'missing_probes': 58208, 'min_edges': 56491, 'lookups': 53522, 'raises': 12626, 'events': 5874, 'candidates': 3812, 'raw': 3015, 'v_states': 3015, 'kept': 2673, 'min_states': 1764, 'stages': 1298, 'branch': 88, 'cases': 18, 'deterministic': 5})

@@ -1,0 +1,11 @@
+# A compact two-wave counterexample to the predicted obstruction
+
+Saved 70378de89d70d267a8677b21f20114e53df920a2ed4c8eaa97b4283b6ac1ff5a, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence b8deca3dcf773f4a8bf226eaf6860940695898a2fddb586c402ccc06170c82c2.
+
+The conjectured obstruction at three chains of length five and capacity three is false. The lower bound of eight from F553 using [topological Hall](https://arxiv.org/pdf/2511.04863) and the storage minimum of ten are jointly attainable in two waves. Sol's three-demand counterexample becomes an ordered algorithm by using the outermost indices for its distinguished pair of positions.
+
+First read one page of all lowest B bits, and one page of all highest A bits. Store the respective partners on two more common pages. Each chain has three middle positions, fitting one middle page per side. If both initial marks occur in any one chain, flag immediately. Otherwise each chain with neither mark needs both its middle pages. A chain with only a high A needs the B middle and the common page of highest B bits. Reverse when only the low B is marked. A single batch buys the union. With h triggered chains it costs at most 6−h+min(h,2), giving at most eight including the first wave.
+
+More generally when 1<z≤2 in F553, keep k+1 full middle pages per side per chain. Use kb full positions per extreme and split the remaining (z−1)b probe positions between the two ends. Pack these fractional probes across chains, and their unqueried partners together in a separate stream adjacent to the probes. Choose the split at a page boundary of the partner segment, as in F549. Either extreme may then require k+1 middle and at most k+1 additional opposite pages, and the no-hit case uses 2k+2. The first probes cost 2k+(z−1) before rounding, as needed. Packing the two streams together may observe some partner sites early, which can only help. The z≤1 construction of F553 has no dedicated partial pages either.
+
+Python3.13.12 -B offline.py reproduces first.txt. All 64 first outcomes, 46656 combinations of local mark extrema including absence. Explicit observed witness or an all-completions check on safe answers, maximum eight. 283776 units inclusive, inference unknown. Next seek a true separation when z is above two.

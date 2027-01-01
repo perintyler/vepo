@@ -1,0 +1,1 @@
+Sol monge791 cost unknown. A leftmost inversion makes both crossed choices feasible by interval support. Convex forward increments propagate the strict preference against the smaller column, contradiction. A={0,1} and B={0,2} at d=1,2 forces inversion.

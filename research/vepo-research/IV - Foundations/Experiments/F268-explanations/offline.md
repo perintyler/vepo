@@ -1,0 +1,2 @@
+Sun Dec 20 01:25:03 UTC 2026
+Direct enumeration fixes first and last (forced by first batch passes). Compare all first reply choices through N=8 and 128 seeded N=10, one canonical hidden word by symmetry. For larger N include 10 seeded cases each N=16,32,46. Direct prefix, route and strongest-panel rechecks for small cases; independent explicit cut check for large. Precharge every possible schedule in each small alternating test, all candidate permutations after endpoint fixing, and full cap 6000 per large. 

@@ -1,0 +1,2 @@
+Sun Dec 20 10:55:00 UTC 2026
+Winner supports A,B=012, C=034,D=134,E=234 are unattainable at per-window limit by F459. Exhaustively optimize over simple paired layouts on five groups under writer constraints. Test whether doubling edges may help through a fixed feasible triangle subset. Charge ≤1.5M incl replay total; enumerate graph masks, relevant site permutations, and subset incidence checks. n=5 objective excludes final correction alone, as in the control table.

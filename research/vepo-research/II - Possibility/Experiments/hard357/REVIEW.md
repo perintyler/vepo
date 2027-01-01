@@ -1,0 +1,1 @@
+Fresh Sol hard357, reasoning only, unknown cost. More than two face models allowed for a lower witness. Each arc must hold throughout the entire face. Dropping unfixed literals is invalid. SCC literals that change between endpoints must flip together. Count distinct labels only.

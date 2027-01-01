@@ -1,0 +1,3 @@
+Sat Dec 19 22:03:54 UTC 2026
+# Delivery risk and adaptive investigation
+Each provider, when bought, independently delivers all its offered reports with probability p, failures observable. Separately at most one delivering provider can be wrong. At most k purchases. Utility credible verification savings C(t)=B(n)−B(n−t) for t rows covered by two successes. Compare deterministic fixed and feedback policies. Predict worst ratio 1/p for simple provider graphs. Test parallel edges and r-uniform distinct requirements. Try stochastic dominance of clustered terminal deliveries by independent binomial for concave rewards. Fresh Sol. Python3.13 -B ≤650000 guarded team or decision states. Same controls.

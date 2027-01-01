@@ -1,0 +1,1 @@
+Sol burst265, cost unknown, authored burst.py from only local a.json edges and objective. Predicted ((158,159,162,163,164,165,166,168,171,173),44), bottleneck 22. Reverse DP first optimizes bottleneck then minimizes squared work and vertex word restricted to that cap. Two charges per edge excluding graph setup.

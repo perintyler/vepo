@@ -1,0 +1,2 @@
+2026-12-19T23:26:22Z
+Fresh Sol inline review summarized by lead. One inference unknown. Compute the cut before advancing menus, preserve the supplying prior owner into gaps, clear on a literal LF, and never fall back to an older owner on ties. For chosen LF A against LF LF, the common first LF hides a last disagreement at the second cut. Total count and per-cut ties must use baseline order. Invalid menus must still bind and parse as before.

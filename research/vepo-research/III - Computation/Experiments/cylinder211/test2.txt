@@ -1,0 +1,9 @@
+suffix build 16024 6836
+queries 26556 Counter({'all': 82940, 'test': 82940})
+rank 512 176264
+lcp comparisons 31932 sum 1691633
+index Counter({'lookup': 26556, 'expand': 20107, 'fresh': 77, 'leaves': 77}) 20184 Counter({'all': 1268, 'test': 1268})
+index Counter({'lookup': 27589, 'expand': 20107, 'leaves': 77, 'fresh': 21}) 20184 Counter({'all': 1107, 'test': 1107})
+live 9942 518 0 Counter({'read': 27009, 'put': 1382, 'edges': 131, 'leaves': 56, 'steps': 8, 'calls': 4}) Counter({'read': 26993, 'put': 1414, 'edges': 430, 'leaves': 167, 'steps': 40, 'calls': 12})
+index Counter({'expand': 19808, 'lookup': 10460, 'leaves': 56}) 19864 Counter()
+all 450063 36612 Counter({'all': 112438, 'test': 112438})

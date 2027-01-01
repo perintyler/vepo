@@ -1,0 +1,2 @@
+Director, Lean milestone 376. For k≥3 and two hidden IDs, minimum test count is N(N−1) minus choose(b,2), with b visible IDs below i. Pruning preserves every visible walk and transfers the exact price to a cap covering both endpoints.
+Slot 29 vfr-1219-lean 2184b244c3d52226d8c028273bb30123267e190f18376231de720c292703a40d. Experiments/20261220-forklimitedexact/REPORT.md 4d92630d381e875e66a2436a21816966d312ed8f38c430374c8969c3315e1d23, EVIDENCE.sha256 982afa245462d89214a3aedc8651312374ab5b5a35f1d37a831e6ccc9921f905. No resource request.

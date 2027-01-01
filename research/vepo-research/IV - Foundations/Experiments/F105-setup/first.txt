@@ -1,0 +1,10 @@
+test_all_local_draws (test_triple_setup.TripleSetupTests.test_all_local_draws) ... ok
+test_binding_boundary (test_triple_setup.TripleSetupTests.test_binding_boundary) ... ok
+test_default_and_rejections (test_triple_setup.TripleSetupTests.test_default_and_rejections) ... ok
+test_hull_oracle (test_triple_setup.TripleSetupTests.test_hull_oracle) ... ok
+test_multiple_cells_and_extra_names (test_triple_setup.TripleSetupTests.test_multiple_cells_and_extra_names) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.013s
+
+OK

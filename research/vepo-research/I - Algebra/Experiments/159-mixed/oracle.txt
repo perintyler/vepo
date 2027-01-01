@@ -1,0 +1,3 @@
+1 Counter({'edges': 4452, 'base': 1901, 'best': 1291, 'targets': 398, 'exact': 121, 'live_opt': 14, 'pure': 10, 'impossible': 2})
+2 Counter({'edges': 294564, 'base': 52303, 'best': 25151, 'targets': 5592, 'live_opt': 1270, 'exact': 346, 'pure': 158, 'impossible': 2})
+2 Counter({'edges': 1266671, 'base': 125649, 'best': 58800, 'targets': 13391, 'live_opt': 2258, 'exact': 1435, 'pure': 213, 'impossible': 2})

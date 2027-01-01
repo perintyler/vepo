@@ -1,0 +1,9 @@
+harmonic 3 sequential 11/6 two 19/12
+harmonic 4 sequential 25/12 two 13/8
+harmonic 5 sequential 137/60 two 131/80
+harmonic 6 sequential 49/20 two 157/96
+harmonic 7 sequential 363/140 two 729/448
+harmonic 8 sequential 761/280 two 207/128
+harmonic 9 sequential 7129/2520 two 3703/2304
+harmonic 10 sequential 7381/2520 two 4091/2560
+Counter({'diminishing': 295680, 'rank': 59136, 'diagnoses': 29750, 'recruit': 5544})

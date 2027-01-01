@@ -1,0 +1,1 @@
+Sol stars332 one response cost unknown. Under unions, extend any greedy prefix with its union against a valid path from empty. Each remaining batch is a subset. Requiring b=c when a holds breaks union closure. Width one may add b,c,a, while choosing a first loses.

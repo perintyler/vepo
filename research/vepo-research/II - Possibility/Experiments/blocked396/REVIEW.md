@@ -1,0 +1,1 @@
+Fresh Sol blocked396 reasoning unknown cost. In order u v w g p use u implies v implies w, w implies u or g, w and g imply p. With p off, w implies u, making the wide cycle unbreakable despite g starting on. Explicit path via p on in tiny396. Freeze an agreement set giving disconnection to obtain a necessary disjunction of opportunities.

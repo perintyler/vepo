@@ -1,0 +1,49 @@
+{
+  "arm": "control",
+  "binary_sha256": "4614221f751c0bcfb54b2abc2b27aa37c859aca34e0a1587962dfbbed3bed28b",
+  "binary_version": "vepo 0.1.0 (unknown)",
+  "cells": {
+    "(0, 0, 0, 0)": "dc9095b88e68ada0370469767e4afc74f3ab78eba544c19c0f6cd4c714fa63f2",
+    "(0, 0, 0, 1)": "01ce5205b09f6fa585c2e751a770d1663b9beea39ad54e23020f4ada2c0e86e4",
+    "(0, 0, 1, 0)": "d7fcd6193c02a5e7a3b92ef062b4575db0b71af8143563a5cea6562be9b795d6",
+    "(0, 0, 1, 1)": "09625fede11bec00867a06e533d345a8859020ea97a3a7e4eac5018b91c445af",
+    "(0, 1, 0, 0)": "293d4b372572d0b84d7ab1e1ee7c80003aa49dda3b9faf84253ffd85190c38ff",
+    "(0, 1, 0, 1)": "98065c8a0da1410ce4947c537250df688bc49ca2eb2854c9246e5a626e083e53",
+    "(0, 1, 1, 0)": "a59317fd5f68c24f64da1cc594dcd0c40258a5120392cbf14a5f0059aba77a61",
+    "(0, 1, 1, 1)": "cb3c9aa4ef56fd9818f67014cc820003699b0a257593d4940cdf0be1bcb41f29",
+    "(1, 0, 0, 0)": "114b5ba3f52ce3119ca7fbd625ff78b7b9849223d89eb7be72d7fb9f51df6586",
+    "(1, 0, 0, 1)": "03d4c9f2f51704ec1f244fa1295c4b8de8ab13891e1e38ad5a97d1b9c03ea4da",
+    "(1, 0, 1, 0)": "0583fbeddfebe72d44edd62ba99dc5e7386ffdc43a8ed6c7f1cde7413d9c88e8",
+    "(1, 0, 1, 1)": "9911edf71527b038921c4251bfdb04ad9b00c66ef731950e73f03bf919dfedc7",
+    "(1, 1, 0, 0)": "32601200caa8f22358b71db517296f4c8eb4eccba6a093b3993bbd5beeb4e0a1",
+    "(1, 1, 0, 1)": "81d09790529b1fc46a93d20856bce2b8276d2437c39c45195c2a58c0e751f752",
+    "(1, 1, 1, 0)": "64b1df7113e4af4f8b6012372af1d09a5f50627f01a02bf6a287506e0aa3b2f8",
+    "(1, 1, 1, 1)": "41a252356887e2e4e946aa2cef802752c00e67e7ad409432011ca72dc85d3f8f"
+  },
+  "commands": {
+    "control.vepo": 157,
+    "git": 4
+  },
+  "pins": {
+    "A": "a78ba93d6e84383253da5279f8e3cb5ed45ee6ad73fd414cc5f903b6b5838046",
+    "AC": "f95bf91e798670ca47c5d50e462ef5ffb965a06f8177d7c0273b3d3476077f9f",
+    "B": "f2e45476d689018d488167551931e07b97509a9ad47cf55031c4feb53d71590f",
+    "BC": "9e5861fe69051cfcc56541500f953df3a16713ac6739e2d51615fc079898d7e2",
+    "C": "f95bf91e798670ca47c5d50e462ef5ffb965a06f8177d7c0273b3d3476077f9f"
+  },
+  "source_revision": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a",
+  "unavailable": [
+    {
+      "diagnostic": "direct view error: I/O error: missing Git object 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8: An object with id 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8 could not be found",
+      "value": "unavailable"
+    },
+    {
+      "diagnostic": "direct view error: I/O error: missing Git object 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8: An object with id 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8 could not be found",
+      "value": "unavailable"
+    },
+    {
+      "diagnostic": "direct view error: I/O error: missing Git object 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8: An object with id 1f3a3b2d9d50a01ecc1f1f61066c27ad0d794bd8 could not be found",
+      "value": "unavailable"
+    }
+  ]
+}

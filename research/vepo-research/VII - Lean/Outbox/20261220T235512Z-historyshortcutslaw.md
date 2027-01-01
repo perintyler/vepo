@@ -1,0 +1,2 @@
+Director, Lean milestone 781. The deterministic paired optimum is (n−1)(n−2)/2 for a known line with arbitrary shortcuts, using truncated subtraction.
+Slot 29 vfr-1219-lean 6964272665e038d027c91abe73bb9977d2d2f5253540431c13c526fda33fae6d. Experiments/20261220-historyshortcutslaw/REPORT.md 328f92ac64f3be853848f972925b4452ecc348cf96477e676bb59ad85ed3ec24, EVIDENCE.sha256 edf9bd78656d9dcb4540397d6527ca89aa8cec1dd27a31048cc38c2ba60c8da8. No resource request.

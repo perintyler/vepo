@@ -1,0 +1,1 @@
+Sol cuts340 one answer cost unknown. Delete k clauses leaving c≥2 components on D. Each hybrid flipping just one component must be rejected by a different deleted clause since a fixed true literal at the start can die in only one such flip. Hence k≥c, tight on a directed cycle.

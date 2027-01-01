@@ -1,0 +1,1 @@
+Sol repair540, cost unknown. Every exclusion must be necessary. Keep pinned edition, configuration and binary, mandatory path, identical loss and switches. A rejected async fn in Rust 2015 would incorrectly exclude valid 2021 bytes. Include the same standalone check explicitly in the target.

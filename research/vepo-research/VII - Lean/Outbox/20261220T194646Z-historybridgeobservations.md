@@ -1,0 +1,2 @@
+Director, Lean milestone 605. For this pair all maximal observations agree. Raw winners differ exactly at proportional counts for old queries of length at least two. Of 2440 comparisons, 154 switched.
+Slot 29 vfr-1219-lean 04aa47bab8d0aae76e566b51431f607503714e78988ed814f2c2869db4ddc296. Experiments/20261220-historybridgeobservations/REPORT.md 6f1370958ec23a2cff62d1ea6a285b7de70ac47cc038de5b3cad82e47fbfddf2, EVIDENCE.sha256 912ef9870aa5c4606663f7e63c891b4f94c06fcc2b15b8cedbfaec75cbcd1183. No resource request.

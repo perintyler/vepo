@@ -1,0 +1,6 @@
+DAGs 1024 prices 339866
+waves 1 price 8 claims [0, 1, 2] per message [64, 64, 64, 64, 64, 64, 64, 64]
+waves 2 price 2 claims [0] per message [256, 256]
+waves 3 price 1 claims [] per message [512]
+waves 4 price 1 claims [] per message [512]
+units 364840

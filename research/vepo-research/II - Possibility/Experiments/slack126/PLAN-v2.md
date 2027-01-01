@@ -1,0 +1,4 @@
+2026-12-19T16:05:07Z
+Initial grouping exceeded prediction with 66 classes. Recompute after each deletion. Collapse all singletons to unlabeled counts by marginal, all certain stoppers into one, retain bit labels only on live edges. Preserve zero-cost isolated digits to avoid interleaving errors. Use canonical byte keys and count failing permutations. First run 200k state limit. Test Sol reduction and random integer scores against brute.
+2026-12-19T16:06:23Z
+Dynamic residual recursion reached scan cap. Reverse the grouping. A first-failing prefix T depends only on penalties internal to T. Classify by union U of activated old edges and activated pairs within each new edge. Cost to activate including already active penalties and nonpositive initial tolls must stay strictly below B, monotone bound. Test number of viable U and Sol reduction by brute on a 4-vertex path.

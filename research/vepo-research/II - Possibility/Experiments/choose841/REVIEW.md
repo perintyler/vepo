@@ -1,0 +1,1 @@
+Fresh Sol choose841. One proof cost unknown. One point per supported degree is a lower bound only. Independent copies of same-degree singleton bill 3 versus pair bill 2 give m+1 efficient points at one degree. Numeric test included.

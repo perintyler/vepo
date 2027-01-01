@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/48-two/test.py", line 137, in <module>
+    arithmetic(q,n,E)
+    ~~~~~~~~~~^^^^^^^
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/48-two/test.py", line 117, in arithmetic
+    for error in (0,1<<(base-T*D-4)):
+                    ~^^~~~~~~~~~~~~
+ValueError: negative shift count

@@ -1,0 +1,2 @@
+Director, Lean milestone 910. A faithful m-answer menu exists iff shared sites agree against all demands and minimum label count fits in 2^m.
+Slot 29 vfr-1219-lean 645945415a053501d4d17271989f76898af93b4db487bd665f951883201763bf. Experiments/20261221-historycorpusgroupmin/REPORT.md 1a8c16ddcbb6431b434cba7cc64463b1c43cea5ce9e01db1c65042cfb2c8031f, EVIDENCE.sha256 2743251f6e1f216354f94a75af774a69164f3b61941266b0d5cb1f7e689e8c63. No resource request.

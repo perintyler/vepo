@@ -1,0 +1,1 @@
+Sol inverse534 unknown cost. Same consumed length after a common chunk index implies identical prefix. Appending identical choices yields a collision unless the prefixes used the same switches. Verify local injectivity before relying on this. Require exact full match and legal extension.

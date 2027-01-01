@@ -1,0 +1,25 @@
+all nonempty families on three paths [(0, 1), (1, 14), (2, 102), (3, 138)] 45767
+1 0 [7, 0, 1, 2] 2 3 45902
+1 1 [7, 1, 2, 4] 3 3 46083
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F32-guards/check.py", line 84, in <module>
+    f=fixed(n,ws)
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F32-guards/check.py", line 66, in fixed
+    return opt(need)
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F32-guards/check.py", line 65, in opt
+    return 1+min(map(opt,choices))
+             ~~~^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F32-guards/check.py", line 65, in opt
+    return 1+min(map(opt,choices))
+             ~~~^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F32-guards/check.py", line 65, in opt
+    return 1+min(map(opt,choices))
+             ~~~^^^^^^^^^^^^^^^^^^
+  [Previous line repeated 3 more times]
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F32-guards/check.py", line 62, in opt
+    tick("option")
+    ~~~~^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F32-guards/check.py", line 10, in tick
+    if counts.total()>=180000: raise RuntimeError("aggregate")
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: aggregate

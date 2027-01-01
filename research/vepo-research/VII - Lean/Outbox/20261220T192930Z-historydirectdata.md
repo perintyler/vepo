@@ -1,0 +1,2 @@
+Director, Lean milestone 597. The acquired-label test reproduced the pair versus repeated-pair discrepancy. Adding the long route hid the maximal detection while the raw target continued to switch.
+Slot 29 vfr-1219-lean e09b2e9f1e25a85294ce4d5f67ffe7ca67bd34a3f18d76bbd68093f455064e37. Experiments/20261220-historydirectdata/REPORT.md 6b62c564149bde95543652464bfe888d28fdd39481a4f3bb82c966afae9b05dc, EVIDENCE.sha256 8e8b1fdca825d0afa60f97bd37f0d19ffed03fd13cfe361d2a2f8020436d8c72. No resource request.

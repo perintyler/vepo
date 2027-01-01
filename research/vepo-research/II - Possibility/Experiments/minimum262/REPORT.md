@@ -1,0 +1,11 @@
+# Exactly six bits per endpoint for excess across known regions
+
+Private 73f234bdf9d61ac24e499df73b5316f19b879db230c1df6f64981526923d7740. Same symbolic252 numeric constraints as excess260. A source in the smaller region and a destination in the larger send deterministic fixed-width messages to a decoder. It must return the exact minimum number of writes beyond Hamming at batch limit five. Region roles and constraints are shared. This statistic excludes the Hamming distance itself and the route.
+
+The exact seven-path function of excess260 induces 48 realized source signatures and 160 destination signatures. Each signature has a legal representative and multiplicity counted through the maps245 circuit. The 7680-cell table reproduces the exact histogram. It has **48 distinct rows and 56 distinct columns**. Each encoder requires six bits. Under independent uniform maps the row and column class entropies are 3.887079 and 4.402262 bits.
+
+The standard [communication matrix](https://mitocw.ups.edu.ec/courses/electrical-engineering-and-computer-science/6-845-quantum-complexity-theory-fall-2010/lecture-notes/MIT6_845F10_lec21.pdf) argument applies because every source can be paired with every destination. Two different rows need different messages, as some fixed destination distinguishes them. Likewise for columns. The class pair determines the entry, so both bounds hold simultaneously. Sol checked the Cartesian assumption. No conclusion about interactive messages or extraction cost.
+
+Fixed observed path sets are also minimal. The source needs paths 15,18,29,30,31,43. The destination needs those six plus 20. For every listed path pin.log contains two legal maps differing there alone, and a fixed opposite map whose exact result changes. All 26 resulting queries were recomputed with geodesic258. The first attempt missed destination witnesses 29 and 30 because a first extension could select an inactive pivot. Pinning destination 20 to donor 10 revealed both. Source 20 drops out of the formula. These sensitivity witnesses prove path necessity separately from the alphabet result.
+
+From Slot set E here and run bash "$E/replay.sh". Replay passed. Evidence c880da0eacda3c5ba570e3489e7550f8d2fa8d42fae2c3d98b589831234ee777. Next measure transfer to other sets of pinned revisions without hand-selected support.

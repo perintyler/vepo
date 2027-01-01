@@ -1,0 +1,4 @@
+verified research/delta-algebra/GAME.md
+verified research/delta-algebra/game.py
+verified research/delta-algebra/test_game.py
+212 215 10e1528cedd1e7215204c26bbfcb2662c5e13f2eca05915cdb5329d40328ee83

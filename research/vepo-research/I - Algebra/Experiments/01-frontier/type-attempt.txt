@@ -1,0 +1,10 @@
+vepo 0.1.0 (d6036f2, dirty) de0746fe225b1f53f44ef761b5fb3e89ff3b1790
+badpath (1, 'Error: I/O error: path conflict: "foo" is a file or link and cannot contain "foo/bar"\n\nCaused by:\n    path conflict: "foo" is a file or link and cannot contain "foo/bar"\n', '')
+forward 414cccc10a8ae1e66809f5659c7839e1b4505ccedd36b9d766e03d46dc51a741 'different\n' []
+absent link (1, 'Error: file not found\n', '')
+absent tool (1, 'Error: file not found\n', '')
+reverse 925162cc463d1fd88bef85934d764a4e06bdc423dc8cbba527b3c3ba744ef2d5 'different\n' []
+absent link (1, 'Error: file not found\n', '')
+absent tool (1, 'Error: file not found\n', '')
+badbase (1, 'Error: store error: cannot compose deltas with different base commits (de0746fe225b1f53f44ef761b5fb3e89ff3b1790 vs f1a0bf9131ed901497b0408d0f49fca3468e13ea)\n\nCaused by:\n    cannot compose deltas with different base commits (de0746fe225b1f53f44ef761b5fb3e89ff3b1790 vs f1a0bf9131ed901497b0408d0f49fca3468e13ea)\n', '')
+ok

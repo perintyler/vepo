@@ -1,0 +1,2 @@
+Sun Dec 20 02:45:16 UTC 2026
+Exercise two additional policy choices on saved lower pairs. Preserve first cached run and compare final native output to final cached replay. Initial stdin selection probe lacked E in PYTHONPATH, repeated with explicit E.

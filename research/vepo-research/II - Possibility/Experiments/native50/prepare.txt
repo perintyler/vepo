@@ -1,0 +1,20 @@
+discovery Counter({'blocks': 46148624, 'peak': 10720794, 'rows': 1706644, 'columns': 383979, 'tests': 1222, 'depth': 8}) Budget(rows=149535, blocks=952223, columns=0, peak_bytes=380822) Counter({'visits': 161278, 'vectors': 3008, 'reps': 1250, 'rules': 408}) Counter({1: 1242, 2: 40, 3: 22, 4: 10, 5: 2, 0: 1})
+width rows pairs (206, 411376139330301510895559663333708472730477425866138755646826202, 2740325)
+width rows pairs (6, 3962, 600)
+width rows pairs (4, 3640, 670)
+frame 021 12243 512 151 176 10277483 Counter({'visited': 1128725, 'adds': 341860, 'ops': 104568, 'node_sum': 18243, 'reachable': 6765, 'peak': 4605, 'cache_peak': 4416})
+discovery Counter({'blocks': 34279312, 'peak': 9325850, 'rows': 1291000, 'columns': 260448, 'tests': 801, 'depth': 8}) Budget(rows=96475, blocks=1028877, columns=0, peak_bytes=451200) Counter({'visits': 48966, 'vectors': 1822, 'reps': 846, 'rules': 432}) Counter({1: 840, 2: 11, 3: 3, 0: 1, 4: 1})
+width rows pairs (199, 3213876112463246213076520891889594446515273684192338666153242, 2947072)
+width rows pairs (4, 2968, 569)
+width rows pairs (4, 2906, 553)
+frame 604 9541 32 80 86 4262157 Counter({'adds': 628633, 'visited': 543520, 'ops': 178024, 'node_sum': 38017, 'cache_peak': 23245, 'peak': 22873, 'reachable': 11883})
+discovery Counter({'blocks': 31982128, 'peak': 9437136, 'rows': 1097924, 'columns': 232315, 'tests': 617, 'depth': 8}) Budget(rows=73881, blocks=1093511, columns=0, peak_bytes=1013312) Counter({'visits': 17785, 'vectors': 1384, 'reps': 650, 'rules': 329}) Counter({1: 646, 2: 9, 3: 2, 0: 1})
+width rows pairs (159, 2925857770132288347904674804572786416506681921416, 1699875)
+width rows pairs (4, 2200, 408)
+width rows pairs (4, 2200, 413)
+frame 513 5862 8 56 60 3416916 Counter({'adds': 269925, 'visited': 214088, 'ops': 45334, 'node_sum': 16786, 'cache_peak': 12517, 'peak': 11364, 'reachable': 5144})
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/native50/prepare.py", line 50, in <module>
+    assert len(rows)==338
+           ^^^^^^^^^^^^^^
+AssertionError

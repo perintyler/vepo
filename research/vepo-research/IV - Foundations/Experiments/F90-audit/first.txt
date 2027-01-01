@@ -1,0 +1,10 @@
+test_invalid (test_audit.AuditTests.test_invalid) ... ok
+test_known_order_and_different_continuations (test_audit.AuditTests.test_known_order_and_different_continuations) ... ok
+test_orbits (test_audit.AuditTests.test_orbits) ... ok
+test_tie_and_mixture_boundary (test_audit.AuditTests.test_tie_and_mixture_boundary) ... ok
+test_zero_default (test_audit.AuditTests.test_zero_default) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.034s
+
+OK

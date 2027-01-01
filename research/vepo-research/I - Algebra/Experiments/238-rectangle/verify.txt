@@ -1,0 +1,4 @@
+verified research/delta-algebra/RECTANGLE.md
+verified research/delta-algebra/rectangle.py
+verified research/delta-algebra/test_rectangle.py
+637 640 b8d3d3f2573243a69da2441c7f044c66edb0b3e4093bb3fff0d0d14476cc15b8

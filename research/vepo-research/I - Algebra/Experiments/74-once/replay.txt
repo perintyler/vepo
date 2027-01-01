@@ -1,0 +1,5 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1999775, 'cells': 399992, 'terms': 28966, 'rows': 1720, 'pair_tests': 704, 'cases': 71})
+1 Counter({'after': 320127, 'initial': 307688, 'before': 307688, 'retained_cost': 301901, 'initial_tests': 187, 'old_tests': 187, 'cases': 71, 'ok': 71, 'new_tests': 71, 'cheaper': 48, 'fewer': 31, 'larger': 17, 'tradeoff': 17})
+3 Counter({'initial': 307688, 'retained_cost': 302034, 'before': 234153, 'after': 228499, 'initial_tests': 187, 'old_tests': 84, 'new_tests': 84, 'cases': 71, 'ok': 59, 'cheaper': 53, 'pair': 12, 'larger': 0, 'fewer': 0, 'tradeoff': 0})
+999 Counter({'initial': 307688, 'before': 307688, 'after': 299476, 'retained_cost': 299476, 'initial_tests': 187, 'old_tests': 187, 'new_tests': 187, 'cases': 71, 'ok': 71, 'cheaper': 65, 'larger': 0, 'fewer': 0, 'tradeoff': 0})

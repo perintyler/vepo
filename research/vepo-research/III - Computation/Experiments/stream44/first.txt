@@ -1,0 +1,12 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+final 2 legal 41 errors over 16 [41, 0, 0, 0, 40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] charged 6422
+final 3 legal 153 errors over 16 [153, 192, 0, 0, 384, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] charged 85640
+branch legal bases 41 joint errors over 16 [0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 25, 0, 0, 0, 0, 0, 0]
+singleton probe count 1 joint error 4 of 16
+singleton probe count 2 joint error 7 of 16
+singleton probe count 3 joint error 10 of 16
+key (0, 0, 2, 3) legal rejection False branch false rejections 0
+key (0, 1, 0, 3) legal rejection True branch false rejections 2
+raw table bits 128 selector bits 4 flat occupancy and code bits 12 exact state upper with rejection bit 13
+partial-map index bits including absorbing rejection 10
+charges 105516

@@ -1,0 +1,42 @@
+small 75 4135 15221
+5 0 (3640, 8, 32)
+5 5 (3640, 5, 12)
+5 10 (3640, 3, 6)
+6 0 (6720, 10, 64)
+6 6 (6720, 5, 19)
+6 15 (6720, 3, 7)
+7 0 (11160, 14, 128)
+7 9 (11160, 6, 30)
+7 21 (11160, 3, 8)
+8 0 (18000, 15, 256)
+8 12 (18000, 6, 36)
+8 28 (18000, 3, 9)
+9 0 (29040, 15, 512)
+9 21 (29040, 5, 29)
+9 36 (29040, 3, 10)
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/unit39/cluster.py", line 91, in <module>
+    print(n,len(edges),verify(n,edges))
+                       ~~~~~~^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/unit39/cluster.py", line 55, in verify
+    counts=coefficients(R,allowed)
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/unit39/cluster.py", line 42, in coefficients
+    visit(1,0,sorted(allowed))
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/unit39/cluster.py", line 41, in visit
+    visit(k+1,x,[y for y in nexts[i+1:] if y-x in allowed])
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/unit39/cluster.py", line 41, in visit
+    visit(k+1,x,[y for y in nexts[i+1:] if y-x in allowed])
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/unit39/cluster.py", line 41, in visit
+    visit(k+1,x,[y for y in nexts[i+1:] if y-x in allowed])
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  [Previous line repeated 3 more times]
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/unit39/cluster.py", line 38, in visit
+    charge(1+len(nexts))
+    ~~~~~~^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/unit39/cluster.py", line 8, in charge
+    if work>4000000: raise OverflowError('work')
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OverflowError: work

@@ -1,0 +1,1 @@
+Sol rebind_price derived exact reconstruction as consecutive differences XOR expectation. At the first occurrence of an unread unknown key two completions differ by one. Separate ceilings per saved Delta after removing known keys. No tools. Inference unknown.

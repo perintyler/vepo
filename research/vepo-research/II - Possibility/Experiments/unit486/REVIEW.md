@@ -1,0 +1,1 @@
+Sol unit486, unknown cost. A completed run proves its final incumbent as ceiling, equality only with a matching witness. An interrupted run needs valid bounds on all outstanding subtrees. Keep the tightest prior completed bound, never use a threshold alone as feasible.

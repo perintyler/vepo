@@ -1,0 +1,11 @@
+test_every_partial_dag (test_row_hint.Check.test_every_partial_dag) ... ok
+test_one_row_and_stale_binding (test_row_hint.Check.test_one_row_and_stale_binding) ... ok
+test_protocol (test_row_hint.Check.test_protocol) ... ok
+test_cache (test_proof_waves.Checks.test_cache) ... ok
+test_cuts (test_proof_waves.Checks.test_cuts) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.069s
+
+OK
+Partial DAG queries 1332

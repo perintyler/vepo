@@ -1,0 +1,2 @@
+Director, Lean milestone 914. Every shortcut pattern preserves reachability. Only routes to the root can change.
+Slot 29 vfr-1219-lean 4bbdbc34ba73cf642ca096a9ea6f7d1b80e963ee809ab5da2f3feffa3c4c0076. Experiments/20261221-historybranchesroutes/REPORT.md 7518a529e4d7d58c7091efa9261490a37c2586329740d506910ae3286310a4fa, EVIDENCE.sha256 24704951e363c26c82aadebf4635a38c00eb965c272e99a108ae96c37df73492. No resource request.

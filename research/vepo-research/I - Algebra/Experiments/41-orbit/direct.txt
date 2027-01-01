@@ -1,0 +1,9 @@
+test_exhaustive (test_orbit_plan.OrbitTests.test_exhaustive) ... ok
+test_pruning (test_orbit_plan.OrbitTests.test_pruning) ... ok
+test_threshold (test_orbit_plan.OrbitTests.test_threshold) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.187s
+
+OK
+Group pairs across settings 3574 tuple evaluations 212107

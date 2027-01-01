@@ -1,0 +1,1 @@
+Counter({'partitions': 96790, 'profiles': 44873, 'calls': 9622, 'instances': 2100, 'ties': 1271, 'mixed': 206, 'affine': 148})

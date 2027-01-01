@@ -1,0 +1,8 @@
+rg_bypass pin failed:
+
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/VI - Usability/Experiments/20261219T083005Z-portable-replay/cases/rg_shim.py", line 52, in <module>
+    assert result == "expected.txt", result
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: wrong-fixture.txt
+

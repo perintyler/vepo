@@ -1,0 +1,4 @@
+verified research/delta-algebra/RUNGS.md
+verified research/delta-algebra/rungs.py
+verified research/delta-algebra/test_rungs.py
+631 634 395a78f0649027e4bb8c4086d6b93801b82fb5443cd569672e24c7cf122dba73

@@ -1,0 +1,5 @@
+# Duplicate line payloads conceal different byte positions
+
+The blind challenge supplied two equal comment lines with distinct occurrence names. A same-length substitution at the first changes byte 12; the byte-identical substitution at the second changes byte 16. Trusting a first-occurrence mask for the second would leave an exact cached read of byte 16 stale. Duplicating one comment line changes the input length and invalidates the original map. The installed pin's actual Vepo syntax observer reported all four benign source files clean from one immutable fixture. The byte positions, full native receipts and fixtures are preserved.
+
+This preflight proves the occurrence-coordinate discriminator and equal syntax status in the chosen fixtures. The abstract exact-byte read is not a claim that the current Go lexer used a distinguishing class at byte 16. The integrated trace instrumentation, narrowed validation and mode/availability controls remain separate. Do not reuse a continuation after a changed consulted value without preserving its dependencies and state. [Raw evidence](evidence/SHA256SUMS) · [Preregistered joint test](PLAN.md)

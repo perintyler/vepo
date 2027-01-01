@@ -1,0 +1,1 @@
+Sol tight896 reasoning only, cost unknown. The selected split is the leftmost feasible one. A cheaper child at that degree always contradicts global optimality even if its canonical split changes. Keep only global winners for global prices. Separate prices are needed for conditional class optima.

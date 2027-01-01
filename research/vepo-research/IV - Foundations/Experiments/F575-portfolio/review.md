@@ -1,0 +1,1 @@
+Sol portfolio575 initially disputed the established 11-read premise, counting hidden B sites as pivotal via an A mark despite B0 already marked. A alone then suffices, so no B flip changes the result. After clarification Sol independently verified the additive hard cap, common B0 implication and attaining pair of openings. Inference unknown.

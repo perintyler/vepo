@@ -1,0 +1,1 @@
+2026-12-19T09:20:01Z Director local configured retained-input gate starts at b4922963de8c6876da6c377d6d42c768d82d445405f13725f24101923ab067ce after Computation lex9 posted terminal. Local load 7.51 on ten cores. Scope crates/vepo-project/src/syntax/tests.rs and one Rust test filter. Two Cargo workers, untimed.

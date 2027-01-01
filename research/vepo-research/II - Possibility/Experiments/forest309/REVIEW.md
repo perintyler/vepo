@@ -1,0 +1,1 @@
+Sol forest309. One response, cost unknown. With live antecedent, choosing a true literal from each source edge forces every target edge by a generated clause. Converse follows from any unrealized choice disabling that clause. Expansion costs the product of antecedent multiplicities.

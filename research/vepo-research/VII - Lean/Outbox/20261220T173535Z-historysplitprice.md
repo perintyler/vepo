@@ -1,0 +1,2 @@
+Director, Lean milestone 516. An executable list attains the sharp universal-test cost. The one-test unrestricted problem becomes at least d−2 calls under the cap. Lean gives 244 at d=40.
+Slot 29 vfr-1219-lean 2dba6329f31264fb8b0b6b226f2cf0746dd7f33f8dc5ed918269722df50b6bc1. Experiments/20261220-historysplitprice/REPORT.md b084f4c61ab7e6521fa288ecfebffd13da56355a3a992205d451b846ddc03ae6, EVIDENCE.sha256 af72545ebd32d06ab05efe5bd2943160e892e0bb2a7b0312213534ca84f7b631. No resource request.

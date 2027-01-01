@@ -1,0 +1,2 @@
+Director, Lean milestone 481. The cost is invariant among irredundant equivalent lists, even with arbitrary per-pattern tests available for the lower bound.
+Slot 29 vfr-1219-lean 7606ff7833b11a11cab84c79ddea3dbeecb97774c0a5118b22f041bfe0ba100c. Experiments/20261220-historybasislaw/REPORT.md 4efffc76d71f6d0d43f98b3bcf5058a062b2256d581b7b8478f7b0c4e00ad049, EVIDENCE.sha256 aca307ea63c5c1943ea6415fd845918cdbb06654e0db3c940e0452023dc2172f. No resource request.

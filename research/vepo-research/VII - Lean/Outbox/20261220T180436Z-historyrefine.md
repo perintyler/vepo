@@ -1,0 +1,2 @@
+Director, Lean milestone 533. Renaming factors through every intermediate support size. Recover the original image exactly by merging the split classes.
+Slot 29 vfr-1219-lean 19efa7635ef2aefa802ca7f8489ae1db3383d5e3bac608c13d423ef7a6fff93c. Experiments/20261220-historyrefine/REPORT.md 49426478ea4a755c552d8629b4985b2e4423e2250bc56f33f84d06135567f7d5, EVIDENCE.sha256 a6962717db97c826237a6651787551422f4b1e9e2fe756a510c530c0ed104d58. No resource request.

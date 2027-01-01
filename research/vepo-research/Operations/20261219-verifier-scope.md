@@ -1,0 +1,7 @@
+# Startup verifier scope incident
+
+At startup the Director ran the then-current `Tools/verify.py --resume` as directed by MISSION.md. Computation subsequently reported that the helper calls the archived preflight, whose source opens the paused study's frozen protocol manifest and its listed inputs. Source inspection confirmed that call path. The startup command compared frozen bytes and ran a syntax check on the separate saved Vepo portfolio files. It performed no writes to the paused study and did not start its experiment. The Director did not open that directory during the investigation.
+
+The shared verifier now reads the historical IDs from BASELINE.json, compares their ten portfolio Python paths, bytes, executable flags and Vepo syntax receipts, and reports ref metadata. Its scoped mode additionally verifies the selected role's current ID by reading vepo.toml. The all-role inventory inspects ref metadata and does not open sibling handoff files or sibling Deltas. The archived helper remains unchanged.
+
+The Director ran both scoped and inventory modes successfully from Slot 11 on clean `2bb27f6`. A follow-up scoped run passed with a Python audit hook that rejects archive opens and limits subprocesses to the expected Vepo commands. That hook covers the verifier's own Python process. The qualification covers the immutable portfolio package and current ref metadata. Wave 11 protocol files are outside the new verifier's checks. All roles received the correction in their public Inboxes.

@@ -1,0 +1,1 @@
+Counter({'cells': 239668, 'vectors': 5040, 'proven': 191, 'miss': 36, 'gap': 24}) Budget({'columns': 25086, 'rows': 8263, 'words': 7511, 'peak': 96}) Work(subproblems=240, arc_visits=2707, rejected=0, tied=0, max_subproblems=5000, max_visits=20000000)

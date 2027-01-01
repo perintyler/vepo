@@ -1,0 +1,1 @@
+Sol prune300 verified nonnegative affine outside scores, exact deterministic exposed-point pruning, and one-sided geometric trim with sibling losses multiplied via independent thinning. Keep a separate zero bucket, rational input bit lengths bound positive bucket range. Inference unknown.

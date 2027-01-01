@@ -1,0 +1,9 @@
+star 2 0 3
+star 3 2 21
+star 4 15 181
+star 5 124 2056
+star 6 1295 29272
+star 7 16806 499868
+permutations 2 499876
+permutations 3 500038
+permutations 4 506182

@@ -1,0 +1,1 @@
+Sol independent762 cost unknown. Callers must be fixed throughout the old fiber or at least give the same projected new set with x alone. Tracking a and preserving untracked b, old a=0 and new b=1 from 00, admits both a outputs by choosing old b=1. Fixing old b=0 gives none. Enforce caller subset.

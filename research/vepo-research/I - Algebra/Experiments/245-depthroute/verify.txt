@@ -1,0 +1,4 @@
+verified research/delta-algebra/DEPTHROUTE.md
+verified research/delta-algebra/depthroute.py
+verified research/delta-algebra/test_depthroute.py
+658 661 2c5aa06ef1e0a944ef72a4de6a4eb14aee34f29437657e5cfe25eb8c42d8b265

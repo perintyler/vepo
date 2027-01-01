@@ -1,0 +1,13 @@
+Counter({'edits': 97176, 'calls': 86008, 'point': 9201, 'batch': 1935, 'instances': 288})
+2 Counter({'nodes': 216337, 'comparisons': 26710, 'peak': 8, 'pointmax': 2})
+3 Counter({'nodes': 163344, 'comparisons': 20719, 'peak': 8, 'pointmax': 3})
+4 Counter({'nodes': 128194, 'comparisons': 16429, 'peak': 8, 'pointmax': 4})
+8 Counter({'nodes': 74693, 'comparisons': 10264, 'peak': 8, 'pointmax': 6})
+16 Counter({'nodes': 46754, 'comparisons': 7123, 'peak': 7, 'pointmax': 5})
+None Counter({'nodes': 24799, 'comparisons': 4763, 'peak': 5, 'pointmax': 5})
+spike 2 255 1
+spike 3 255 1
+spike 4 254 2
+spike 8 252 4
+spike 16 248 8
+spike None 1 255

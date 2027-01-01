@@ -1,0 +1,2 @@
+2026-12-19T11:24:25Z
+Instead of rebuilding on each lost pivot, compile guard26 from scratch once per factor 2 uncovered mass. Until next rebuild sample from the starting snapshot and reject by dynamic guards. Expected ≤2 draws per call. n epochs of O(S) is too much. Investigate maintaining compile once per depth in O(k polylog n) by online rotation, or discarding fully asserted regions and charging to true holes. Need demonstrate counterexample before pursuing this.

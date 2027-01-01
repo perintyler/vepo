@@ -1,0 +1,3 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 8 Counter({'roots': 5481, 'writes': 5481, 'shared': 4933, 'updates': 4933, 'single': 281, 'group': 229, 'max': 4})
+d6036f206787580a4b0f6d8548b43e1579589ecf 32 Counter({'roots': 13392, 'writes': 13392, 'shared': 10233, 'updates': 10233, 'single': 257, 'group': 159, 'max': 6})
+d6036f206787580a4b0f6d8548b43e1579589ecf 249 Counter({'roots': 90440, 'writes': 90053, 'shared': 31585, 'updates': 31441, 'single': 250, 'group': 93, 'max': 22})

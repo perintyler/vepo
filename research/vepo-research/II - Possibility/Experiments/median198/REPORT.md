@@ -1,0 +1,17 @@
+# Choosing a starting mixture for all targets
+
+Choose a legal source x minimizing the sum of shortest directed distances to every legal target. Targets have equal weight as a theoretical workload. The direct frontier cost is constant in aggregate across all sources. For each coordinate, targets requiring a direct one and those requiring a direct zero correspond bijectively by flipping that maximal one or minimal zero. Exactly one side contributes for any fixed source. Only savings from temporary edits can separate candidates.
+
+Connected orders can discriminate sharply. Sol's eight-vertex example in REVIEW.md has 80 ideals. Exhaustive BFS gave sums 219 from either endpoint and 205 from the unique optimum, mask 232. The direct cost sum is 232 everywhere.
+
+## Target elimination
+
+[SPUDD](https://www.cs.toronto.edu/~cebly/Papers/spudd.pdf#page=1) uses diagram operations for expectation. Here every finite distance diagram has a Cartesian legal domain. After any valid source and target prefix the remaining valid sets still form a rectangle. Consequently a normalized suffix has a well-defined number of target completions per feasible source suffix. Multiply each edge offset by this number when summing targets.
+
+First, add the two target cofactors into one source diagram at each level. This completed 12 tables. The computed-entry cap stopped 513. A shared node budget then prevented 604 and 615 from starting correctly. Kept the failed output. Under RECOVERY.md use a fresh budget per diagram and a second elimination. At each source prefix, retain the multiplicities of reachable normalized suffixes across target prefixes. For each source choice propagate both target choices and sum their weighted offsets. No need to include accumulated costs in the memo key. Two such states with equal multiplicities have identical future contributions. Store the immediate sum on a unary diagram edge, then count and witness minimum paths. The population method used 69374 row states, 3360596 weighted term probes and 261666 input diagram computations across the 15 cases. On 513 created nodes went from 30460 before elimination to 89321. A single projection can still explode.
+
+## Results
+
+On six of fifteen unsplit Vepo orders, mixtures strictly beat both endpoints. At 513 there are 64 optima out of 1241514528 states. One is mask 60380929532. Total 15763371568 versus older 17561553456 and newer 15954669008, an advantage of 0.154084 edits per target over the better endpoint. At 402 only eight of 201326600 states minimize, but the gain is just 0.007008. All tie on 168, 174, 198 and 222. Every total over sources agreed with the full distance histogram. All 12 common rows matched between elimination methods. Tiny BFS tested all row sums and ties on 1465 sources including Sol's example, 1169 on the second pass. A generation command used incompatible sed syntax and stopped before execution, preserving empty-sed. No real workload or timing inference.
+
+Private 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c, cached order_pairs inputs from words193 and square194. From Slot with E this directory use bash "$E/replay.sh". Stages separately exercised and wrapper syntax checked. Evidence 02553eb7e171aa48beb975bfc810603987135613e4d699d2c6d3a194e0b97e36. Remaining 021 needs a factored median. Try dominance of branch choices under all truncated cost differences induced by the last-reset minimum.

@@ -1,0 +1,1 @@
+2026-12-20T16:36:49Z. audit628 strict inequality rejected index zero, unused on real inputs. fix628 reached an empty residual where diagnostic print used an unset variable. Handle a satisfiable empty residual as one, retain earlier failures. Unchanged main cases.

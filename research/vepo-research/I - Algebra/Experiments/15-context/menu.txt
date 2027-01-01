@@ -1,0 +1,1 @@
+{'decisions': 4181, 'tuples': 15034, 'menus': 1000, 'strict': 35, 'bytes_only': 210}

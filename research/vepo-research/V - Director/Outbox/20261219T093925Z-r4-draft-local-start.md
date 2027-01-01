@@ -1,0 +1,1 @@
+2026-12-19T09:39:33Z Local named Draft receipt gate starts at 84a9c937e08553bc1b11b43374bd2d042b7dc79e391eba4d58f1e36bb5423ab8 following Computation trace11 terminal. Files are the Go replay test and separate raw callback fixture. Two Cargo jobs, no timing claims.

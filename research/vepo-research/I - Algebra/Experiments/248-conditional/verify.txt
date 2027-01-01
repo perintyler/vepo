@@ -1,0 +1,4 @@
+verified research/delta-algebra/CONDITIONAL.md
+verified research/delta-algebra/conditional.py
+verified research/delta-algebra/test_conditional.py
+667 670 013479ebffb5d4173b697a2dcf3441a54e99dfbc5a62d4f14d15c0f5bda6cdae

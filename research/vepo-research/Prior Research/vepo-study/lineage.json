@@ -1,0 +1,62 @@
+{
+  "inputs": {
+    "independence": {
+      "pin": "f1358a730fffdc0092a5384f3e44f9111e424212fdbb5b85913bf1c428de7f98",
+      "paths": [
+        "research/independence/REPORT.md",
+        "research/independence/capture.json",
+        "research/independence/measure.py"
+      ]
+    },
+    "algebra": {
+      "pin": "c70ad69fc58e6cd6f10517e19a39481cae2892af05e35719428fef36af2144c9",
+      "paths": [
+        "research/delta-algebra/REPORT.md",
+        "research/delta-algebra/check_laws.py",
+        "research/delta-algebra/evidence.json"
+      ]
+    },
+    "space": {
+      "pin": "2aa4cc7cd1bd67dc4f03392855b34908630cb5daf5c29d840c25a808dbb85a50",
+      "paths": [
+        "research/repository-space/REPORT.md",
+        "research/repository-space/checks.py",
+        "research/repository-space/observations.json",
+        "research/repository-space/pilot.py"
+      ]
+    },
+    "map": {
+      "pin": "cad8add08406145a857ca4ca6ea0ed7387b0ff46b867dde244757cffa26ec973",
+      "paths": [
+        "research/productivity/projections/AMENDMENT.md",
+        "research/productivity/projections/PREDICTIONS.md",
+        "research/productivity/projections/REPORT.md",
+        "research/productivity/projections/evidence.json",
+        "research/productivity/projections/replay.py"
+      ]
+    },
+    "oracle": {
+      "pin": "48513a618444d57453f3d62fe73d9469af6ea89dfec2a9daa105c4b29fdc2334",
+      "paths": [
+        "research/productivity/oracle.py"
+      ]
+    },
+    "replay": {
+      "pin": "df63107f51f71bf11068fbf05b881797dd54594dc4beac68c74e8d0f0e1c26d5",
+      "paths": [
+        "research/productivity/syntax_stream_replay.py",
+        "research/productivity/syntax_stream_report.jsonl",
+        "research/productivity/syntax_stream_trace.json"
+      ]
+    }
+  },
+  "authors": [
+    "cd85fb49434f6c7edd3eaa8681167e5ffc0b3642037946c3ff4b8ce0538f5deb",
+    "a84833b066c343da35cd45741bda094dcc7913ceafb2b86f3c12c0b0590b3054",
+    "fe611089d0fd8af97a4450bc74fd916586a55e05559f2488d6dd73706f379f1c",
+    "cad8add08406145a857ca4ca6ea0ed7387b0ff46b867dde244757cffa26ec973",
+    "48513a618444d57453f3d62fe73d9469af6ea89dfec2a9daa105c4b29fdc2334",
+    "df63107f51f71bf11068fbf05b881797dd54594dc4beac68c74e8d0f0e1c26d5"
+  ],
+  "composed": "bc9a19e3b14f6492e891d179d52614d30d6f2e03e45a3b675b6679b6cd08374d"
+}

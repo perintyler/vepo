@@ -1,0 +1,1 @@
+Sol shape764 cost unknown. Outputs 000,100,010,101 with identity labels and reference 000 have polynomial (1+z)^2 but adjacency graph a path, with no universally free coordinate. Arbitrary powers via tree with binomial level sizes, each edge encoded by its own path coordinate.

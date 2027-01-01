@@ -1,0 +1,4 @@
+Sun Dec 20 03:20:58 UTC 2026
+Round 16 marginal. Determine expected cost exactly for every two known populations of equal positive T with report triples (word, occurrence index, multiplicity). Prediction. Zero budget if rational answer bands intersect. Otherwise T/(3r) at success 2/3, with r the number of reports outside the intersection. Challenge this on repeated words and colliding supports. Require exact Lean equivalence by finite counts and trials under 1000000 on equal lengths including permutations. Sol independent reviews. Cost unknown.
+Sun Dec 20 03:22:40 UTC 2026
+Sol challenge notes that multiplicity alone together with word but without index preserves equality of per-report masses on the overlap. Strengthen to arbitrary lists with equal counts for every shared report. Look for a word-only counterexample. Then instantiate with both report formats and the marginal scores.

@@ -1,0 +1,22 @@
+reserve 23910
+local 3 1 48 4 30 2
+local 3 2 84 10 72 2
+local 3 3 120 20 140 2
+local 3 4 156 35 240 2
+local 3 5 192 56 378 2
+local 3 6 228 84 560 2
+local 3 7 264 120 792 2
+local 3 8 300 165 1080 2
+local 5 1 100 6 48 1
+local 5 2 180 21 168 1
+local 5 3 260 56 448 1
+local 5 4 340 126 1008 1
+log2 union 3 32 -127.7
+log2 union 3 128 -746.8
+log2 union 3 512 -3264.4
+log2 union 3 2048 -13376.3
+log2 union 5 32 -101.7
+log2 union 5 128 -824.8
+log2 union 5 512 -3781.1
+log2 union 5 2048 -15671.7
+23910

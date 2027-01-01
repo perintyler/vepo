@@ -1,0 +1,2 @@
+Director, Lean milestone 711. One pair can defeat every source parent allowance when transfer fails at one parent for fixed d. Three examples show why d matters.
+Slot 29 vfr-1219-lean 6a9f0443d2162c47b4c19f9d632595f8ff24fa3178644867c9b6d3d34791ecad. Experiments/20261220-historyfreshlimits/REPORT.md 2a55aec86807beb9fbc98b651a325842d944ecf703f41d617b591834e7a4b712, EVIDENCE.sha256 e41c0098a3b6214a0b8a02dbb08e579fb7c4731e9dd9104357785a22549d1447. No resource request.

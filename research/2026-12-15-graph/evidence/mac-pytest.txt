@@ -1,0 +1,7 @@
+outcome interaction reason None tests/test_boundary.py::test_boundary
+outcome interaction reason None tests/test_boundary.py::test_boundary
+outcome all_passed reason None tests/test_boundary.py::test_boundary
+outcome individual_failure reason None tests/test_boundary.py::test_boundary
+outcome unknown reason expected verbose pytest output without skips or setup errors None
+outcome unknown reason missing or ambiguous pytest summary None
+all cases passed, refs unchanged before deliberate edit and old evidence marked stale

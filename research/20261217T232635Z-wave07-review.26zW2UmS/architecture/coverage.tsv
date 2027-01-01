@@ -1,0 +1,21 @@
+Path	Added	Removed	Inline test additions	Candidate SHA256
+README.md	2	0	0	3472805084d30b9d07b67839c7f808c40a2a92d19d7d9ee3d094615c1c67802b
+crates/vepo-cli/src/live.rs	168	0	48	c77dfde05635c7ff71f371ea1fcb29248faa94f05931c0ec2fd628c35c9662f6
+crates/vepo-cli/src/main.rs	46	22	0	6f16d6b607236c88ce50f86e987f3c0f24efaaa1c786fbb26bee70d47635d5ae
+crates/vepo-cli/tests/virtual_source.rs	282	0	0	7d0749ba5ca77455a8f646195a7a4b1a374cabf2af6438be5349813d9ad37799
+crates/vepo-cli/tests/virtual_source_live.rs	435	0	0	8fe1c80ebe03fd58bbe3eaefcc5c6cf9ec4513b36ab3a1db8beb10cf8c66e233
+crates/vepo-cli/tests/virtual_source_refusal.rs	296	0	0	592f35e80c8e8ffa5ef3f340932996c8ad1860a3efb3765294ae37e5766e8292
+crates/vepo-mcp/src/lib.rs	304	77	48	31c66e466862da7eecd7e11bd700d3a9c515c0d263077480de98bd3258336364
+crates/vepo-mcp/src/live.rs	162	0	41	0c801895af18d6216fc6d734908a36175727a8bbd6237966f84c26c55c2aa452
+crates/vepo-project/src/diagnostic.rs	25	0	0	578cdb2a29da3538c1e2fa3c318672c1fbf674da3a0a402a82d8b14b2b3445f0
+crates/vepo-project/src/lib.rs	2	0	0	a7bf99e6d9ad295c4ba9e45cf6822581641d6d81f20e776045271fc5b0fde4c1
+crates/vepo-project/src/live/compose.rs	276	0	163	a9566a7e5a813b94de789cc537d87830cc90de091c38e15253a6fac7e16ee798
+crates/vepo-project/src/live/mod.rs	396	0	17	e7c1b1f812d3394796717a97d4fa21446b249dfff8ef5d926bc5f00cea958108
+crates/vepo-project/src/live/protocol.rs	246	0	73	23995ad4e6dce99e4b4f610b6cae4893c3a5e060db8c8bae11b1af838d24cf32
+crates/vepo-project/src/live/queue.rs	285	0	175	2e61550f1ab3487eddc667bcf71f3792c48f291f82083a96aacff7efd517c410
+crates/vepo-project/src/pnpm/attempt.rs	22	1	16	5f084ab79e9776b4a56b9aa6ae844b0ba3d8408c1d29010ab73d992aaf70cfa7
+crates/vepo-project/src/pnpm/linux.rs	69	30	26	d99276dcc39504513e5e989a885c93fbaaf2b40b477df2956e907c9894ae528c
+crates/vepo-project/src/pnpm/mod.rs	117	41	35	6fcd9755a176c0b7ae97eca01aab884b6082b977ec0b1063a4df48917db6e7db
+docs/DEPENDENCY_ISOLATION.md	57	9	0	e828edab4522c2af5e53d423e12f3450c6a4b570cc84ec9852ce9b6cfdc769e7
+docs/INTERFACE_SPEC.md	41	6	0	b39a2ac2c5035b21fdb6f7584bd55df48a4ff5130cb6721c314380070d8d8aee
+scripts/virtual-pnpm/live.py	233	0	0	b427bb9accf3c15261aecf3080df202191df1e41819e7c8af8a9bbed0efca03f

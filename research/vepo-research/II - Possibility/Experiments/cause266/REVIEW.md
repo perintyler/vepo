@@ -1,0 +1,1 @@
+Sol cause266. One response, unknown cost. Astra summary. Conclusions are conditional on fixed endpoints, cap and interventions. Minimality alone cannot imply uniqueness. The maximal negative settings and monotonicity need to exclude every other possibility. Releasing inferred evidence and choosing versions can interact.

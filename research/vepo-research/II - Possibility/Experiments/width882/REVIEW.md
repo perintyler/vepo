@@ -1,0 +1,1 @@
+Fresh Sol width882 reasoning only, cost unknown. Static residual depends on assigned boundary values plus contradiction. Unrelated threshold constraints or reachability need more state. Equality pairs before units in separated variable order give large intermediate frontiers even if only the zero endpoint remains.

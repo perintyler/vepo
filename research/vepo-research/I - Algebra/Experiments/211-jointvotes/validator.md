@@ -1,0 +1,1 @@
+Sol jointvotes_review confirmed the criterion and supplied strict conflict with sender traces c x d y and x c y d, two fixed singleton votes x and y and a third between c and c+d. Price 5 vs 4. Cost unknown.

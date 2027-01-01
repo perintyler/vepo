@@ -1,0 +1,3 @@
+Sun Dec 20 11:27:10 UTC 2026
+Generalize the fork population to any visible list with at least two distinct IDs and an arbitrary ordered set of hidden labels below B, baseline coded B. Every port points to the same hidden parent in each nonempty variant. Classify all late Boolean queries. Predict constants, singleton exceptions and comparisons of the hidden rank with one visible rank only. Try mixtures of ties and absence, repetitions, higher arity and invisible inputs.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

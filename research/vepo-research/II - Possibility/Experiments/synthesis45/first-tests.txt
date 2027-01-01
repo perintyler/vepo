@@ -1,0 +1,12 @@
+test_actual_rule (__main__.SynthesisTests.test_actual_rule) ... ok
+test_compiler_against_enumeration (__main__.SynthesisTests.test_compiler_against_enumeration) ... ok
+test_empty_and_target_only (__main__.SynthesisTests.test_empty_and_target_only) ... ok
+test_empty_word_and_final_newline (__main__.SynthesisTests.test_empty_word_and_final_newline) ... ok
+test_limits (__main__.SynthesisTests.test_limits) ... ok
+test_repeated_records_and_join_at_zero (__main__.SynthesisTests.test_repeated_records_and_join_at_zero) ... ok
+test_small_mixed_rules (__main__.SynthesisTests.test_small_mixed_rules) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.079s
+
+OK

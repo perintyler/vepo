@@ -1,0 +1,1 @@
+Sol chain811, fresh proof only, inference cost unknown. Exactly one feasible counted extension must preserve each output's fee. Enforce both directions of every prefix, leaving cost unchanged. With only forward implications on 001, the first two-bit prefix can be either value. Compute infeasible excess by subtraction on the original visible space.

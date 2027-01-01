@@ -1,0 +1,2 @@
+Sat Dec 19 18:02:55 UTC 2026
+The separate.py report labels the uniform permutation guarantee on the router family as "reversed pairs uniform" (each pair ordered either way with equal probability). The printed first tiling value and all order and static bounds are analytic predictions, with the local routing and true congestion checked computationally. Charge another 124654 for inner loop overhead if counting each trial/target in the first block (∑n^4 <65000). No rerun.

@@ -1,0 +1,48 @@
+{
+ "d": {
+  "note": false,
+  "valid": false,
+  "admitted": true,
+  "raw": 82193,
+  "net": 4822,
+  "size": 2808,
+  "credit": []
+ },
+ "b": {
+  "note": false,
+  "valid": false,
+  "admitted": true,
+  "raw": 84545,
+  "net": 4854,
+  "size": 2479,
+  "credit": []
+ },
+ "a": {
+  "note": true,
+  "valid": true,
+  "admitted": true,
+  "raw": 49289,
+  "net": 4371,
+  "size": 2491,
+  "credit": [
+   "R0",
+   "R1",
+   "R2",
+   "R3"
+  ]
+ },
+ "c": {
+  "note": true,
+  "valid": true,
+  "admitted": true,
+  "raw": 64029,
+  "net": 4211,
+  "size": 2602,
+  "credit": [
+   "R0",
+   "R1",
+   "R2",
+   "R3"
+  ]
+ }
+}

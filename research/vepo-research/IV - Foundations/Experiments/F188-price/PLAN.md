@@ -1,0 +1,3 @@
+Sat Dec 19 20:27:42 UTC 2026
+# Joint communication and worker price
+F187 fixed acquisition. Test tightness of the lower tail on rows with three known entries. Rival need all four entries for same exponent. Predict concentrating acquisition can beat linear interpolation, derive optimal rate at all interior observation costs by optimizing row mix. Seek exact minimax weighted occupation in the three-entry case, adversarial pair orientations, exact threshold for profitable concentration. Deterministic Python3.13 -B ≤600000 structural units, with pre-run check. No Slot edits. Fresh Sol. Same controls.

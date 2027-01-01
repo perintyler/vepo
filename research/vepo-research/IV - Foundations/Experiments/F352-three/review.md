@@ -1,0 +1,1 @@
+Sol path352 proved the resolved-pair radius bound and sharper path count. The component containing the root has at most 2b+1 vertices. Other retained consecutive components have at most 2b−1, forcing at least ceil((n−2)/(2b−1))−1 missing edges. Inference unknown.

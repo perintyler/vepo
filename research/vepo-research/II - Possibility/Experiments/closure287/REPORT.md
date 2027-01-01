@@ -1,0 +1,14 @@
+# Unit propagation closes both incidence schedule bounds, including reversals
+
+Private 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. Exact library I controls and two item alignments of temporal286, Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b and d6036f206787580a4b0f6d8548b43e1579589ecf. Correction for temporal286. The DOI there leads to a weighted CSP paper. For the intended disjunctive temporal formulation and component choices see [Augmenting Disjunctive Temporal Problems with Finite-Domain Constraints](https://cdn.aaai.org/AAAI/2005/AAAI05-188.pdf). The citation error does not change the proof or code.
+
+|Model|Binary lower bound|Propagated lower bound|Achieved peak|Remaining ternaries before → inside blocks|Search attempts|
+|---|---:|---:|---:|---|---:|
+|Switch an unmatched run together|60|61|61|0 → 0|1|
+|Independently delete or insert|56|59|59|54 → 43|40|
+
+A positive assumption can force additional positive literals by a clause with one positive and all its negative variables already true. Symmetrically propagate false assumptions then use contraposition. These are logical consequences in every legal assignment. Whenever one such implication is a choice of an original clause, replace that clause by the implication. Each original model satisfies it and it implies the clause. Additionally tie mutually implied variables using a directed cycle. Each component forces a simultaneous change even on paths that revisit bits. This improves the unconstrained lower bound and proves the tiny-batch prediction in temporal286 false for these item granularities.
+
+Build the directed graph of fixed and all possible clause arcs. Sol confirms each clause with a crossing arc can use that choice, satisfied by processing components with prerequisites first. All other clauses lie inside individual components. Projection of any feasible monotone path gives a lower bound for the internal problems, concatenation of their optima attains the largest optimum. Costs may count the same file again on later steps. Within each component apply temporal286. The resulting schedules attain the logical lower bounds so even reversals cannot improve them. The independent model required 602475 unit incidence charges, 122783 stored implications and 16232 graph charges. Every original clause checked on affected steps. The sole large step covers 59 paths. Ninety seeded tiny comparisons matched exhaustive batch times and the monotone counterexample still requires two.
+
+From Slot set E here and run bash "$E/replay.sh" with obligations11 cache. Stages run separately and wrapper syntax checked. Evidence a84f3bc50d916567ae1f19a448f63b804e83b5fbcb9bf7be3fb5ff0c3e30cf47. Next isolate which edit boundaries control the remaining transaction, including the conservative parser fallback.

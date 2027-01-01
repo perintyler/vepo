@@ -1,0 +1,25 @@
+front shift {'decode': 183587, 'learned': 302, 'neg': 0, 'raw': 29683, 'queries': 75, 'hit': 9817, 'false_hit': 0, 'checked': 6350, 'enumerated': 6144, 'lost': 48, 'borrow': 24, 'inherited': 6048}
+front wide {'decode': 183587, 'learned': 302, 'neg': 0, 'raw': 29683, 'queries': 75, 'hit': 9817, 'false_hit': 0, 'checked': 6350, 'enumerated': 6144, 'lost': 48, 'borrow': 24, 'inherited': 6048}
+front grid {'decode': 3044539, 'learned': 6350, 'neg': 0, 'raw': 218691, 'queries': 75, 'hit': 3792, 'false_hit': 0, 'checked': 6350, 'enumerated': 6144, 'lost': 48, 'unaligned': 6048}
+front cold {'decode': 3044539, 'learned': 6350, 'neg': 0, 'raw': 218691, 'queries': 75, 'hit': 3792, 'false_hit': 0, 'checked': 6350}
+center shift {'decode': 163698, 'learned': 302, 'neg': 6, 'raw': 21926, 'queries': 39, 'hit': 3739, 'false_hit': 6, 'checked': 3278, 'enumerated': 3072, 'lost': 36, 'removed': 12, 'inherited': 2976}
+center wide {'decode': 517884, 'learned': 1052, 'neg': 6, 'raw': 44786, 'queries': 39, 'hit': 2989, 'false_hit': 6, 'checked': 2540, 'enumerated': 3072, 'lost': 786, 'removed': 12, 'inherited': 1488}
+center grid {'decode': 163698, 'learned': 302, 'neg': 6, 'raw': 21926, 'queries': 39, 'hit': 3739, 'false_hit': 6, 'checked': 3278, 'enumerated': 3072, 'lost': 36, 'removed': 12, 'unaligned': 0, 'inherited': 2976}
+center cold {'decode': 1221696, 'learned': 2540, 'neg': 6, 'raw': 90122, 'queries': 39, 'hit': 1501, 'false_hit': 6, 'checked': 2540}
+outlier shift {'decode': 79033, 'learned': 127, 'neg': 1, 'raw': 12684, 'queries': 33, 'hit': 2085, 'false_hit': 21, 'checked': 1387, 'enumerated': 2540, 'lost': 1, 'borrow': 10, 'inherited': 1260, 'transferred_negative': 10}
+outlier wide {'decode': 79033, 'learned': 127, 'neg': 1, 'raw': 12684, 'queries': 33, 'hit': 2085, 'false_hit': 21, 'checked': 1387, 'enumerated': 2540, 'lost': 1, 'borrow': 10, 'inherited': 1260, 'transferred_negative': 10}
+outlier grid {'decode': 678985, 'learned': 1399, 'neg': 11, 'raw': 52940, 'queries': 33, 'hit': 827, 'false_hit': 11, 'checked': 1399, 'enumerated': 2541, 'lost': 10, 'unaligned': 1261}
+outlier cold {'decode': 678985, 'learned': 1399, 'neg': 11, 'raw': 52940, 'queries': 33, 'hit': 827, 'false_hit': 11, 'checked': 1399}
+caps shift {'decode': 1005065, 'learned': 123, 'neg': 0, 'raw': 43402, 'queries': 51, 'hit': 1118, 'false_hit': 0, 'checked': 1825, 'enumerated': 2556, 'removed': 13, 'lost': 18, 'inherited': 1702, 'borrow': 4}
+caps wide {'decode': 1005065, 'learned': 123, 'neg': 0, 'raw': 43402, 'queries': 51, 'hit': 1118, 'false_hit': 0, 'checked': 1825, 'enumerated': 2556, 'removed': 13, 'lost': 18, 'inherited': 1702, 'borrow': 4}
+caps grid {'decode': 6270301, 'learned': 874, 'neg': 0, 'raw': 62174, 'queries': 51, 'hit': 369, 'false_hit': 0, 'checked': 1085, 'enumerated': 2556, 'removed': 14, 'lost': 8, 'unaligned': 811, 'inherited': 211}
+caps cold {'decode': 7749491, 'learned': 1085, 'neg': 0, 'raw': 68198, 'queries': 51, 'hit': 158, 'false_hit': 0, 'checked': 1085}
+surgery shift {'decode': 236158, 'learned': 486, 'neg': 0, 'raw': 18260, 'queries': 18, 'hit': 690, 'false_hit': 0, 'checked': 738, 'enumerated': 686, 'lost': 2, 'borrow': 1, 'inherited': 252, 'removed': 428}
+surgery wide {'decode': 236158, 'learned': 486, 'neg': 0, 'raw': 18260, 'queries': 18, 'hit': 690, 'false_hit': 0, 'checked': 738, 'enumerated': 686, 'lost': 2, 'borrow': 1, 'inherited': 252, 'removed': 428}
+surgery grid {'decode': 355384, 'learned': 738, 'neg': 0, 'raw': 26134, 'queries': 18, 'hit': 439, 'false_hit': 0, 'checked': 738, 'enumerated': 686, 'lost': 2, 'unaligned': 252, 'removed': 428}
+surgery cold {'decode': 355384, 'learned': 738, 'neg': 0, 'raw': 26134, 'queries': 18, 'hit': 439, 'false_hit': 0, 'checked': 738}
+seam shift {'decode': 29365, 'learned': 46, 'neg': 3, 'raw': 5406, 'queries': 15, 'hit': 200, 'false_hit': 0, 'checked': 154, 'enumerated': 136, 'removed': 4, 'lost': 10, 'inherited': 108, 'borrow': 1}
+seam wide {'decode': 29365, 'learned': 46, 'neg': 3, 'raw': 5406, 'queries': 15, 'hit': 200, 'false_hit': 0, 'checked': 154, 'enumerated': 136, 'removed': 4, 'lost': 10, 'inherited': 108, 'borrow': 1}
+seam grid {'decode': 54289, 'learned': 99, 'neg': 3, 'raw': 6754, 'queries': 15, 'hit': 146, 'false_hit': 0, 'checked': 153, 'enumerated': 136, 'removed': 4, 'lost': 11, 'unaligned': 53, 'inherited': 54}
+seam cold {'decode': 79683, 'learned': 153, 'neg': 3, 'raw': 8102, 'queries': 15, 'hit': 92, 'false_hit': 0, 'checked': 153}
+total {'parents': 517763, 'revisions': 77, 'queries': 924}

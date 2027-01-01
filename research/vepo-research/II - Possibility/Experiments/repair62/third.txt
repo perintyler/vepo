@@ -1,0 +1,11 @@
+(8, 8, 3, 8) 88 965667225600 30666 275994 1633506 11617
+root 86 (1137731567616, 20)
+summary 88 140 Counter({'prices': 702790, 'pairs': 323492, 'asks': 3902, 'old': 3902, 'old_ok': 3647, 'dp': 247, 'reuse': 9, 'second': 1})
+(8, 8, 3, 8) 87 921773260800 30691 276219 1615152 11716
+root 85 (1137731567616, 20)
+unresolved 3 ('crates/vepo-git/src/lib.rs', 1) Counter({'prices': 1638182, 'pairs': 685519, 'asks': 663, 'old': 663, 'dp': 504, 'old_ok': 136, 'reuse': 27, 'second': 4})
+unresolved 4 ('crates/vepo-git/src/lib.rs', 4) Counter({'prices': 2450307, 'pairs': 1024158, 'asks': 992, 'old': 992, 'dp': 745, 'old_ok': 216, 'reuse': 36, 'second': 5, 'missing': 1})
+unresolved 5 ('crates/vepo-git/src/lib.rs', 8) Counter({'prices': 3255150, 'pairs': 1359761, 'asks': 1318, 'old': 1318, 'dp': 985, 'old_ok': 294, 'reuse': 45, 'second': 6, 'missing': 2})
+unresolved 6 ('crates/vepo-git/src/lib.rs', 128) Counter({'prices': 4052731, 'pairs': 1692337, 'asks': 1641, 'old': 1641, 'dp': 1224, 'old_ok': 370, 'reuse': 54, 'second': 7, 'missing': 3})
+unresolved 7 ('crates/vepo-git/src/lib.rs', 256) Counter({'prices': 4843070, 'pairs': 2021861, 'asks': 1961, 'old': 1961, 'dp': 1462, 'old_ok': 444, 'reuse': 63, 'second': 8, 'missing': 4})
+summary 87 616 Counter({'prices': 6129488, 'pairs': 2584124, 'asks': 5340, 'old': 5340, 'old_ok': 3321, 'dp': 1918, 'reuse': 111, 'second': 10, 'missing': 5})

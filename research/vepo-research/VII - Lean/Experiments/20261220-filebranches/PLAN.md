@@ -1,0 +1,2 @@
+Sun Dec 20 05:50:40 UTC 2026
+R16 Possibility residual interactions. Pin decisions in a long file before testing for a pairwise switched network. Seek exact optimizer with all branches using independent flips. Predict exact success iff every branch pairwise and switchable. Include M230 five-record example, empty and all-pinned cases. Rival common flip required, pinning incidentals breaks repeated occurrences. Fresh Sol challenge, audit, deterministic under 1000000. Costs unknown.

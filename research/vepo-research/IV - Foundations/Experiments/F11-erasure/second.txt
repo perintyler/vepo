@@ -1,0 +1,5 @@
+1 cumulative 16 19 19
+2 cumulative 48 82 105
+3 cumulative 192 836 2260
+4 cumulative 1216 20161 136154
+code traces 3522

@@ -1,0 +1,10 @@
+edit	path	draft_touches	test_or_module_signal_not_execution
+LW	crates/vepo-cli/tests/verification_boundary/warm_pool.rs	-	+        #[test],+#[test],+fn unexpected_edit_blocks_entire_batch_including_deletion(),+#[test],+fn retained_overlay_is_not_permission_to_overwrite_a_late_edit(),+#[test],+fn shape_swap_preserves_unaccounted_child(),+#[test],+fn interrupted_batch_is_not_a_reusable_root(),+#[test],+fn stale_overlay_record_cannot_authorize_recreated_root(),+#[test],+fn name_alias_is_not_a_distinct_addition(),+#[test],+fn setup_cannot_reintroduce_a_deleted_file(),+#[test],+fn replacing_an_old_ancestor_with_a_link_refuses_before_writes(),+#[test],+fn raw_link_targets_survive_advance()
+LW	crates/vepo-cli/tests/verification_boundary.rs	-	+mod warm_pool;
+LW	crates/vepo-direct/src/lib.rs	-	
+LW	crates/vepo-project/src/index_stat_sync.rs	-	
+LW	crates/vepo-project/src/mac_skeleton/pool.rs	-	
+LW	crates/vepo-project/src/mac_skeleton.rs	yes	
+LW	crates/vepo-project/src/reconcile/native.rs	yes	
+LW	crates/vepo-project/src/reconcile/source.rs	-	
+LW	docs/INTERFACE_SPEC.md	-	

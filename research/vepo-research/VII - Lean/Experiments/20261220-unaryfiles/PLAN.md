@@ -1,0 +1,2 @@
+Sun Dec 20 05:34:40 UTC 2026
+Round 16 Possibility. Test the remaining single-letter case. A unary file has only lengths. Predict exact realizability up to an offset iff absolute value of an integer affine function of the free decisions up to an offset. Rival a site that repeats, emits multiple copies or requires nonnegative lengths changes the characterization. Include constant and empty cases, negative coefficients. Sol challenge and audit, costs unknown. Deterministic controls under 1000000.

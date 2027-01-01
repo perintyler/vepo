@@ -1,0 +1,1 @@
+Sol guard530 unknown cost. OR activations on duplicate residuals, AND on resolution. x OR a and x OR b require x when just one of a,b false. Store forcing information for reverse traversal as projected true is consistent with either unit x or unit not x.

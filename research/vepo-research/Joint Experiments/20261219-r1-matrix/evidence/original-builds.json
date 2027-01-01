@@ -1,0 +1,30 @@
+{
+  "arms": {
+    "algebra": {
+      "bytes": 81719600,
+      "files_verified": 267,
+      "revision": "29da53ff62117d8f94f7ba03e9d71956bffb56854db3e5fbe03763bee1253361",
+      "sha256": "00214eda20e5fafb42a6d10e84f0329455d71cb757a41375f0385cf6d6f3672a",
+      "version": "vepo 0.1.0 (unknown)"
+    },
+    "computation": {
+      "bytes": 81640112,
+      "files_verified": 268,
+      "revision": "bd6fce606184d54b647c661d348e6cdb94c5f310d61c1ff5df9134ada2921e51",
+      "sha256": "31e0c6f93b3198d16004fb4aabc6bff548c1fc05a613496bfc59bcfc091581e4",
+      "version": "vepo 0.1.0 (unknown)"
+    },
+    "control": {
+      "bytes": 81605792,
+      "files_verified": 266,
+      "revision": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a",
+      "sha256": "4614221f751c0bcfb54b2abc2b27aa37c859aca34e0a1587962dfbbed3bed28b",
+      "version": "vepo 0.1.0 (unknown)"
+    }
+  },
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "platform": "ProductName:\t\tmacOS\nProductVersion:\t\t27.0\nBuildVersion:\t\t26A425",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "scope": "compiled artifact matrix",
+  "source_manifest_sha256": "b57cda207ba37e1e68e04384a14b7f949965662d7332826eb1a26907348f3091"
+}

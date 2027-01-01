@@ -1,0 +1,1 @@
+Sol rank587 independently proved the characterization by full Boolean zeta rank, adjacent choices along a path, a singleton-supported tie, and a compensating reduction in singleton i after distributing mass to other rows. Inference unknown.

@@ -1,0 +1,3 @@
+score 27086 86062 27085
+single stop nodes 100000 314972 1
+cone stop nodes 100000 421962 2

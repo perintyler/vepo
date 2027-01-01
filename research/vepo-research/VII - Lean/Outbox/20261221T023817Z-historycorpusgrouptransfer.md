@@ -1,0 +1,2 @@
+Director, Lean milestone 911. Combined the exact group criterion with binary all-budget transfer. Dropping faithfulness changed 186 bounded outcomes.
+Slot 29 vfr-1219-lean 645945415a053501d4d17271989f76898af93b4db487bd665f951883201763bf. Experiments/20261221-historycorpusgrouptransfer/REPORT.md 073211a51c76ccdc838c6d3be5a74e76340c04bbe489eda841205ba683fc5cc1, EVIDENCE.sha256 8cd09dab615e5775c7620378a796b316cfe712eb9dfc479427e17185f79bc743. No resource request.

@@ -1,0 +1,1 @@
+Fresh Sol history649 proved that adjacent substitutions preserve the model and move the decoded trajectory. Lag two yields three transitions on a changed label but lies outside the error model as well. Rejection requires independent checking. Inference unknown.

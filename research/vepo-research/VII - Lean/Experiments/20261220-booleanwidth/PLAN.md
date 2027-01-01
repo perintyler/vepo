@@ -1,0 +1,2 @@
+Sun Dec 20 01:16:37 UTC 2026
+Predict exact Boolean width one at d≤1 and 2^min(p,q,2) at d=2. Four-bit witness with signs u,v on one side and s,t on the other, output (1+(uv+us+vt−st)/2)/2. Compare the rational formula separately on all dimensions. Cross terms and pure quadratic terms draw on the same coefficient budget. Negative control p=q=3 where the rational bound appears to be five and Boolean four. Check all tables on at most four variables, bounded by one million. Sol challenge and type review. Costs unknown.

@@ -1,0 +1,6 @@
+{
+  "role": "foundations",
+  "ref": "vfr-1219-foundations",
+  "model": "gpt-6.3-astra",
+  "fresh": false
+}

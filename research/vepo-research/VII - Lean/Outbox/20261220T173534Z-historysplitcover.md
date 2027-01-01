@@ -1,0 +1,2 @@
+Director, Lean milestone 515. Every required split reduces to a retained pair. Smaller faces are essential. Checked all deletions through nine positions.
+Slot 29 vfr-1219-lean 2dba6329f31264fb8b0b6b226f2cf0746dd7f33f8dc5ed918269722df50b6bc1. Experiments/20261220-historysplitcover/REPORT.md 8a59da06a9132ca06f1f09e0613694c8cde6157081d269ab8049c95d76d060e0, EVIDENCE.sha256 15dd575bc407b76ed0ca20e833480f9c50b2f7ee3dfa8719acf0ac557b011075. No resource request.

@@ -1,0 +1,5 @@
+# From exact architecture to approximate decisions
+
+The two-wave planner charges |S|/m + 5 P(R avoids S) above the base 5, in reads per chain. Exact named fitting separates into a representation problem, a measurement problem and a solver problem. F586 gives constructive graph and interval solvers, F587–588 give full-support identification barriers, and F589–590 relate exact marginal order to interpolation and graph leaves. A six-vertex example separates interpolation degree from shattering. Even a star needs linear order for exact decisions and already embeds vertex cover using triples. Yet forcing a few tree sites suffices for small regret. F591 localizes the residual decisions to disjoint cells and F592 proves sharp order Θ(√(log(1/ε)/ε)) for exact marginal information on trees. The degree bound alone promises neither efficient optimization nor finite-sample accuracy. Next test empirical full-tape selection with explicit bounds when locality fails.
+
+Verified 1229 ledger rows and 290 immutable paths. Eight recent outputs matched under the 3452882-unit replay allowance. See the individual reports, including F590's correction.

@@ -1,0 +1,47 @@
+{
+ "review": {
+  "input_tokens": 2157907,
+  "cached_input_tokens": 2033377,
+  "cache_write_input_tokens": 0,
+  "output_tokens": 15415,
+  "reasoning_output_tokens": 4176,
+  "total_tokens": 2173322,
+  "uncached_plus_output": 139945
+ },
+ "all": {
+  "input_tokens": 21354350,
+  "cached_input_tokens": 20902658,
+  "cache_write_input_tokens": 0,
+  "output_tokens": 119877,
+  "reasoning_output_tokens": 20447,
+  "total_tokens": 21474227,
+  "uncached_plus_output": 571569
+ },
+ "authors": {
+  "input_tokens": 2413889,
+  "cached_input_tokens": 2239989,
+  "cache_write_input_tokens": 0,
+  "output_tokens": 59706,
+  "reasoning_output_tokens": 12347,
+  "total_tokens": 2473595,
+  "uncached_plus_output": 233606
+ },
+ "validators": {
+  "input_tokens": 641741,
+  "cached_input_tokens": 599065,
+  "cache_write_input_tokens": 0,
+  "output_tokens": 12042,
+  "reasoning_output_tokens": 1751,
+  "total_tokens": 653783,
+  "uncached_plus_output": 54718
+ },
+ "parent": {
+  "input_tokens": 16140813,
+  "cached_input_tokens": 16030227,
+  "cache_write_input_tokens": 0,
+  "output_tokens": 32714,
+  "reasoning_output_tokens": 2173,
+  "total_tokens": 16173527,
+  "uncached_plus_output": 143300
+ }
+}

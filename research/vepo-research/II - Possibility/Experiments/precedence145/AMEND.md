@@ -1,0 +1,2 @@
+After initial and oracle passes, test exact equivalent support masks on ideals. Replace A by its upward closure and B by its downward closure, then cheap direct core peeling and packing. For each old hit avoidance and new completion these conditions are equivalent on ideals. Forecast ≥4 more tight bounds than initial one-pivot certificate. Try compressed hard precedence via total penalty in weighted bags to evaluate practical workload before changing proof engine. Same caps, no new inputs. UTC below.
+2026-12-19T17:08:42Z

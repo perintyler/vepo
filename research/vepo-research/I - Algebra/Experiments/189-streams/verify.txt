@@ -1,0 +1,4 @@
+verified research/delta-algebra/STREAMS.md
+verified research/delta-algebra/streams.py
+verified research/delta-algebra/test_streams.py
+490 493 fd950444a8a0d016bd092fbf528102f482690a0d9a6ffe498767a097654a1386

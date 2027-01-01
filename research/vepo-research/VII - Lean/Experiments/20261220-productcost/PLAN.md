@@ -1,0 +1,2 @@
+Sun Dec 20 04:34:58 UTC 2026
+If preserving keys during exact reconstruction of length-n ordered samples is feasible, predict the minimum number of seed entries equals the nth power of the single-report minimum, despite shared randomness. Try diagonal words for denominator lower bound and products for universal upper bound. Rival amortization via simulation of many reports simultaneously. Test coprime block lengths, improper proportionality, zero draws and singleton cells. Sol challenge and type review. Exact controls below 1000000. Costs unknown.

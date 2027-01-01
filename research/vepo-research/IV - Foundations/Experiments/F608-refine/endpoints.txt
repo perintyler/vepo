@@ -1,0 +1,6 @@
+n 2 pairs 3 max staged overhead 0
+n 3 pairs 12 max staged overhead 0
+n 4 pairs 55 max staged overhead 1
+n 5 pairs 273 max staged overhead 1
+n 6 pairs 1428 max staged overhead 2
+units 334913

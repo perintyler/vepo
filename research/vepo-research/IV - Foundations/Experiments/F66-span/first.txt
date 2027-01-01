@@ -1,0 +1,8 @@
+static 3 1 6
+static 4 11 25
+static 5 326 90
+adaptive 2 56 301 0
+adaptive 3 56 301 0
+adaptive 4 56 301 1
+adaptive 5 56 301 1
+biclique checks 97045

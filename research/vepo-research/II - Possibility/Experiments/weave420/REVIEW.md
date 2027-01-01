@@ -1,0 +1,1 @@
+Sol weave420 independent reasoning once cost unknown. A tight theorem needs complete exclusion at 269 over arbitrary outside orders and independent replay of every labeled step of a full witness. Restricting a suffix only applies to upper search.

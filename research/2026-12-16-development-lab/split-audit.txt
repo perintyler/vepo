@@ -1,0 +1,42 @@
+B 9b377a2f7fe783b076fd111427a031216135116b
+F 6ece83f728c5277b83b6c91043ab14a2ea1ad646
+W 88d67497ae0fe0e34fe1de8065e0b7ae44fa3c25
+P d03251aecbf73951bcfb43c72ca443da4570fdf0
+noLock 098449bb5e8a5a4fcbebb82f8e86e4c8af1a05a8
+T 9b75eafb47600dbc02db57b50bb9a4daf1c770a0
+V b6fc3def64bec847c96475aef2da979117b853ce
+noP 4f4b84494df42025fb15f5705e99a0e87ef78359
+early fb8f064c1040e3c9a1cfe72f557f0136747160b1
+R 8b6643e9fa3b3b5dbab4b066b61c902c070ac44f
+full dce29a206d47f56e3334c4afbff06f674be85898
+solo 9ebe41f2d2d1aa67d8cb7bb212e86197a2256351
+oldRebase 9e111fbdab04c0141e7657c88c209e85f7323c25
+soloF fb8f064c1040e3c9a1cfe72f557f0136747160b1
+alternate dce29a206d47f56e3334c4afbff06f674be85898
+review dce29a206d47f56e3334c4afbff06f674be85898
+F-boundary 3 passed 0 failed 
+W-race 12 passed 0 failed 
+P-compose 3 passed 0 failed 
+solo-boundary 7 passed 0 failed 
+oldRebase-boundary 0 passed 7 failed 
+early-boundary 10 passed 0 failed 
+V-boundary 40 passed 0 failed 
+R-boundary 47 passed 0 failed 
+full-boundary 47 passed 0 failed 
+F-changed 5 passed 0 failed 
+V-changed 5 passed 0 failed 
+full-changed 5 passed 0 failed 
+V-project 151 passed 0 failed 
+full-project 151 passed 0 failed 
+V-compat 19 passed 0 failed 
+full-compat 19 passed 0 failed 
+R-rebase 10 passed 0 failed 
+full-rebase 10 passed 0 failed 
+solo-rebase 10 passed 0 failed 
+early-rebase 10 passed 0 failed 
+full-race 12 passed 0 failed 
+noLock-race 8 passed 4 failed 
+full-compose 3 passed 0 failed 
+T-race 0 passed 1 failed 
+noP-boundary 0 passed 0 failed (compile refused)
+All 25 execution records accounted for, including four negative controls.

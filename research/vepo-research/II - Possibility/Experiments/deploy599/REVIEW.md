@@ -1,0 +1,1 @@
+Sol deploy599 independent cost unknown. Recompute every strict cheaper replacement on current incident rows. Keep prepayments and charge once. Verify components disjoint, hits, physical coverage and exact price bits. Test p=5, q=r=2, singleton p only on x plus always p or q and p or r. Wants p when x and q,r otherwise.

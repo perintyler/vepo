@@ -1,0 +1,3 @@
+Sat Dec 19 19:29:59 UTC 2026
+# Localizing the advantage of partial probes
+Binary independent unknown DAG stages, arbitrary positive per-node prices, two adaptive waves required to recover all realized outputs. Test fan-in two as a boundary. Rival hypothesis degree-two DAGs admit exact fixed assignments by rounding early probe masks. Competing explanation that multiple downstream receivers reward conflicting correlations. Seek an exact separation at indegree three or less, and prove a positive result for degree two or identify a counterexample. Python3.13 -B ≤600000 structural operations incl retries. Fresh Sol. No Slot changes. Same controls.

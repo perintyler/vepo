@@ -1,0 +1,11 @@
+0 35 0
+1 245 210
+2 1505 2730
+3 9065 25410
+4 54425 206850
+5 326585 1567650
+lookahead OK
+2 1 1 0 Counter({'checks': 100000, 'reverse': 50000, 'queries': 50000, 'forward': 50000, 'resets': 50000, 'initial': 2})
+3 3 2 0 Counter({'checks': 100000, 'queries': 62500, 'reverse': 50000, 'forward': 50000, 'resets': 25000, 'initial': 3})
+25000 50000 7 0 Counter({'checks': 100000, 'reverse': 50000, 'queries': 50000, 'forward': 50000, 'initial': 25000, 'resets': 7143})
+40000 21 11 0 Counter({'checks': 100000, 'reverse': 50000, 'queries': 50000, 'forward': 50000, 'initial': 40000, 'resets': 4546})

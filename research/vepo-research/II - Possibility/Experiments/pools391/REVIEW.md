@@ -1,0 +1,1 @@
+Fresh Sol pools391, pure reasoning cost unknown. a implies b implies c, c implies a or x, c and x imply y. At 00010 and 11100 guard x available but no mixed state with y off, route via y on. First move could include b too under width two, which does not alter the contradiction.

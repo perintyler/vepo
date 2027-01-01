@@ -1,0 +1,7 @@
+0 1
+1 1
+2 2
+3 8
+4 64
+Counter({'subsets': 262666, 'words': 61770, 'pairs': 4166, 'improved': 2274})
+Counter({'subsets': 262666, 'words': 61770, 'prices': 20500, 'pairs': 4166, 'improved': 2274, 'layouts': 500, 'two': 286, 'equal': 33})

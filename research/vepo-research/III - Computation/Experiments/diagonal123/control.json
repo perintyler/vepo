@@ -1,0 +1,304 @@
+{
+ "before": {
+  "parses": 3,
+  "pools_created": 1,
+  "report": {
+   "results": [
+    {
+     "delta_id": "7f7242bd88250484f77653ecb71287f8c8bfb0f8b53743eebaa3d19c2a5d07fa",
+     "draft": null,
+     "files": [
+      {
+       "digest": "3bc272899e75b7c00229174b8046e68bedcafdee59da4d69d0cdf33e5061b69b",
+       "executable": false,
+       "issue": null,
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "clean"
+    },
+    {
+     "delta_id": "531c4b962c4d8193cfc4f61b0b77c99ad1121afec3dba066ded513ee1cb107a2",
+     "draft": null,
+     "files": [
+      {
+       "digest": "a314ecd44c233b02e3625875d61cc42e999bedb4cf9294e51f016f04e236fbdc",
+       "executable": false,
+       "issue": {
+        "byte_column": 9,
+        "line": 2,
+        "message": "missing )"
+       },
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "parse_error"
+    },
+    {
+     "delta_id": "a5a07b779d2e1c1ce8c746a9c4c801e6afc571aaeca6c1d704f35b3550398e41",
+     "draft": null,
+     "files": [
+      {
+       "digest": "640ae3d5d24cf1d661e95cddf83c82a6f3babbd68124aed603953c0f99b043bc",
+       "executable": false,
+       "issue": {
+        "byte_column": 9,
+        "line": 2,
+        "message": "missing )"
+       },
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "parse_error"
+    },
+    {
+     "delta_id": "d36e7cae3f2c51d2c24a659f3aabb6b451118dc4f38d6a5e2d4d6dc5fb968306",
+     "draft": null,
+     "files": [
+      {
+       "digest": "640ae3d5d24cf1d661e95cddf83c82a6f3babbd68124aed603953c0f99b043bc",
+       "executable": false,
+       "issue": {
+        "byte_column": 9,
+        "line": 2,
+        "message": "missing )"
+       },
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "parse_error"
+    },
+    {
+     "delta_id": "79c5414ae8b27e25597ce2c0caa3dbb46f9d0b4d372ac2a46579f2777af626ad",
+     "draft": null,
+     "files": [
+      {
+       "digest": "640ae3d5d24cf1d661e95cddf83c82a6f3babbd68124aed603953c0f99b043bc",
+       "executable": false,
+       "issue": {
+        "byte_column": 9,
+        "line": 2,
+        "message": "missing )"
+       },
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "parse_error"
+    },
+    {
+     "delta_id": "f2985d2ec27bed6efa5babf0c313357cf4ca4d971a92eb0e538664c3b7046186",
+     "draft": null,
+     "files": [
+      {
+       "digest": "640ae3d5d24cf1d661e95cddf83c82a6f3babbd68124aed603953c0f99b043bc",
+       "executable": false,
+       "issue": {
+        "byte_column": 9,
+        "line": 2,
+        "message": "missing )"
+       },
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "parse_error"
+    },
+    {
+     "delta_id": "d8b63fcd1ec93b4776aa9c21a816848deb1e7ea840e95268f4d79c7f3abcbd99",
+     "draft": null,
+     "files": [
+      {
+       "digest": "640ae3d5d24cf1d661e95cddf83c82a6f3babbd68124aed603953c0f99b043bc",
+       "executable": false,
+       "issue": {
+        "byte_column": 9,
+        "line": 2,
+        "message": "missing )"
+       },
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "parse_error"
+    },
+    {
+     "delta_id": "db4e0a0a09a4c7246bbb0010998c9c2c7ba71a6a512c5be5d8c8272876cd3b54",
+     "draft": null,
+     "files": [
+      {
+       "digest": "640ae3d5d24cf1d661e95cddf83c82a6f3babbd68124aed603953c0f99b043bc",
+       "executable": false,
+       "issue": {
+        "byte_column": 9,
+        "line": 2,
+        "message": "missing )"
+       },
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "parse_error"
+    },
+    {
+     "delta_id": "66f60d6b9d6979806de1f6b4c93115062554cf4254cab9018e28c4585f39a815",
+     "draft": null,
+     "files": [
+      {
+       "digest": "640ae3d5d24cf1d661e95cddf83c82a6f3babbd68124aed603953c0f99b043bc",
+       "executable": false,
+       "issue": {
+        "byte_column": 9,
+        "line": 2,
+        "message": "missing )"
+       },
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "parse_error"
+    },
+    {
+     "delta_id": "95e962785ec4d37c05db087665e5d855078019f1fe67b31e41df3c6ffb00c597",
+     "draft": null,
+     "files": [
+      {
+       "digest": "640ae3d5d24cf1d661e95cddf83c82a6f3babbd68124aed603953c0f99b043bc",
+       "executable": false,
+       "issue": {
+        "byte_column": 9,
+        "line": 2,
+        "message": "missing )"
+       },
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "parse_error"
+    },
+    {
+     "delta_id": "06380d20796be1b9839b6d1eb90f2643a86bfff95b28dab81eda8403c525af7d",
+     "draft": null,
+     "files": [
+      {
+       "digest": "640ae3d5d24cf1d661e95cddf83c82a6f3babbd68124aed603953c0f99b043bc",
+       "executable": false,
+       "issue": {
+        "byte_column": 9,
+        "line": 2,
+        "message": "missing )"
+       },
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "parse_error"
+    },
+    {
+     "delta_id": "095b9a9b95c3d7af5331e4f864100968e2afcdaa573800d2fa718c8bcc7c19fb",
+     "draft": null,
+     "files": [
+      {
+       "digest": "640ae3d5d24cf1d661e95cddf83c82a6f3babbd68124aed603953c0f99b043bc",
+       "executable": false,
+       "issue": {
+        "byte_column": 9,
+        "line": 2,
+        "message": "missing )"
+       },
+       "language": "Go",
+       "path": "unit0.go"
+      }
+     ],
+     "status": "parse_error"
+    }
+   ],
+   "tool": "tree-sitter"
+  }
+ },
+ "loss": {
+  "parses": 0,
+  "pools_created": 0,
+  "report": {
+   "results": [
+    {
+     "delta_id": "7f7242bd88250484f77653ecb71287f8c8bfb0f8b53743eebaa3d19c2a5d07fa",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    },
+    {
+     "delta_id": "531c4b962c4d8193cfc4f61b0b77c99ad1121afec3dba066ded513ee1cb107a2",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    },
+    {
+     "delta_id": "a5a07b779d2e1c1ce8c746a9c4c801e6afc571aaeca6c1d704f35b3550398e41",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    },
+    {
+     "delta_id": "d36e7cae3f2c51d2c24a659f3aabb6b451118dc4f38d6a5e2d4d6dc5fb968306",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    },
+    {
+     "delta_id": "79c5414ae8b27e25597ce2c0caa3dbb46f9d0b4d372ac2a46579f2777af626ad",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    },
+    {
+     "delta_id": "f2985d2ec27bed6efa5babf0c313357cf4ca4d971a92eb0e538664c3b7046186",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    },
+    {
+     "delta_id": "d8b63fcd1ec93b4776aa9c21a816848deb1e7ea840e95268f4d79c7f3abcbd99",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    },
+    {
+     "delta_id": "db4e0a0a09a4c7246bbb0010998c9c2c7ba71a6a512c5be5d8c8272876cd3b54",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    },
+    {
+     "delta_id": "66f60d6b9d6979806de1f6b4c93115062554cf4254cab9018e28c4585f39a815",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    },
+    {
+     "delta_id": "95e962785ec4d37c05db087665e5d855078019f1fe67b31e41df3c6ffb00c597",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    },
+    {
+     "delta_id": "06380d20796be1b9839b6d1eb90f2643a86bfff95b28dab81eda8403c525af7d",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    },
+    {
+     "delta_id": "095b9a9b95c3d7af5331e4f864100968e2afcdaa573800d2fa718c8bcc7c19fb",
+     "draft": null,
+     "error": "direct view error: I/O error: missing Git object d2d022eb70162d7754856ad87d82efb05ffdc37d: An object with id d2d022eb70162d7754856ad87d82efb05ffdc37d could not be found",
+     "status": "unavailable"
+    }
+   ],
+   "tool": "tree-sitter"
+  }
+ }
+}

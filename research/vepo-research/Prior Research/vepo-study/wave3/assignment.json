@@ -1,0 +1,52 @@
+{
+  "w3a0": [
+    "plain",
+    1,
+    "KJIFGHEL"
+  ],
+  "w3a1": [
+    "graph",
+    1,
+    "KJIFGHEL"
+  ],
+  "w3a2": [
+    "graph",
+    4,
+    "IE"
+  ],
+  "w3a3": [
+    "graph",
+    4,
+    "JH"
+  ],
+  "w3a4": [
+    "plain",
+    4,
+    "KG"
+  ],
+  "w3a5": [
+    "graph",
+    4,
+    "FL"
+  ],
+  "w3a6": [
+    "graph",
+    4,
+    "KG"
+  ],
+  "w3a7": [
+    "plain",
+    4,
+    "FL"
+  ],
+  "w3a8": [
+    "plain",
+    4,
+    "JH"
+  ],
+  "w3a9": [
+    "plain",
+    4,
+    "IE"
+  ]
+}

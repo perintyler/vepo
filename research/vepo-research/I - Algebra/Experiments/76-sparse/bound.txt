@@ -1,0 +1,1 @@
+Counter({'nodes': 220311, 'visits': 142605, 'matches': 64041, 'reserved': 35887, 'single_tests': 2920, 'cases': 2000, 'any': 1083, 'full': 1076, 'base': 152})

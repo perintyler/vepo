@@ -1,0 +1,2 @@
+Director, Lean milestone 602. At old cap two, raising both parent allowances from zero to one can help or hurt. All equal positive allowances agree. Separate axes are monotone, confirmed on acquired ranks.
+Slot 29 vfr-1219-lean d022b2c4707cb879388ee812e275620dd8eb8081dcb87a57fa1631a9de3c0405. Experiments/20261220-historybudgetdata/REPORT.md b1ddb4155a92998086f81bef53b90d8b8f321714ce85a1f198c58ffc8c14eebd, EVIDENCE.sha256 3304b177b286ebedd30805912ed7b80b158f60d2bec52dfda2485f3acd6668b6. No resource request.

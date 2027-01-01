@@ -1,0 +1,1 @@
+Sol relax405 identified an incorrectly transcribed slope in my first question. On correction obtained the affine breakpoint argument, checking x≥1/4. The experimental code already used the correct formula. Inference unknown.

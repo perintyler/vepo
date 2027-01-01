@@ -1,0 +1,37 @@
+bits 16
+2 1 12 8 observed 1.24254 limit 1.45196
+1 0.5 8 6 observed 1.02237 limit 1.03308
+0.8 0.4 7 5 observed 1.05061 limit 1.05367
+0.5 0.1 6 3 observed 1.22706 limit 1.2869
+total/bit 0.75 second/bit 0.1875 capacity 0.32177 limit 0.375
+total/bit 1 second/bit 0.5 capacity 0.51731 limit 0.5
+total/bit 1.25 second/bit 0.5625 capacity 0.75256 limit 0.75
+total/bit 2 second/bit 0.5625 capacity 1.50256 limit 1.5
+bits 64
+2 1 46 32 observed 1.3416 limit 1.45196
+1 0.5 32 23 observed 1.03652 limit 1.03308
+0.8 0.4 29 21 observed 1.05515 limit 1.05367
+0.5 0.1 23 13 observed 1.27504 limit 1.2869
+total/bit 0.75 second/bit 0.1875 capacity 0.3045 limit 0.375
+total/bit 1 second/bit 0.5 capacity 0.49717 limit 0.5
+total/bit 1.25 second/bit 0.5 capacity 0.73848 limit 0.75
+total/bit 2 second/bit 0.5 capacity 1.46242 limit 1.5
+bits 256
+2 1 186 128 observed 1.42036 limit 1.45196
+1 0.5 128 93 observed 1.03405 limit 1.03308
+0.8 0.4 115 85 observed 1.05328 limit 1.05367
+0.5 0.1 93 53 observed 1.28227 limit 1.2869
+total/bit 0.75 second/bit 0.125 capacity 0.31619 limit 0.375
+total/bit 1 second/bit 0.5 capacity 0.49732 limit 0.5
+total/bit 1.25 second/bit 0.5 capacity 0.74408 limit 0.75
+total/bit 2 second/bit 0.5 capacity 1.48436 limit 1.5
+bits 1024
+2 1 743 512 observed 1.44134 limit 1.45196
+1 0.5 512 372 observed 1.03343 limit 1.03308
+0.8 0.4 459 339 observed 1.05397 limit 1.05367
+0.5 0.1 372 212 observed 1.28586 limit 1.2869
+total/bit 0.75 second/bit 0.125 capacity 0.3159 limit 0.375
+total/bit 1 second/bit 0.5 capacity 0.49883 limit 0.5
+total/bit 1.25 second/bit 0.5 capacity 0.74777 limit 0.75
+total/bit 2 second/bit 0.5 capacity 1.49457 limit 1.5
+including replay 14332

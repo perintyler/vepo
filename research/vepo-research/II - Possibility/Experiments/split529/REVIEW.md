@@ -1,0 +1,1 @@
+Sol split529 unknown cost. Memoize only projected variables occurring in a residual. Restore a factor two for each fallen free output before using the count. With y retained and x hidden, y OR x and unit y both reduce to empty but count 2 and 1.

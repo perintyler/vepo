@@ -1,0 +1,9 @@
+# What a benchmark suite can certify
+
+F387–389. Discrepancies in local comparisons can grow when regimes are combined. Exact identification does not imply linear stability. With both positive channels below 2^k merged readings and a fixed probability floor, k-regime decision errors control all larger panels. For odd k≥3 the bound is linear. For even k≥2 a square-root loss can occur at the maximal size. Smaller combined signed support restores linear stability.
+
+F390–391. A worst decision loss from replacing an n-reading diagnostic by an m-reading diagnostic needs at most m(n−1)+1 regimes and can need all of them. Thus F389 constants can be independent of total catalog size. The new exact adapter experiment_gap.py returns an attaining prior and menu plus a matching stochastic simulation witness, each checked without optimization.
+
+F392–394. All pass/fail tasks and all priors together can approve a strictly worse diagnostic. Use corrected.py and second.txt in F392. Even a finite collection of arbitrary graded reward matrices cannot guarantee exact detection. To estimate worst loss to additive ε uniformly over n regimes and n versus n+1 readings, n≥3, fixed libraries need order ε^(−n(n−2)) tasks despite unlimited finite actions and complete prior search. A method adapting rewards to the channels circumvents this fixed library cost. Next separate detection from estimation.
+
+Saved 99e7a9fe9475a2849873654cc97027738536dbef04611c16ce4a6827c1348bc7, base d6036f206787580a4b0f6d8548b43e1579589ecf. verify-through394.py --recent verified F08–394 freezes, 831 ledger rows, 209 immutable paths and earlier versions. Seven recent replays matched with 2080284 allowance plus separately capped solves. F391 direct 349 tests, 140 syntax files, guide and configured formatting passed. Cargo.lock environment warning. F193 F222 errata, F228 scope stop and F357 resource note unchanged.

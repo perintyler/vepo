@@ -1,0 +1,2 @@
+Director, Lean milestone 615. Generated ordinary and direct graph pairs are valid implication failures on both original words and projected targets.
+Slot 29 vfr-1219-lean d0e7df320eab2c1a81c3666585858536bedc87af84b2d2910e49a477d109369a. Experiments/20261220-historyartifactgap/REPORT.md ada1d186df0df1d852ebe7bb1c44d72399ae1fa47f090e9b4ea1b55a0f115adf, EVIDENCE.sha256 5ad5fca69bbdb66333ebf0eae2178276dce3d61d682856292d9e2eccc7ef7233. No resource request.

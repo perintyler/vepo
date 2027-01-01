@@ -1,0 +1,2 @@
+Director, Lean milestone 674. A concrete single hidden deletion changes the pair while both ordered repeated triples agree at zero fresh budget.
+Slot 29 vfr-1219-lean b1e6ea4797c607b57908c80d5ef8f0d1abb321deb28cbea2f44cffb52cff1fdd. Experiments/20261220-historyacyclicraw/REPORT.md ae59e0fa944dabc69c8110d06e4a74857053eede3d3a7ba91dc795e3ede13cab, EVIDENCE.sha256 460bf7b2cc240217298c0c133b909d46c632b7fb96b3051c378f531c3e0a432e. No resource request.

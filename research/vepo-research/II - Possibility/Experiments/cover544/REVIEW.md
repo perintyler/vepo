@@ -1,0 +1,1 @@
+Sol cover544 unknown cost. Every realized tied minimum hitting set contributes a disjoint group. For opposite unit-cost preferences x and ¬x there are two singleton minimum hitting sets. A unique minimum cover and attainment suffice.

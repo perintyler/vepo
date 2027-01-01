@@ -1,0 +1,1 @@
+Fresh Sol relation, cost unknown. Accepted Boolean relation and final reduction. Observed linear overhead by pair probes only from each role to both anchors plus anchor pair. Equal anchor shifts force all equal via R. Distinct anchors give global binary domain. Middle weak comparisons touch different positions, even repeated roles yield disjoint positions.

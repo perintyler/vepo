@@ -1,0 +1,1 @@
+Sol symbolic252. One proof response, unknown cost. Astra summary. Every actual cycle embeds and needs its original mixed predicate. A bound merely on transition SCCs originally disjoint from K would be inadequate. Delete all K vertices first and recompute transition SCCs to bound every disjoint actual SCC. Include reflexive reachability. Here both boxes have legal maps.

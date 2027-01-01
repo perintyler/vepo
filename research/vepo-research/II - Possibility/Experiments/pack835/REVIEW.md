@@ -1,0 +1,1 @@
+Fresh Sol pack835. One challenge, cost unknown. Independently derived the common stride and min(sum A max B, sum B max A) carry bound. Binary [1,1] self-product carries, degree zero is unique after translation. Enforce span and workspace checks.

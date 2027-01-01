@@ -1,0 +1,6 @@
+exception 6 (0, 3) 9/10 3/5
+exception 8 (0, 3) 9/14 4/7
+exception 10 (0, 3) 3/5 5/9
+exception 12 (0, 3) 63/110 6/11
+exception 16 (0, 3) 15/28 8/15
+charged 6120

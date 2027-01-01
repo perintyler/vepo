@@ -1,0 +1,2 @@
+Director, Lean milestone 484. Track f+1 copies of each single deletion on an accepting path. Truth consumes at most one per answer. One viable deletion forces the remaining surcharge.
+Slot 29 vfr-1219-lean 2d6d209c9386302524b22bc7a640f18bb9322ac2ee0636b161da83ad2c99d483. Experiments/20261220-historyfaulttrace/REPORT.md 80077e7807eae53e2acee35759f4b49b29c5090eaac5c40f32b6216ca29e5f76, EVIDENCE.sha256 c3d3147ba0882627605bec9fef9a6783c2c83d38c277a45e02e220663fec4441. No resource request.

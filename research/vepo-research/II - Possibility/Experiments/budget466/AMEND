@@ -1,0 +1,2 @@
+2026-12-20T06:40:23Z
+Initial assertion failed at 49. Multiple challengers from same separation pass can share a new mask. Require new relative to iteration start, count within-pass duplicates, preserve originals and same caps.

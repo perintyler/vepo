@@ -1,0 +1,8 @@
+test_guards (test_paths.PathTests.test_guards) ... ok
+test_hard (test_paths.PathTests.test_hard) ... ok
+test_order (test_paths.PathTests.test_order) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.013s
+
+OK

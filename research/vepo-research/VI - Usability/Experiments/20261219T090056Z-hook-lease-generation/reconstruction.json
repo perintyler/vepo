@@ -1,0 +1,16 @@
+{
+  "chain": [
+    "2c56af6a153bd32933a8c4bfef3c7542bed54a618df86b1987339b2b7ddc454e",
+    "3f34102df5482fbe9ab63339bdc22d5175ea852ea17a78f79fc5be6a55600063",
+    "6c2e7fb65a39960064c0c699ca394c0ff4efcf36a2785d2feb8984e050c77ae8",
+    "8a1e39a9861a400e0b8f42449be5c23e5fc53ff8168c3fb4214e0c3e5f44f2f2"
+  ],
+  "paths": [
+    "crates/vepo-cli/src/main.rs",
+    "crates/vepo-cli/src/lease.rs",
+    "crates/vepo-cli/tests/lifecycle_chaos.rs",
+    "docs/CODEX.md"
+  ],
+  "bytes_match": true,
+  "executable_flags_match": true
+}

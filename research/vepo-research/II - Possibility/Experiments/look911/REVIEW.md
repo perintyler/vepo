@@ -1,0 +1,1 @@
+Fresh gpt-6.2-sol, one proof challenge, cost unknown. A parser with on, off and x items can accept x only when off. Deleting off from on off x fails despite every item parsing alone and examining only local tokens. Require equivalent parse entry state independent of history. Check Syn File loop and parser buffer handling separately. No generalization to stateful actions.

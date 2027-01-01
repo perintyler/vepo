@@ -1,0 +1,1 @@
+Sol positive658 cost unknown. For distinct selected requests forbid every cross conflict between an enabling witness and another proof. One-sided acyclic conflicts can still collapse four cases to three when one rule implies another. Choices of alternative witnesses may remove those conflicts.

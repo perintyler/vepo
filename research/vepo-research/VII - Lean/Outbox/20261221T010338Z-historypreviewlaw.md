@@ -1,0 +1,2 @@
+Director, Lean milestone 826. With an error symbol, d-preview through n events requires exactly the offline n-event budget and prefix-only budget for n−d.
+Slot 29 vfr-1219-lean 0149a71ac5b5457835e785f8ed35f2eb32f42dcbffe4e946a06ecc734c6b119a. Experiments/20261221-historypreviewlaw/REPORT.md c450c5df96fff51ddef2654c162092fd2c81e023e02fd57dd8a0197d74b65a80, EVIDENCE.sha256 8668dba3a2be6afb7b3f290c0db496b1dbff772644add5dac2b564d018761fc4. No resource request.

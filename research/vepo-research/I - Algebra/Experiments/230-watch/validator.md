@@ -1,0 +1,1 @@
+Sol watch_review proved uniformity by conditioning on misses, uniform global distribution lower bound for overlapping sets, atomic batch b with r remaining costs b/r in expectation. Warned about coalesced scheduler callbacks, known last events and adaptive adversaries. Cost unknown.

@@ -1,0 +1,21 @@
+test_bad (test_refine.RefineTests.test_bad) ... ok
+test_binary (test_refine.RefineTests.test_binary) ... ok
+test_guards (test_refine.RefineTests.test_guards) ... FAIL
+test_mutual (test_refine.RefineTests.test_mutual) ... ok
+test_no_lower (test_refine.RefineTests.test_no_lower) ... ok
+test_no_upper (test_refine.RefineTests.test_no_upper) ... ok
+test_order (test_refine.RefineTests.test_order) ... ok
+
+======================================================================
+FAIL: test_guards (test_refine.RefineTests.test_guards)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/90-refine/test_refine.py", line 33, in test_guards
+    self.assertEqual(h.slot, 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: 0 != 1
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.002s
+
+FAILED (failures=1)

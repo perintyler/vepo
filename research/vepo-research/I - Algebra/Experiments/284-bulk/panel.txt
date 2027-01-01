@@ -1,0 +1,14 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 575 182110318508714400 432 425
+top groups 18 ancestors 82
+6318 {'shape': 1612, 'write': 1756, 'count_update': 1626, 'value': 1324}
+3635 {'shape': 1612, 'write': 425, 'count_update': 1598}
+1445 {'value': 82, 'shape': 432, 'write': 425, 'count_update': 506}
+949 {'shape': 18, 'write': 425, 'count_update': 506}
+empty True 3635 1445 949
+extra True 3635 1445 949
+sibling True 3635 1445 1018
+all True 3635 1445 1454
+ancestor False 1591 506 79
+descendant False 1585 507 80
+erased False 922 273 32
+present False 1585 507 80

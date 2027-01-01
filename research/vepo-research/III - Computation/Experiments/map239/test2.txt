@@ -1,0 +1,4 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+strict (0, 0, [(0, 0, [], True), (0, 0, [(0, 0, (), False), (0, 0, [], True)], True), (0, 0, [], True)], True)
+Counter({'visits': 2585706, 'pairs': 1430406, 'touch': 192960, 'noedge': 141840, 'apart': 45441, 'noclip': 14184})
+Counter({'visits': 2801067, 'pairs': 1899842, 'touch': 193948, 'noedge': 180893, 'noclip': 77328, 'apart': 47915})

@@ -1,0 +1,1 @@
+Sol spectrum763 cost unknown. Identical child pointers still count twice on visible alternatives. Multiply only for independent forgotten scopes. Shared representation cannot license reusing a single logical assignment as two separate choices. Hidden ties count once.

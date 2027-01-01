@@ -1,0 +1,3 @@
+Sat Dec 19 15:53:32 UTC 2026
+# High-price upper
+Use tangents w(u)=min(exp(−u), exp(−t) max(0,1−ln(M/u)/τ)), M=t+2. Tangent intercept increase at most O(1/τ). Checkpoints x=β exp(d)>M can be separated for free and have utility coefficient ≤exp(−t)(t+1)/M per β, which is below κ_τ τ eventually. Sort the rest deepest first. Incremental log exponent for each small x relative to previous deeper event ≤single exponent times [1−(x/M)exp(−l)] plus O(exp(−2d)), by submodularity on checks and a pair overlap lower bound. Only x≥M exp(−τ) matter in the first limit T→∞. Divide by τ+l with R=ln(M/x),v=R+l to get ≤(1−exp(−v))/(τ+v); compare maximizer to κ_τ. Aim at O(1/τ) excess upper.

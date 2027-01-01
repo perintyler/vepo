@@ -1,0 +1,1 @@
+Sol median770 cost unknown. The three singletons from 000 at distance one give empty majority, lower bound 3, three feasible optima each costing 4. Disagreement with each strict majority adds its absolute margin. Count feasible completions of tied labels.

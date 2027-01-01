@@ -1,0 +1,12 @@
+test_coincident (test_once.OnceTests.test_coincident) ... ok
+test_deletion (test_once.OnceTests.test_deletion) ... ok
+test_dependent (test_once.OnceTests.test_dependent) ... ok
+test_empty (test_once.OnceTests.test_empty) ... ok
+test_hidden_cycle (test_once.OnceTests.test_hidden_cycle) ... ok
+test_overlap (test_once.OnceTests.test_overlap) ... ok
+test_single (test_once.OnceTests.test_single) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.001s
+
+OK

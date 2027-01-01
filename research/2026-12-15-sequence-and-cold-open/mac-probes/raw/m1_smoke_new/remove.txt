@@ -1,0 +1,3 @@
+remove_c1 wall_ms=272.44 rc=0 Removed slot `c1` (slot=0, lifted=0, artifacts_ignored=0, dropped=false)
+remove_w wall_ms=295.95 rc=0 Removed slot `w` (slot=0, lifted=0, artifacts_ignored=0, dropped=false)
+remove_w wall_ms=29.25 rc=0 Removed slot `w` (slot=0, lifted=0, artifacts_ignored=0, dropped=false)

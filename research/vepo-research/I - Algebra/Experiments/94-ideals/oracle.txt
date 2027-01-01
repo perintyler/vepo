@@ -1,0 +1,2 @@
+Counter({'full': 57024, 'queries': 11534, 'cases': 10368, 'alignment_masks': 4518, 'cells': 4483, 'before': 1162, 'enumerated': 804, 'feasible': 720, 'transport': 362, 'needed': 358})
+Counter({'cells': 280695, 'full': 103840, 'alignment_masks': 34997, 'queries': 27948, 'before': 15220, 'cases': 14168, 'enumerated': 13295, 'feasible': 4520, 'needed': 2629, 'transport': 1891, 'forbidden': 704})

@@ -1,0 +1,6 @@
+module 11-lines
+source 432 419 13 {'blob_reads': 1591, 'records': 6, 'lifecycle': 7} unique bytes 48886358
+edges pairs height width inversions 1685 26675 157 20 2278
+1 {'fresh': 281244, 'killed': 116955, 'read': 116955} exact closure and successful reordered replay
+edges pairs height width inversions 2563 26918 157 20 2239
+3 {'fresh': 281244, 'killed': 116955, 'read': 167147} exact closure and successful reordered replay

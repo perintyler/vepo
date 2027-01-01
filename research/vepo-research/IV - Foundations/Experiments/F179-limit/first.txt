@@ -1,0 +1,5 @@
+cyclic 6 max pivotal 3
+cyclic 7 max pivotal 3
+cyclic 8 max pivotal 6
+cyclic 9 max pivotal 6
+units 249318

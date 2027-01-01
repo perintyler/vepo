@@ -1,0 +1,1 @@
+Sol trials independently derived the exchangeable Hamming-count experiment, simulation for arbitrary adaptive queries under exchangeability, finite histogram LP, and the Hellinger affinity upper and lower bounds including the zero-coordinate case. Costs unknown. Reviewer scope was fixed per-trial capacity. The extension on total paid reads is a separate derivation.

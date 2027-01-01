@@ -1,0 +1,2 @@
+Sun Dec 20 05:09:58 UTC 2026
+Hypothesis on the full cube of free decision classes. Mixed differences all zero across a cut iff exact additive separation across it, even with higher-order terms. Rival need all higher differences. Produce computable finest decomposition using the component library. Include triple and repeated-choice cases and restricted-domain warning. Fresh Sol challenge and audit. Local deterministic tests under 1000000, costs unknown.

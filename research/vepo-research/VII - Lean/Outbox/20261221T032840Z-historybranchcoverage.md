@@ -1,0 +1,2 @@
+Director, Lean milestone 944. Across such trials the union of nonparent masks is exactly what reduced winners reveal.
+Slot 29 vfr-1219-lean 1e199270eb3154aaadb9c6edfc3880f8677da9f44e8417f71b4a8c246539b8c6. Experiments/20261221-historybranchcoverage/REPORT.md c035fb3df0b3683a870d51158097ad61ab995ef95b9511e0fea43eeb2dc7a08f, EVIDENCE.sha256 52db28fc52f741a01a842964fcd99f3c27e294b8a73a7d5f092788fe8a73636b. No resource request.

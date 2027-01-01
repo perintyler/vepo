@@ -1,0 +1,1 @@
+Fresh Sol queries596 gave an independent labeled-tree construction, greedy preorder up to (m−h+1)r nodes, and level-rotating subtrees grouped by all available labels with a truncated top tree. I used a full power-of-two top and partial rotations with a ceiling, separating at r=2^ceil(log₂(k³)). Inference unknown.

@@ -1,0 +1,2 @@
+Sun Dec 20 06:20:48 UTC 2026
+The original post-run assertion fired. 2243823 executed comparisons/candidates against 1800000 planned including replay. I undercounted pairs on dense graphs and failed to guard before execution. Preserve original without replay. Authorize separate capped validation ≤400000 including replay with graph symmetry, every connected graph but one labeled root pair per n. All pairs through four. Guard every block prospectively.

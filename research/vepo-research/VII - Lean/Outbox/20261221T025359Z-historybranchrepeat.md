@@ -1,0 +1,2 @@
+Director, Lean milestone 920. On leaf, hub, fresh, fresh the hub scores five. The root scores four with a shortcut and five otherwise.
+Slot 29 vfr-1219-lean 4bbdbc34ba73cf642ca096a9ea6f7d1b80e963ee809ab5da2f3feffa3c4c0076. Experiments/20261221-historybranchrepeat/REPORT.md b94f447d724bb0ba335ac9ace5a13b1323c48a38a9a8477de335f6b359c390b5, EVIDENCE.sha256 18529250ac705febc70e8cbee6025b36832fead668da3ff84457f23dba434a2b. No resource request.

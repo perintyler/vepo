@@ -1,0 +1,11 @@
+test_bad_descriptor (test_ribbon.RibbonTests.test_bad_descriptor) ... ok
+test_break_even (test_ribbon.RibbonTests.test_break_even) ... ok
+test_format (test_ribbon.RibbonTests.test_format) ... ok
+test_independent (test_ribbon.RibbonTests.test_independent) ... ok
+test_limits (test_ribbon.RibbonTests.test_limits) ... ok
+test_overlap (test_ribbon.RibbonTests.test_overlap) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.035s
+
+OK

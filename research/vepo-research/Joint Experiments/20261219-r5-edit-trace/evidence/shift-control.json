@@ -1,0 +1,84 @@
+{
+  "base": "package p\nfunc f() {\n{\n{\n}\n}\n}\n",
+  "both_orders_agree": true,
+  "changed": [
+    23
+  ],
+  "child": "package p\nfunc f() {\n{\n}\n}\n}\n}\n",
+  "equal_length": true,
+  "lf_offsets": [
+    9,
+    20,
+    22,
+    24,
+    26,
+    28,
+    30
+  ],
+  "naive_endpoints": [
+    21,
+    25
+  ],
+  "required": [
+    [
+      [
+        0,
+        1
+      ],
+      [
+        0,
+        2
+      ]
+    ],
+    [
+      [
+        0,
+        2
+      ],
+      [
+        0,
+        3
+      ]
+    ],
+    [
+      [
+        0,
+        4
+      ],
+      [
+        0,
+        5
+      ]
+    ]
+  ],
+  "surviving_names": [
+    [
+      0,
+      0
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      0,
+      4
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      0,
+      5
+    ],
+    [
+      0,
+      6
+    ]
+  ]
+}

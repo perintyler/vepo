@@ -1,0 +1,1 @@
+Sol types799 cost unknown. Use one orientation per type split. Binomial assignments choose distinct labels. Equal child type vectors require halving assignments. Exact external demand from child supports.

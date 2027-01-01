@@ -1,0 +1,1 @@
+Counter({'vectors': 67852, 'submenus': 11398, 'retained': 562, 'visits': 520, 'pairs': 389, 'profiles': 215, 'states': 127, 'branches': 12, 'max_options': 3, 'hits': 0})

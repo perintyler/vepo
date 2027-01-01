@@ -1,0 +1,2 @@
+2026-12-20T18:24:01Z
+Search649 overflows on six historical theories per arm. Combine with mandatory changes and dominance from dominate648. For each unresolved prefix, keep the actual mandatory mask even on weak dominance, then condition old facts on a specific threat and new facts on one literal resolving it. Recurse on uncovered extensions. Use the same tiny and historical controls. Prediction all ten finish including all ties. Same bounds and separate accounting per arm.

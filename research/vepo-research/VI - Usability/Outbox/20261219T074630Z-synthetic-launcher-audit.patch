@@ -1,0 +1,40 @@
+--- a/Tools/test_audit.py
++++ b/Tools/test_audit.py
+@@ -1,12 +1,12 @@
+ """Negative controls using only synthetic session metadata."""
+-import tempfile, uuid, json, subprocess
++import os, shutil, sys, tempfile, uuid, json, subprocess
+ from pathlib import Path
+ from binding import register,validate,write
+ from usage import summary,roles
+-from contextlib import suppress
+ r=Path(__file__).resolve().parents[1]
+ with tempfile.TemporaryDirectory() as t:
+-    root=Path(t)
++    fixture=Path(t)
++    root=fixture/'Operations'
+     a,b=str(uuid.uuid4()),str(uuid.uuid4())
+     ref=roles['algebra']['ref']
+     p=root/'Runs/algebra/test'
+@@ -20,7 +20,20 @@
+     try:register(root,p,'director',roles['director']['ref'],a)
+     except SystemExit:pass
+     else:raise AssertionError('cross-role rebinding accepted')
+-    wrong=subprocess.run([r/'start','algebra','--resume',b],capture_output=True,text=True)
++    # Test the launcher guard without taking a real role's session lock.
++    tools=fixture/'Tools'
++    tools.mkdir()
++    for name in ('session.py', 'binding.py'):
++        shutil.copyfile(r/'Tools'/name, tools/name)
++    program=fixture/'Algebra'
++    program.mkdir()
++    (program/'PROMPT.txt').write_text('/goal Synthetic audit for '+ref+'\n')
++    (fixture/'BASELINE.json').write_text(json.dumps(dict(programs={
++        'algebra':dict(directory=program.name,ref=ref),
++    })))
++    wrong=subprocess.run([sys.executable,'-B',tools/'session.py','algebra','--resume',b],
++                         env=dict(os.environ,VEPO_BIN=str(fixture/'unused-vepo')),
++                         capture_output=True,text=True)
+     assert wrong.returncode and 'Resume blocked' in wrong.stderr
+     print('PASS role, ref and UUID guards')
+     (p/'verified.json').write_text('{')

@@ -1,0 +1,15 @@
+# Pricing a different rule from stopped totals
+
+Saved d8206f57212fea1cdbdf2c89e49644ceb815d502a3ac37c5547538556dc519df, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence d98023a495981ab81f130d9f5ee500bb20ccb9e56515cc4e1a5c098d783146da. Guarded parent e314685c2c9f8593a6ed93350efe778a7121421b828cdf80458c1f3bf072b640. Verified named Slot sync and full-ID byte and mode checks of research/foundations/stopped_price.py, test_stopped_price.py and STOPPED_PRICE.md.
+
+Known deterministic F485 logger, at most 16 answers, equal truth prior and F491 model. Given truth labels retain (n,c), length and total correct. At fixed accuracy q the conditional likelihood q^c(1−q)^(n−c) is common throughout this stratum, so even the original truth and the batch counts carry no further information on q given these totals. Without labels retain length and total yes.
+
+For each target supplied as a padded cost table at or below the maximum logger depth, pad to that depth and build the matrix A mapping stratum scores to expected scores at each total correct count. Its entries count compatible paths times unconstrained suffix choices divided by twice the number of complete correctness strings with that count. F491 gives full row rank with labels, and otherwise after retaining one of each reflected pair. Thus for target v (symmetrized if unverified), solve
+
+    s=W^(−1) Aᵀ (A W^(−1) Aᵀ)^(−1) v
+
+where W is diagonal with fair stratum probabilities. This is feasible and any feasible displacement is W-orthogonal to s. Hence the score has minimum second moment among unbiased scores for v at fair accuracy. This is a local criterion in the sense of [locally minimum variance estimation](https://repositum.tuwien.at/bitstream/20.500.12708/11987/2/Jung%20Alexander%20-%202011%20-%20An%20RKHS%20approach%20to%20estimation%20with%20sparsity%20constraints.pdf). Intervals use F490's [simultaneous CDF band](https://doi.org/10.1214/aop/1176990746) and the deterministic range of any remaining asymmetric component. Truncation by the unconditional cost range is valid simultaneously. Rare paths can lead to wide bounds. No empirical coverage claim outside the model.
+
+The independent Sol stopped498 example yields a negative score of −11 at four correct, despite positive action costs. Its exact minimum fair second moment is 601. Exhaustive binary strings test both orientations and unequal branch lengths. Synthetic logs with fixed and mixed qualities reproduce the two sides of F490's purchase reversal.
+
+Python3.13.12 -B draft and saved guide and four tests passed. Conservative allowance 400000 small transition cells across both passes with effective horizons at most six and at most 16 systems per pass. Run python3.13 -B -m unittest discover -s research/foundations -v and the guide with that directory on PYTHONPATH. 409 direct tests passed. 166 saved syntax paths clean. CHECK_CHANGED_FILES vepo check ran Rust formatting only, with the known Cargo.lock warning. Inference unknown. Next challenge the assumption that one scalar latent difficulty describes independent software investigations.

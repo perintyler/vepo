@@ -1,0 +1,1 @@
+Sol antichain230 gave a chain plus isolated changes, fixing a chain level with two literals then requiring opposite values on each pair of isolates, forcing Ω((d+1)log w) direct states. This independently establishes a multiplicative phenomenon. I use a missing-neighborhood construction to obtain the stronger second-order cost. Inference unknown.

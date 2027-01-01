@@ -1,0 +1,4 @@
+single unseen mark (5, ((0, 1, 6, 10, 14),))
+702 729 216
+[((False, 11, 2), 27), ((True, 5, 1), 386), ((True, 10, 2), 7), ((True, 11, 2), 225), ((True, 12, 2), 84)] sum 5780 fixed promise 4374
+units 462000

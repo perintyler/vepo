@@ -1,0 +1,40 @@
+# When a shared decision can reuse a history
+
+2026-12-19, independent Lean milestone 2. Verified original release hashes appear in EVIDENCE.sha256. Round 2 manifest 125041dfad6b24c8efe66290bb6ea7b06b45449e4d6fd8e17b9f9c8021438e4f. Round 3 manifest 36735966b29d3b5867576d31bf6f77ac4232aea5caab6d1b1ba7e2c11ef8abd8. Round 4 was verified and reviewed after building these proofs.
+
+## Decision rule
+
+Suppose the old AND requests are F and the legal passing-coordinate sets are R. A request t succeeds on row g precisely when t ⊆ g. Write K(g) for the union of successful requests. Write h(s) for the intersection of all legal supersets of s, taking the full coordinate set if there are none.
+
+**A new request s is safe whenever s ⊆ h(K(h(s))).** No closure assumption is needed in this direction. Every positive row contains h(s), so every equivalent row contains K(h(s)) and therefore its legal consequences. Conversely the condition is necessary when the two displayed hulls are legal. Those two rows agree on every existing request. If the condition fails only the first passes s. Two bits forced equal illustrate a gain. Reading either one determines the other even without literal union generation.
+
+A different sufficient set of hypotheses for the equivalence uses binary intersection closure of R, one positive legal row and finitely many old tests. Neither the coordinate universe nor the row set needs to be finite. Intersect a positive witness excluding each nonforced test, then intersect this joint positive row with a candidate countermodel. Dropping closure fails on just the two singleton rows, asking for b and adding a. Dropping finiteness can fail even with top. Use the empty row and rows containing coordinate zero plus a positive-integer tail. Ask every positive singleton. Every positive row has a nonempty answer somewhere but no individual test is forced by zero. The new zero test is safe despite the failed condition. Unsatisfiable new requests are automatically safe.
+
+## Checked interfaces
+
+* Shared.lean proves complete, sufficient, test and unrestricted, extending Round 3 Possibility, Exact keys. Meet.lean proves finiteTest and both countermodels. The restriction to legal rows is an independent extension. The original union test is recovered for unrestricted rows.
+* Tags.lean proves tagged and extension. Each answer is a verdict or a diagnostic-carrying refusal. Exactly equal observable rows mean equal request-indexed status functions and equal positive unions over ready requests. For a new status determined by the old schedule, only ready schedules need the per-schedule safety test. Hidden status changes may split a class. The status vector is part of a semantic key, never permission to predict a later acquisition.
+* Controls.lean checks the released two-bit example on top of the starter Boolean table. Diagonal equality is equivalent to equality of x AND NOT u. Rows 00 and 11 coincide on the diagonal but split on request 10 and on component observations. Also checks visible failure, failedHit and costMatters. One entry, one byte and two successive requests already refute arbitrary witness growth.
+* Joint.lean connects Algebra's history observer to Foundations' continuation rows and Possibility's key. historyKey equates guarded pure signature equality with history substitution. A Contract requires each coordinate respect that equivalence. factor additionally needs equal schedules. minimalCode identifies exactly the tagged row classes for that contract. correct supplies an explicit decoder. No inference from joint equivalence back to full history equivalence. The implication for coordinates is an input obligation. Real merge payloads and literal predicates require their own validation.
+* Cache.lean and Transfer.lean address the successful-input model of Round 2 Computation, Model and Bounds. A Plan records ordered post-event resident sets under both entry and byte limits, with the current operand external. It permits eviction, bypass and selected hits only on successful resident inputs. simulate maps every resident set to its duplicate-free image. Every selected hit survives, with every error and bypass flag retained, if capacities weakly increase and no key costs more than its source. The general simulation checks post states. Joint.reuse starts cold and preserves all fixed-query observations. representative requires a sound key. earnings transfers every attainable amount exactly with fixed event rewards. Thus any proven lower bound on earnings for the original trace transfers at its original numerical value. No ratio to a newly relaxed optimum follows. adaptive gives identical full query and reply transcripts with common deterministic policy and memory on a supplied acquisition stream, including all errors. Instantiate with Joint.correct. No control of acquisitions by the query is modeled.
+* These are semantic existence and decoder results. A witness weight is supplied, not derived from the size of a function-valued key. No online policy, optimum equality, rank, arbitrary receipt decoding, subplan decomposition or parser implementation theorem follows.
+
+## Evidence
+
+Clean Lean 4.37.1 replay and printed dependencies in clean.log. Standard propext, Quot.sound and Classical.choice only as listed, several axiom-free results. The first drafts failed on simplifier side conditions, Bool disequality, a let binding during the cache induction and guarded word support. No failed draft counts as proof. Fresh Sol reasoning review proposed the finite-intersection refinement and infinite counterexample. Two fresh Sol type reviewers confirmed the fixed-contract, cold-start, weight and supplied-stream restrictions, including that the generic adaptive lemma is separate from Joint.reuse. Costs unknown.
+
+shared.py tested all 1,024 two-coordinate family/request combinations. There were 686 cases covered by the two equivalence premises combined and 62 failures of unrestricted necessity outside those premises. The criterion accepted 156 beyond literal union generation, including degenerate families. All 20,736 pairs with two requests and three tags matched. Every achievable hit pattern survived over 3,072 length-four trace/capacity combinations with three inputs, an error option and fixed unequal sizes. Strict inclusion occurred in 730. No timing claim. Replaying the previous fixture confirmed the four marker values and independent missing path and ref errors. Its full IDs are in clean.log. It tests no production quotient cache, transient fault injection or suppressed vector receipts.
+
+Closest methods are [union-closed bases](https://arxiv.org/pdf/0704.2919), [closure systems and definite Horn clauses](https://rand.cs.uchicago.edu/files/dbasis.pdf) and [variable-object offline caching](https://www.cs.cmu.edu/~harchol/Papers/Sigmetrics18c.pdf). This synthesis uses two hull evaluations to test a new observation under row constraints and transfers individual feasible hit patterns across changed identities. No claim of absolute novelty.
+
+## Replay
+
+Owner ~/repos/vepo, Slot 29, base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI/MCP clean 2bb27f6. Parent 5be58694051a2be751c9678f5fba650e8fd7e11ff1c02e373dc05a474aa2ba06. Saved 5736011d5c2e67fe0a23cf8eac2789602af89a3e7f92ada5733ba9382ea16ef0. All 19 paths matched bytes and nonexecutable mode. Same Lean distribution as milestone 1. No random seeds. From the assigned Slot
+
+    python3.13 -B ~/repos/vepo-research/Tools/exchange.py check 2
+    python3.13 -B ~/repos/vepo-research/Tools/exchange.py check 3
+    shasum -a 256 -c "$HOME/repos/vepo-research/VII - Lean/Experiments/20261219-shared/EVIDENCE.sha256"
+    PROOF_ROOT="$PWD/research/lean/Proofs" bash research/lean/run.sh
+    CHECK_CHANGED_FILES="$(vepo ls 5736011d5c2e67fe0a23cf8eac2789602af89a3e7f92ada5733ba9382ea16ef0 research/lean)" vepo check
+
+Formatting alone selected by the scoped check, no Rust suite, inherited Cargo.lock warning. Next isolate finite exposed-pair sampling. Then test Round 4 atomic suppression with aliasing across complete successful inputs.

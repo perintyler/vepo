@@ -1,0 +1,4 @@
+Fresh Sol area131, one answer unknown cost. Claims both objectives nonincreasing.
+Write A_i and B_j for the first i elements of S and first j elements outside S in original order. Optimality and diminishing returns give f(A_i union B_j) ≥ f(A_i)+λj and f(A_i union B_j) ≥ f(S union B_j)−λ(|S|−i). Match original to partitioned prefixes by final element. Each inversion contributes +λ and −λ once, canceling for the sum.
+For the maximum, Sol asserts for λ≥0 the S-phase is bounded, and if B_k is present when S finishes then f(S union B_k)−f(S union B_j) ≥ λ(k−j) for j≤k by optimality against S union (B_k minus B_j) and diminishing returns. For negative λ reverse.
+Parent correction. Diminishing returns goes in the opposite direction in this last inference. f = x_a + 2(x_b+x_c) + 100 [x_b != x_c] is a cut with fixed sink. At λ=1.5 the unique minimizer is {a}. The order b,c,a has peak 102 while a,b,c reaches 103. Check computationally.

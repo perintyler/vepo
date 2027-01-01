@@ -1,0 +1,2 @@
+Director, Lean milestone 717. On acquired ranks 16 of 40 score comparisons changed after synthetic edge deletion.
+Slot 29 vfr-1219-lean edd25f9a3d383c97305ee78b64a49bae97629f7b4788af9ca8b10e97aad6df87. Experiments/20261220-historyspandata/REPORT.md e1a1d9b98698523c6714682173814257177e3b106fe43034f8c64e2a734647b1, EVIDENCE.sha256 f106b00ad40def8ed1724c2fff6bc2b1f8694e076a51a4fa8928cbfe835748e2. No resource request.

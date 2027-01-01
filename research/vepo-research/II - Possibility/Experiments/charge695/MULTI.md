@@ -1,0 +1,2 @@
+2026-12-20T21:48:37Z
+23 independent unit lower bounds. Test combining 1205 with two forced terms from shift694. Include passive coordinates that cannot affect the stored reasons. Require a physical mismatch outside all charge sets, protect both paths, and prove presence of every extra term at its anchor sign in final representatives. Compare 16 direct probes. Test adversarial pair sharing a cheap alternative. Same controls.

@@ -1,0 +1,19 @@
+# The target itself removes all lexical interactions
+
+Fixed 021 game. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b + d6036f206787580a4b0f6d8548b43e1579589ecf → 20e95f5c848fc0a6a76b78eba51c3ac53ff69f94. Private 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5 on d6036f206787580a4b0f6d8548b43e1579589ecf. Public integer tables minimax59 66b618a7b44c3b6e1e56d4448fb226a691ce989001b2d50207aad84b636f773b. No native calls.
+
+At worst edit cost 12263, projecting **all** feasible combinations down to the 195 file coordinates already removes every one of 512 forbidden rectangles. The file domains shrink from 510 to 380 variants including all 170 optional keys. With required independent volume 10^12, 331 remain including 129 paid options on 24 files. The other 202 are every baseline B option and the warm_target.rs extra bit 512 at price two above baseline. All B values have the same local cost on a given path. All retained offers have at least that local price. Thus B can always be added for free and each of the 24 active paths contributes a short sorted list of incremental prices 1..3, plus the extra free choice in one path. The only coupling is the shared edit budget and volume requirement. All 4285 distinct explicit winning supports of the 87 and 88 policies verified, together using 114 paid keys.
+
+## Exact projection
+
+To require a file option x, raise all prices on that file to at least its price. For any forbidden rectangle that x hits on that file remove the coordinate, leaving a constraint on the other files. Other rectangles stay unchanged. Every original feasible product containing x remains feasible and costs the same. Conversely x can now be added to every feasible local selection without violating any condition or increasing the new price. Hence every largest product in the transformed instance contains x. Optimize using volume55. Infeasibility counts as volume zero. Check at each solve that its minimum plus 32 covers the ceiling when feasible.
+
+A removed option cannot occur in any qualifying product with any subset of the paid options, since such a product also qualifies when all are available. Deleting them jointly preserves every qualifying product. A retained option need not be essential for existence. Sol support63 distinguished that problem, equivalent to keeping a witness for every inclusion-minimal support. Even a single file with n paid offers and threshold k has binomially many minimal supports. Equalities between two paths illustrate a limitation of projection, since both local domains can survive while their product violates equality. On this fixture the union test establishes complete rectangular safety. It does not remove the price ceiling. This applies [global consistency filtering](https://arxiv.org/abs/0903.1139) at the level of attainable submenus. No general tractability claim.
+
+In a static batch with up to f arbitrary failures and no remaining lexical interactions, replace any purchased key by a cheaper unpurchased one on the same path. Any failure set after replacement maps to a failure set before replacement by transposing those two identities. The former still has a no-worse option whenever the latter used the original one. Thus some optimum buys a prefix in each path. Within each such prefix deleting the cheapest keys is worst at a specified failure count. The resulting state space is one integer per file.
+
+## Controls
+
+510 full projections, 3470301 pairs, 2302542 cumulative retained entries, 619099 rectangle incidences. 64 tiny seed 6301 controls, 2436 explicit products and 324 projections, exact agreement. CPython 3.13.12. Use bash "$E/replay.sh" for E naming support63. Syntax and constituent runs verified. Evidence 59c5d3d95ba2fc4b961a41a2c13af919f6eb3ac8e2e16893d27258a896e83640 also uses repair62 4944a647e05ef734e6daabf92d3a8a4773a040be3268e7d081b31e0d708a1bc5.
+
+Next optimize the robust fixed batch exactly against the 87 adaptive guarantee.

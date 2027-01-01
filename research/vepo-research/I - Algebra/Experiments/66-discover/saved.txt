@@ -1,0 +1,2 @@
+Counter({'programs': 364}) 168
+Counter({'scans': 184107, 'steps': 111620, 'pairs': 58948, 'cases': 32767, 'products': 31608, 'yes': 168})

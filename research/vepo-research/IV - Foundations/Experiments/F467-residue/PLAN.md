@@ -1,0 +1,4 @@
+Sun Dec 20 10:53:42 UTC 2026
+# Do two four-event blocks solve the second residue?
+
+Same objective and writer model as F466 with n=3k+2. Compare two K4s against a five-event tail and a coupled eight-event interval. Find exact lower bound from mixed group and residue costs for n=5,8,11,14,17 as feasible and cluster extrapolation. Falsify aligned-block conjecture via exact enumeration. Precharge ≤1500000 states or transitions incl replay, Python3.13.12 -B. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved c8fb2c268c39350d68144470902b1b88f8ea9a3c5cee12e3185429b841573520, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

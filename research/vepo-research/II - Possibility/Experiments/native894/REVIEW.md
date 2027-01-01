@@ -1,0 +1,1 @@
+Sol native894 reasoning only, cost unknown. 000 to 110 can move via 001,101,111 at peak one with a detour despite a forced size-two class if the last coordinate stays zero. Verify both lower bound and actual attainment only among minimum-total paths.

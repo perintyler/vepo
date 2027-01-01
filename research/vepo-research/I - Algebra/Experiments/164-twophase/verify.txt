@@ -1,0 +1,4 @@
+verified research/delta-algebra/TWOPHASE.md
+verified research/delta-algebra/test_twophase.py
+verified research/delta-algebra/twophase.py
+415 418 2931ea74e8eefd1a1a771b9550ce2b6d85f3215cedb7855c8fb4201f79272625

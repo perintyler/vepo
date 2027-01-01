@@ -1,0 +1,1 @@
+Sol tails816, fresh proof only, unknown inference cost. A positive coefficient for minimizing k makes the face optimum at fixed degree equivalent to the layer minimum when the face has nonzero support there. Coverage must include all ties at that state. Keeping only one winning branch would lose multiplicity.

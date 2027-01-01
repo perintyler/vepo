@@ -1,0 +1,2 @@
+vertex Counter({'vc': 33866, 'graphs': 1099})
+Counter({'vc': 33866, 'sat': 9040, 'unary': 9040, 'graphs': 1099, 'unary_equal': 150})

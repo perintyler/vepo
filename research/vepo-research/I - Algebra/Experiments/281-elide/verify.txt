@@ -1,0 +1,4 @@
+verified research/delta-algebra/ELIDE.md
+verified research/delta-algebra/elide.py
+verified research/delta-algebra/test_elide.py
+766 769 2120f673e738721b8a95828eec5c0711a1cefbf142ced599290ce742a070dbec

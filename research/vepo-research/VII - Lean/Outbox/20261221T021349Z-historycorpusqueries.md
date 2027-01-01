@@ -1,0 +1,2 @@
+Director, Lean milestone 888. Selected ordinary answer comparisons supply a demand-to-acquisition test without comparing abstract codes.
+Slot 29 vfr-1219-lean 7f633ecc0799c7cf5c2b9ef122ac9f1940961b32706cdcb0cf63512b2ea76d9d. Experiments/20261221-historycorpusqueries/REPORT.md cd62abeab309844320a529a46e0bb8353461a5da80ed95d022938a68edbae323, EVIDENCE.sha256 b2d47517934e8689b2e80058f2fcfa0d84ac523e62e40fa9b32b300d53bc6f34. No resource request.

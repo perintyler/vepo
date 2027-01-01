@@ -1,0 +1,1 @@
+Sat Dec 19 21:49:09 UTC 2026 Test maximum anti-forcing after any extra positives or zeros, then full cost |F| + n + max(t(G residual)−|M|) for free responses M. Look for a propagated gap after maximizing over M. Compare masks with equal degrees. Additional ≤400000 guarded states / support tests. Same controls.

@@ -1,0 +1,1 @@
+Independent Sol shortest_review confirmed bound via reserving first writes at doubly empty roots, last final writes and matching first removals, following moves through reserved ghost writes. Confirmed tight exceptional cycle. Canonical root theorem simplifies protection against auxiliary paths. Cost unknown.

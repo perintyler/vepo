@@ -1,0 +1,1 @@
+Sol train505 reasoning review, cost unknown. Optimize unnormalized expected query counts per observation. Correlation between classes is harmless for additive total probes. Joint lexicographic optimization includes the first byte and all observations of either profile. A random per-workload normalization would require conditioning normalized counts instead.

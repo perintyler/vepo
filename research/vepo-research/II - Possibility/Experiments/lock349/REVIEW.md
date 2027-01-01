@@ -1,0 +1,1 @@
+Sol lock349 one answer unknown cost. On the face each residual binary clause is an implication between bits meaning final status, even with reversals. Mutual reachability forces equality. Conditioning x=y on z false makes 000 to 110 require two, but detouring via z true needs one.

@@ -1,0 +1,1 @@
+Sol layers535 supplied the strict local exchange failure on the union of x<b<a<c and q<z<c. Verified by cost routine. It left global monotonicity open. The larger twelve-element example in this cycle resolves that question negatively. Inference unknown.

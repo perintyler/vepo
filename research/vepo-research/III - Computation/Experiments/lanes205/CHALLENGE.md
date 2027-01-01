@@ -1,0 +1,3 @@
+2026-12-19T21:42:27Z
+Sol inline review summarized by lead. One review, inference unknown.
+For size m and s previous marks, miss probability q=choose(64−m,s)/choose(64,s), next width w costs q m w/(64−s) and all misses charge m q(26). Unsupported ratio 1+26/64. C_1=1 and C_64=w_1. Report ties. Maximum class ratio bounds aggregate but need not equal worst feasible histogram if the binding size cannot tile 64. Splitting batches weakly reduces nominal work. Match marked permutations, control cache temperature and identity, test full output and packet boundaries. Public length and LF bins cannot alone justify service. Count refusals, native calls, launches, logical work and hits separately.

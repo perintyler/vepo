@@ -1,0 +1,1 @@
+Sol basis384, fresh independent reasoning, cost unknown. Proved equivalence for all pairs whose differences are contained in W. First three-model attempt failed. Proposed five-model correction overlooked 0001 and 1110 differ on all bits. Drop 0001 to leave 0000 1110 1111 0011 with a direct path on the sole full-width pair. Test independently.

@@ -1,0 +1,1 @@
+Sol alias_law supplies n equal pads on each side and tests in descending centrality order. One-hot marker choices have masses binom(n,j)^2, with per-position geometric falloff near both extremes. A clipped frontier progress argument gives Ω(n) waves. Uniform text sampling advances in H_k expected probes plus at most one cleanup wave. Costs unknown.

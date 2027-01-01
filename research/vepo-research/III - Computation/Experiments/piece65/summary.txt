@@ -1,0 +1,1 @@
+{'direct': 828, 'direct_bytes': 104091, 'starts': 26620, 'messages': 369420, 'shadow': 82, 'steps': 25248, 'ops': 45598, 'calls': 18420, 'tests': 9795, 'variable': 3870, 'shadow_bytes': 9768, 'weights': 681, 'covered': 547, 'fall': 281}

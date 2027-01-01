@@ -1,0 +1,9 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf
+1 Counter({'upper': 935, 'shared': 514, 'best_bound': 514, 'lower': 449, 'actual': 19, 'count': 18, 'point': 1, 'bad': 1, 'reads': 0})
+2 Counter({'upper': 877, 'shared': 587, 'best_bound': 587, 'lower': 522, 'actual': 253, 'count': 176, 'point': 77, 'reads': 70, 'bad': 3})
+3 Counter({'upper': 921, 'shared': 652, 'best_bound': 652, 'lower': 588, 'actual': 343, 'count': 201, 'point': 142, 'reads': 134, 'bad': 5})
+4 Counter({'upper': 981, 'shared': 718, 'best_bound': 718, 'lower': 655, 'actual': 415, 'point': 209, 'count': 206, 'reads': 199, 'bad': 7})
+8 Counter({'upper': 1106, 'shared': 855, 'best_bound': 855, 'lower': 793, 'actual': 564, 'point': 347, 'reads': 333, 'count': 217, 'bad': 15})
+249 Counter({'upper': 2146, 'shared': 1918, 'best_bound': 1917, 'lower': 1839, 'actual': 1743, 'point': 1406, 'reads': 1324, 'count': 337, 'bad': 334})
+3 Counter({'upper': 921, 'shared': 652, 'best_bound': 652, 'lower': 588, 'actual': 343, 'count': 201, 'point': 142, 'reads': 134, 'bad': 5})
+4 Counter({'upper': 847, 'shared': 576, 'best_bound': 576, 'lower': 509, 'actual': 280, 'count': 215, 'point': 65, 'reads': 55, 'bad': 5})

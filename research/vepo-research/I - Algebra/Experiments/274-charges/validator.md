@@ -1,0 +1,1 @@
+GPT-6.2 Sol prices274. No tools or files, cost unknown. Proposed retaining within-edge residual collisions and charging pair costs to the later edge by shortest prior joint overlap. Grid row then column separates it from linear supporting prices. Triangle cut shows a gap for all such charges. Suggested exact small groups as strengthening.

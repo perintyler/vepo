@@ -1,0 +1,1 @@
+Fresh Sol learn943, unknown cost. Union the two sets of assumptions, since one side refutes each sign. The intersection is unsound on groups {x} and {¬x}. The silent-control variant delays each contradiction until a binary decision.

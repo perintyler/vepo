@@ -1,0 +1,9 @@
+3 False 5
+3 True 10
+4 False 9
+4 True 18
+9 False 29
+9 True 88
+40 False 153
+40 True 1638
+units including replay 51908

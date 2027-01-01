@@ -1,0 +1,11 @@
+test_empty (test_sparse.SparseTests.test_empty) ... ok
+test_price (test_sparse.SparseTests.test_price) ... ok
+test_projection (test_sparse.SparseTests.test_projection) ... ok
+test_reconstruct (test_sparse.SparseTests.test_reconstruct) ... ok
+test_validation (test_sparse.SparseTests.test_validation) ... ok
+test_weighted (test_sparse.SparseTests.test_weighted) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.003s
+
+OK

@@ -1,0 +1,101 @@
+from pathlib import Path
+
+p = Path("scripts/bench_guard.py")
+s = p.read_text()
+old_doc = '''3. **Noisy flag.** A run is `noisy` if the 1-minute load average was above half the
+   cores when it started, or above half the cores plus the harness's own parallelism when
+   it ended. `render_bench.py` refuses noisy results, so they can't reach docs/ or the
+   README.
+'''
+new_doc = '''3. **Noisy flag.** A run is `noisy` if the 1-minute load average could not be judged,
+   or was above half the cores when it started, or above half the cores plus the harness's
+   own parallelism when it ended. `render_bench.py` refuses noisy results, so they can't
+   reach docs/ or the README.
+'''
+# use supplied edit API only
+edit("scripts/bench_guard.py", old_doc, new_doc)
+old = '''def judge(start: dict, end: dict | None, cpus: int, own_load: float, fraction: float) -> list[str]:
+    """Reasons this run is noisy; empty means quiet."""
+    reasons = []
+    limit = cpus * fraction
+    if start.get("loadavg") and start["loadavg"][0] > limit:
+        reasons.append(f"load {start['loadavg'][0]:.2f} at start is above {limit:.1f} ({fraction:g} x {cpus} cores)")
+    if end and end.get("loadavg") and end["loadavg"][0] > limit + own_load:
+        reasons.append(
+            f"load {end['loadavg'][0]:.2f} at end is above {limit + own_load:.1f} "
+            f"({fraction:g} x {cpus} cores + {own_load:g} for the harness itself)"
+        )
+    return reasons
+'''
+new = '''def judge(start: dict, end: dict | None, cpus: int, own_load: float, fraction: float) -> list[str]:
+    """Reasons this run is noisy; empty means quiet."""
+    import math
+
+    reasons = []
+
+    def valid_nonnegative_number(value):
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+
+    if not isinstance(cpus, int) or isinstance(cpus, bool) or cpus <= 0:
+        reasons.append("cannot judge load: cpus must be a positive integer")
+    if not valid_nonnegative_number(fraction):
+        reasons.append("cannot judge load: fraction must be a finite nonnegative number")
+    if not valid_nonnegative_number(own_load):
+        reasons.append("cannot judge load: own_load must be a finite nonnegative number")
+
+    limit = None
+    end_limit = None
+    if not reasons:
+        limit = cpus * fraction
+        end_limit = limit + own_load
+        if not math.isfinite(limit) or not math.isfinite(end_limit):
+            reasons.append("cannot judge load: threshold overflowed")
+            limit = end_limit = None
+
+    def first_load(snapshot, label):
+        if not isinstance(snapshot, dict):
+            reasons.append(f"cannot judge {label} load: snapshot is missing or malformed")
+            return None
+        values = snapshot.get("loadavg")
+        if not isinstance(values, (list, tuple)) or not values:
+            reasons.append(f"cannot judge {label} load: loadavg is missing, empty, or malformed")
+            return None
+        value = values[0]
+        if not valid_nonnegative_number(value):
+            reasons.append(f"cannot judge {label} load: one-minute value is invalid")
+            return None
+        return value
+
+    start_load = first_load(start, "start")
+    end_load = None if end is None else first_load(end, "end")
+    if limit is not None and start_load is not None and start_load > limit:
+        reasons.append(f"load {start_load:.2f} at start is above {limit:.1f} ({fraction:g} x {cpus} cores)")
+    if end is not None and end_limit is not None and end_load is not None and end_load > end_limit:
+        reasons.append(
+            f"load {end_load:.2f} at end is above {end_limit:.1f} "
+            f"({fraction:g} x {cpus} cores + {own_load:g} for the harness itself)"
+        )
+    return reasons
+'''
+edit("scripts/bench_guard.py", old, new)
+test('B', '''import math
+import unittest
+from scripts.bench_guard import judge
+
+class JudgeTests(unittest.TestCase):
+    def test_valid_thresholds_and_end_optional(self):
+        self.assertEqual(judge({"loadavg": [0.5, 99]}, None, 2, 0.2, 0.5), [])
+        self.assertEqual(judge({"loadavg": [1.1]}, {"loadavg": [1.2]}, 2, 0.2, 0.5), [])
+        self.assertEqual(judge({"loadavg": [1.1]}, None, 2, 0.2, 0.5), ["load 1.10 at start is above 1.0 (0.5 x 2 cores)"])
+
+    def test_invalid_start_snapshots_report_reasons(self):
+        for snapshot in ({}, {"loadavg": []}, {"loadavg": None}, {"loadavg": "1"}, {"loadavg": ["1"]}, {"loadavg": [True]}, {"loadavg": [-1]}, {"loadavg": [float("nan")]}, {"loadavg": [float("inf")]}, None):
+            with self.subTest(snapshot=snapshot):
+                self.assertTrue(judge(snapshot, None, 2, 0, 0.5))
+
+    def test_invalid_end_and_parameters(self):
+        self.assertTrue(judge({"loadavg": [0]}, {}, 2, 0, 0.5))
+        for cpus, own, fraction in ((True, 0, .5), (0, 0, .5), (2, True, .5), (2, 0, float("inf")), (2, 0, 1e308)):
+            with self.subTest(cpus=cpus, own=own, fraction=fraction):
+                self.assertTrue(judge({"loadavg": [0]}, None, cpus, own, fraction))
+''')

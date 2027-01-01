@@ -1,0 +1,1 @@
+Sol frequency400 fresh reasoning cost unknown. With only masses for the disjoint safe and sole gate cells and a forced event anywhere inside the gate, the sharp direct bounds from these facts are safe plus max(0,sole−forced) and one minus forced. Other cells need not be failures.

@@ -1,0 +1,8 @@
+256 4 2 5 59 69 extra mass >= 2^ -19
+1024 4 5 7 242 277 extra mass >= 2^ -43
+2048 8 10 5 231 281 extra mass >= 2^ -85
+4096 8 15 5 477 552 extra mass >= 2^ -131
+8192 8 24 6 952 1096 extra mass >= 2^ -208
+16384 8 35 7 1929 2174 extra mass >= 2^ -309
+256 16 20 outside range
+charged 104752

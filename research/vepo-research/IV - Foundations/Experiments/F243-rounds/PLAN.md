@@ -1,0 +1,3 @@
+Sat Dec 19 23:43:56 UTC 2026
+# Fixed rounds of destructive tests
+As F242 exactly z zeros 1≤z<n. Each round fixes lists, observes each first zero or none. Cap B rounds. Predict for fixed z,B worst deterministic copies exactly z if z≤2B, Θ_z(log log n) otherwise. Predict any B≥2 allows linear total inspections at that order of copies via block screening. Challenge by adapting to simultaneous lists and variable lengths. Seek leading work behavior as cap grows. Python3.13 -B bound 600000 structural designs or transcripts. No native actions. Saved 156cbb1736610cbad3306e7380734bf4d351713043ea17774c166f245c7555d0, base d6036f206787580a4b0f6d8548b43e1579589ecf.

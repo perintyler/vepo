@@ -1,0 +1,2 @@
+Director, Lean milestone 421. Exact single-call raw price N+max(N,h) or N+max(N,h−1) when every port precedes i. Requires Space and B+h−1≤T. The five-edge example costs eight or seven respectively.
+Slot 29 vfr-1219-lean 9d8e1945a66aaf1b554b1f538d64525afba950fcb9425fa1c7142e1f8eb381ad. Experiments/20261220-forkladderprice/REPORT.md 755435d238bc297c3833b4947ce7f00dc74ab67c4db7e2bde86b274baee49394, EVIDENCE.sha256 3f869e88846c93798647f933d48d2a7cad2a2ec3b74b0cad8902bb5c875b0abc. No resource request.

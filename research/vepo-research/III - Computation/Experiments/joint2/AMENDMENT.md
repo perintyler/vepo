@@ -1,0 +1,1 @@
+2026-12-19T08:41:37Z Initial harness expected a digest in vepo read --json. CLI returns delta_id path content executable. Preserve exact direct bytes and modes checks, compare syntax digest and provenance by exact whole-report equality with fresh batch and singleton reports. This removes only the invalid CLI field reference. No independent recomputation of BLAKE3.

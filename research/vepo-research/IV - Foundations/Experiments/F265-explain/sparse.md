@@ -1,0 +1,2 @@
+Sun Dec 20 01:13:52 UTC 2026
+Before follow-up challenge: restrict all allowed failure explanations to adjacent and distance-three predecessors of opposite type. Bridges Bprev→A_i or A_{i+1} and A_i or A_{i+1}→Bnext still available in both words. Other key distance-three edges B_i→A_{i+2} and A_{i−1}→B_i also present. Predict same disjointness localization, test canonical swaps. Reserve 25488 additional sets. Tree failure first attempt ≤28506 charges, centroid and initial separators 74929.

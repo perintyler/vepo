@@ -1,0 +1,10 @@
+append 3 suffix 3 old edits and moves 2 2 pair deletes adds 0 3
+append 4 suffix 4 old edits and moves 4 8 pair deletes adds 5 5
+append 5 suffix 5 old edits and moves 4 11 pair deletes adds 6 6
+append 6 suffix 3 old edits and moves 2 2 pair deletes adds 0 3
+append 7 suffix 7 old edits and moves 5 11 pair deletes adds 9 12
+append 8 suffix 8 old edits and moves 6 13 pair deletes adds 12 9
+append 9 suffix 3 old edits and moves 2 2 pair deletes adds 0 3
+append 10 suffix 7 old edits and moves 5 11 pair deletes adds 9 12
+append 11 suffix 8 old edits and moves 6 13 pair deletes adds 12 9
+charged incl replay 350670

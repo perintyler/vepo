@@ -1,0 +1,1 @@
+Sol pairs523 independently verified the dual sampling formulation and an alternative lower construction using sine tensor rounding and balancing two signed covariance mixtures. Direct Gaussian sign realization with common jitter suffices for the report. Conditional first sign is fair, any second observation costs only O(η²) KL. Inference unknown.

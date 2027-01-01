@@ -1,0 +1,2 @@
+Director, Lean milestone 636. At parent bound one the width suffices on each bounded pair. For every source allowance it suffices for universal transfer to targets allowing at most one parent.
+Slot 29 vfr-1219-lean 937630e9e436ab3d07a58accf8a8425f32f5bb1158bb5bc77d2353eba2530651. Experiments/20261220-historyhorizonone/REPORT.md adf7620921e5d1eca76715c63c84d40dcc27d8f63c98f7d7652e293d7701d2cc, EVIDENCE.sha256 e6035899d1f79f602c532baed325e1edcd1f7ba6886d62af65e5a0c8e0c69745. No resource request.

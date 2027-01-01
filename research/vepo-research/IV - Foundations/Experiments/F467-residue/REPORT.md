@@ -1,0 +1,17 @@
+# When the lower bounds for different windows are incompatible
+
+Saved c8fb2c268c39350d68144470902b1b88f8ea9a3c5cee12e3185429b841573520, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence 97e9b5b37317364407d2358d7fb8665f0837d95d1bc6ede36453b70ac54ff8b5. Use F466 at n=3k+2. Throughout this report omit the final isolated correction. Add four to all totals to include it. Optimize first the sum L of ceil(5m/3) from F463. It lower bounds what any fixed layout can achieve. The model grants exact group counts and uses two further batches on a fixed disjoint pair menu.
+
+## Finite optima of the relaxation
+
+For n=5,8,11,14,17 the respective minima of L are 106,257,468,739,1070. Sorted multiset enumeration starts each row with the first event still needing a group. Charge each group's excess above 2n+1 from F466's gap formula. Discard completions whose total even without rounding would exceed the current incumbent. A pair of bit masks tracks the numbers of mixed groups modulo three for all windows at once. Completed optimal supports are counted up to group permutation, with 2,4,6,8,10 solutions respectively. The aligned pair of four-event blocks loses to a five-event block, even though the single four-event block was optimal for the first residue.
+
+A five-event block with A,B=012 and C,D,E=034,134,234, surrounded by consecutive three-event blocks, gives L=(10n²+21n−37)/3. Sol residue467 found its reflection independently. The mixed-count excess is 3n−8. Among the ordinary internal windows the sum of remainders is seven, including the length-three window excluding both outer events. The four internal cuts mix 3,4,3,3 groups respectively at single boundaries. External boundary choices thus add one per extra event, and the duplicated terminal boundary adds one. Total remainder n+3. The eight-event candidate 012,012,013,234,345,467,567,567 saves n−4 mixed groups but has remainder sum 6n−11, costing two more reads. General optimality remains open.
+
+## The actual minimum at n=5
+
+Every single-event window needs the three groups containing that event. Achieving five reads requires those groups to induce a triangle by F459, even if pairs to known groups are available, since such pairs are direct reads. The supports above require triangles ABC, ABD, ABE, CDE. Vertex A would need four distinct neighbors with only three sites.
+
+The actual minimum at n=5 is 111. Enumerate every support multiset and every subcubic simple graph, collapsing graphs that support the same triangles (46 possibilities). Even with parallel edges, lower bound each three-mixed window not inducing a triangle by six and every other window by F463. The minimum bound is 111. Conversely, supply the complete graph on A,C,D,E. At each group the event labels in order of increasing neighbor ID are A=012, C=304, D=314, E=423. B has no parity neighbors. Endpoints of every maintained pair have different event labels. Whenever three active mixed groups form a triangle use F462 and read two sites in each remaining mixed group. This costs 111. Thus independent per-window optimization misses five reads. The count of available sites at a group imposes a global compatibility condition on local information gains.
+
+Python3.13.12 -B offline.py and arch.py reproduce first.txt and arch.txt, 43228 units including replay. Inference unknown. Next characterize the cost of these compatibility constraints for a longer history.

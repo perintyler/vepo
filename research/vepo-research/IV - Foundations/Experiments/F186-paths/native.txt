@@ -1,0 +1,6 @@
+1 (64, 0) '' 64 (64,) (False, False, False, True, False, False, False, True, False, False, False, True, True, True, True, True)
+2 (53, 2) '10' 48 (32, 16) (False, False, False, True, False, False, False, True, False, False, False, True, True, True, True, True)
+3 (49, 3) '000' 44 (16, 16, 12) (False, False, False, True, False, False, False, True, False, False, False, True, True, True, True, True)
+4 (48, 1) '0' 42 (16, 16, 8, 2) (False, False, False, True, False, False, False, True, False, False, False, True, True, True, True, True)
+correct rejection schedule exceeds the work cap
+calls 13 [64, 32, 16, 16, 16, 12, 16, 16, 8, 2, 16, 16, 16]

@@ -1,0 +1,1 @@
+Sol rounds_review confirmed candidates using a move-component argument and single vacancy serialization. Parent uses paired paths for R+1 and an explicit descendant parking obstruction for the two-round lower bound. Cost unknown.

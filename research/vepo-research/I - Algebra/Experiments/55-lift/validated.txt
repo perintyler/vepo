@@ -1,0 +1,2 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1999775, 'searches': 441462, 'cells': 399992, 'v_tests': 366844, 'original': 181936, 'raw_edges': 144443, 'missing_probes': 133930, 'min_edges': 129659, 'compiled': 125965, 'dispatches': 100268, 'initial': 9302, 'raw': 5353, 'v_states': 5353, 'kept': 5003, 'min_states': 4369, 'stages': 3988, 'demands': 1917, 'positive': 856, 'choice': 89, 'cases': 71})

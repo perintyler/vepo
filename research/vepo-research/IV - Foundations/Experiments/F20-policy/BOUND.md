@@ -1,0 +1,2 @@
+Sat Dec 19 09:46:12 UTC 2026
+Reserve against the aggregate before runs. Count new planner memo entries, decision oracle states, evaluation cases and trace events, not Python opcodes or calls inside unrelated preexisting suites. Precharge 15000 for F20 units and doc, 6000 for native (10 plans each at most 4*64 states, 260 commands plus case records and bound trace events). One cumulative counter in oracle.py starts at 21000. Native extras are two faults split across probes, full coverage of that pair and visible double fault in one block at budget two. One native execution.

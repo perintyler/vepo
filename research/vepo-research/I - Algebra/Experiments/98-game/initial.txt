@@ -1,0 +1,10 @@
+test_failure_helps (test_game.AuditTests.test_failure_helps) ... ok
+test_hidden (test_game.AuditTests.test_hidden) ... ok
+test_invalid (test_game.AuditTests.test_invalid) ... ok
+test_short (test_game.AuditTests.test_short) ... ok
+test_tied (test_game.AuditTests.test_tied) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.000s
+
+OK

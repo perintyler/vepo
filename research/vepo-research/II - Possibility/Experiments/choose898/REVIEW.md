@@ -1,0 +1,1 @@
+Sol choose898 reasoning only, unknown cost. Swapping has to preserve aggregate flag counts. Least split is asymmetric. Recompute it in logical order. We need only flag counts among global winners by tight896.

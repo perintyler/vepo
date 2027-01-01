@@ -1,0 +1,11 @@
+# The feedback optimum through eight groups
+
+Saved c8fb2c268c39350d68144470902b1b88f8ea9a3c5cee12e3185429b841573520, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence 7354503d8ebea55fc3988977f99b5e4bf4c69b49530a0b2612de72987373656a. Allow any number of rounds. Queries are individual known-count minority indicators or XORs of any two. Site partners can change even within a single execution, relaxing the fixed paired interface. For n=1 through 8 the exact worst-case optimum is still ceil(5n/3). The F462 upper bound works in the restricted menu. Counting states 3^n excludes savings except at n=5,8 in this range. The decision test excludes eight reads at n=5 and thirteen at n=8.
+
+For five groups even a first XOR on different groups can leave 5·27=135>128. For eight, Sol deeper464 ruled out two successive disjoint pair questions with both answers zero. Each next XOR is too imbalanced to put the 2025 remaining states into two sides of at most 1024. Other first histories require a larger check.
+
+## Exact adaptive decision test
+
+Represent a subset of assignments by a bit mask on ternary indices, with group zero least significant. For each budget k and candidate set, ask whether there is an individual bit or two-site parity whose two children can both use k−1. A constant question is redundant. More than 2^k states is impossible. Eliminate tests having identical unordered bipartitions, since future questions are unrestricted. Touched groups form an initial segment in the search. Untouched trits can be permuted and their three sites relabeled freely. A query touching two new groups is represented by their two zero sites, one touching a new group uses its zero site. This covers every possible decision by symmetry. Full adaptivity also permits serialization of any batch. The three-group, five-read positive control replays the entire returned decision tree against all 27 states. The computation is an exact small instance of the [adaptive parity decision](https://d-nb.info/1365737594/34#page=7) model with restricted query support.
+
+Python3.13.12 -B offline.py reproduces first.txt. 176044 candidate, decision and control operations with replay. Inference unknown. Large instances remain open. Next seek a compositional lower bound sensitive to the arity of an adaptive read.

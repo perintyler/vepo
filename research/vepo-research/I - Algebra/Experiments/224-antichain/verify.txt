@@ -1,0 +1,4 @@
+verified research/delta-algebra/ANTICHAIN.md
+verified research/delta-algebra/antichain.py
+verified research/delta-algebra/test_antichain.py
+595 598 ca241dd6e7c5a576bfcee2d1a3080388b5ad278b254c2032943e18ece72ff775

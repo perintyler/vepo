@@ -1,0 +1,1 @@
+Sol response557, proof only, cost unknown. An original mask on the same line would tie throughout, thus appear in the first relaxation. A different line touching inside would undercut on one side. Outer endpoints can still tie including t=0.

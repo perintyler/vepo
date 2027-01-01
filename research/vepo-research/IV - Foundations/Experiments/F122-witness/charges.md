@@ -1,0 +1,3 @@
+Sat Dec 19 16:27:03 UTC 2026
+# Accounting
+The largest example table has ≤60 budget/time states with 9 slopes, ≤4 actions and 25 symmetric pairs per action summed across slopes. Charge ≤6000 candidate cases per construction, 540 per verification, ≤100 per example menu moment pass. Reserve 14000 for each initial.py run including certificate/verification and per-wave work, 40000 per execution of new tests (48 tiny exhaustive runs with 144 entry checks each, larger and smaller witness builds, rejected/accepted verifications and simulated callbacks), 12000 each for doc and native trials including example recomputation, 1000 probes. Total conservative charge 133000. Existing suites and configured check separate. Three read-only native trial calls.

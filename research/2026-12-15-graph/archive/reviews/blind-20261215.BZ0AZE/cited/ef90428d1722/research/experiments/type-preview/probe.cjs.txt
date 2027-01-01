@@ -1,0 +1,35 @@
+const ts = require("typescript");
+const assert = require("node:assert/strict");
+
+function diagnostics(widen, consume) {
+  const mode = widen ? '"light" | "dark" | "sleep"' : '"light" | "dark"';
+  const files = new Map([
+    ["/api.ts", "declare function mode(): " + mode + ";"],
+    ["/view.ts", consume ? 'const selected: "light" | "dark" = mode();' : "mode();"],
+  ]);
+  const service = ts.createLanguageService({
+    getCompilationSettings: () => ({ strict: true, noLib: true }),
+    getScriptFileNames: () => [...files.keys()],
+    getScriptVersion: () => "1",
+    getScriptSnapshot: path => files.has(path) ? ts.ScriptSnapshot.fromString(files.get(path)) : undefined,
+    getCurrentDirectory: () => "/",
+    getDefaultLibFileName: () => "lib.d.ts",
+    fileExists: path => files.has(path),
+    readFile: path => files.get(path),
+    readDirectory: () => [],
+  });
+  try {
+    return service.getSemanticDiagnostics("/view.ts").map(d => d.code);
+  } finally {
+    service.dispose();
+  }
+}
+
+const views = {
+  base: diagnostics(false, false),
+  A: diagnostics(true, false),
+  B: diagnostics(false, true),
+  AB: diagnostics(true, true),
+};
+assert.deepEqual(views, { base: [], A: [], B: [], AB: [2322] });
+console.log(views);

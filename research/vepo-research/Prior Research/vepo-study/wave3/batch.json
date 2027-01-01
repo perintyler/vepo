@@ -1,0 +1,368 @@
+[
+ {
+  "tag": "baseline",
+  "deltas": [
+   "31c7758fa216fdca6624ecb087b8d117f34198724dd452966850235861b7ccc1"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs"
+  ]
+ },
+ {
+  "tag": "w3a0",
+  "deltas": [
+   "4c1ab9fe58ef52b88005a1b606a6a15ffa8926508eb6606b51d05ea69199b17a"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/E.py",
+   "research/spacecalc/F.py",
+   "research/spacecalc/G.py",
+   "research/spacecalc/H.py",
+   "research/spacecalc/I.py",
+   "research/spacecalc/J.py",
+   "research/spacecalc/K.py",
+   "research/spacecalc/L.py",
+   "research/spacecalc/helper_w3a0.py"
+  ]
+ },
+ {
+  "tag": "control-w3a0",
+  "deltas": [
+   "4c1ab9fe58ef52b88005a1b606a6a15ffa8926508eb6606b51d05ea69199b17a"
+  ],
+  "paths": [
+   "research/spacecalc/E.py"
+  ]
+ },
+ {
+  "tag": "w3a1",
+  "deltas": [
+   "e3394400dde73c549881b7b4bd232ae4dd6b0302282e703e4b9dfcc8602e1efc"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/E.py",
+   "research/spacecalc/F.py",
+   "research/spacecalc/G.py",
+   "research/spacecalc/H.py",
+   "research/spacecalc/I.py",
+   "research/spacecalc/J.py",
+   "research/spacecalc/K.py",
+   "research/spacecalc/L.py",
+   "research/spacecalc/frontier.py"
+  ]
+ },
+ {
+  "tag": "control-w3a1",
+  "deltas": [
+   "e3394400dde73c549881b7b4bd232ae4dd6b0302282e703e4b9dfcc8602e1efc"
+  ],
+  "paths": [
+   "research/spacecalc/E.py"
+  ]
+ },
+ {
+  "tag": "w3a2",
+  "deltas": [
+   "1c1f37e804a6283be94f48b5087ca7f660b2a949c26103d73a068273a4ee6a9f"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/E.py",
+   "research/spacecalc/I.py",
+   "research/spacecalc/frontier.py"
+  ]
+ },
+ {
+  "tag": "control-w3a2",
+  "deltas": [
+   "1c1f37e804a6283be94f48b5087ca7f660b2a949c26103d73a068273a4ee6a9f"
+  ],
+  "paths": [
+   "research/spacecalc/E.py"
+  ]
+ },
+ {
+  "tag": "w3a3",
+  "deltas": [
+   "45f7558bf93a210b7bddb75001894ed76407e9b1af39b92b1e7b45ae8a5072b5"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/H.py",
+   "research/spacecalc/J.py",
+   "research/spacecalc/frontier.py"
+  ]
+ },
+ {
+  "tag": "control-w3a3",
+  "deltas": [
+   "45f7558bf93a210b7bddb75001894ed76407e9b1af39b92b1e7b45ae8a5072b5"
+  ],
+  "paths": [
+   "research/spacecalc/H.py"
+  ]
+ },
+ {
+  "tag": "w3a4",
+  "deltas": [
+   "0cdf9f5b4e9934ece3613fbe006400c6654983f93a492c8439bfc38ae8359372"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/G.py",
+   "research/spacecalc/K.py",
+   "research/spacecalc/helper_w3a4.py"
+  ]
+ },
+ {
+  "tag": "control-w3a4",
+  "deltas": [
+   "0cdf9f5b4e9934ece3613fbe006400c6654983f93a492c8439bfc38ae8359372"
+  ],
+  "paths": [
+   "research/spacecalc/G.py"
+  ]
+ },
+ {
+  "tag": "w3a5",
+  "deltas": [
+   "a584cbbe74454741be2081bab43720aeeca006226e4f5956a5ad41df623dabae"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/F.py",
+   "research/spacecalc/L.py",
+   "research/spacecalc/frontier.py"
+  ]
+ },
+ {
+  "tag": "control-w3a5",
+  "deltas": [
+   "a584cbbe74454741be2081bab43720aeeca006226e4f5956a5ad41df623dabae"
+  ],
+  "paths": [
+   "research/spacecalc/F.py"
+  ]
+ },
+ {
+  "tag": "w3a6",
+  "deltas": [
+   "b94421bb0e62997678c2fa7315db83029feef2c0750b7b0dd2cdd4bf006e50a7"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/G.py",
+   "research/spacecalc/K.py",
+   "research/spacecalc/frontier.py"
+  ]
+ },
+ {
+  "tag": "control-w3a6",
+  "deltas": [
+   "b94421bb0e62997678c2fa7315db83029feef2c0750b7b0dd2cdd4bf006e50a7"
+  ],
+  "paths": [
+   "research/spacecalc/G.py"
+  ]
+ },
+ {
+  "tag": "w3a7",
+  "deltas": [
+   "6fcf52bbbdaa87d4cda3ac5d367c832f0f4758ec4cfe40fb8a174daeab7e713c"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/F.py",
+   "research/spacecalc/L.py",
+   "research/spacecalc/helper_w3a7.py"
+  ]
+ },
+ {
+  "tag": "control-w3a7",
+  "deltas": [
+   "6fcf52bbbdaa87d4cda3ac5d367c832f0f4758ec4cfe40fb8a174daeab7e713c"
+  ],
+  "paths": [
+   "research/spacecalc/F.py"
+  ]
+ },
+ {
+  "tag": "w3a8",
+  "deltas": [
+   "54e167d0d1997c80e876f5b24a3c00713cc2f9adcf541ef01bbb3922b5fc9ffd"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/H.py",
+   "research/spacecalc/J.py",
+   "research/spacecalc/helper_w3a8.py"
+  ]
+ },
+ {
+  "tag": "control-w3a8",
+  "deltas": [
+   "54e167d0d1997c80e876f5b24a3c00713cc2f9adcf541ef01bbb3922b5fc9ffd"
+  ],
+  "paths": [
+   "research/spacecalc/H.py"
+  ]
+ },
+ {
+  "tag": "w3a9",
+  "deltas": [
+   "ee1d3a2471971e7e4d59f465406e66f375df24c63bcc6242431c79a1b28eeafe"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/E.py",
+   "research/spacecalc/I.py",
+   "research/spacecalc/helper_w3a9.py"
+  ]
+ },
+ {
+  "tag": "control-w3a9",
+  "deltas": [
+   "ee1d3a2471971e7e4d59f465406e66f375df24c63bcc6242431c79a1b28eeafe"
+  ],
+  "paths": [
+   "research/spacecalc/E.py"
+  ]
+ },
+ {
+  "tag": "graph1",
+  "deltas": [
+   "e3394400dde73c549881b7b4bd232ae4dd6b0302282e703e4b9dfcc8602e1efc"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/E.py",
+   "research/spacecalc/F.py",
+   "research/spacecalc/G.py",
+   "research/spacecalc/H.py",
+   "research/spacecalc/I.py",
+   "research/spacecalc/J.py",
+   "research/spacecalc/K.py",
+   "research/spacecalc/L.py",
+   "research/spacecalc/frontier.py"
+  ]
+ },
+ {
+  "tag": "graph4",
+  "deltas": [
+   "03e59f9398545a5db0505a88abd0499c9aaebc43e07151f178badd64c6694aab"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/E.py",
+   "research/spacecalc/F.py",
+   "research/spacecalc/G.py",
+   "research/spacecalc/H.py",
+   "research/spacecalc/I.py",
+   "research/spacecalc/J.py",
+   "research/spacecalc/K.py",
+   "research/spacecalc/L.py",
+   "research/spacecalc/frontier.py"
+  ]
+ },
+ {
+  "tag": "plain1",
+  "deltas": [
+   "4c1ab9fe58ef52b88005a1b606a6a15ffa8926508eb6606b51d05ea69199b17a"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/E.py",
+   "research/spacecalc/F.py",
+   "research/spacecalc/G.py",
+   "research/spacecalc/H.py",
+   "research/spacecalc/I.py",
+   "research/spacecalc/J.py",
+   "research/spacecalc/K.py",
+   "research/spacecalc/L.py",
+   "research/spacecalc/helper_w3a0.py"
+  ]
+ },
+ {
+  "tag": "plain4",
+  "deltas": [
+   "76e6f3afaec9347404c4454e9abb6e1c8ee85f14c365a52b924b461f9ce4c7c0"
+  ],
+  "paths": [
+   "crates/vepo-direct/src/lib.rs",
+   "crates/vepo-direct/src/namespace.rs",
+   "crates/vepo-direct/src/source.rs",
+   "crates/vepo-project/src/syntax.rs",
+   "crates/vepo-project/src/syntax/tests.rs",
+   "research/spacecalc/E.py",
+   "research/spacecalc/F.py",
+   "research/spacecalc/G.py",
+   "research/spacecalc/H.py",
+   "research/spacecalc/I.py",
+   "research/spacecalc/J.py",
+   "research/spacecalc/K.py",
+   "research/spacecalc/L.py",
+   "research/spacecalc/helper_w3a4.py",
+   "research/spacecalc/helper_w3a7.py",
+   "research/spacecalc/helper_w3a8.py",
+   "research/spacecalc/helper_w3a9.py"
+  ]
+ }
+]

@@ -1,0 +1,1 @@
+Fresh Sol teams_review verified projected RREF support criterion, mixed four-corner necessity and sufficiency on the affine hull. Improved query count to O(dim V+1) using radix combination of integer normal directions with polynomial bit lengths. Costs unknown.

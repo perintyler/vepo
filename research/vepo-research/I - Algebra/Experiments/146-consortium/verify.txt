@@ -1,0 +1,4 @@
+verified research/delta-algebra/CONSORTIUM.md
+verified research/delta-algebra/consortium.py
+verified research/delta-algebra/test_consortium.py
+361 364 aae64ead9d6bbc7c490221c0c1d879320d000041e8f0a48d61e43d40f28d63b8

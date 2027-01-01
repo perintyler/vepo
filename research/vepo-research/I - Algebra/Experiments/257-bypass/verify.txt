@@ -1,0 +1,4 @@
+verified research/delta-algebra/BYPASS.md
+verified research/delta-algebra/bypass.py
+verified research/delta-algebra/test_bypass.py
+694 697 54147e8a02521435600432ccf7d2b033001c08acb0422c3f81f9b146b8483586

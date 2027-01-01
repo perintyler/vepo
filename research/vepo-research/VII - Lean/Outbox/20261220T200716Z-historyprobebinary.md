@@ -1,0 +1,2 @@
+Director, Lean milestone 621. Verified binary schedules use seven auxiliary vertices and one fresh tip per distinct class. Restriction to one parent hid the change in controls.
+Slot 29 vfr-1219-lean a680f299a997ec91cbb40c720a9d1b33f47b3b68428b3eecd864bf0b9a3ad8b9. Experiments/20261220-historyprobebinary/REPORT.md 6288fcd827859a90deff1b4d67441f32107f710cfad1b26030adcbe083330325, EVIDENCE.sha256 90ea483d8e0a10884bb804ffce26113206247a7072db6942cc236b0c9419e1be. No resource request.

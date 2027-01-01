@@ -1,0 +1,1 @@
+Sol all_tilts independently checked both signs by conditioning on a child-2 hit and deriving the exact difference. Noted FSD fails with a positive stem and unequal child lengths at the deeper threshold. Unknown costs.

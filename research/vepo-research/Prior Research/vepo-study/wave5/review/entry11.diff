@@ -1,0 +1,95 @@
+--- proc_sampler.py
++++ proc_sampler.py
+@@ -170,17 +170,23 @@
+         self.seen: set[int] = set()  # every pid tracked so far
+         self.first_cpu: dict[int, float] = {}
+         self.last_cpu: dict[int, float] = {}
++        self.prior_cpu_s: dict[int, float] = {}
+         self.peak_rss_kb = 0
+         self.samples = 0
+         # (time, CPU seconds used by detached processes so far, live detached count, their RSS)
+         self.history: list[tuple[float, float, int, int]] = []
+ 
+     def detached_cpu_s(self) -> float:
+-        return sum(self.last_cpu[pid] - self.first_cpu[pid] for pid in self.last_cpu)
++        return sum(
++            self.prior_cpu_s.get(pid, 0.0) + self.last_cpu[pid] - self.first_cpu[pid]
++            for pid in self.last_cpu
++        )
+ 
+     def observe(self, procs: dict[int, Proc], now: float) -> None:
+-        tree = descendants(procs, self.root)
+         skip = ancestors(procs, self.root)
++        # Cycles in the process table can make the root or one of its ancestors
++        # appear below the root in the descendant walk.
++        tree = descendants(procs, self.root) - skip
+         detached: set[int] = set()
+         for pid, p in procs.items():
+             if pid not in skip and pid not in tree and pid not in detached and (pid in self.seen or self.match(pid, p)):
+@@ -196,9 +202,20 @@
+             live += 1
+             if pid not in self.first_cpu:
+                 # A process that was already running when the window opened is charged
+-                # only for what it uses from then on.
+-                self.first_cpu[pid] = self.baseline[pid].cpu_s if pid in self.baseline else 0.0
+-            self.last_cpu[pid] = max(p.cpu_s, self.first_cpu[pid])
++                # only for what it uses from then on, unless its counter has reset.
++                baseline_cpu = self.baseline[pid].cpu_s if pid in self.baseline else 0.0
++                self.first_cpu[pid] = baseline_cpu if p.cpu_s >= baseline_cpu else 0.0
++                self.last_cpu[pid] = p.cpu_s
++            elif p.cpu_s < self.last_cpu[pid]:
++                # Preserve this lifetime's charge and count the restarted counter
++                # from zero. PID reuse cannot be inferred reliably from CPU alone.
++                self.prior_cpu_s[pid] = self.prior_cpu_s.get(pid, 0.0) + max(
++                    0.0, self.last_cpu[pid] - self.first_cpu[pid]
++                )
++                self.first_cpu[pid] = 0.0
++                self.last_cpu[pid] = p.cpu_s
++            else:
++                self.last_cpu[pid] = p.cpu_s
+         self.peak_rss_kb = max(self.peak_rss_kb, total)
+         self.samples += 1
+         self.history.append((now, self.detached_cpu_s(), live, detached_rss))
+--- test_evidence_P.py
++++ test_evidence_P.py
+@@ -0,0 +1,40 @@
++import unittest
++from proc_sampler import Proc, TreeTracker
++
++class TreeTrackerIssueTests(unittest.TestCase):
++    def test_root_and_ancestors_excluded_under_cycles(self):
++        procs = {
++            1: Proc(2, 10, 1.0, "ancestor"),
++            2: Proc(1, 20, 2.0, "root"),
++            3: Proc(2, 30, 3.0, "child"),
++            4: Proc(4, 40, 4.0, "root-self-parent"),
++        }
++        tracker = TreeTracker(2)
++        tracker.observe(procs, 0.0)
++        self.assertEqual(tracker.peak_rss_kb, 30)
++        self.assertNotIn(1, tracker.seen)
++        self.assertNotIn(2, tracker.seen)
++        self.assertIn(3, tracker.seen)
++
++    def test_detached_cpu_does_not_decrease_on_counter_reset(self):
++        tracker = TreeTracker(1, match=lambda pid, proc: pid == 9)
++        tracker.observe({9: Proc(80, 5, 10.0, "detached")}, 0.0)
++        self.assertEqual(tracker.detached_cpu_s(), 10.0)
++        tracker.observe({9: Proc(80, 5, 3.0, "detached")}, 1.0)
++        self.assertEqual(tracker.detached_cpu_s(), 13.0)
++        tracker.observe({9: Proc(80, 5, 4.0, "detached")}, 2.0)
++        self.assertEqual(tracker.detached_cpu_s(), 14.0)
++
++    def test_first_detached_observation_below_baseline_starts_at_zero(self):
++        tracker = TreeTracker(1, match=lambda pid, proc: pid == 9,
++                              baseline={9: Proc(80, 5, 12.0, "old")})
++        tracker.observe({9: Proc(80, 5, 2.0, "new")}, 0.0)
++        self.assertEqual(tracker.detached_cpu_s(), 2.0)
++        tracker.observe({9: Proc(80, 5, 3.0, "new")}, 1.0)
++        self.assertEqual(tracker.detached_cpu_s(), 3.0)
++
++    def test_ordinary_pre_window_baseline_is_subtracted(self):
++        tracker = TreeTracker(1, match=lambda pid, proc: pid == 9,
++                              baseline={9: Proc(80, 5, 5.0, "old")})
++        tracker.observe({9: Proc(80, 5, 7.0, "new")}, 0.0)
++        self.assertEqual(tracker.detached_cpu_s(), 2.0)

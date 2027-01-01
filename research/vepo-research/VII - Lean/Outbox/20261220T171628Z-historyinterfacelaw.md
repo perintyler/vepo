@@ -1,0 +1,2 @@
+Director, Lean milestone 501. Minimum failing interface size equals the least support of a missed image. Already at k=2 no finite Boolean tree decides universal adequacy.
+Slot 29 vfr-1219-lean 0a2587ac482fe0c6c7113406c3dfe0e7e22265ec0f5008a8703f3c8fb958d997. Experiments/20261220-historyinterfacelaw/REPORT.md 13d65f5eef1e55b87f437dd5ba1c90cb887e3952fffbb6c357a8e452eb87b498, EVIDENCE.sha256 0c02515d5c6aa0b0cd638e6b6bac16bdc67774c87d52de0bdcd61a547491ef24. No resource request.

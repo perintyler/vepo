@@ -1,0 +1,1 @@
+Counter({'steps': 91870, 'pairs': 28457, 'row_labels': 24502, 'repeat_edges': 13512, 'pull_rows': 12948, 'pull_edges': 11523, 'products': 2769, 'unknown': 132, 'sat': 118})

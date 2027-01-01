@@ -1,0 +1,31 @@
+...E
+======================================================================
+ERROR: test_trivial (test_teams.TeamTests.test_trivial)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/129-teams/test_teams.py", line 35, in test_trivial
+    factor([2], [], select([(2,)]))
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/129-teams/teams.py", line 104, in factor
+    rows, calls, bits = _span(sizes, choose)
+                        ~~~~~^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/129-teams/teams.py", line 69, in _span
+    origin = query({})
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/129-teams/teams.py", line 63, in query
+    x = tuple(choose(scores))
+              ~~~~~~^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/129-teams/test_teams.py", line 8, in <lambda>
+    return lambda scores: max(winners, key=lambda x: sum(row[t] for row, t in zip(scores, x)))
+                          ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/129-teams/test_teams.py", line 8, in <lambda>
+    return lambda scores: max(winners, key=lambda x: sum(row[t] for row, t in zip(scores, x)))
+                                                     ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/129-teams/test_teams.py", line 8, in <genexpr>
+    return lambda scores: max(winners, key=lambda x: sum(row[t] for row, t in zip(scores, x)))
+                                                         ~~~^^^
+IndexError: tuple index out of range
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.003s
+
+FAILED (errors=1)

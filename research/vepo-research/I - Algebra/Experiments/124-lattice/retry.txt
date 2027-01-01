@@ -1,0 +1,1 @@
+Counter({'boxes': 691403, 'labels': 19840, 'menus': 1083, 'feasible': 1053, 'infeasible': 547, 'ties': 28}) 546

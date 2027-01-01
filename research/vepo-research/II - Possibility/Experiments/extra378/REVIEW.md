@@ -1,0 +1,1 @@
+Fresh Sol extra378, reasoning, cost unknown. With g or ¬z and ¬g or ¬z the diagonal forces z off, but h replacing second g frees z under g=1,h=0. Count distinct maps only with injectivity. Strengthen the example to mixed clauses and both donors by sandwiching each bit between h and g.

@@ -1,0 +1,7 @@
+# The old suffix excludes a necessary option at 270
+
+Private 77fad1fbfe9c758013db4a65e214557ae4f80b6238f45f34abd19f1b415d3399. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay. Requires through linked421 and beam416 witness. At h=270, exact relaxed last 45 flips over groups 5,6,7,8 and independently optimal outside costs reach depth 45 (449996 tuples considered, 16356 retained). Restricting tracked switches to those in the final hundred positions of beam416 reaches only 40 (120451 considered, 7732 retained). Every actual suffix projects to the relaxation, so **any** order at 270 must move a tracked change from before that hundred into the final 45. This is a necessary-condition failure of a heuristic restriction, as Sol warned. The unrestricted result falsifies the stronger obstruction prediction.
+
+An explicit relaxed witness uses landed at reversed step 19, the only such early switch on that path. It had position 63. The outside optimum may be incompatible across steps, and the projected path need not extend. Next test this opportunity against actual schedules and conditional min-marginals. Same [symbolic reachability](https://www.sciencedirect.com/science/article/pii/089054019290017A) controls as linked421.
+
+Evidence bcac510013b67c2615d0175ab185b6cdf5c852a2ee33a575490cde0915d969d3.

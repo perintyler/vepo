@@ -1,0 +1,7 @@
+4 Counter({(): 4, (3,): 4})
+8 Counter({(3,): 120, (): 8})
+replicated 2 4 [0, 0, 1, 1, 1, 1, 0, 0, 0]
+replicated 4 3 [0, 0, 2, 2, 2, 2, 1, 1, 0, 0, 0, 0, 0]
+replicated 8 2 [0, 0, 4, 4, 4, 3, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+three draws peak Counter({3: 220})
+charged 106084

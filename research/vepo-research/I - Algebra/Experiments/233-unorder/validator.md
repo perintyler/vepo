@@ -1,0 +1,1 @@
+Sol unorder_review proved inclusion-minimal solutions collapse along local sections of F paths and proposed forward reachability cuts. Here cuts use all current relations except one unsatisfied cover, with endpoint restriction and backward dual. Cost unknown.

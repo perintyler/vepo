@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/29-cert/identify.py", line 129, in <module>
+    test(g,I,stats,totals)
+    ~~~~^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/29-cert/identify.py", line 91, in test
+    forward=minimum_subset(opened,I,tuple(opened),stats)
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/29-cert/identify.py", line 71, in minimum_subset
+    assert all(not check(trim(rows,I,v),I,stats) for v in rows), (I,[(v,v in I) for v in rows if check(trim(rows,I,v),I,stats)])
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ((379, 346), [(379, True)])

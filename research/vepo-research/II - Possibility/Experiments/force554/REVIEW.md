@@ -1,0 +1,1 @@
+Sol force554 unknown cost. Any original optimizer attaining a relaxed line at an interior point must agree in slope and intercept because the affine difference is nonnegative throughout the interval. Endpoint ties with different lines invalidate forced decisions there.

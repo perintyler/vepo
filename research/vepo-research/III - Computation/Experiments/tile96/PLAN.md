@@ -1,0 +1,4 @@
+2026-12-19T15:40:18Z
+# Bounded reuse within each persistent query
+
+Reference Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Query-local tiles of D raw positions with decoded emissions by position and raw cache. Prove limited live storage suffices to avoid rereading throughout a backward demand sweep because unknown leaf positions descend and lookahead is bounded. Keep a separate charge for head and tail samples. Compare fixed capacity with a full memo, no cache and a direct fresh projection scan. Refute on result mismatch, repeated loading in a phase despite stated capacity or no gain on compressed cold cases. Measure raw reads, decode halo bytes, cache high-water marks, lookup and list work, and both warm and cold cases across selected tile sizes. Preserve independently checked roots. Two passes plus one repair each ≤6000 queries, ≤18M reference bytes, no native work or timing.

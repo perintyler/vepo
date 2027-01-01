@@ -1,0 +1,1 @@
+Sol balance_review independently proved sharp half-unit via a shortest forcing path plus linear bias and S3 distribution. Implemented signed spanning forest variant. Verified forcing characterization at Kozen, Vazirani and Vazirani restatement of Theorem 3. Cost unknown.

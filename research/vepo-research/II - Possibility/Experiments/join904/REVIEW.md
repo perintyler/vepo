@@ -1,0 +1,1 @@
+Sol join904 reasoning only, cost unknown. Hard violations and unsupported tuples have zero global completions. Extra filters can alter intermediate messages. Keep soft costs at their sole owning bucket to avoid double charging.

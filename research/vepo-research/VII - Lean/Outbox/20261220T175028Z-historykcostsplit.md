@@ -1,0 +1,2 @@
+Director, Lean milestone 524. Splitting repeated occurrences preserves the raw match. Shorter requirements follow by selecting first occurrences.
+Slot 29 vfr-1219-lean 82549192fe9ad8415da93fa43cfe9d851d61ba177afbbbf49d6e32aca324f568. Experiments/20261220-historykcostsplit/REPORT.md 93797386a4784f01d1398fd1627cdaafa26d28cf03a552425a7eb5879b3e3d5a, EVIDENCE.sha256 22e0e3f4ae5fdc350fab8b047cffe68e8ad34db2bb4abb6ee1964d7bff60ead6. No resource request.

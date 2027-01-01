@@ -1,0 +1,21 @@
+# Executable certificates for three-batch verification
+
+A Schedule holds just two tuples of byte paths. The first lists internal subtree counts at round one. The second lists internal counts after all-zero first answers. Check it with Batches(support, schedule, expected) on the trusted target antichain and optional claimed four-entry POOLED vector. This follows the idea of [translation validation](https://weizmann.elsevierpure.com/en/publications/translation-validation-2/). A schedule may be supplied by an untrusted optimizer. It cannot omit the direct tests in the final batch. Invalid cuts or prices raise. A valid price alone does not certify Pareto optimality.
+
+Run validate(index) on an exclusive, correctly indexed prefix-free snapshot. Alternatively run(read) with a callback taking one tuple of (operation, byte path) pairs and returning ordered answers. Count queries return nonnegative integers and presence queries return Booleans. The provider must serve one consistent snapshot truthfully. Only response shape and type are checked. The trace counts all probes in three logical rounds, including zero-size rounds. Independent top-level components can add schedules and union their supports. Do not treat overlapping supports as independent.
+
+## Reconstruction
+
+On a fully designated first transcript follow the second list. Any positive second count excludes exact files strictly above it. A zero clears its entire subtree. Execute all remaining leaf tests and target counts. On any first deviation, including an external one indicated by the caller, minimize the worst remaining work. Apply the same pruning to the first answers and also remove any positive node with count above one. A surviving positive frontier root with one file uses the TRIWAVE singleton partition. A lone internal node still needs an exact leaf check. Other components use ordinary two-round minimax. Compute all these second batches before reading them and then run their combined final checks. Equality of individual outcomes suffices to preserve the complete vacancy predicate.
+
+## Pricing
+
+Recompute both conditional prices directly from named cuts. For a fixed list, fold each subtree to the zero survivors and the maximum continuation cost after any positive. At a positive descendant the parent is clear and sibling residuals add. At a cut with every lower cut zero, take the larger of the singleton cost and the separated child cost. For a last remaining direct batch the full surviving size suffices and is necessary at count one. The CANOPY spare-file argument makes these maxima attainable. The first price includes an optimal residual on zero, since external deviation can force a switch. The second price includes the fixed final checks on zero, which also determine the empty cost. This checker uses named TRIWAVE partitions and TWOWAVE plans. It does not invoke the GROVE or CANOPY profile optimizers.
+
+## Checks
+
+Run python3.13 -B -m unittest test_batches. Sol batch298 proposed nested singleton and external deviation tests. All 822 fixed schedules through six nodes passed 169,602 executions. Both measured maxima equaled the two quoted prices in every case and reduction of the resulting sets matched CANOPY. Four baseline schedules ran on the pinned d6036f206787580a4b0f6d8548b43e1579589ecf support. For instance delaying all nine internal top-level counts until round two gives 523 probes on the dense host. When a foreign deviation selects the ordinary tail instead, the same host costs 501. Next recover named schedules for the complete pinned frontier.
+
+Sun Dec 20 05:31:58 UTC 2026 parent 2db1100a0eb7cd466ea28ac886b4303c3f161c4c43478f8b12c5f987c9185cf4 new 44a596164969b0ed220718a17b384113cba918fcd552c19f61dbbb09eba53ad6 op 3605. Clean CLI MCP 2bb27f6. Verified 817 retained and 3 additions modes bytes after sync lifted 0. Scoped vepo check passed fmt only host Cargo.lock advisory, 813 direct tests passed. From Slot export PYTHONPATH="/Users/tyler/.vepo/slots.noindex/vepo/slot-19/research/delta-algebra" then run python3.13 -B -P on oracle.py and panel.py here. Both saved replays matched. Cost unknown. Sol batch298 proposed external and singleton probes. Next recover and independently reprice named witnesses.
+
+Evidence manifest SHA-256 20cd09a791e800c5eedd7b8e5398c14618e20ac9ffe0d2f6194b11d40fcc4756.

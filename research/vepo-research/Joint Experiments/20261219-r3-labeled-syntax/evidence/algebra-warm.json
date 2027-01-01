@@ -1,0 +1,815 @@
+{
+  "binary": {
+    "revision": "29da53ff62117d8f94f7ba03e9d71956bffb56854db3e5fbe03763bee1253361",
+    "sha256": "00214eda20e5fafb42a6d10e84f0329455d71cb757a41375f0385cf6d6f3672a",
+    "version": "vepo 0.1.0 (unknown)"
+  },
+  "cold_sha256": "9dd7d07dd957846a74bea806eb61e758f721ba40416007e7f07210e9fc840486",
+  "observations": {
+    "before": {
+      "bundled": [
+        {
+          "query": {
+            "deltas": [
+              "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+              "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+              "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+              "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35"
+            ],
+            "paths": [
+              "case.ts",
+              "guard.ts"
+            ]
+          },
+          "response": {
+            "parses": 4,
+            "pools_created": 1,
+            "report": {
+              "results": [
+                {
+                  "delta_id": "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "798313089dd8a0f8ae5ececd6f9ccb5122c9127b0ce4265ead5e9b6fae85f33e",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    },
+                    {
+                      "digest": "378bc47ea9d1e1257a055a5e453c1635380b9f00a2cabcf2968fd69029e1b94f",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "0d2eb7ee37e4ebaa1afa68305c53743acee61c3395d3646affc87b13a39afcd6",
+                      "executable": false,
+                      "issue": {
+                        "byte_column": 14,
+                        "line": 1,
+                        "message": "unexpected syntax"
+                      },
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    },
+                    {
+                      "digest": "378bc47ea9d1e1257a055a5e453c1635380b9f00a2cabcf2968fd69029e1b94f",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "parse_error"
+                },
+                {
+                  "delta_id": "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "798313089dd8a0f8ae5ececd6f9ccb5122c9127b0ce4265ead5e9b6fae85f33e",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    },
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "0d2eb7ee37e4ebaa1afa68305c53743acee61c3395d3646affc87b13a39afcd6",
+                      "executable": false,
+                      "issue": {
+                        "byte_column": 14,
+                        "line": 1,
+                        "message": "unexpected syntax"
+                      },
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    },
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "parse_error"
+                }
+              ],
+              "tool": "tree-sitter"
+            }
+          }
+        }
+      ],
+      "split": [
+        {
+          "query": {
+            "deltas": [
+              "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+              "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+              "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+              "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35"
+            ],
+            "paths": [
+              "case.ts"
+            ]
+          },
+          "response": {
+            "parses": 2,
+            "pools_created": 1,
+            "report": {
+              "results": [
+                {
+                  "delta_id": "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "798313089dd8a0f8ae5ececd6f9ccb5122c9127b0ce4265ead5e9b6fae85f33e",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "0d2eb7ee37e4ebaa1afa68305c53743acee61c3395d3646affc87b13a39afcd6",
+                      "executable": false,
+                      "issue": {
+                        "byte_column": 14,
+                        "line": 1,
+                        "message": "unexpected syntax"
+                      },
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "parse_error"
+                },
+                {
+                  "delta_id": "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "798313089dd8a0f8ae5ececd6f9ccb5122c9127b0ce4265ead5e9b6fae85f33e",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "0d2eb7ee37e4ebaa1afa68305c53743acee61c3395d3646affc87b13a39afcd6",
+                      "executable": false,
+                      "issue": {
+                        "byte_column": 14,
+                        "line": 1,
+                        "message": "unexpected syntax"
+                      },
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "parse_error"
+                }
+              ],
+              "tool": "tree-sitter"
+            }
+          }
+        },
+        {
+          "query": {
+            "deltas": [
+              "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+              "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+              "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+              "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35"
+            ],
+            "paths": [
+              "guard.ts"
+            ]
+          },
+          "response": {
+            "parses": 2,
+            "pools_created": 0,
+            "report": {
+              "results": [
+                {
+                  "delta_id": "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "378bc47ea9d1e1257a055a5e453c1635380b9f00a2cabcf2968fd69029e1b94f",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "378bc47ea9d1e1257a055a5e453c1635380b9f00a2cabcf2968fd69029e1b94f",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                }
+              ],
+              "tool": "tree-sitter"
+            }
+          }
+        }
+      ]
+    },
+    "missing": {
+      "bundled": [
+        {
+          "query": {
+            "deltas": [
+              "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+              "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+              "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+              "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35"
+            ],
+            "paths": [
+              "case.ts",
+              "guard.ts"
+            ]
+          },
+          "response": {
+            "parses": 0,
+            "pools_created": 0,
+            "report": {
+              "results": [
+                {
+                  "delta_id": "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+                  "draft": null,
+                  "error": "direct view error: I/O error: missing Git object c2d789f82db0d2f93b0f0e3c17e7580c00988e57: An object with id c2d789f82db0d2f93b0f0e3c17e7580c00988e57 could not be found",
+                  "status": "unavailable"
+                },
+                {
+                  "delta_id": "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+                  "draft": null,
+                  "error": "direct view error: I/O error: missing Git object c2d789f82db0d2f93b0f0e3c17e7580c00988e57: An object with id c2d789f82db0d2f93b0f0e3c17e7580c00988e57 could not be found",
+                  "status": "unavailable"
+                },
+                {
+                  "delta_id": "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "798313089dd8a0f8ae5ececd6f9ccb5122c9127b0ce4265ead5e9b6fae85f33e",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    },
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "0d2eb7ee37e4ebaa1afa68305c53743acee61c3395d3646affc87b13a39afcd6",
+                      "executable": false,
+                      "issue": {
+                        "byte_column": 14,
+                        "line": 1,
+                        "message": "unexpected syntax"
+                      },
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    },
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "parse_error"
+                }
+              ],
+              "tool": "tree-sitter"
+            }
+          }
+        }
+      ],
+      "split": [
+        {
+          "query": {
+            "deltas": [
+              "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+              "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+              "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+              "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35"
+            ],
+            "paths": [
+              "case.ts"
+            ]
+          },
+          "response": {
+            "parses": 0,
+            "pools_created": 0,
+            "report": {
+              "results": [
+                {
+                  "delta_id": "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "798313089dd8a0f8ae5ececd6f9ccb5122c9127b0ce4265ead5e9b6fae85f33e",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "0d2eb7ee37e4ebaa1afa68305c53743acee61c3395d3646affc87b13a39afcd6",
+                      "executable": false,
+                      "issue": {
+                        "byte_column": 14,
+                        "line": 1,
+                        "message": "unexpected syntax"
+                      },
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "parse_error"
+                },
+                {
+                  "delta_id": "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "798313089dd8a0f8ae5ececd6f9ccb5122c9127b0ce4265ead5e9b6fae85f33e",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "0d2eb7ee37e4ebaa1afa68305c53743acee61c3395d3646affc87b13a39afcd6",
+                      "executable": false,
+                      "issue": {
+                        "byte_column": 14,
+                        "line": 1,
+                        "message": "unexpected syntax"
+                      },
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "parse_error"
+                }
+              ],
+              "tool": "tree-sitter"
+            }
+          }
+        },
+        {
+          "query": {
+            "deltas": [
+              "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+              "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+              "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+              "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35"
+            ],
+            "paths": [
+              "guard.ts"
+            ]
+          },
+          "response": {
+            "parses": 0,
+            "pools_created": 0,
+            "report": {
+              "results": [
+                {
+                  "delta_id": "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+                  "draft": null,
+                  "error": "direct view error: I/O error: missing Git object c2d789f82db0d2f93b0f0e3c17e7580c00988e57: An object with id c2d789f82db0d2f93b0f0e3c17e7580c00988e57 could not be found",
+                  "status": "unavailable"
+                },
+                {
+                  "delta_id": "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+                  "draft": null,
+                  "error": "direct view error: I/O error: missing Git object c2d789f82db0d2f93b0f0e3c17e7580c00988e57: An object with id c2d789f82db0d2f93b0f0e3c17e7580c00988e57 could not be found",
+                  "status": "unavailable"
+                },
+                {
+                  "delta_id": "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                }
+              ],
+              "tool": "tree-sitter"
+            }
+          }
+        }
+      ]
+    },
+    "restored": {
+      "bundled": [
+        {
+          "query": {
+            "deltas": [
+              "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+              "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+              "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+              "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35"
+            ],
+            "paths": [
+              "case.ts",
+              "guard.ts"
+            ]
+          },
+          "response": {
+            "parses": 0,
+            "pools_created": 0,
+            "report": {
+              "results": [
+                {
+                  "delta_id": "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "798313089dd8a0f8ae5ececd6f9ccb5122c9127b0ce4265ead5e9b6fae85f33e",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    },
+                    {
+                      "digest": "378bc47ea9d1e1257a055a5e453c1635380b9f00a2cabcf2968fd69029e1b94f",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "0d2eb7ee37e4ebaa1afa68305c53743acee61c3395d3646affc87b13a39afcd6",
+                      "executable": false,
+                      "issue": {
+                        "byte_column": 14,
+                        "line": 1,
+                        "message": "unexpected syntax"
+                      },
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    },
+                    {
+                      "digest": "378bc47ea9d1e1257a055a5e453c1635380b9f00a2cabcf2968fd69029e1b94f",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "parse_error"
+                },
+                {
+                  "delta_id": "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "798313089dd8a0f8ae5ececd6f9ccb5122c9127b0ce4265ead5e9b6fae85f33e",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    },
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "0d2eb7ee37e4ebaa1afa68305c53743acee61c3395d3646affc87b13a39afcd6",
+                      "executable": false,
+                      "issue": {
+                        "byte_column": 14,
+                        "line": 1,
+                        "message": "unexpected syntax"
+                      },
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    },
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "parse_error"
+                }
+              ],
+              "tool": "tree-sitter"
+            }
+          }
+        }
+      ],
+      "split": [
+        {
+          "query": {
+            "deltas": [
+              "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+              "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+              "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+              "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35"
+            ],
+            "paths": [
+              "case.ts"
+            ]
+          },
+          "response": {
+            "parses": 0,
+            "pools_created": 0,
+            "report": {
+              "results": [
+                {
+                  "delta_id": "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "798313089dd8a0f8ae5ececd6f9ccb5122c9127b0ce4265ead5e9b6fae85f33e",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "0d2eb7ee37e4ebaa1afa68305c53743acee61c3395d3646affc87b13a39afcd6",
+                      "executable": false,
+                      "issue": {
+                        "byte_column": 14,
+                        "line": 1,
+                        "message": "unexpected syntax"
+                      },
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "parse_error"
+                },
+                {
+                  "delta_id": "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "798313089dd8a0f8ae5ececd6f9ccb5122c9127b0ce4265ead5e9b6fae85f33e",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "0d2eb7ee37e4ebaa1afa68305c53743acee61c3395d3646affc87b13a39afcd6",
+                      "executable": false,
+                      "issue": {
+                        "byte_column": 14,
+                        "line": 1,
+                        "message": "unexpected syntax"
+                      },
+                      "language": "TypeScript",
+                      "path": "case.ts"
+                    }
+                  ],
+                  "status": "parse_error"
+                }
+              ],
+              "tool": "tree-sitter"
+            }
+          }
+        },
+        {
+          "query": {
+            "deltas": [
+              "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+              "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+              "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+              "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35"
+            ],
+            "paths": [
+              "guard.ts"
+            ]
+          },
+          "response": {
+            "parses": 0,
+            "pools_created": 0,
+            "report": {
+              "results": [
+                {
+                  "delta_id": "4d8f8b1309f3e339adec048502cc7e25a62a3199554e8a1f4fec472cef8c6f52",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "378bc47ea9d1e1257a055a5e453c1635380b9f00a2cabcf2968fd69029e1b94f",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "418a0cc7773da1b39aad06c007c5a610fa63aed1ca98d120f845347c56a7a4a0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "378bc47ea9d1e1257a055a5e453c1635380b9f00a2cabcf2968fd69029e1b94f",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "f8b31adf3024ecbecd1b66a5afc506cfdc559598d4236fa186b2e5cf4ed05aa0",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                },
+                {
+                  "delta_id": "31b0fbfdb75380eeba10aabc83930c2a89725e213cb671fdace86cad12edda35",
+                  "draft": null,
+                  "files": [
+                    {
+                      "digest": "044647d36ad72206d8be014bdbf6d8ffacb5d1edcf92c4befd60ef1ba4831069",
+                      "executable": false,
+                      "issue": null,
+                      "language": "TypeScript",
+                      "path": "guard.ts"
+                    }
+                  ],
+                  "status": "clean"
+                }
+              ],
+              "tool": "tree-sitter"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,1 @@
+Sol trace260_review, cost unknown. A retained threshold needs its actual predecessor witness. Caller restoration is monotone, so one witness suffices; keep the earliest when merging a plateau. For an all-erased residual keep a cheapest route. Counting every optimal history would require nonminimal residuals too, since clipping can create ties.

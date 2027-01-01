@@ -1,0 +1,1 @@
+Sol frontier653 cost unknown. If two residual forbidden terms coincide under the promise, deleting both based on separate proofs against the original set loses a required coordinate. Check sequential removal, missing inputs and feasibility before pricing.

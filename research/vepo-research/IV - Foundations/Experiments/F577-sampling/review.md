@@ -1,0 +1,1 @@
+Sol sampling577 independently gave same scaling for lower via evaluation functionals on [0,K r²/m] and moment matching, binomial expansion in variation, decision separation by k≥m/2 and tensorization. Inference unknown.

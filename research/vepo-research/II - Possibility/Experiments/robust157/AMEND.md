@@ -1,0 +1,2 @@
+2026-12-19 17:51:14 UTC
+Second setting. For each candidate core (one from each profile or singleton endpoint pivot) try to refute every crossing below incumbent maximum additive regret, branching on shared predecessor mask. Count forced misses at both sides by root bitsets. For aligned incumbents test sufficient universal mixture certificate, one side dominates vector of three individual peaks for every edge. Terms per node become bit intersections. Cap combined branch nodes at 200k per instance. Third setting try search for attaining orders or strengthen lower bounds.

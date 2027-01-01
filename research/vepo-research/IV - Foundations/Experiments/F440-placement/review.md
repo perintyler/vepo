@@ -1,0 +1,1 @@
+Fresh Sol placement440 identified both shared addresses. Omit slot 1 in L0 and 0 in L1, retain any D−1 slots in R1. At D all slots are forced for these three full groups, losing the guarantee. The induced path refers to full group neighborhoods, not to actually selected addresses. Inference unknown. No tools.

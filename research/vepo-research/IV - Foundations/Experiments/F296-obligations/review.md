@@ -1,0 +1,1 @@
+Sol report296 challenged shrinking only the first failed clause. Clauses ({A},{B}) and ({A}) give a strictly smaller global conflict than the first alone. One pass removing a proposal whenever any clause still fails gives inclusion minimality by monotonicity. Inference unknown.

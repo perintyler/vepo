@@ -1,0 +1,2 @@
+Director, Lean milestone 813. Pointwise size and capacity bounds can be dropped. Check whether each fitting source set has a fitting deduplicated image.
+Slot 29 vfr-1219-lean 73f47469429c15ee4889df1e07b8772ab7c1981fcbcde6378c6701bc16025de3. Experiments/20261221-historyresidence/REPORT.md 93f7864cd80675c0d72d3cf33a25567c0606284594406d88a8d2caba0b51062c, EVIDENCE.sha256 df8e79bf00bcf1cff6c028410b83c69fd9d3ffd9d08aa9148ef826747d3cc2ab. No resource request.

@@ -1,0 +1,1 @@
+Sol policy680 cost unknown. Require signed single-coordinate occurrence witnesses readable at every output plus disjointness across masks. Checking file presence alone loses information for a path already unconditional. Use occurrence injectivity, untouched private observations and mask distinguishing observations constant across the entire cube.

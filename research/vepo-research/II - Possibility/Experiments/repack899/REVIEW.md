@@ -1,0 +1,1 @@
+Sol repack899 reasoning only, unknown cost. Reversing twice preserves weak inequalities. A three-way clause admits a different last retirement and can violate a chosen arc on a valid path. Reproduced in test.

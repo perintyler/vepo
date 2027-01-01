@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/overlap194/triangle.py", line 122, in <module>
+    cols,F,T,n=instance(w,s)
+               ~~~~~~~~^^^^^
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/overlap194/triangle.py", line 108, in instance
+    assert count>v
+           ^^^^^^^
+AssertionError

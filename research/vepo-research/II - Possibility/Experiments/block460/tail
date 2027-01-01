@@ -1,0 +1,80 @@
+def strict(z,current,G,w):
+    f=G^(((G|z)-current)&G)
+    return f-(f>>(w-1))
+
+def choose(a,b,m):
+    return a^((a^b)&m)
+
+def suffix(t,R,keep,key,L):
+    w=1+max(1,((t.n-1)*t.mass).bit_length())
+    size=1<<len(key)
+    L.charge("widths",w*size)
+    suffix_mask=sum(key)
+    lanes=list(subsets(suffix_mask))
+    G=sum(1<<(j*w+w-1) for j in range(size))
+    one=G>>(w-1)
+    tables={}
+    for i in keep:
+        vec=[]
+        for mask,tab in R[i]:
+            m=mask&~suffix_mask
+            values={}
+            L.charge("build_lanes",size<<m.bit_count())
+            for x in subsets(m):
+                p=o=h=0
+                for j,y in enumerate(lanes):
+                    a,b,c=tab[x|(mask&y)]
+                    p+=a<<(w*j)
+                    o+=b<<(w*j)
+                    h+=c<<(w*j)
+                values[x]=p,o,h
+            if not m and vec and vec[-1][0]==0:
+                values[0]=add(vec.pop()[1][0],values[0])
+            vec.append((m,values))
+        tables[i]=vec
+    def evaluate(x,A,B,hist):
+        L.charge("blocks",1,200000)
+        L.charge("lanes",size)
+        P=O=H=None
+        wide=1
+        for i in sorted(set(A+B)):
+            p=o=h=0
+            for m,values in tables[i]:
+                a,b,c=values[x&m]
+                p+=a
+                o+=b
+                h+=c
+            wide+=3*len(tables[i])
+            if i in A:
+                if P is None:P,H=p,h
+                else:
+                    mask=strict(p,P,G,w)
+                    P,H=choose(P,p,mask),choose(H,h,mask)
+                    wide+=12
+            if i in B:
+                if O is None:O=o
+                else:
+                    O=choose(O,o,strict(o,O,G,w))
+                    wide+=9
+        gap=H-O
+        L.charge("wide",wide)
+        if not gap:return
+        assert gap>=0 and gap&G==0
+        def collect(mask,v,d):
+            if d==w-1:
+                if v:hist[v]+=mask.bit_count()
+                return
+            yes=mask&(gap>>d)
+            if yes:collect(yes,v|(1<<d),d+1)
+            if mask^yes:collect(mask^yes,v,d+1)
+            L.charge("splits",1)
+        collect(one,0,0)
+    return evaluate
+
+def show(t,R,L):
+    if t.n!=6:return 0
+    hist=count(t,R,L)
+    assert max(hist)==49
+    print("result",t.n,sorted(hist.items()),dict(L),flush=True)
+    return max(hist)
+if __name__=="__main__":solve(show)

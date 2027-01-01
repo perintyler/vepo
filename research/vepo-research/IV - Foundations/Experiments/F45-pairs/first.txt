@@ -1,0 +1,8 @@
+exhaustive 0 1 12007
+exhaustive 1 3 12028
+exhaustive 2 11 12278
+exhaustive 3 165 14581
+exhaustive 4 856 30399
+chain 100000 6 [4, 3, 3]
+chain 80 81 [41, 41, 41]
+Counter({'reserve': 12000, 'state': 8976, 'call': 8554, 'partition': 856, 'residual': 274}) 30660

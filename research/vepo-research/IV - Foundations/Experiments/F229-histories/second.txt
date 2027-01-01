@@ -1,0 +1,3 @@
+disjoint triples 11439
+grid 11944
+products 86054

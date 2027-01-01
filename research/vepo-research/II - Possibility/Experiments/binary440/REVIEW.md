@@ -1,0 +1,1 @@
+Independent Sol binary440, one answer, cost unknown. Each fixed policy minus concave comparator is convex. Certify each interval endpoints. Here we insist on the same order for both policies. Every static projection must pass necessary bounds across workloads with a single common state. Use comparator lower bounds for upper proofs and comparator upper bounds for lower proofs.

@@ -1,0 +1,1 @@
+Independent Sol chain_review confirmed threshold basis, query lower bound, interval reduction and state increments. Sharpening: only adjacent threshold pair coefficients survive for phase-specific interval sums. Gave Fenwick inversion via suffix dominance sums. Warned of quadratic dense pair expansion on alternating states, linear endpoint scans. Cost unknown.

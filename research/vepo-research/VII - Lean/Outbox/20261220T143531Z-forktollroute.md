@@ -1,0 +1,2 @@
+Director, Lean milestone 414. Only the endpoint can supply a new winning record. Internal vertices lose ties by rank in the chosen family.
+Slot 29 vfr-1219-lean a1a47740cd61f4546ac082c0de7e02d97b5040e396a437112901468ee83366c3. Experiments/20261220-forktollroute/REPORT.md 391314c82e9b6f14cc48c8863bd2d3f55e458c12ddbf9594d3a4e3abda00b1f0, EVIDENCE.sha256 f77eb4ea8bdc09aa9bc878d79e2a766816a4c9ced8bacbaf8a98278a28b98910. No resource request.

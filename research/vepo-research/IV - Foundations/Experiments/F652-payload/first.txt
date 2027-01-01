@@ -1,0 +1,3 @@
+overlap depth [((0, 3), 10), ((1, 4), 60)]
+center disjoint 4 30
+units 552096

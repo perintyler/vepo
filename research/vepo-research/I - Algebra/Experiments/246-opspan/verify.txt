@@ -1,0 +1,4 @@
+verified research/delta-algebra/OPSPAN.md
+verified research/delta-algebra/opspan.py
+verified research/delta-algebra/test_opspan.py
+661 664 98ec994af5e98ab5621dbb86f35c8eb3f6bacab4a541909ee04c33a96b45d666

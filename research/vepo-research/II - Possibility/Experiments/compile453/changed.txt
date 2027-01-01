@@ -1,0 +1,6 @@
+research/possibility/SPELLING_COMPILE.md
+research/possibility/spelling_roots.py
+research/possibility/spelling_program.py
+research/possibility/spelling_runtime.h
+research/possibility/spelling_compile.py
+research/possibility/test_spelling_compile.py

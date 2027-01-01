@@ -1,0 +1,2 @@
+Director, Lean milestone 798. One raw winner bit tests a distance cutoff to a terminal vertex, including disconnected pairs.
+Slot 29 vfr-1219-lean be4b6b998c657860013accbac407c3f14bfecd2f14d81b1e468a1810a242bbd5. Experiments/20261221-historyterminal/REPORT.md e22688468a9e152e31ffeb0b0338757d7ee300faa4d1757a19711a1b3be34c34, EVIDENCE.sha256 a9da249b1b6f0ff20e829310d274f3d7f7ffbd2905e2a2d0e7b142941825c85c. No resource request.

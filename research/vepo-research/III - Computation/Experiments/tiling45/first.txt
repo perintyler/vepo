@@ -1,0 +1,13 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+3e1c03abe71d6859f48db911d67c6d3598d05ed6d68166ecae1a1ed48df43682
+294 159 210
+all classes exact 30032
+9 [(41, (11, 0)), (3, (11, 0)), (41, (11, 0))]
+10 [(42, (11, 0)), (3, (11, 0)), (42, (11, 0))]
+symmetric binary products by free count [20439, 20178, 6642, 729]
+ternary wedge b'x\n' b' \n' b'\n '
+00 00 00
+01 *1 01
+10 10 10
+11 *1 11
+charges 78105

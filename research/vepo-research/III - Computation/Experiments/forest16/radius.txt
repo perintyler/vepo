@@ -1,0 +1,12 @@
+t 2/13 q 195/766 loss cap 2880/690233687 slack 1/42130
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/forest16/radius_test.py", line 81, in <module>
+    run(n,E,slow=True)
+    ~~~^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/forest16/radius_test.py", line 39, in run
+    marked,S,A,c=bounded(n,E,audit=audit if slow else None)
+                 ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/forest16/radius.py", line 63, in bounded
+    assert 0<a<b and L>=0
+           ^^^^^^^^^^^^^^
+AssertionError

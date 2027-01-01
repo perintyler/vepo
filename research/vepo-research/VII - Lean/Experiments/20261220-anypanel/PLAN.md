@@ -1,0 +1,3 @@
+Sun Dec 20 10:55:06 UTC 2026
+Build a nonadaptive list of concrete tests giving a complete key across a known finite population, with at most k−1 tests for k distinct classes and fresh arbitrary tie policies. Rival all-pairs and reference-only generation. Test redundant graphs, empty domain and whether a smaller worst-case is forced.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

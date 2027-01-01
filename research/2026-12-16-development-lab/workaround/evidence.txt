@@ -1,0 +1,16 @@
+Jobs delivered + pending after successful return (target 1)
+case       neither  requeue   atomic     both  guarded
+normal           1        1        1        1        1
+gap              0        1        1        1        1
+ack              1        2        1        2        1
+upgrade          0        1        0        1        1
+done             1        2        1        2        1
+pruned           1        2        1        2        2
+
+Before retry (orders, retained jobs) with atomic writes and guarded repair
+normal   None
+gap      (0, 0)
+ack      (1, 1)
+upgrade  (1, 0)
+done     (1, 1)
+pruned   (1, 0)

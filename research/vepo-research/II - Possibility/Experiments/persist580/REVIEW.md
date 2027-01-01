@@ -1,0 +1,1 @@
+Sol persist580 unknown cost. Sufficient under valid disjoint paid groups with anchor attainment and closure. Omitting payer activation breaks p∨q, unit weights, anchor 10 and new demand q. Projection of 01 costs two.

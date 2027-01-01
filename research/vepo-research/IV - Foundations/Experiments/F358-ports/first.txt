@@ -1,0 +1,5 @@
+2 3 [0]
+3 27 [3, 0]
+4 729 [132, 6, 0]
+quotient starts 8192 restricted 7168 max passes 4
+units including replay 64464

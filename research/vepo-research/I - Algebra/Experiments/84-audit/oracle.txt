@@ -1,0 +1,12 @@
+Counter({'orders': 2372})
+Counter({'states': 111990, 'cases': 4742, 'orders': 2372}) 1/10 0.1
+0 0 Counter({'probes': 1600, 'abstain': 0, 'exact': 0, 'wrong': 0})
+0 1024 Counter({'probes': 392, 'exact': 100, 'abstain': 0, 'wrong': 0})
+128 128 Counter({'probes': 3370, 'abstain': 0, 'exact': 0, 'wrong': 0})
+128 896 Counter({'probes': 1834, 'abstain': 0, 'exact': 0, 'wrong': 0})
+256 256 Counter({'probes': 6792, 'wrong': 2, 'abstain': 0, 'exact': 0})
+256 768 Counter({'probes': 5619, 'wrong': 1, 'abstain': 0, 'exact': 0})
+448 448 Counter({'probes': 47544, 'abstain': 81, 'exact': 0, 'wrong': 0})
+448 576 Counter({'probes': 46576, 'abstain': 76, 'exact': 0, 'wrong': 0})
+511 511 Counter({'probes': 50000, 'abstain': 100, 'exact': 0, 'wrong': 0})
+511 513 Counter({'probes': 50000, 'abstain': 100, 'exact': 0, 'wrong': 0})

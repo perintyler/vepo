@@ -1,0 +1,1 @@
+Sol unrank754 cost unknown. Nonnegative counts imply each branch constant vanishes if their sum does. Only the other factor's constant is needed. Choose a hidden branch preserving the local minimum. This cannot sample uniformly among physical witnesses.

@@ -1,0 +1,1 @@
+Fresh Sol stale613 supplied two equally plausible covered histories with four snapshots and coherent replacement, exposing ambiguity even with all pair comparisons and clean extremes. Introduce a|b|cd with snapshot 1 copying 2 or ab|c|d with 2 copying 1. Both report empty, ab, ab, abcd. Even fixing the first case and fault location leaves a and b swappable. Inference unknown.

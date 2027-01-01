@@ -1,0 +1,8 @@
+3 closure False 7 8 64
+3 closure True 7 8 64
+3 binary False 19 8 64
+3 binary True 19 8 64
+4 closure False 11 216 324
+4 closure True 11 216 324
+4 binary False 45 216 324
+4 binary True 52 216 324

@@ -1,0 +1,6 @@
+tiny 113 6104
+inputs 3400 Counter({'calls': 119194, 'function': 4383, 'method': 1538, 'replay': 238, 'flag': 23})
+real 1 False 133 332
+counter (['crates/vepo-cli/tests/e2e.rs', 'crates/vepo-lift/src/json_lift.rs', 'crates/vepo-project/src/lease_client.rs', 'crates/vepo-project/src/lib.rs'], 1, 55, 213, 263)
+real 10000 False 70 2334
+real 10000 True 41 2334

@@ -1,0 +1,15 @@
+small {'maximum': 2604, 'query': 84484, 'requested': 121700, 'scalar': 111044, 'answers': 64980, 'hits': 47636, 'cases': 1364, 'list_visits': 23676, 'cartesian': 20310, 'pairs': 8818, 'members': 7722}
+machines {'maximum': 3018, 'query': 90106, 'requested': 377772, 'scalar': 132529, 'answers': 68980, 'hits': 47795, 'cases': 1464, 'list_visits': 204544, 'cartesian': 366841, 'pairs': 135292, 'members': 52026}
+periodic 256 {'maximum': 1, 'list_visits': 1808, 'cartesian': 904, 'pairs': 777, 'members': 777, 'query': 176, 'requested': 14304, 'scalar': 7168, 'answers': 64, 'hits': 32}
+nested 256 {'maximum': 31, 'list_visits': 36780, 'cartesian': 364714, 'pairs': 19221, 'members': 19221, 'query': 320, 'requested': 14304, 'scalar': 14304, 'answers': 64, 'hits': 64}
+forced 256 {'maximum': 2, 'list_visits': 4, 'cartesian': 4, 'aborted': 1, 'fallback': 14304, 'requested': 14304, 'scalar': 14304, 'answers': 64, 'hits': 64}
+diagonal 256 {'maximum': 16, 'list_visits': 30048, 'cartesian': 202528, 'pairs': 15739, 'members': 15739, 'query': 320, 'requested': 14304, 'scalar': 14304, 'answers': 64, 'hits': 64}
+periodic 1024 {'maximum': 1, 'list_visits': 9236, 'cartesian': 4618, 'pairs': 4107, 'members': 4107, 'query': 240, 'requested': 63456, 'scalar': 31744, 'answers': 64, 'hits': 32}
+nested 1024 {'maximum': 100, 'list_visits': 21732, 'cartesian': 96204, 'pairs': 49928, 'members': 49928, 'aborted': 1, 'fallback': 63456, 'requested': 63456, 'scalar': 63456, 'answers': 64, 'hits': 64}
+forced 1024 {'maximum': 2, 'list_visits': 4, 'cartesian': 4, 'aborted': 1, 'fallback': 63456, 'requested': 63456, 'scalar': 63456, 'answers': 64, 'hits': 64}
+diagonal 1024 {'maximum': 64, 'list_visits': 73860, 'cartesian': 1210572, 'pairs': 99980, 'members': 99980, 'aborted': 1, 'fallback': 63456, 'requested': 63456, 'scalar': 63456, 'answers': 64, 'hits': 64}
+periodic 4096 {'maximum': 1, 'list_visits': 45080, 'cartesian': 22540, 'pairs': 20493, 'members': 20493, 'query': 304, 'requested': 260064, 'scalar': 130048, 'answers': 64, 'hits': 32}
+nested 4096 {'maximum': 16, 'list_visits': 33196, 'cartesian': 50012, 'pairs': 49996, 'members': 49996, 'aborted': 1, 'fallback': 260064, 'requested': 260064, 'scalar': 260064, 'answers': 64, 'hits': 64}
+forced 4096 {'maximum': 2, 'list_visits': 4, 'cartesian': 4, 'aborted': 1, 'fallback': 260064, 'requested': 260064, 'scalar': 260064, 'answers': 64, 'hits': 64}
+diagonal 4096 {'maximum': 256, 'list_visits': 51396, 'cartesian': 100044, 'pairs': 99788, 'members': 99788, 'aborted': 1, 'fallback': 260064, 'requested': 260064, 'scalar': 260064, 'answers': 64, 'hits': 64}
+total {'maximum': 3510, 'query': 91466, 'requested': 1729068, 'scalar': 1314961, 'answers': 69748, 'hits': 48467, 'cases': 1476, 'list_visits': 507692, 'cartesian': 2418989, 'pairs': 495321, 'members': 412055, 'aborted': 7, 'fallback': 984864}

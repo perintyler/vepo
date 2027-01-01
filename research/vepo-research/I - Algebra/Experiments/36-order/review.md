@@ -1,0 +1,1 @@
+Independent Sol waves_review derived the exact first/last occurrence footprint, hereditary feasibility, prefix trimming proof and two-pass first/last count implementation. Explicit enumeration of each resident set may exceed linear size. Changing query order or choosing different proofs changes the intervals. Verifier state and recomputation are separate. Unknown inference costs.

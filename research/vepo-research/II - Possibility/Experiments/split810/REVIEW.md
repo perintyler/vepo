@@ -1,0 +1,1 @@
+Sol split810, fresh proof only, unknown inference cost. The linear price is constant on the affine hull. Feasible reconstructed outputs at minimum distance d therefore equal the exact winning family. Other finite buckets are wrong distances, and the remainder is infeasible. The chosen d is modal and need not be minimal. Counts alone do not identify the extra outputs.

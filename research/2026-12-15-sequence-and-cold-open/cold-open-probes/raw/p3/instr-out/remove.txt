@@ -1,0 +1,12 @@
+remove_c1 wall_ms=2.91 rc=0
+remove_c2 wall_ms=2.99 rc=0
+remove_c3 wall_ms=2.98 rc=0
+remove_c4 wall_ms=3.07 rc=0
+remove_c5 wall_ms=2.99 rc=0
+remove_w wall_ms=2.87 rc=0
+remove_w wall_ms=3.08 rc=0
+remove_w wall_ms=2.98 rc=0
+remove_w wall_ms=3.09 rc=0
+remove_w wall_ms=3.06 rc=0
+remove_w wall_ms=3.12 rc=0
+remove_w wall_ms=2.89 rc=0

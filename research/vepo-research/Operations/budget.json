@@ -1,0 +1,47 @@
+{
+  "amount": {
+    "specifiedAmount": {
+      "currencyCode": "USD",
+      "units": "100"
+    }
+  },
+  "budgetFilter": {
+    "creditTypesTreatment": "EXCLUDE_ALL_CREDITS",
+    "customPeriod": {
+      "startDate": {
+        "day": 18,
+        "month": 12,
+        "year": 2026
+      }
+    },
+    "projects": [
+      "projects/389201156645"
+    ]
+  },
+  "displayName": "Vepo foundational research 2026-12-19 cumulative",
+  "etag": "1797661803379194",
+  "name": "billingAccounts/0199F6-F038E3-93F77C/budgets/24122c13-c9ce-421b-91a0-8be6645d4934",
+  "notificationsRule": {},
+  "thresholdRules": [
+    {
+      "spendBasis": "CURRENT_SPEND",
+      "thresholdPercent": 0.1
+    },
+    {
+      "spendBasis": "CURRENT_SPEND",
+      "thresholdPercent": 0.5
+    },
+    {
+      "spendBasis": "CURRENT_SPEND",
+      "thresholdPercent": 0.75
+    },
+    {
+      "spendBasis": "CURRENT_SPEND",
+      "thresholdPercent": 0.9
+    },
+    {
+      "spendBasis": "CURRENT_SPEND",
+      "thresholdPercent": 1.0
+    }
+  ]
+}

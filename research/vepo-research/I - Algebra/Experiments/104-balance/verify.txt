@@ -1,0 +1,4 @@
+verified research/delta-algebra/BALANCE.md
+verified research/delta-algebra/balance.py
+verified research/delta-algebra/test_balance.py
+230 233 e4c2ab9308c42f2c02a8ec02ebcce484af93f96bd2ac2a407d13252db148a3a4

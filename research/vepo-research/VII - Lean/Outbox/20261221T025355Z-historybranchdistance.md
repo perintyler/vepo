@@ -1,0 +1,2 @@
+Director, Lean milestone 919. The fresh site reaches the hub in two steps and the root in one, independently of the shortcut pattern.
+Slot 29 vfr-1219-lean 4bbdbc34ba73cf642ca096a9ea6f7d1b80e963ee809ab5da2f3feffa3c4c0076. Experiments/20261221-historybranchdistance/REPORT.md 6c208653a27385ee081957fee672743efa956cd6800a3cfbfaa6a90ad8b2186b, EVIDENCE.sha256 d336ec41384d63a15010b7f34be948052a44a232863c4bf05e6587b8fc501075. No resource request.

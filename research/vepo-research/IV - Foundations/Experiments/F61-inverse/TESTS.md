@@ -1,0 +1,3 @@
+Sat Dec 19 12:40:29 UTC 2026
+# Exact tests
+Use positive-length layered binary matrices with scalar endpoints, oracle gap f²h−f checked by spanning actual prefix rows. Charge by attempted prefixes, membership evaluations, mask and table queries, not scalar operations. Forty randomized width≤2 length≤4 systems, binary threshold rank ≤4 and at most 1+Σ_i(min(2^i,2^(L−i))−1)≤6 passes. Each reserve 2000, ≤30 prefix advances and ≤160 table evaluations per pass plus exhaustive checks. Cauchy width two n≤3 bits per half, reserve 32000. Long product family length 16 with 65536 levels reserve 12000 (rank-one hypothesis, no enumeration). Three hand tests reserve 10000. Corrections 45000. Total 179000. Seed 61. Deterministic Python3.13 -B.

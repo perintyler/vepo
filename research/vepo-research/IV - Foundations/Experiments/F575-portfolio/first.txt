@@ -1,0 +1,15 @@
+Opening(size=8, a=224, b=7) (6, 5) (6, 5)
+Opening(size=8, a=192, b=7) (5, 6) (5, 6)
+Opening(size=8, a=200, b=7) (6, 5) (6, 5)
+Opening(size=8, a=208, b=7) (6, 5) (6, 0)
+Opening(size=8, a=224, b=3) (5, 5) (5, 5)
+Opening(size=8, a=224, b=11) (6, 5) (6, 5)
+Opening(size=8, a=224, b=19) (6, 5) (6, 5)
+checked 1 [Fraction(17, 2), Fraction(17, 2), Fraction(17, 2)]
+checked 2 [Fraction(46, 3), Fraction(46, 3), Fraction(46, 3)]
+checked 3 [Fraction(87, 4), Fraction(64, 3), Fraction(22, 1)]
+checked 4 [Fraction(28, 1), Fraction(728, 27), Fraction(257, 9)]
+10 [(6, 13.1429), (7, 9.1948), (3, 16.8889)]
+100 [(21, 43.7273), (12, 14.8903), (6, 131.5144)]
+1000 [(70, 140.4225), (18, 20.5374), (8, 1258.5716)]
+units 462302

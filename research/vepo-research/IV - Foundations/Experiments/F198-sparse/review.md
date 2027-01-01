@@ -1,0 +1,1 @@
+Sol sparse_index independently viewed the q=2 case as a forest. A query edge joining two summary vertices always introduces at least one fresh vertex and each coordinate selects one endpoint of every subsequent edge. This agrees with the independent path approach used here. No tools. No claimed inequality. Inference unknown.

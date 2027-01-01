@@ -1,0 +1,12 @@
+test_controls (__main__.TestColor.test_controls) ... ok
+test_invalid_inputs (__main__.TestColor.test_invalid_inputs) ... ok
+test_small_worlds (__main__.TestColor.test_small_worlds) ... ok
+test_unbounded_counts (__main__.TestColor.test_unbounded_counts) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.396s
+
+OK
+monotone ([(Kind(i=0, j=None, fee=0, tail=False), 1, 0), (Kind(i=0, j=1, fee=0, tail=False), 1, 0), (Kind(i=0, j=1, fee=1, tail=True), 1, 0), (Kind(i=1, j=0, fee=1, tail=True), 1, 3)], None)
+{'LP': 33, 'prunes': 1}
+{'appends_replayed': 5736, 'positive': 19, 'bounded_comparisons': 20076, 'bounded_discriminations': 19, 'equivalent': 9} {'LP': 142, 'prunes': 3}

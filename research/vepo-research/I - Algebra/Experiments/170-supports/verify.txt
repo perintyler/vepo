@@ -1,0 +1,4 @@
+verified research/delta-algebra/SUPPORTS.md
+verified research/delta-algebra/supports.py
+verified research/delta-algebra/test_supports.py
+433 436 ca0a6d4542074cac90a54ccb317c4b9cdadb34c09176d454b65b73a1b962d277

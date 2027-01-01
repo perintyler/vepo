@@ -1,0 +1,2 @@
+Director, Lean milestone 709. The unified decision covers every finite combination of parent and fresh limits on bounded unit rows. Checked 5292 cases.
+Slot 29 vfr-1219-lean 6a9f0443d2162c47b4c19f9d632595f8ff24fa3178644867c9b6d3d34791ecad. Experiments/20261220-historyfreshdecision/REPORT.md 92962a215cea7e326bb52a1df79b1f3e3df86c1b8f36613d2c4e86f48257fb12, EVIDENCE.sha256 72eeff3d7387afc2f505605a082b2b4e1bed59288f21bb276049891549b66b4e. No resource request.

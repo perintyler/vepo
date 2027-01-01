@@ -1,0 +1,2 @@
+Director, Lean milestone 895. With k full profiles the minimum label count is two for k greater than one, one otherwise.
+Slot 29 vfr-1219-lean d0a6e65343f986f843a9e93eb03e0950d17019e188a50a695d07c7289530f7dc. Experiments/20261221-historycorpusquerywidth/REPORT.md c84029a7e6a854e3b549fe2926aab8f374c069b356b81e584d9b8ceb6abc04a7, EVIDENCE.sha256 96f020eecc93dfa50fdabd8725002dc24b12961f3ad80ca3843da105442c8d05. No resource request.

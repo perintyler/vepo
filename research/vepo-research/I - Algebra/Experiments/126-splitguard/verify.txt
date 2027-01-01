@@ -1,0 +1,4 @@
+verified research/delta-algebra/SPLITGUARD.md
+verified research/delta-algebra/splitguard.py
+verified research/delta-algebra/test_splitguard.py
+296 299 5ff0888c10274d314703dd84eda4098ebb0b7b2100a947c3425b8d97bbafcada

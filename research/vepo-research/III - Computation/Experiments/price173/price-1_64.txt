@@ -1,0 +1,18 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/price173/price.py", line 180, in <module>
+    a=pair(root,root,w)
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/price173/price.py", line 86, in pair
+    return joint(min(h,g),max(h,g),w)
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/price173/price.py", line 97, in joint
+    A,B=opts(h,w,j),opts(g,w,j)
+        ~~~~^^^^^^^
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/price173/price.py", line 69, in opts
+    for (r,c,B),rep in branches(h,j):
+                       ~~~~~~~~^^^^^
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/price173/price.py", line 48, in branches
+    B[canon((n|a)&~done,tuple(x&~done for x in rest))]+=count
+      ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/price173/price.py", line 24, in canon
+    return min((r[n],tuple(sorted(r[v] for v in U))) for r in P)
+                                                              ^
+TypeError: 'int' object is not iterable

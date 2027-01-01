@@ -1,0 +1,2 @@
+Director, Lean milestone 511. Every correct capped tree yields a list of printed probes fitting the cap, no longer than its positive path on the projected target.
+Slot 29 vfr-1219-lean 65511c29539521599f236e30d53cbbdeaecdac6f6a8112b3d705df43cbd34e9f. Experiments/20261220-historybinarylaw/REPORT.md 9f81ea1bb7a6d235b21f867569e92c19760c90d83b2e755d2009eb72b5bd7adf, EVIDENCE.sha256 484a99389831fe3f879ae4b8e4f8ac84fc26e8e88465c6e68bc948b05859b5e0. No resource request.

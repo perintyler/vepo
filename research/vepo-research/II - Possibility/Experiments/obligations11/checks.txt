@@ -1,0 +1,12 @@
+ternary ((-3, 1), (-1, 2, 3))
+small cases masks rejected 306 1480 77
+wide 12 48 2 ok 45 {'residuals': 3, 'stored': 352, 'branches': 3, 'restriction_slots': 1406, 'propagated': 36, 'forward': 22, 'reverse': 65, 'update': 97}
+wide 32 124 4 ok 94 {'residuals': 4, 'stored': 1028, 'branches': 4, 'restriction_slots': 7622, 'propagated': 78, 'forward': 39, 'reverse': 116, 'update': 235}
+wide 64 256 16 ok 178 {'residuals': 34, 'stored': 18112, 'branches': 33, 'restriction_slots': 150027, 'propagated': 916, 'splits': 1, 'forward': 67, 'reverse': 198, 'update': 652}
+wide 96 384 256 ok 343 {'residuals': 265, 'stored': 174248, 'branches': 260, 'restriction_slots': 1127300, 'propagated': 6271, 'splits': 5, 'hits': 2, 'forward': 102, 'reverse': 299, 'update': 1352}
+02hunk 1390 556 1136 497 2935 1164.0202 40315 753 663 331 1056 2780 3162624 6641f8fcb1cec5fe3df5cd461a1c8777ee85cb49ca207c0da8cddd89966c8f06 {'residuals': 118, 'stored': 6256, 'splits': 12, 'branches': 106, 'restriction_slots': 20889, 'propagated': 896, 'hits': 18, 'forward': 1821, 'reverse': 4580, 'update': 12598}
+02file 151 144 660 144 698 64.6627 36375 143 137 13 150 302 201960 ec66100cba2924ddde2d3a108d3710fce1ac988907a0d38db5e3a61371b12723 {'residuals': 19, 'stored': 1476, 'branches': 18, 'restriction_slots': 7028, 'propagated': 250, 'splits': 1, 'forward': 408, 'reverse': 1067, 'update': 1615}
+12hunk 342 130 189 111 868 298.3062 17211 233 228 29 261 684 130032 86d54fd4deffe9085c93f8a12bdec4200d4585116a5a758d07dfc32f9833fc58 {'residuals': 76, 'stored': 3562, 'splits': 18, 'branches': 58, 'restriction_slots': 7864, 'propagated': 309, 'hits': 35, 'forward': 606, 'reverse': 1529, 'update': 4804}
+12file 51 41 88 41 200 25.9084 17053 49 47 1 49 102 9328 c78e621435e5ec24e8da984dad31c6c98955913c5be2f525974ec563a9910505 {'residuals': 6, 'stored': 218, 'branches': 5, 'restriction_slots': 1112, 'propagated': 64, 'splits': 1, 'forward': 116, 'reverse': 301, 'update': 401}
+23hunk 32 7 4 3 33 30.4919 409 16 15 7 23 64 272 3311fe21cfeb91429810e015fcadc4d75d4eeedf5b748ddf99b50c9727a2669b {'residuals': 4, 'stored': 16, 'splits': 1, 'branches': 3, 'restriction_slots': 20, 'propagated': 4, 'forward': 17, 'reverse': 38, 'update': 41}
+23file 6 3 3 3 16 5.0 404 5 5 1 6 12 48 db6284fb3daff990b21bedb84807956321f6ec7d76c5f90e3e1f033b2b1d19c6 {'residuals': 2, 'stored': 8, 'branches': 2, 'restriction_slots': 21, 'propagated': 3, 'forward': 8, 'reverse': 19, 'update': 19}

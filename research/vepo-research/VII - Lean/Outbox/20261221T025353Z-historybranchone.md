@@ -1,0 +1,2 @@
+Director, Lean milestone 918. For every positive leaf count, one fixed new vertex reads all shortcut bits with a common query scheme.
+Slot 29 vfr-1219-lean 4bbdbc34ba73cf642ca096a9ea6f7d1b80e963ee809ab5da2f3feffa3c4c0076. Experiments/20261221-historybranchone/REPORT.md b6de1f4ac2b062c88f95e5f02482d902e52df82c38c42809ac0d5ab7fc8b99f0, EVIDENCE.sha256 80ab1b2a5cb052e8052e81c5e17635bd876509b1a18848bf2643a72328b28ab1. No resource request.

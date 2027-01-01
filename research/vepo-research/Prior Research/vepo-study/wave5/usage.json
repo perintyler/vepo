@@ -1,0 +1,194 @@
+{
+ "v5audit": {
+  "model": "gpt-6.2-sol",
+  "created": 1797648296,
+  "last": "2026-12-19T02:47:50.262Z",
+  "db_total": 1130792,
+  "usage": {
+   "input_tokens": 1124497,
+   "cached_input_tokens": 1074595,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 6295,
+   "reasoning_output_tokens": 1504,
+   "total_tokens": 1130792
+  },
+  "records": 24
+ },
+ "v5blind": {
+  "model": "gpt-6.2-sol",
+  "created": 1797648239,
+  "last": "2026-12-19T02:45:14.579Z",
+  "db_total": 275403,
+  "usage": {
+   "input_tokens": 272479,
+   "cached_input_tokens": 246179,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 2924,
+   "reasoning_output_tokens": 1241,
+   "total_tokens": 275403
+  },
+  "records": 9
+ },
+ "v5a9": {
+  "model": "gpt-6.2-sol",
+  "created": 1797648092,
+  "last": "2026-12-19T02:43:49.590Z",
+  "db_total": 64434,
+  "usage": {
+   "input_tokens": 57974,
+   "cached_input_tokens": 47198,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 6460,
+   "reasoning_output_tokens": 1959,
+   "total_tokens": 64434
+  },
+  "records": 3
+ },
+ "v5a8": {
+  "model": "gpt-6-luna",
+  "created": 1797648086,
+  "last": "2026-12-19T02:41:56.747Z",
+  "db_total": 43555,
+  "usage": {
+   "input_tokens": 42203,
+   "cached_input_tokens": 39514,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 1352,
+   "reasoning_output_tokens": 244,
+   "total_tokens": 43555
+  },
+  "records": 3
+ },
+ "v5a7": {
+  "model": "gpt-6.2-sol",
+  "created": 1797648082,
+  "last": "2026-12-19T02:42:18.199Z",
+  "db_total": 68735,
+  "usage": {
+   "input_tokens": 66389,
+   "cached_input_tokens": 62384,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 2346,
+   "reasoning_output_tokens": 441,
+   "total_tokens": 68735
+  },
+  "records": 4
+ },
+ "v5a6": {
+  "model": "gpt-6.2-sol",
+  "created": 1797648076,
+  "last": "2026-12-19T02:41:49.818Z",
+  "db_total": 47409,
+  "usage": {
+   "input_tokens": 46113,
+   "cached_input_tokens": 43839,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 1296,
+   "reasoning_output_tokens": 360,
+   "total_tokens": 47409
+  },
+  "records": 3
+ },
+ "v5a5": {
+  "model": "gpt-6.2-sol",
+  "created": 1797648071,
+  "last": "2026-12-19T02:41:54.568Z",
+  "db_total": 49590,
+  "usage": {
+   "input_tokens": 47763,
+   "cached_input_tokens": 44385,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 1827,
+   "reasoning_output_tokens": 207,
+   "total_tokens": 49590
+  },
+  "records": 3
+ },
+ "v5a4": {
+  "model": "gpt-6-luna",
+  "created": 1797648066,
+  "last": "2026-12-19T02:41:45.428Z",
+  "db_total": 44466,
+  "usage": {
+   "input_tokens": 42739,
+   "cached_input_tokens": 39520,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 1727,
+   "reasoning_output_tokens": 0,
+   "total_tokens": 44466
+  },
+  "records": 3
+ },
+ "v5a3": {
+  "model": "gpt-6.2-sol",
+  "created": 1797648061,
+  "last": "2026-12-19T02:41:42.895Z",
+  "db_total": 49850,
+  "usage": {
+   "input_tokens": 48121,
+   "cached_input_tokens": 44600,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 1729,
+   "reasoning_output_tokens": 391,
+   "total_tokens": 49850
+  },
+  "records": 3
+ },
+ "v5a2": {
+  "model": "gpt-6-luna",
+  "created": 1797648056,
+  "last": "2026-12-19T02:41:37.412Z",
+  "db_total": 45417,
+  "usage": {
+   "input_tokens": 43452,
+   "cached_input_tokens": 39851,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 1965,
+   "reasoning_output_tokens": 461,
+   "total_tokens": 45417
+  },
+  "records": 3
+ },
+ "v5a1": {
+  "model": "gpt-6-luna",
+  "created": 1797648051,
+  "last": "2026-12-19T02:41:22.284Z",
+  "db_total": 42756,
+  "usage": {
+   "input_tokens": 41381,
+   "cached_input_tokens": 39106,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 1375,
+   "reasoning_output_tokens": 356,
+   "total_tokens": 42756
+  },
+  "records": 3
+ },
+ "v5a0": {
+  "model": "gpt-6-luna",
+  "created": 1797648045,
+  "last": "2026-12-19T02:41:52.597Z",
+  "db_total": 52897,
+  "usage": {
+   "input_tokens": 49486,
+   "cached_input_tokens": 42059,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 3411,
+   "reasoning_output_tokens": 292,
+   "total_tokens": 52897
+  },
+  "records": 3
+ },
+ "coordinator": {
+  "first": "2026-12-19T02:32:04.437Z",
+  "last": "2026-12-19T02:47:54.807Z",
+  "usage": {
+   "input_tokens": 16140813,
+   "cached_input_tokens": 16030227,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 32714,
+   "reasoning_output_tokens": 2173,
+   "total_tokens": 16173527
+  }
+ }
+}

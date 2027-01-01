@@ -1,0 +1,2 @@
+Sat Dec 19 21:02:32 UTC 2026
+New prediction after forest analysis before construction. At u=5,q=2,h=6 attach a fresh four-vertex path of three queries to the optimal unrestricted u=3 nine-position layout. Alternate partition sides on prior positions to balance capacity. Expect n=12 surpassing interval bound 11 even with actual scheduling in six rounds. Generalize to n approaching 2h with low u by rebuilding balanced chunks.

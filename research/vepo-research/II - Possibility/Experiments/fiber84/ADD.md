@@ -1,0 +1,2 @@
+2026-12-19T13:55:20Z
+Three roots lack equal mandatory and possible file partitions. The two affected by column 3 give conditional cells. Try global sharing of absence replies to reduce one-representative bounds by one. For two through seven representatives, try a simultaneous lower witness missing all coupled roots by choosing an uncovered basic file-5/6 pair and paying independent unary minima. Test exact k≥22 through the 120960 plateau. Same resource limits.

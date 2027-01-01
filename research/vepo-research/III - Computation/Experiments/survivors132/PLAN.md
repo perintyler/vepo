@@ -1,0 +1,4 @@
+2026-12-19T17:25:28Z
+# Exact survival times from unequal residual budgets
+
+Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. In the common-order feedback problem after a prefix, a live policy has nonnegative capacities (a,b) for mistakes on true zeros and true ones respectively. Determine the maximum number of further outcomes for which at least one policy can always stay live. For a pair (a,b),(c,d) predict the maximum of a+b,c+d and 1+a+b+c+d−min(max(a,d),max(b,c)), attainable by opposite persistent choices then protecting the survivor. Rival switching strategies pay less at the boundary. Seek three-policy obstruction extending the finite m=5 result to arbitrarily large m. Compare minimax on asymmetric budgets and derive induction potentials. Two serial Python passes and a repair ≤550000 states and ≤3500000 distinct successor pairs each. No builds.

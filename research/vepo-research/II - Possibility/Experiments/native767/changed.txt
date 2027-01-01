@@ -1,0 +1,7 @@
+research/possibility/response_diagram.py
+research/possibility/spectrum_circuit.py
+research/possibility/effect_spectrum.py
+research/possibility/source_spectrum.py
+research/possibility/test_effect_spectrum.py
+research/possibility/SOURCE_SPECTRUM.md
+research/possibility/nearest_reduce.py

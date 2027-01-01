@@ -1,0 +1,3 @@
+Sat Dec 19 21:23:27 UTC 2026
+# Does every bounded number of feedback waves have a strict deterministic premium?
+Rivals fixed R can simulate row-serial by querying a near-triangle and successively pruning diagonal ambiguities, vs fixed R always has positive limiting excess over half. Predict strict for three and seek arbitrary finite R. Try an adversary fixing selected hits and running a zero-if-feasible adversary on the rest. Falsifier is a cost n²/2+o(n²) algorithm or a false charging inequality. Fresh Sol challenger for a different route. Same controls unchanged. Python3.13 -B deterministic ≤500000 structural instances, no edits.

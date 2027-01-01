@@ -1,0 +1,1 @@
+Independent fresh Sol fibers859, reasoning only, cost unknown. Vanished hidden choices contribute every possible degree, and visible alternatives count separately even at equal responses. Clause x or y with visible x leaves y free under x. Check in test859 with both physical bits priced.

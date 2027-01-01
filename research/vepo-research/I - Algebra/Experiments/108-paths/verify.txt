@@ -1,0 +1,4 @@
+verified research/delta-algebra/PATHS.md
+verified research/delta-algebra/paths.py
+verified research/delta-algebra/test_paths.py
+242 245 8d17b2447ea5f802d04b177bc0393874bdaf374f6e24fea9cc51c4ad15eec8fa

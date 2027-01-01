@@ -1,0 +1,30 @@
+{
+  "algebra": {
+    "role": "algebra",
+    "round": 2,
+    "run": "05-envelope",
+    "utc": "2026-12-19T08:37:06.704310+00:00",
+    "sha256": "9ac8ff23115483807a22451fae29c05a95a4827fc8b3976b766a95c36a35d9b1"
+  },
+  "possibility": {
+    "role": "possibility",
+    "round": 2,
+    "run": "cover07",
+    "utc": "2026-12-19T08:13:17.663842+00:00",
+    "sha256": "61178e220f228c799abec650b9448eebaca0ee7383213e8db50204841552e2ea"
+  },
+  "computation": {
+    "role": "computation",
+    "round": 2,
+    "run": "cuts2",
+    "utc": "2026-12-19T08:15:12.926326+00:00",
+    "sha256": "02a2fe72beb4f432550a2ae9d9cf0ec0c2c3bed49c84b962b3dd0b02a2cd93ee"
+  },
+  "foundations": {
+    "role": "foundations",
+    "round": 2,
+    "run": "F05-joint",
+    "utc": "2026-12-19T08:05:34.680528+00:00",
+    "sha256": "9f88c83504cce7c4dd848f8d26c701dfae9f304bebb2782b331a484459224970"
+  }
+}

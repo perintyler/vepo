@@ -1,0 +1,11 @@
+# A seven-path pair despite a two-path donor optimum
+
+Private eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" CACHE for obligations11. Passed. Pinned Z3 c6a2d7cf5387b5c8352699952a3d9527351aeddc8df30284ab7fad0afde62a70 finds proposed witnesses. No solver result needed for checking the lower certificates. Bit i from low end of each models integer is the setting of original switch i starting at one. Use verify349.verify.
+
+For each case apply split350 recursive deletion and the two-sided splice exclusions at one below the scope356 upper bound. Search one surviving region for a pair by imposing both hybrid failures on each group. Test the pair on original clauses after lifting the representatives. For a clause unsatisfied by all agreeing bits, if there is only one old true and one new true literal then the latter must turn on by the time the former turns off. Mutual reachability forces simultaneous flips including in faces with additional models, as Sol emphasized.
+
+In the staged global and omit variants, 11 switches across seven files admit just the two endpoint models among 2048 combinations. Each has a seven-file SCC. For both filtered variants seven switches across five paths have two models out of 128 and a five-file SCC. An earlier filtered candidate with four of 512 valid splices gave only a four-path bound. Every reported solver run stayed within 101900 resource units. Combining with scope356 proves the four corresponding universal [reconfiguration](https://arxiv.org/abs/1404.3801) peaks exactly. Crucially two354 reaches the particular global donors at peak two. Detours are a new question.
+
+Package-directory runs remain open at ≥14 and ≥10. Four widths starting at each lower bound either stalled or exhausted the one-million cumulative encoding budget. No impossibility follows. Next investigate reversible connectivity under small partial assignments before returning to the hard package cases.
+
+Evidence async()=>{let h=(await tools.exec_command({cmd:'shasum -a 256 "$HOME/repos/vepo-research/II - Possibility/Experiments/'+load('run1')+'/EVIDENCE.sha256"'})).output.split(' ')[0];if(!/^[a-f0-9]{64}$/.test(h))throw Error('hash');return h}.

@@ -1,0 +1,3 @@
+abstain 02hunk weights Budget(bags=4168, joins=254036, saved=150275, weights=7999999, tests=558674, scans=26624019, peak=47)
+relative 26 25 22 Budget(bags=5268, joins=57936, saved=49971, weights=309462, tests=61046, scans=460731, peak=5)
+frozen 17 16 21 Budget(bags=183, joins=791, saved=774, weights=2887, tests=590, scans=2805, peak=1)

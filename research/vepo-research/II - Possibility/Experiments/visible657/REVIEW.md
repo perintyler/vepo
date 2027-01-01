@@ -1,0 +1,1 @@
+Sol visible657 cost unknown. A private assignment alone fails for a single hidden bit and a constant observation. Sol initially suggested comparing against the full theory, then identified the flaw. Prove infeasibility with the selected law and just common rows, even without any other optional clause. For repair languages verify actual selection for each faulty predecessor.

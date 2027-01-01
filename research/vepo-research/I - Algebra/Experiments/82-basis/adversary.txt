@@ -1,0 +1,4 @@
+128 distinct Counter({'tokens': 16510, 'pairs': 8128, 'comparisons': 4453, 'queries': 382}) all_pairs 8257
+128 periodic Counter({'tokens': 15303, 'pairs': 8128, 'comparisons': 4497, 'queries': 303}) all_pairs 8257
+128 mixed Counter({'tokens': 29248, 'pairs': 8128, 'comparisons': 4145, 'queries': 323}) all_pairs 8257
+512 commute Counter({'pairs': 130816, 'tokens': 2046, 'queries': 513}) all_pairs 131329

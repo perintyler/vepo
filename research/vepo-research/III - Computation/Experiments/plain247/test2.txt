@@ -1,0 +1,18 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+(b'', b' trueifvarvar...)', b'', b'(') 1 b'source_file/95/1/0/18/0/0/0/18/0001 ERROR/65535/6/0/18/0/0/0/18/1011 (/9/0/0/1/0/0/0/1/0000 identifier/1/0/2/14/0/2/0/14/0001 ./7/0/14/15/0/14/0/15/0000 ./7/0/15/16/0/15/0/16/0000 ./7/0/16/17/0/16/0/17/0000 )/10/0/17/18/0/17/0/18/0000 \t1:1:unexpected syntax' b'source_file/95/1/0/18/0/0/0/18/0001 expression_statement/141/1/0/18/0/0/0/18/0001 parenthesized_expression/170/4/0/18/0/0/0/18/0001 (/9/0/0/1/0/0/0/1/0000 identifier/1/0/2/14/0/2/0/14/0001 ERROR/65535/1/14/17/0/14/0/17/1011 .../18/0/14/17/0/14/0/17/0000 )/10/0/17/18/0/17/0/18/0000 \t1:15:unexpected syntax'
+issue (b'', b' trueifvarvar...)', b'', b'(') b'1:1:unexpected syntax' b'1:15:unexpected syntax'
+(b'', b' trueifvarvar...)', b'', b'(') 2 b'source_file/95/1/0/18/0/0/0/18/0001 ERROR/65535/6/0/18/0/0/0/18/1011 (/9/0/0/1/0/0/0/1/0000 identifier/1/0/2/14/0/2/0/14/0001 ./7/0/14/15/0/14/0/15/0000 ./7/0/15/16/0/15/0/16/0000 ./7/0/16/17/0/16/0/17/0000 )/10/0/17/18/0/17/0/18/0000 \t1:1:unexpected syntax' b'source_file/95/1/0/18/0/0/0/18/0001 expression_statement/141/1/0/18/0/0/0/18/0001 parenthesized_expression/170/4/0/18/0/0/0/18/0001 (/9/0/0/1/0/0/0/1/0000 identifier/1/0/2/14/0/2/0/14/0001 ERROR/65535/1/14/17/0/14/0/17/1011 .../18/0/14/17/0/14/0/17/0000 )/10/0/17/18/0/17/0/18/0000 \t1:15:unexpected syntax'
+issue (b'', b' trueifvarvar...)', b'', b'(') b'1:1:unexpected syntax' b'1:15:unexpected syntax'
+issue (b'', b'varvar...)', b'', b'(') b'1:1:unexpected syntax' b'1:8:unexpected syntax'
+issue (b'', b' arvar...)', b'', b'(') b'1:1:unexpected syntax' b'1:8:unexpected syntax'
+issue (b'', b' trvar...)', b'', b'(') b'1:1:unexpected syntax' b'1:8:unexpected syntax'
+reduce (b'', b'varvar...)', b'', b'(') Counter({'parses': 300, 'nodes': 47, 'issues': 31})
+minimal (b'', b'varvar...)', b'', b'(')
+(b'', b'varvar...)', b'', b'(') 1 b'source_file/95/1/0/11/0/0/0/11/0001 ERROR/65535/6/0/11/0/0/0/11/1011 (/9/0/0/1/0/0/0/1/0000 identifier/1/0/1/7/0/1/0/7/0001 ./7/0/7/8/0/7/0/8/0000 ./7/0/8/9/0/8/0/9/0000 ./7/0/9/10/0/9/0/10/0000 )/10/0/10/11/0/10/0/11/0000 \t1:1:unexpected syntax' b'source_file/95/1/0/11/0/0/0/11/0001 expression_statement/141/1/0/11/0/0/0/11/0001 parenthesized_expression/170/4/0/11/0/0/0/11/0001 (/9/0/0/1/0/0/0/1/0000 identifier/1/0/1/7/0/1/0/7/0001 ERROR/65535/1/7/10/0/7/0/10/1011 .../18/0/7/10/0/7/0/10/0000 )/10/0/10/11/0/10/0/11/0000 \t1:8:unexpected syntax'
+(b'', b'varvar...)', b'', b'(') 2 b'source_file/95/1/0/11/0/0/0/11/0001 ERROR/65535/6/0/11/0/0/0/11/1011 (/9/0/0/1/0/0/0/1/0000 identifier/1/0/1/7/0/1/0/7/0001 ./7/0/7/8/0/7/0/8/0000 ./7/0/8/9/0/8/0/9/0000 ./7/0/9/10/0/9/0/10/0000 )/10/0/10/11/0/10/0/11/0000 \t1:1:unexpected syntax' b'source_file/95/1/0/11/0/0/0/11/0001 expression_statement/141/1/0/11/0/0/0/11/0001 parenthesized_expression/170/4/0/11/0/0/0/11/0001 (/9/0/0/1/0/0/0/1/0000 identifier/1/0/1/7/0/1/0/7/0001 ERROR/65535/1/7/10/0/7/0/10/1011 .../18/0/7/10/0/7/0/10/0000 )/10/0/10/11/0/10/0/11/0000 \t1:8:unexpected syntax'
+left b' ' [(True, True)]
+left b'\n' [(True, True)]
+left b'package p\n' [(True, True)]
+left b'package p\nfunc f(){' [(True, True)]
+left b'var a=' [(True, False)]
+Counter({'parses': 492, 'nodes': 71, 'issues': 37})

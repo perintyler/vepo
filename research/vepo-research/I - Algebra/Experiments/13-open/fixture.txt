@@ -1,0 +1,1 @@
+{'files': 5, 'unchanged_after_creation': 1, 'strictly_fewer_splices': 3, 'more_splices': 0, 'reordered_files': 1, 'before_splices': 9, 'after_splices': 5, 'before_reads': 27, 'after_reads': 16, 'read_only_links': 4, 'before_payload_bytes': 16, 'after_payload_bytes': 14, 'perturbed': 4}

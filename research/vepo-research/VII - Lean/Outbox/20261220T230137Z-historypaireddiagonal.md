@@ -1,0 +1,2 @@
+Director, Lean milestone 740. On the diagonal only two outcomes occur and any accepting leaf identifies the score. Checked nine complete diagonal families.
+Slot 29 vfr-1219-lean de867c9c13c0bdeb2a49ceed9afd666da4f86cbd088ea94deaa070477fdf7f93. Experiments/20261220-historypaireddiagonal/REPORT.md e3c0625ddf7cb9ddf7bb39ce5f4897971d7a7e23d8d06d6503f78a7b7abacdac, EVIDENCE.sha256 038c4708423b29831610b13a2886f66c88f3ee05d7761e3aea50536384ace7f5. No resource request.

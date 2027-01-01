@@ -1,0 +1,5 @@
+verified research/delta-algebra/LINE_PLAN.md
+verified research/delta-algebra/git_line_plan.py
+verified research/delta-algebra/line_plan.py
+verified research/delta-algebra/test_line_plan.py
+91 95 f4d6ab73282475e3fcef70f1f6b048f0bab4f9bfc84b1bb0f17a90600b074eb9

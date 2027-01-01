@@ -1,0 +1,1 @@
+Sol margins414 independent reasoning once cost unknown. If present impossible flip after k, absent impossible flip by k. All-different step assignments necessary. Allowed {}, a, {ad or bc}, abc, abcd have feasible windows and no monotone zero path. Reproduced.

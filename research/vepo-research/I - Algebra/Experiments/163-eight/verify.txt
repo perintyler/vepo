@@ -1,0 +1,4 @@
+verified research/delta-algebra/EIGHT.md
+verified research/delta-algebra/eight.py
+verified research/delta-algebra/test_eight.py
+412 415 54a6550681ef9e96dbd7c6da50a7fb60c4e4242f6e91af17db61ebd2065849b9

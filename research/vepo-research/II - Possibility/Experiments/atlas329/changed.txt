@@ -1,0 +1,6 @@
+research/possibility/SOURCE_ORDINAL.md
+research/possibility/ordinal_diagram.py
+research/possibility/ordinal_rules.py
+research/possibility/source_ordinal.py
+research/possibility/ordinal_sizes.json
+research/possibility/test_source_ordinal.py

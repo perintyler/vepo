@@ -1,0 +1,2 @@
+Director, Lean milestone 746. With a common threshold and C at least two, the unrestricted winner case needs ceil(log2(2C−1))+e+d paired attempts.
+Slot 29 vfr-1219-lean 8e51951eea56c6d1a96d8fe6281d62545f9411db440273e14ad481d76de96325. Experiments/20261220-historylosseslaw/REPORT.md e44d182877f37f3ab999f2284934ea9fc2c2acd8bd9dec4d373fa3a9d1c8e14b, EVIDENCE.sha256 4a2e9c16b50d1ef4381ad280760714afe1c862264acc816f9eb327fc365512c8. No resource request.

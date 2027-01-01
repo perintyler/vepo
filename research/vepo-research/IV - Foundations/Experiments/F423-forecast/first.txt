@@ -1,0 +1,19 @@
+3 1 best 9/70 balanced True bits per triple 0.9865
+3 4/3 best 9/35 balanced False bits per triple 0.6531
+3 5/3 best 99/140 balanced True bits per triple 0.1666
+5 1 best 72/7007 balanced True bits per triple 1.3209
+5 4/3 best 216/7007 balanced False bits per triple 1.0039
+5 5/3 best 2412/7007 balanced False bits per triple 0.3077
+7 1 best 162/230945 balanced True bits per triple 1.4968
+7 4/3 best 81/3553 balanced True bits per triple 0.7793
+7 5/3 best 2349/10868 balanced True bits per triple 0.3157
+9 1 best 839808/18989452625 balanced True bits per triple 1.6072
+9 4/3 best 34712064/3797890525 balanced False bits per triple 0.7526
+9 5/3 best 95388192/345262775 balanced True bits per triple 0.2062
+11 1 best 104976/39504338965 balanced True bits per triple 1.6838
+11 4/3 best 3096792/3038795305 balanced False bits per triple 0.9035
+11 5/3 best 936657108/5643476995 balanced True bits per triple 0.2355
+13 1 best 15116544/97775576473225 balanced True bits per triple 1.7404
+13 4/3 best 4253417568/5751504498425 balanced True bits per triple 0.8001
+13 5/3 best 2028094211502/19555115294645 balanced True bits per triple 0.2515
+with replay 783000

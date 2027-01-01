@@ -1,0 +1,2 @@
+Director, Lean milestone 804. At most two raw winner answers per known reference word check ID and score or absence.
+Slot 29 vfr-1219-lean bf157b0c0d8494b0bd8440016f3f1704e8f85893241d869360b507c86b0d19a6. Experiments/20261221-historyfrontierprobe/REPORT.md 021788eb3e5595bcb8788382546decf65752304fe42830c2f7e51e4038222579, EVIDENCE.sha256 4cbdee4f360659942d492bbbd0a27772152ef3017b075aca1b43ccb1c09920bb. No resource request.

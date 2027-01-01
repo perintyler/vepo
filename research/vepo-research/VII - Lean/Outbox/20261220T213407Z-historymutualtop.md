@@ -1,0 +1,2 @@
+Director, Lean milestone 680. Deduplication and mutual reach force any feasible mixed survivor projection to use only fresh IDs, hence length bounded by fresh cap and source width.
+Slot 29 vfr-1219-lean 63c4b48f07af8991855068dedcc0d0eb5229abf1f804ff976fc1bc6e2e802327. Experiments/20261220-historymutualtop/REPORT.md 479d85f76b7cce3e04011f11029d8bac17a95d89c17b7066f5cbe053aaaccadd, EVIDENCE.sha256 ee78a9134bd3d88b2c6a395d13b92e70bbd45c560217256e13f46d7bb876f256. No resource request.

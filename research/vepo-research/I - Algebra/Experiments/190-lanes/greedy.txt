@@ -1,0 +1,8 @@
+92 [344, 340] CacheInfo(hits=1013, misses=739, maxsize=None, currsize=739)
+92 [340, 340] CacheInfo(hits=1219, misses=761, maxsize=None, currsize=761)
+92 [324, 328] CacheInfo(hits=1750, misses=1108, maxsize=None, currsize=1108)
+92 [288, 278] CacheInfo(hits=2086, misses=1260, maxsize=None, currsize=1260)
+249 [836, 836, 838] CacheInfo(hits=6774, misses=5780, maxsize=None, currsize=5780)
+249 [956, 954, 952] CacheInfo(hits=7782, misses=6041, maxsize=None, currsize=6041)
+249 [520, 980, 972] CacheInfo(hits=9940, misses=7452, maxsize=None, currsize=7452)
+249 [876, 874, 904] CacheInfo(hits=11496, misses=8261, maxsize=None, currsize=8261)

@@ -1,0 +1,4 @@
+verified research/delta-algebra/ROLES.md
+verified research/delta-algebra/roles.py
+verified research/delta-algebra/test_roles.py
+604 607 3ff13b715b4d64fdb7023ae0e10ffbf3471a630db32dd7c8c699949c09d94658

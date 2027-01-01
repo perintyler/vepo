@@ -1,0 +1,5 @@
+5191317e4ad14295cd26dc479f1fc2b0e175858573e4af113d005da6712ba906  PLAN.md
+e8034f838b597420418af9a0b626262aa68f2ffc8a85a3e7b2fc2fc27a785062  DEPS
+2e63b52b129cd9d68e954fce871882bdcaef9e37cfce425869b717f2765568bb  base/scripts/check-select.py
+a137a3ff6ee7efcab681e5d2d697a77cc0752b0a38c94edc6a6e66cb8db340ed  base/scripts/check.sh
+9ae5ce54cddc92ed4d520a15a780239d8eb0a40c8e0b4af3c45cb53bad3889cd  base/crates/vepo-cli/tests/check_script.rs

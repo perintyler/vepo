@@ -1,0 +1,1 @@
+Sol flags_review supplied h=2 determinant proof via inversion on flags splitting into meet blocks and second meet inversion. Gave prefix/suffix meet formulas for arbitrary h, no general solution. Cost unknown.

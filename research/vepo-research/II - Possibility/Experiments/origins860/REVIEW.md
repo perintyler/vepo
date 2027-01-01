@@ -1,0 +1,1 @@
+Independent Sol origins860 reasoning only cost unknown. Coefficients must count disjoint visible histories even internally. Products use disjoint scopes. Hidden alternative sets must be unioned before arithmetic. Deduplicating after a carry is too late.

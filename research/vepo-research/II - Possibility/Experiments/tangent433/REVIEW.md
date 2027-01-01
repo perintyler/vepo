@@ -1,0 +1,1 @@
+Fresh independent Sol tangent433, one answer, cost unknown. Minimize over sampled witness lines for an upper bound on the actual minimum. Query the maximum of the resulting ceilings until bounded by attained value. Each non-tight call contributes a distinct line. Perturbations must preserve the unperturbed optimum. Finiteness gives no polynomial bound.

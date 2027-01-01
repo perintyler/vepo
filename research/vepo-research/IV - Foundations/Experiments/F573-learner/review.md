@@ -1,0 +1,1 @@
+Sol learner573 independently derived exact sums. Full prefix and suffix 83, drop A5 82 or replace with A3 77 or A4 76. Drop B2 91 or replace with B3 87 or B4 89. The price between A3 and A4 differs on A middle B high only. Verified directly in the tests. Inference unknown.

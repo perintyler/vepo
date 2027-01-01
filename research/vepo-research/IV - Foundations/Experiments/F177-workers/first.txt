@@ -1,0 +1,22 @@
+52 1.5 1.0 1.0
+52 1.538462 0.75833 0.78179
+52 1.653846 0.481816 0.481819
+52 1.769231 0.213901 0.227616
+52 1.884615 0.043932 0.074835
+52 2.0 0.0 0.014686
+468 1.5 1.0 1.0
+468 1.555556 0.71004 0.711957
+468 1.666667 0.452048 0.452048
+468 1.769231 0.213901 0.215811
+468 1.899573 0.032624 0.039054
+468 2.0 0.0 0.001954
+1872 1.5 1.0 1.0
+1872 1.555556 0.71004 0.710546
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F177-workers/check.py", line 51, in <module>
+    achieved=1-log2(gain)/t
+               ~~~~^^^^^^
+  File "/opt/homebrew/Cellar/python@3.13/3.13.12_1/Frameworks/Python.framework/Versions/3.13/lib/python3.13/numbers.py", line 325, in __float__
+    return int(self.numerator) / int(self.denominator)
+           ~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~
+OverflowError: integer division result too large for a float

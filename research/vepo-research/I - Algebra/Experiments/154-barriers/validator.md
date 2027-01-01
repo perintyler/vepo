@@ -1,0 +1,1 @@
+Independent Sol barriers_review confirmed first-removal last-creation charge, first occupation order applies even to arbitrary scratch. Confirmed local token move through root enforces missing-child guard before final installation. Cost unknown.

@@ -1,0 +1,1 @@
+Sol absence664 unknown cost. A preserved projection must preclude falsification of each exact full clause under the chosen options. Eliminate hidden variables jointly. For observed p and options x, ¬x∨p, each alone allows p=false, but both together force p. Constant and repeated observables must have exact definitions. All target projections here are nonempty.

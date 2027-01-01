@@ -1,0 +1,31 @@
+# The least number of static synchronization labels
+
+A job keeps its original transaction, weight and guard. For scheduling only, give it any set of labels, possibly empty. Two jobs are serialized in route order when they share a label. One assignment must preserve the original transitive closure separately on **every** source-to-sink route. No edge of this scheduling graph licenses changing the route or executing under weaker preconditions.
+
+## Exact reduction
+
+Call two jobs incompatible if some route contains them and leaves them incomparable. Form a graph on the possible Hasse pairs from ROUTECOVER. Two vertices are adjacent exactly when their combined endpoints include incompatible jobs. Then the least label count equals its chromatic number.
+
+In any valid assignment each possible cover has a shared label, since a missing direct link would need a forbidden intermediate job on its witnessing history. Pick one such label per pair. Same-label pairs cannot contain incompatible endpoints, so this is a proper coloring. Conversely give each endpoint of each pair the pair's color. All original covers survive. Every new direct comparison is an old **transitive** comparison on every route where the two jobs coexist. This proves equality, including the case of no covers.
+
+To compute incompatibility, start from the earlier job and propagate all files reached along overlap chains, including the starting job. A later job is incomparable on a route precisely if its mask misses the reached set. At joins keep only inclusion-minimal reached sets, by monotonicity and common suffixes as in ROUTECOVER. Project to future files. This computes existential incompatibility even if another route orders the same two jobs. Build adjacency using bit sets of incident obligations per job. Use [Brélaz's saturation-degree heuristic](https://cse.unl.edu/~choueiry/Documents/brelaz.pdf) with fixed degree tie-break. To prove optimality when possible, seek a clique taking one vertex per color, branching first on the smallest remaining group and intersecting the other groups with its neighborhood.
+
+## A branching transition
+
+On a single route, two distinct covers can share a label iff their endpoints form a chain. Equivalently the end of one is at or below the beginning of the other, since neither cover permits an internal point. This defines a strict partial order on covers. A minimum chain partition suffices, obtainable by matching two copies of the covers with edges for precedence. Each matching chains consecutive copies without cycles and conversely a partition matches consecutive members.
+
+With branching, even paths of length five can encode **any** graph coloring problem. For an undirected graph, make an initial branch A_i for each vertex i, toggling file i twice and ending at a private hub. Add one empty job from that hub to a suffix start j if i=j or ij is an edge. From each suffix start j toggle file j twice on branch B_j to the sink. The hubs all have identical snapshots. On the diagonal route a shared label is required between the last A_i and first B_i because they are a cover. On route i,j for an edge, reusing that label for both vertices would compare unrelated jobs. Thus the diagonal labels color the graph. Conversely assign just the vertex color to each toggle, leaving connectors empty. This preserves every route. The reduction uses at most one changed file per job. The decision problem on these bounded-length DAGs is NP-complete by coloring and polynomial enumeration of routes.
+
+Sol synth_review gave a separate construction with no empty jobs. Two consecutive fans each have n two-job branches. Toggle file i twice on branch i, also setting a fan-specific marker on the second job. Matching choices require n distinct boundary labels by the same argument, and n suffice. Each individual route needs at most two. Thus the ratio between the static optimum and the largest pathwise optimum is unbounded.
+
+## Evidence
+
+Run python3.13 -B -m unittest test_synclabel. All 4,164 complete topological DAG mask assignments on up to three vertices after the source with two files passed literal closure and exhaustive label comparison. The latter enumerated all assignments using zero to two labels, sufficient because the original files are feasible. There were 16,797 route visits in building those signature tables. All 1,099 labeled simple graphs on one through five vertices had the same exact chromatic number as their reduced instances. A five-cycle tests that the clique lower bound can fail to close.
+
+At d6036f206787580a4b0f6d8548b43e1579589ecf the incompatibility sweep found 33,856 pairs in 196,318 transitions and 186,486 charged subset checks with peak antichain size six. The conflict graph has 1,158 vertices and 83,746 edges. Greedy bounds were 18 to 19. The additional search found a **19-clique** in 19 branching nodes. Its members and the 19-label assignment are in panel.txt. Both possible covers and existential incomparabilities were identical on recomputation, alongside direct checks of the original requirements and prohibitions.
+
+Compared with the 432 actual files and 5,129 job-file incidences, the minimum static alphabet has 19 labels and this assignment uses 921 incidences. The 67-file solution used 2,598. No claim of minimum incidence count or runtime reduction follows from minimum alphabet size. The next test is to run the weighted planner and verifier through these smaller interfaces, keeping semantic coverage distinct.
+
+Sun Dec 20 02:29:56 UTC 2026 parent 6fd97900d2ecfb880df462abc23cf86e90ef6743e487805b120a55a209cff316 new ceacf8967307fd5d5f27a926790cd88a1038c1a5cc25b2a7840f583e608fb4d4 op 3534. Clean CLI MCP 2bb27f6. Verified 679 retained and 3 additions modes bytes after sync lifted 0. Scoped vepo check passed fmt only host Cargo.lock advisory, 704 direct tests passed. From Slot export PYTHONPATH="/Users/tyler/.vepo/slots.noindex/vepo/slot-19/research/delta-algebra" then run python3.13 -B -P on oracle.py and panel.py here. Both saved replays matched. Cost unknown. Sol synth_review gave the independent two-fan separation. Next compile guard coverage separately before measuring route optimization.
+
+Evidence manifest SHA-256 17caebc6b6b7ca5bc40cb87e5ee03dcd7f743116681b06d2fc8a4dabb0e1ff5a.

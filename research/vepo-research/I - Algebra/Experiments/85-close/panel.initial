@@ -1,0 +1,6 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71})
+1 Counter({'volume': 276, 'basis': 234, 'tests': 234, 'k': 120, 'h': 90, 'cases': 71, 'equal': 71, 'verified': 71, 'direct': 71})
+3 Counter({'volume': 276, 'basis': 191, 'tests': 142, 'k': 120, 'cases': 71, 'h': 71, 'verified': 71, 'direct': 71, 'equal': 40})
+999 Counter({'volume': 4588932, 'basis': 916, 'k': 187, 'h': 99, 'cases': 71, 'tests': 71, 'verified': 71, 'direct': 59, 'equal': 0})
+0 Counter({'volume': 4588932, 'basis': 258, 'k': 187, 'tests': 142, 'cases': 71, 'h': 71, 'verified': 71, 'direct': 59, 'equal': 0})

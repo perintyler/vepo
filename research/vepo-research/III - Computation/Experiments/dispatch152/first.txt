@@ -1,0 +1,13 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+5 bound bits 8.51 selector 10 checked positions 552420
+9 bound bits 14.85 selector 18 checked positions 556920
+17 bound bits 27.53 selector 34 checked positions 565420
+32 bound bits 51.3 selector 64 checked positions 581420
+61 bound bits 97.27 selector 122 checked positions 611920
+64 bound bits 102.02 selector 128 checked positions 643920
+65 bound bits 103.61 selector 130 checked positions 676420
+127 bound bits 201.88 selector 254 checked positions 739920
+1024 bound bits 1623.59 selector 2048 checked positions 938576
+4096 bound bits 6492.59 selector 8192 checked positions 1135184
+16384 bound bits 25968.61 selector 32768 checked positions 1331792
+1331792

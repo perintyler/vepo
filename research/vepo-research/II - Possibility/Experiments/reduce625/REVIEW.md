@@ -1,0 +1,1 @@
+Sol reduce625 unknown cost. With hard (¬s∨t),(s∨u) and objective t+u, both s and ¬s have zero gain but simultaneous equalities s=t and ¬s=u destroy optimum 2. Pick one orientation only. With hard (¬s∨t), objective s+t−2st, negative interaction invalidates s=t, losing one unit.

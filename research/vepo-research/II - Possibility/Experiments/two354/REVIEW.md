@@ -1,0 +1,1 @@
+Sol two354 one answer unknown cost. Arc a→b closes exactly descendants of b intersect predecessors of a if b reaches a. Update reflexive closure by the corresponding Cartesian product. A failed local extension does not rule out alternative earlier choices. Example a→b or c, b→c, c→a can tie a,c or unnecessarily tie all three.

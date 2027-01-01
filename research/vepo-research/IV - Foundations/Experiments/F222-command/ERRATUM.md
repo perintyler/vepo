@@ -1,0 +1,2 @@
+Sat Dec 19 22:28:29 UTC 2026
+In REPORT.md replace "has null expectation one" for the product of (1+c_i L_i/(rA)) by "has null expectation ∏_i(1+c_i/(rA)) ≤ exp(bT/(rA))". The product is a martingale starting at that product. It is the normalized product that has expectation one. The next display is correct because log(1+x)≥x/2 throughout [0,1.5] by concavity and the endpoints. This also supplies the longer interval needed in F221 where likelihoods can overshoot 1. The frozen check.py already verifies the unnormalized identity for every subset. No rate or code change.

@@ -1,0 +1,3 @@
+2026-12-19T23:00:03Z
+# Optimal replacement framing and reset tradeoffs
+Reference Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb, patch229 receiver. Find wire-optimal partition of any fixed-length replacement sequence under existing decimal format, allowing full resets and overwriting matching bytes. Test against short brute-force intervals, minimal unequal runs, reset-or-runs, whole documents, and simple compression. Predict fewer bytes on high-change cases, potentially greater scanner work due invalidations. Check same payload and fresh exposed trees/issue, qualify differences. Single nice bounded Python and pinned C probe under headroom, up to 3 x 15000 parses, 7M visits and 3M finite partition tests per pass. No native builds or Slot changes.

@@ -1,0 +1,53 @@
+3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 1, 1, 1, 1, 1) 0 2 1 6 1.0 1.28868 1.38471
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 1, 1, 1, 1, 1) 0 2 2 6 1.0 1.34668 1.41867
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 1, 1, 1, 1, 1) 0 2 3 6 1.0 1.37992 1.43721
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (64,) 0 1 1 1 1.0 8.01244 13.74747
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (64,) 0 1 2 1 1.0 3.89438 4.989
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (64,) 0 1 3 1 1.0 2.50224 3.13879
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 3, 9, 27) 0 1 1 4 2.55978 2.78191 3.39133
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 3, 9, 27) 0 1 2 4 1.50083 2.0997 2.30885
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 3, 9, 27) 0 1 3 4 1.17824 1.66946 1.75712
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (2, 4, 8, 16) 2 2 1 10 1.69755 1.85139 2.05016
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (2, 4, 8, 16) 2 2 2 10 1.37334 1.60101 1.72058
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (2, 4, 8, 16) 2 2 3 10 1.24492 1.47322 1.53337
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (4, 16, 64) 0 1 1 3 4.41037 4.74792 6.14144
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (4, 16, 64) 0 1 2 3 1.83433 3.13468 3.56667
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (4, 16, 64) 0 1 3 3 1.0 2.21437 2.39069
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (8, 64) 0 1 1 2 4.32441 5.71999 8.04001
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (8, 64) 0 1 2 2 1.0 3.26688 3.88684
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (8, 64) 0 1 3 2 1.0 2.24565 2.60348
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (3, 6, 12) 5 3 1 14 1.44308 1.54848 1.76365
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (3, 6, 12) 5 3 2 14 1.3176 1.46849 1.57383
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (3, 6, 12) 5 3 3 14 1.25069 1.43448 1.50547
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 2, 3, 8) 8 4 1 18 1.22222 1.40314 1.59547
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 2, 3, 8) 8 4 2 18 1.22222 1.44323 1.56445
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 2, 3, 8) 8 4 3 18 1.22222 1.47199 1.56479
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 2, 4, 8, 16) 0 1 1 5 2.1821 2.37232 2.59723
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 2, 4, 8, 16) 0 1 2 5 1.48527 1.87907 2.03926
+classes bad B R opt adaptiveRatio endpointRatio meanRatio (1, 2, 4, 8, 16) 0 1 3 5 1.22741 1.58118 1.6261
+grid R f worst scale 1 2 2.948033543945137 2.0
+grid R f worst scale 1 8 13.747466117777442 8.0
+grid R f worst scale 1 64 109.96996710434341 64.0
+grid R f worst scale 1 4096 7038.077894677978 4096.0
+grid R f worst scale 2 2 2.5208206824184334 1.1812322182992825
+grid R f worst scale 2 8 9.943675929895988 4.0
+grid R f worst scale 2 64 75.21268512244524 32.0
+grid R f worst scale 2 4096 4813.6118475077 2048.0
+grid R f worst scale 4 2 2.239615320370272 1.1812322182992825
+grid R f worst scale 4 8 6.775569151366633 2.597873637710297
+grid R f worst scale 4 64 44.48220046865843 16.0
+grid R f worst scale 4 4096 2732.510837710887 1024.0
+grid R f worst scale 8 2 2.1056499992768534 1.1812322182992825
+grid R f worst scale 8 8 5.597928861611102 2.597873637710297
+grid R f worst scale 8 64 30.24607148933613 12.405786090876212
+grid R f worst scale 8 4096 1424.4434632261082 512.0
+grid R f worst scale 16 2 2.0385233608526625 1.1812322182992825
+grid R f worst scale 16 8 5.082051685559261 2.597873637710297
+grid R f worst scale 16 64 25.034997011019808 12.405786090876212
+grid R f worst scale 16 4096 981.9882329744496 439.5903402931333
+grid R f worst scale 32 2 2.0056606223363835 1.1812322182992825
+grid R f worst scale 32 8 4.838807885623405 2.597873637710297
+grid R f worst scale 32 64 22.78498833522677 12.405786090876212
+grid R f worst scale 32 4096 812.9896951953716 439.5903402931333
+steps 204242 checks 369513 CacheInfo(hits=202812, misses=892, maxsize=None, currsize=892)

@@ -1,0 +1,1 @@
+Sol cap302 separated all allocations by how many auxiliary AND leaves are queried. Give all ordinary failures tiny total mass below Cx0/4. No auxiliary probes score at most 4C, ordinary alone at most C plus that tiny mass, at least two at most lambda plus that mass. Special probe gives a quadratic penalty in distance from target. Inference unknown.

@@ -1,0 +1,1 @@
+Sol collide_review fresh no-tool review 2026-12-19 11:30 UTC. Usage unknown. Verified two-mark collision count via common window and no triples. Suggested D>K binom(q+1,2)+2q+3, padded P and centered residues, and noted that the final endpoint reduction must handle reflections and translations. No immediate two-type extension.

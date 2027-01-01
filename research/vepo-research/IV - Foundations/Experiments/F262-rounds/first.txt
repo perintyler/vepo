@@ -1,0 +1,30 @@
+words 2 4 conditional tests 0
+words 3 36 conditional tests 0
+words 4 576 conditional tests 3854
+words 5 14400 conditional tests 0
+finite 1 0 379.3733 1.0
+finite 2 66 247.6728 2.3447
+finite 3 44 190.2712 4.2089
+finite 4 33 157.6339 3.931
+finite 5 27 134.9866 5.6344
+finite 6 22 119.0081 5.9502
+finite 7 19 106.5741 6.5467
+finite 8 17 96.7659 8.347
+limit 2 0.170536 0.658929 0.73353 2.635715
+limit 3 0.113259 0.509669 0.81545 1.929393
+limit 4 0.085781 0.422229 0.857885 1.688916
+limit 5 0.069388 0.363634 0.884031 1.566087
+limit 6 0.058421 0.321146 0.901833 1.490835
+limit 7 0.05054 0.288685 0.91477 1.439643
+limit 8 0.044587 0.262942 0.924614 1.402356
+limit 10 0.036169 0.224444 0.938636 1.351288
+limit 100 0.004072 0.038194 0.993021 1.149768
+limit 1000 0.000434 0.005474 0.999256 1.098641
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F262-rounds/rounds.py", line 69, in <module>
+    tick()
+    ~~~~^^
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F262-rounds/rounds.py", line 8, in tick
+    assert count<550000
+           ^^^^^^^^^^^^
+AssertionError

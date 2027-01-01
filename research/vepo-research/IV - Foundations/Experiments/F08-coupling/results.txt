@@ -1,0 +1,7 @@
+S (0, 3) rank 2 rows 2 fixed/adaptive None None vector rows 4 vector probes (1, 1) all rows have some success True
+S (1, 2) rank 2 rows 4 fixed/adaptive 2 2 vector rows 4 vector probes (2, 2) all rows have some success False
+S (0, 1, 2, 3) rank 4 rows 4 fixed/adaptive 2 2 vector rows 4 vector probes (1, 1) all rows have some success True
+(2, 2) stars 2 anchor (2, 2) nonempty only (4, 4)
+(2, 3) stars 3 anchor (3, 3) nonempty only (6, 5)
+(2, 2, 2) stars 3 anchor (3, 3) nonempty only (8, 7)
+generated scalar cells 394

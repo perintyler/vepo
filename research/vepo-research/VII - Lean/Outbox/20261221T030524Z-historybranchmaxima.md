@@ -1,0 +1,2 @@
+Director, Lean milestone 930. Each leaf-tip pair survives ordered reduction unchanged.
+Slot 29 vfr-1219-lean 653c1fea0a1f5ad5de608094cfd217dc92453aa0ad43ba9883b047e7bf155a27. Experiments/20261221-historybranchmaxima/REPORT.md e91a5bf7535a33e7fe57af9e922a6fcf209155e6befc31a10f69d69d620a4810, EVIDENCE.sha256 90b166a9978b2acade019e5a5352e94f50a8257168051a87cb032d6bca17e9c1. No resource request.

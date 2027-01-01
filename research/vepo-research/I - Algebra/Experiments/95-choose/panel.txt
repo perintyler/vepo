@@ -1,0 +1,5 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71})
+1 Counter({'cells': 1317062, 'possible': 778768, 'inspected': 30130, 'candidates': 19913, 'pairings': 14370, 'pairs': 10014, 'nodes': 2540, 'rounds': 1062, 'joined': 867, 'rank': 195, 'runs': 195, 'calls': 187, 'probes': 187, 'cases': 71, 'direct': 68, 'found': 0})
+3 Counter({'cells': 7635751, 'possible': 778768, 'overlaps': 657964, 'pairings': 46826, 'candidates': 33048, 'pairs': 16386, 'transmit': 10599, 'joined': 10433, 'rounds': 9549, 'inspected': 8710, 'nodes': 2540, 'merges': 1809, 'rank': 276, 'runs': 276, 'probes': 194, 'calls': 71, 'cases': 71, 'found': 71, 'direct': 68})
+999 Counter({'overlaps': 191185, 'pairings': 29237, 'inspected': 8722, 'cells': 5481, 'transmit': 5456, 'rounds': 4194, 'joined': 4177, 'candidates': 1089, 'nodes': 1063, 'merges': 536, 'pairs': 410, 'possible': 276, 'rank': 247, 'runs': 247, 'probes': 209, 'calls': 71, 'direct': 71, 'cases': 71, 'found': 71})

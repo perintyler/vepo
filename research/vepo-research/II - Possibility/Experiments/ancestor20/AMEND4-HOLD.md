@@ -1,0 +1,1 @@
+2026-12-19T09:41:57Z. 502 tasks completed. Verify full matrix using every active unordered pair under same 40 million cap. Check the auxiliary negative counts structurally with signed cut and reproduce small enumerations. No new tuning.

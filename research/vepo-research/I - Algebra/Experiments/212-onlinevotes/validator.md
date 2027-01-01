@@ -1,0 +1,1 @@
+Sol onlinevotes_review independently found the two singleton construction. Fixed first singleton a after subset S, finish all x, then second singleton b and all y. Move y_i before b to distinguish S by message timing alone. Cost unknown.

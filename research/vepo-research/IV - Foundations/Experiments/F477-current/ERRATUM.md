@@ -1,0 +1,8 @@
+Sun Dec 20 11:29:37 UTC 2026
+# Correction to the mixed-optimum lower bound
+
+The recorded counts and the analyses of the two named layouts stand. Withdraw the universal lower bound with ℓ/3 for unrestricted layouts when ℓ>1/2, its stated range for incompatibility, and the claim that the tested shifted coefficient is the minimum over all mixed-optimal placements. A group with short circular span can cross the time origin. It need not be entirely on one side of a clean cut in linear order. Ignoring it can change the residue at every such cut by a constant offset.
+
+The corrected lower bound replaces ℓ/3 by min(ℓ,1−ℓ)/3. To see this, discard cuts on short covering arcs of exceptional groups as in the report, after replacing the two repeated sites by their second occurrence. For a remaining cut, each nonwrapping exceptional group contributes a multiple of three to the count on its left. Each wrapping exceptional group contributes the number of its sites before the gap complementary to its short covering arc, constant on that gap. Thus the local residue is shifted by the same constant modulo three at all clean cuts. It is nonzero on the inside or the outside of the displaced interval, possibly both. Apply the same cut and independence bounds on those stretches. Strict incompatibility follows for 0<c−a<min(ℓ,1−ℓ)/(12ℓ).
+
+For the displayed a=1/6, c=2/9 example, the corrected bound is below the original placement's binary cost. The two tested layouts alone cannot establish a universal gap. See F479-atoms for the source of the missing offset and the corrected general optimization. No change to the F476 mixed-count result or F478 local inequality on a line.

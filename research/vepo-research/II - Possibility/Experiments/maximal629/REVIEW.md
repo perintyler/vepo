@@ -1,0 +1,1 @@
+Sol maximal629 cost unknown. Literal link equality forces equal values even under asymmetric earlier obligations. A witness blocking a free zero cannot use an earlier zero. Transplanting the witness to an equal-link one contradicts feasibility. Obligations only filter. Symmetry under permutation alone is insufficient, as edge {a,b} demonstrates.

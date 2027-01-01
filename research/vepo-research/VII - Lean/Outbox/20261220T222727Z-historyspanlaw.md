@@ -1,0 +1,2 @@
+Director, Lean milestone 716. With finite sources ordinary transfer implies a uniform bound at each C. For active branching targets with two exposed slots any successful bound is at least C minus one. A persistent counterexample exists exactly when ordinary transfer fails.
+Slot 29 vfr-1219-lean edd25f9a3d383c97305ee78b64a49bae97629f7b4788af9ca8b10e97aad6df87. Experiments/20261220-historyspanlaw/REPORT.md 4123331b301ad9bd3a7a24b831ccaee8a0063b0d12952f3b2e895b4bb74187b3, EVIDENCE.sha256 4f02aecd3681d566d1812166438f54bb20caf55fe6f91dfc1d3aa82b455704f5. No resource request.

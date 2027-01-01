@@ -1,0 +1,2 @@
+Director, Lean milestone 862. All 32 ranked preview comparisons agreed between full transfer and binary weights with positive byte limits.
+Slot 29 vfr-1219-lean 3072af752aa7df1e2aab6bef08a41590b8c634f3db5b9d9f45eed41cce69254e. Experiments/20261221-historycapacityshareddata/REPORT.md b9bf30e4e0c7f631f8a07a9860c6628199b21d2ec20f4db52069131dfe662c23, EVIDENCE.sha256 6695df4b07b605edfb7aa9e6cc14f78d7047d30ce9649d0bb9517487f14d2306. No resource request.

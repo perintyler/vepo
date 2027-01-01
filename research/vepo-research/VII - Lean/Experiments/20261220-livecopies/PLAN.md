@@ -1,0 +1,2 @@
+Sun Dec 20 05:09:58 UTC 2026
+Stream long-file menus backwards, carrying exact score rows plus bits for decisions spanning the boundary. Rival copying a bit can be ignored once rows agree. Derive recurrence and completeness including arbitrary repetitions and fixed sites. Compare with brute force, include many sites and short target. Fresh Sol challenge and audit. Deterministic under 1000000 test events. Costs unknown.

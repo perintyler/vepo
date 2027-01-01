@@ -1,0 +1,43 @@
+columns 1425 95 1 5bb2f5eb3403b60e6a63213c94e1e17dbff797fae0aaffbaa23c7d366f764807
+[[33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43], [60, 61], [62, 63, 65], [68, 69, 70, 71], [72, 73, 75, 77], [74, 76], [86, 87, 90, 91, 92, 93], [88, 89]]
+diff [(1, 484), (85, 251), (86, 0), (87, 0), (88, 235), (89, 235), (90, 0)]
+action digest acb8918781ff9d365fe1e4c82f7b1dce8028f937b009f6fd55fe2bf188e9d610
+87 Counter({(True, 0, 0): 1425})
+88 Counter({(True, 0, 0): 1190, (True, 0, 1): 235})
+89 Counter({(True, 0, 0): 1190, (True, 0, 1): 235})
+90 Counter({(True, 0, 0): 1425})
+shape [[33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43], [60, 61], [62, 63, 65], [67, 68, 69, 70, 71], [72, 73, 74, 75, 76, 77], [86, 87, 88, 89, 90, 91, 92, 93]]
+index 128 {'native': 41728, 'forced': 43520, 'chain': 2116, 'checks': 1792, 'wouldhit': 448, 'origin': 1792, 'changes': 127, 'refused': 0, 'decision_delta': 0, 'label_delta': 0, 'events': 31360}
+clean-only 128 41728 0 0 0
+refresh 1 340 501 0 0
+reverse 32 {'native': 7680, 'forced': 8000, 'chain': 666, 'checks': 320, 'wouldhit': 80, 'origin': 320, 'changes': 31, 'refused': 0, 'decision_delta': 0, 'label_delta': 0, 'events': 5664}
+clean-only 32 7680 0 0 0
+refresh 1 250 365 0 0
+kinds 64 {'native': 9856, 'forced': 10240, 'chain': 1210, 'checks': 384, 'wouldhit': 96, 'origin': 384, 'changes': 56, 'refused': 0, 'decision_delta': 0, 'label_delta': 0, 'events': 6976}
+clean-only 64 9856 0 0 0
+refresh 1 160 367 0 0
+missing 32 {'native': 8544, 'forced': 8864, 'chain': 4979, 'checks': 320, 'wouldhit': 80, 'origin': 320, 'changes': 31, 'refused': 0, 'decision_delta': 0, 'label_delta': 0, 'events': 9696}
+clean-only 32 8544 0 0 0
+refresh 1 277 419 0 0
+fault 64 {'native': 17664, 'forced': 18432, 'chain': 2302, 'checks': 768, 'wouldhit': 192, 'origin': 768, 'changes': 63, 'refused': 0, 'decision_delta': 0, 'label_delta': 0, 'events': 12096}
+clean-only 64 17664 0 0 0
+refresh 1 288 384 0 0
+nest 16 {'native': 4176, 'forced': 4304, 'chain': 687, 'checks': 128, 'wouldhit': 32, 'origin': 128, 'changes': 15, 'refused': 0, 'decision_delta': 0, 'label_delta': 0, 'events': 3632}
+clean-only 16 4176 0 0 0
+refresh 1 269 369 0 0
+spaces 16 {'native': 3312, 'forced': 3536, 'chain': 540, 'checks': 128, 'wouldhit': 32, 'origin': 128, 'changes': 15, 'refused': 0, 'decision_delta': 0, 'label_delta': 0, 'events': 1840}
+clean-only 16 3312 0 0 0
+refresh 1 221 289 0 0
+raw 16 {'native': 3216, 'forced': 3344, 'chain': 567, 'checks': 128, 'wouldhit': 32, 'origin': 128, 'changes': 15, 'refused': 0, 'decision_delta': 0, 'label_delta': 0, 'events': 1904}
+clean-only 16 3216 0 0 0
+refresh 1 209 305 0 0
+mixed 16 {'native': 3216, 'forced': 3216, 'chain': 399, 'checks': 64, 'wouldhit': 0, 'origin': 64, 'changes': 0, 'refused': 0, 'decision_delta': 0, 'label_delta': 0, 'events': 2320}
+clean-only 16 3216 0 0 0
+refresh 16 3216 3536 272 0
+heap 4 {'native': 5584, 'forced': 6628, 'chain': 3496, 'checks': 16, 'wouldhit': 4, 'origin': 0, 'changes': 3, 'refused': 4, 'decision_delta': 0, 'label_delta': 0, 'events': 300}
+clean-only 4 5584 0 0 0
+refresh 8 12212 0 0 4
+long 5 {'native': 6743, 'forced': 6975, 'chain': 2251, 'checks': 300, 'wouldhit': 58, 'origin': 300, 'changes': 4, 'refused': 0, 'decision_delta': 0, 'label_delta': 0, 'events': 5135}
+clean-only 5 6743 0 0 0
+refresh 1 1395 2085 0 0
+calls 1998 Counter({'all': 8620, 'compile': 8620})

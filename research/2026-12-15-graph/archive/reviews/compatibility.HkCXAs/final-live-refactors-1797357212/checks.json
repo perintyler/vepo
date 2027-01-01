@@ -1,0 +1,12 @@
+[
+  {
+    "case": "live-refactors",
+    "exit": 0,
+    "seconds": 4.587,
+    "sha256": {
+      "research/experiments/live-refactors/probe.cjs": "274a28448bc9cb26d52ef2e88e12ca60e25d74751ad53f6e6e7f9afc9c9ad84f",
+      "research/experiments/ts-fixture.cjs": "adca114e449c2fed4cc14229aafd38347ff1f8b469639c151899a3a43d7cdf4b"
+    },
+    "unchanged": true
+  }
+]

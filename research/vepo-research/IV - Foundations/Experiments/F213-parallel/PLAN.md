@@ -1,0 +1,3 @@
+Sat Dec 19 21:53:01 UTC 2026
+# Does the regular coverage envelope require feedback scaling with size?
+Given arbitrary residual perfect matching support with max degree d, seek #misses ≤(m−s)/2 with short feedback. For bounded d a packing of local degree-minimum scans in disjoint neighborhoods takes at most O_d(log n) waves. Predict O_d(1) or even polynomial d wave schedules. Obstructions include cascades after removing many leaves and cycles. Distinguish preservation of worst original degree cap, residual graph potential, and instance-optimal work. Fresh Sol. Python3.13 -B ≤550000 guarded structural subproblems. Controls unchanged.

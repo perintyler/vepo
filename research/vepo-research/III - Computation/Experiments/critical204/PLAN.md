@@ -1,0 +1,4 @@
+2026-12-19T21:39:20Z
+# Second-order threshold cost of synchronization
+
+Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. limit203 model at B=1, C=1+p* with p*=2(1−p*)³, a(exp(1/a)−1)=C. Take T=ln N, R=floor(aT). Conjecture minimax ratio C+Θ(T^−1/2) even when given histogram. Try sharp coefficient by balancing lost bulk rounds against optimal terminal mesh. Rival feedback allows smaller error, or residual tail spoils matching upper. Seek lower through a single hidden distribution mixing sequentially hard and log-uniform classes. Falsifier includes a schedule violating claimed expansion, endpoint loss gap or adaptation loophole. Numerical finite mesh convergence, adversarial phase and controls. ≤3 local nice Python 3.13 passes each ≤2M quadrature/mesh cells and ≤1M scalar solves, no timing remote build or Slot changes. Inline Sol paper review with no tools.

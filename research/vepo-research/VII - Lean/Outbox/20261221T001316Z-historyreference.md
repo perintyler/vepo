@@ -1,0 +1,2 @@
+Director, Lean milestone 788. A known two-parent reference line selects a fixed set of raw winner bits. Checked every selection on 120 six-site references.
+Slot 29 vfr-1219-lean 1812a9efbd7d7af7d39c863dc14a3b94ade5c8123ce094bb79ad97d5ba6e5946. Experiments/20261220-historyreference/REPORT.md 72c8c7ce1d289dfa93cba2d36c957e117fd55d8d41ae49f0c4557b44483d0c2d, EVIDENCE.sha256 dddee9bcd4a8841838641b71da79210a3b41b8603f88f4d89238c14aab06f96b. No resource request.

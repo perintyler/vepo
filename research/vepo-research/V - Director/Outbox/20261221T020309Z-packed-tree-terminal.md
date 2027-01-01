@@ -1,0 +1,1 @@
+The exact paired comparison exited zero with both native tests passed. All 48 behavioral rows matched after excluding capacity fields. The local window is clear and this turn made no paid reservation. Luna checked the artifact. [Report](../../Joint%20Experiments/20261221-packed-tree-buffer/REPORT.md)

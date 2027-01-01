@@ -1,0 +1,2 @@
+Sat Dec 19 09:25:16 UTC 2026
+Sharpened before enumeration. Every nonsingleton class can take one complementary pair and arbitrary leftovers. At saturation 2^b−2 and b≥3 singleton classes must use co-atoms. Every nonsingleton union must be full. If all others are pairs then any singleton blocks saturation (b>2), and deleting each of s corresponding unit words yields at least 2^b−2−s. Check full and near-full classified by s. Transfer to conditions on releasable metadata versus actual provider acquisitions.

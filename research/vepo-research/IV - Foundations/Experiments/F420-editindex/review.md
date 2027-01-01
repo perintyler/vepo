@@ -1,0 +1,1 @@
+Sol edit420 gave the forest proof by even differences and the ambiguity between opposed orientations of a four-cycle. His suggested regular K2,2 control is a generic graph, so the tests use an actual four-cycle in the width ten cyclic layout. Inference unknown.

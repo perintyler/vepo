@@ -1,0 +1,2 @@
+Sat Dec 19 22:03:15 UTC 2026
+Expect 208 freezes through F215, original approved rounds, all ledger, 137 saved paths. Replay successful deterministic runs from F208–215 only ≤3M aggregate guarded states, no native replays. Same controls and prior allowance definitions. Verify run outputs as exact bytes.

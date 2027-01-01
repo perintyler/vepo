@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: four real Vepo snapshots match tsc on disk, independent of host edits
+ok 1 - four real Vepo snapshots match tsc on disk, independent of host edits
+  ---
+  duration_ms: 3921.987218
+  type: 'test'
+  ...
+# Subtest: incomplete evidence always stays unknown
+ok 2 - incomplete evidence always stays unknown
+  ---
+  duration_ms: 1473.132472
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5681.021035

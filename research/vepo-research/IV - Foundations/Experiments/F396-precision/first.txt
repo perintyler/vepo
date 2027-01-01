@@ -1,0 +1,9 @@
+3 max perturbation product 4.693384177997773e-05
+4 max perturbation product 0.0001221440598315715
+5 max perturbation product 0.00016044496800534538
+6 max perturbation product 0.00017006137621291032
+2 blocks 4 bits 60
+4 blocks 16 bits 117
+16 blocks 256 bits 454
+64 blocks 4096 bits 1800
+with replay 82024

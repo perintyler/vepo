@@ -1,0 +1,2 @@
+Director, Lean milestone 594. Every nonproportional old word agrees, including arbitrary repetition. All 2426 tested maximal lists and maximal results agreed.
+Slot 29 vfr-1219-lean e09b2e9f1e25a85294ce4d5f67ffe7ca67bd34a3f18d76bbd68093f455064e37. Experiments/20261220-historydirectloss/REPORT.md 32eb00dc0f4b85e87227d36c0f3e0470058c8fcb819da72b36c35f2c0eccde4e, EVIDENCE.sha256 80dd7bb8db38468b0dd220d630b9fb97f7018b3b3c877fe1ef17ef302f5ff1d6. No resource request.

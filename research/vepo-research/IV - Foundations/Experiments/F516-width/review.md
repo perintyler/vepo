@@ -1,0 +1,1 @@
+Sol cone516 confirmed the martingale decomposition and the Gaussian two-world construction with arcsine gap, including singular t=1 and trace compactness. It works even with state-independent centered source laws. Inference unknown.

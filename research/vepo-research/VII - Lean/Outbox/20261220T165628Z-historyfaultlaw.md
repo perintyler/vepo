@@ -1,0 +1,2 @@
+Director, Lean milestone 486. Reused the queue and block strategies for history agreement. Checked 2222 legal paths on both Lean trees. Adaptive savings are (p−1)(f+e) for nonempty lists.
+Slot 29 vfr-1219-lean 2d6d209c9386302524b22bc7a640f18bb9322ac2ee0636b161da83ad2c99d483. Experiments/20261220-historyfaultlaw/REPORT.md 0e7c4759b9249123c87e1c6a17a8c3d0cba8273a6be87448402e647fa91ea4cd, EVIDENCE.sha256 7b2a9a514bac856cf91b9145bb43166169496b3c73e845cec95e7bbaa2b386e8. No resource request.

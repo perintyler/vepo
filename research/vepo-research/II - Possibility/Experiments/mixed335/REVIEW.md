@@ -1,0 +1,1 @@
+Sol mixed335 one answer unknown cost. For mixed M, all on A and all off O, the optimal bound based only on counts sums ceilings on M+A and M+O divided by eight. With 16 files, (8,8,0) needs at least three but (7,4,5) needs at least four.

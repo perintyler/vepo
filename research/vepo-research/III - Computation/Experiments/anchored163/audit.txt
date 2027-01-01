@@ -1,0 +1,29 @@
+0 5 18 7 6
+1 5 18 7 6
+2 5 18 7 6
+3 4 4 4 4
+4 4 4 4 4
+5 10 16 10 10
+6 5 18 6 6
+7 6 16 8 6
+8 5 18 8 7
+9 5 18 7 6
+10 12 12 12 12
+11 4 4 4 4
+12 5 18 7 6
+Counter({('allrows', 'success'): 113, ('derived', 'success'): 91, ('derived', 'storage'): 9, ('derived', 'outside'): 9, ('allrows', 'storage'): 9, ('allrows', 'outside'): 9, ('derived', 'recipe'): 1, ('allrows', 'recipe'): 1}) Counter({'derived': 91, 'allrows': 83, 'opt': 75, 'allrowsexact': 6, 'derivedexact': 5})
+0 5 18 7 6
+1 5 18 7 6
+2 5 18 7 6
+3 4 4 4 4
+4 4 4 4 4
+5 10 16 10 10
+6 5 18 6 6
+7 6 16 8 6
+8 5 18 8 7
+9 5 18 7 6
+10 12 12 12 12
+11 4 4 4 4
+12 5 18 7 6
+Counter({('allrows', 'success'): 113, ('derived', 'success'): 91, ('derived', 'storage'): 9, ('derived', 'outside'): 9, ('allrows', 'storage'): 9, ('allrows', 'outside'): 9, ('derived', 'recipe'): 1, ('allrows', 'recipe'): 1}) Counter({'derived': 91, 'allrows': 83, 'opt': 75, 'allrowsexact': 6, 'derivedexact': 5})
+schedules match

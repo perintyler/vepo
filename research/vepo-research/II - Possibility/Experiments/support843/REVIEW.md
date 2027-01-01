@@ -1,0 +1,1 @@
+Fresh Sol support843, reasoning only, cost unknown. A shared response and one scalar offset per history suffice iff normalized costs coincide given arbitrary continuations. Penalize all but one assignment enough to force it, testing each difference. (0,1) and (0,2) agree on zero continuation but differ after adding (3,0).

@@ -1,0 +1,3 @@
+32 12 24 21 286 2475 Counter({'split': 36561, 'group': 12187, 'convolve': 6336, 'term': 4704, 'redo': 3538, 'undo': 3366, 'grid': 1089})
+32 32 19 17 1001 2937 Counter({'split': 107733, 'group': 35911, 'convolve': 20163, 'term': 18531, 'redo': 12588, 'undo': 7100, 'grid': 2178})
+32 48 18 15 1430 2211 Counter({'split': 174483, 'group': 58161, 'convolve': 38940, 'term': 37308, 'redo': 21028, 'undo': 10568, 'grid': 3267})

@@ -1,0 +1,1 @@
+Fresh Sol larger390 reasoning cost unknown. Three-bit implication cycle with two additional positive escapes a,b in each clause. Mixed settings reduce to a or b. Neither individually forced, but reaching a mixed setting requires changing one, enough with restoration. Minimality discussion assumes single label per bit, unlike quotient representatives.

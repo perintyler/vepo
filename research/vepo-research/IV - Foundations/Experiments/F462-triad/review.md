@@ -1,0 +1,1 @@
+Sol triad462 checked normalized prefix 101 gives minority positions 021,102,201, so A0 A1 yields 10,01,00 and a repeated A0 would collide. Prefix 111 permits 011 and 100 only, so 00 and 11 are both impossible. Both branches checked explicitly and exhaustively. Inference unknown.

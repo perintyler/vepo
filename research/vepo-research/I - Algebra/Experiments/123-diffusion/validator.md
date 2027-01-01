@@ -1,0 +1,1 @@
+Fresh Sol minshift. Cost unknown. Use star lower bound conditional on one label by summing neighbor minima of pair plus opposite unary, once per neighbor. For pairs condition on both vertices and group all arcs to common neighbors. Overlapping stars cannot be summed unless resourced disjointly. Preserve ties by strict deletions.

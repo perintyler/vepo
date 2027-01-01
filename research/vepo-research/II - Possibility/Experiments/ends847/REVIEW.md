@@ -1,0 +1,1 @@
+Independent fresh Sol ends847, reasoning only, cost unknown. One complete binary class suffices with marginal subtraction. At a product deficits add. For addition account for differences between child maxima and parent maximum. Omitting shifts can conflate unequal peaks.

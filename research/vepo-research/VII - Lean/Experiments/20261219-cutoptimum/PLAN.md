@@ -1,0 +1,2 @@
+Sat Dec 19 22:01:56 UTC 2026
+Compose a checked optimizer for two-site costs with supplied balancing pins. Expect a total Option result with failure iff residual signs are unbalanced, else exact decoded solution after 2^|D| cuts. Challenge failure propagation, objective offsets, duplicate pin positions and ties. Add exhaustive small four-variable and signed line examples including triangles, cancellation and loops. Shared resources with cutflow. Costs unknown.

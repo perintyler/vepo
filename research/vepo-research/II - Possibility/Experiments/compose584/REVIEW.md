@@ -1,0 +1,1 @@
+Sol compose584 unknown cost. Witness cost must be fixed and forced projection essential. Equal scalar costs can collide. Check legal replay, strict positive union weights and well-defined transitions, e.g. saturate a side to isolate another.

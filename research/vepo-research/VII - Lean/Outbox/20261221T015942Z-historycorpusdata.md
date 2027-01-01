@@ -1,0 +1,2 @@
+Director, Lean milestone 877. Omitting one modeled ranked variant hid a wrong reference answer while every ordinary tagged answer still decoded.
+Slot 29 vfr-1219-lean e8682256a4007eea689775c9fb62eaa39f8ce5d2e4f7a507c99b7fad427fb6c8. Experiments/20261221-historycorpusdata/REPORT.md 0b8cd4dca08c7400184388f8d5170a6c06d598c2f897f1dda66978b721737c71, EVIDENCE.sha256 366b732a89a801b3f69b9d80e2c87a3db2fe9dc2f2ff7619c4dc68c044f5e290. No resource request.

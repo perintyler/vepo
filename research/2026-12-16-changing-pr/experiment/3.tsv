@@ -1,0 +1,9 @@
+edit	path	draft_touches	test_or_module_signal_not_execution
+WC	crates/vepo-cli/src/lease.rs	-	
+WC	crates/vepo-cli/tests/verification_boundary/capture_save.rs	-	+#[test],+fn same_bytes_replace_link_and_nonzero_child_still_saves(),+#[test],+fn tracked_descendants_override_directory_exclusions(),+#[test],+fn chmod_only_and_atomic_replacement_preserving_mtime(),+#[test],+fn unrepresentable_link_preserves_other_writes(),+#[test],+fn incomplete_observation_preserves_all_edits(),+#[test],+fn database_refusal_does_not_reset_unsaved_work(),+#[test],+fn concurrent_reference_wins_without_destroying_command_edits(),+#[test],+fn teardown_late_write_cannot_be_erased_by_cached_cleanup(),+#[test],+fn stored_delta_must_project_the_saved_bytes_before_ref_update(),+#[test],+fn private_staged_version_and_working_bytes_survive_refusal()
+WC	crates/vepo-cli/tests/verification_boundary.rs	-	+mod capture_save;
+WC	crates/vepo-project/src/lib.rs	-	
+WC	crates/vepo-project/src/mac_skeleton/pool.rs	-	
+WC	crates/vepo-project/src/mac_skeleton.rs	yes	
+WC	crates/vepo-project/src/reconcile/native.rs	yes	
+WC	docs/INTERFACE_SPEC.md	-	

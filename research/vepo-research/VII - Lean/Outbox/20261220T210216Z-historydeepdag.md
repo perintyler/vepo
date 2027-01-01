@@ -1,0 +1,2 @@
+Director, Lean milestone 658. Lean prints a finite DAG pair differing by one hidden shortcut. At source fresh budget d the exclusive vertex bound is 3d plus 7.
+Slot 29 vfr-1219-lean 79ec2da41845073cbff626741774aeb5182fd88a3f25a6defd62f6eba7e5f578. Experiments/20261220-historydeepdag/REPORT.md cbaffee73229d580819c01381d890ec9fe3b1e22a0700ac71f785bbcdec7f1e1, EVIDENCE.sha256 6031601fb217049b3fbf10e655921df9e5ce43db8ed06054ee600e6133704b7c. No resource request.

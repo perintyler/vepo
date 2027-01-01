@@ -1,0 +1,4 @@
+verified research/delta-algebra/TRACE_VERIFY.md
+verified research/delta-algebra/test_trace_verify.py
+verified research/delta-algebra/trace_verify.py
+122 125 ce7bc342e4edca539b597c8b2fc3fc8ad369e64eef924f46c501d9799ba42de1

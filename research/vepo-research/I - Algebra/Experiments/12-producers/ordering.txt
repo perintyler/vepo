@@ -1,0 +1,2 @@
+299 instances 7176 permutations 336 valid 149 unsatisfiable
+two triples 22

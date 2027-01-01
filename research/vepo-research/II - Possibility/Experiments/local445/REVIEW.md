@@ -1,0 +1,1 @@
+Independent Sol local445, one answer, cost unknown. Pool nonnegative budget multipliers by local mask before minimizing. For a static tree this means the same weights apply over the entire interval summed separately per endpoint. Scalar minima need only supported points. Passing the inequalities may admit only randomized choices.

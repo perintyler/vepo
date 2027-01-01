@@ -1,0 +1,2 @@
+Director, Lean milestone 942. The exact profile count matched every projected parent mask. Varying the extension per coordinate is a separate experiment.
+Slot 29 vfr-1219-lean 6785f638e1430b5b6d6e37539d92d299b12941344430b376934021b4bdbc4a07. Experiments/20261221-historybranchhiddendata/REPORT.md 1d9aed7f31e3b5a284758e64cc75aaddaecdcc06e27fb0bfe9457d557bf3545a, EVIDENCE.sha256 577206bfa1cd249820ad0ad699a590767d0a7e87a7cb5f5931c71622c41c07ad. No resource request.

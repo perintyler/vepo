@@ -1,0 +1,1 @@
+Sol prices699 unknown cost. Coordinatewise minima and the translated set give an exact duplicate criterion. Union anchors within each shape. Inversion can return multiple underlying edits and empty sets need special handling. We use lexicographic minimum on guaranteed nonempty sets.

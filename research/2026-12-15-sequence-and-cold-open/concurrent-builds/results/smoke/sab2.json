@@ -1,0 +1,395 @@
+{
+ "machine": {
+  "platform": "Linux-7.0.0-1021-gcp-x86_64-with-glibc2.39",
+  "cpus": 8,
+  "mem_gb": 33.6
+ },
+ "tools": {
+  "vepo": "vepo 0.1.0 (da5f17b, clean)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "git": "git version 2.43.0"
+ },
+ "vepo_sha256": "e7ed87d9ba6c7383cee8b383d2629bece6088ab9149cff3a33e07d0573e4e62b",
+ "harness_sha256": "6a3c8758f65daeabcc3d9284be00844fec3165dcb4e382f4faa03555b3dff086",
+ "base": "4649aa9700619f94cf9c66876e9549d83420e16c",
+ "ns": [
+  2
+ ],
+ "methods": [
+  "wt-reflink",
+  "slot-seeded"
+ ],
+ "rounds": 1,
+ "warmup": 0,
+ "iters": 5,
+ "sabotage": "skip-edit",
+ "cargo_jobs": "default (no -j, CARGO_BUILD_JOBS unset) for every method",
+ "work_fs": "btrfs",
+ "vepo_home": "/work/cb/vhome-sab2",
+ "reference_ms": 15445.904,
+ "prep": {
+  "wt-reflink": {
+   "what": "cold build in the primary checkout (base commit); its target/ is the copy source",
+   "ms": 7158.951,
+   "crates_compiled": 33,
+   "target_mb": 343.144898
+  },
+  "slot-seeded": {
+   "what": "cold build in the vepo host checkout (base commit); its target/ is present only while a slot-seeded run is prepared and running",
+   "ms": 7324.605,
+   "crates_compiled": 33,
+   "target_mb": 343.154425
+  }
+ },
+ "expected": {
+  "0/0": "9bb11792ab4dd8002718cd718ec80a278e2cede01f640e72daa06e3bc92ecf89",
+  "0/1": "775c4b81b6fbb2af361c43427001196583838b3e19967cc7fd01f3bfe432229e",
+  "0/2": "903bf5f3237b9c93e48a2d89e5854521e6f6d9ad3e4b2cbb54b9ad40e09effc3",
+  "0/3": "78cea6f5f28f7fc2d239ac89ea8cada84cf70cf39364dc328769821d99b8e9db",
+  "0/4": "853dd23c56b74ae8ad96823797479fc8ac4687fe7ee16159ed7c3d359ce6a154",
+  "0/5": "c846ce6c53735ee3739cc932fa9b55bf36bd151d71719d0d33bcab18f07ff5bf",
+  "1/0": "aeb6bce7f932d92c32a9960414903c31d17d9c9762d0bc80d4e456b5b16ee78e",
+  "1/1": "d19a327898267b8e920be55196b26457c6a20b6fe738537c180dc2bc84abf6bf",
+  "1/2": "371995ceea97f3183dcbc43d4e25a22cb5a910646a870744a0983276a104e414",
+  "1/3": "f6fd44a25d4ed7251f370bf3d6e2d1296a58248004c080fb84aa019206ff36e8",
+  "1/4": "47c396d1bcebc61fb17b9637f168b24350d5f4a4bd27cd7466333ee6e3f72063",
+  "1/5": "370983aee17150b3de49c71c3965ed7862744655e0ad553c1380433ec7acb54f"
+ },
+ "runs": [
+  {
+   "method": "wt-reflink",
+   "n": 2,
+   "round": 0,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/sab2/work/dir-wt-reflink-n2-r0-L0",
+     "ref": "cb9b26e7-wt-reflink-n2-r0-L0",
+     "cold": {
+      "seed_ms": 902.605,
+      "alloc_ms": 926.02,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 4442.543,
+      "probe_ms": 7.767,
+      "pass_ms": 5377.116
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 16.166,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 810.429,
+       "probe_ms": 7.433,
+       "pass_ms": 834.493
+      },
+      {
+       "k": 2,
+       "edit_ms": 3.038,
+       "compiled": 0,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 33.007,
+       "probe_ms": 7.197,
+       "pass_ms": 43.257
+      }
+     ],
+     "steady_error": "line 0 v2: output does not match the reference; tags in output ['L0v0', 'L0v1'], expected ['L0v0', 'L0v1', 'L0v2']"
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/sab2/work/dir-wt-reflink-n2-r0-L1",
+     "ref": "cb9b26e7-wt-reflink-n2-r0-L1",
+     "cold": {
+      "seed_ms": 903.06,
+      "alloc_ms": 926.228,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 4361.824,
+      "probe_ms": 10.05,
+      "pass_ms": 5298.744
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 16.283,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 797.046,
+       "probe_ms": 7.898,
+       "pass_ms": 821.685
+      },
+      {
+       "k": 2,
+       "edit_ms": 6.019,
+       "compiled": 5,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 813.829,
+       "probe_ms": 7.516,
+       "pass_ms": 827.587
+      },
+      {
+       "k": 3,
+       "edit_ms": 5.929,
+       "compiled": 1,
+       "blocked": false,
+       "blocked_pkg_cache": false,
+       "blocking": [],
+       "build_ms": 532.335,
+       "probe_ms": 7.601,
+       "pass_ms": 546.107
+      },
+      {
+       "k": 4,
+       "edit_ms": 6.834,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": false,
+       "blocking": [],
+       "build_ms": 711.217,
+       "probe_ms": 7.713,
+       "pass_ms": 725.987
+      },
+      {
+       "k": 5,
+       "edit_ms": 5.642,
+       "compiled": 5,
+       "blocked": false,
+       "blocked_pkg_cache": false,
+       "blocking": [],
+       "build_ms": 751.616,
+       "probe_ms": 7.672,
+       "pass_ms": 765.147
+      }
+     ],
+     "steady_ms": 3686.696
+    }
+   ],
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 5377.189,
+   "cold_cpu_s": 24.05,
+   "cold_children_cpu_s": 23.76,
+   "mem": {
+    "cold": {
+     "build_mb": 1623.5,
+     "vepo_mb": 0,
+     "total_mb": 1623.5,
+     "vepo_procs": 0,
+     "sys_used_delta_mb": 268.4
+    },
+    "steady": {
+     "build_mb": 812.4,
+     "vepo_mb": 0,
+     "total_mb": 812.4,
+     "vepo_procs": 0,
+     "sys_used_delta_mb": 123.6
+    }
+   },
+   "steady_wall_ms": 3686.763,
+   "steady_cpu_s": 7.96,
+   "steady_children_cpu_s": 7.68,
+   "error": "steady: L0: line 0 v2: output does not match the reference; tags in output ['L0v0', 'L0v1'], expected ['L0v0', 'L0v1', 'L0v2']"
+  },
+  {
+   "method": "slot-seeded",
+   "n": 2,
+   "round": 0,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/sab2/work/pool-slot-seeded-n2-r0/skeletons/ripgrep/slot-0",
+     "ref": "cb9b26e7-slot-seeded-n2-r0-L0",
+     "cold": {
+      "alloc_ms": 871.552,
+      "target_link": "/work/cb/vhome-sab2/.cache/vepo/cargo-target/045eda09/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 4470.164,
+      "probe_ms": 7.931,
+      "pass_ms": 5350.753
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 25.221,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 812.584,
+       "probe_ms": 7.866,
+       "pass_ms": 845.981
+      },
+      {
+       "k": 2,
+       "edit_ms": 2.63,
+       "compiled": 0,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 40.103,
+       "probe_ms": 7.576,
+       "pass_ms": 50.327
+      }
+     ],
+     "steady_error": "line 0 v2: output does not match the reference; tags in output ['L0v0', 'L0v1'], expected ['L0v0', 'L0v1', 'L0v2']"
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/sab2/work/pool-slot-seeded-n2-r0/skeletons/ripgrep/slot-1",
+     "ref": "cb9b26e7-slot-seeded-n2-r0-L1",
+     "cold": {
+      "alloc_ms": 872.402,
+      "target_link": "/work/cb/vhome-sab2/.cache/vepo/cargo-target/045eda09/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 4478.919,
+      "probe_ms": 7.482,
+      "pass_ms": 5359.799
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 26.182,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 812.707,
+       "probe_ms": 7.558,
+       "pass_ms": 846.688
+      },
+      {
+       "k": 2,
+       "edit_ms": 8.666,
+       "compiled": 5,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 839.556,
+       "probe_ms": 7.555,
+       "pass_ms": 856.049
+      },
+      {
+       "k": 3,
+       "edit_ms": 4.972,
+       "compiled": 1,
+       "blocked": false,
+       "blocked_pkg_cache": false,
+       "blocking": [],
+       "build_ms": 541.56,
+       "probe_ms": 7.782,
+       "pass_ms": 554.6
+      },
+      {
+       "k": 4,
+       "edit_ms": 8.778,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": false,
+       "blocking": [],
+       "build_ms": 723.491,
+       "probe_ms": 7.569,
+       "pass_ms": 740.095
+      },
+      {
+       "k": 5,
+       "edit_ms": 4.509,
+       "compiled": 5,
+       "blocked": false,
+       "blocked_pkg_cache": false,
+       "blocking": [],
+       "build_ms": 753.512,
+       "probe_ms": 7.799,
+       "pass_ms": 766.113
+      }
+     ],
+     "steady_ms": 3763.698
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 5359.857,
+   "cold_cpu_s": 24.3,
+   "cold_children_cpu_s": 23.43,
+   "mem": {
+    "cold": {
+     "build_mb": 1711.4,
+     "vepo_mb": 89.8,
+     "total_mb": 1756.2,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 280.9
+    },
+    "steady": {
+     "build_mb": 836.5,
+     "vepo_mb": 56.2,
+     "total_mb": 891.8,
+     "vepo_procs": 2,
+     "sys_used_delta_mb": 267.1
+    }
+   },
+   "steady_wall_ms": 3763.773,
+   "steady_cpu_s": 7.93,
+   "steady_children_cpu_s": 7.62,
+   "error": "steady: L0: line 0 v2: output does not match the reference; tags in output ['L0v0', 'L0v1'], expected ['L0v0', 'L0v1', 'L0v2']",
+   "vepo_procs_after_teardown": 0
+  }
+ ],
+ "finder": {
+  "slot_dir": "/work/cb/sab2/work/pool-setup/skeletons/ripgrep/slot-0",
+  "target": "/work/cb/vhome-sab2/.cache/vepo/cargo-target/045eda09/slot-0",
+  "slot_fs": "btrfs",
+  "source_nlink": 1,
+  "vepo_process_comms": [
+   "vepo"
+  ]
+ },
+ "slot_target_root": "/work/cb/vhome-sab2/.cache/vepo/cargo-target/045eda09",
+ "slot_target_fs": "btrfs",
+ "vepo_procs_after_remove": 0
+}

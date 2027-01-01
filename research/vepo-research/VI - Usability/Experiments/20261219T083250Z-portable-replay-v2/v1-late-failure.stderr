@@ -1,0 +1,8 @@
+late_checkpoint candidate failed:
+
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/VI - Usability/Experiments/20261219T083005Z-portable-replay/cases/timeout.py", line 57, in <module>
+    assert guidance == expect_guidance, message
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Live checkpoint failed. Inspect the slot or retry before relying on these results. (timed out)
+

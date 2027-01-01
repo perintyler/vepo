@@ -1,0 +1,1 @@
+Sol adapter_review, cost unknown. Deterministic product plus unique sink edge, including empty path when allowed. Terminal zero job preserves span, weights must be nonnegative. Two equal-support parallel routes costing 2 and 1 with distinct substitute masks can lose the optimum if the first route defines substitute target. Use a diamond in the simple-arc model.

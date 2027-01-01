@@ -1,0 +1,9 @@
+test_every_partial_dag (__main__.Check.test_every_partial_dag) ... ok
+test_one_row_and_stale_binding (__main__.Check.test_one_row_and_stale_binding) ... ok
+test_protocol (__main__.Check.test_protocol) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.065s
+
+OK
+Partial DAG queries 1332

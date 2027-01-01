@@ -1,0 +1,3 @@
+Sat Dec 19 16:34:27 UTC 2026
+# Tight moment asymptotics
+As F123, all leaf singles and pairs fixed, arbitrary higher dependence, large T first then large normalized work Z. Seek adversarial no-hit probability asymptotic ≥1/(λ Z) uniformly over trees, matching optimal second moment. Rival obstruction nonintegral weighted counts or strong heterogeneity. Start with many replicated small components. Try finite-dimensional CLT moment matching to couple counts of pattern types, preserving conditional means and all pair constraints exactly. Seek transfer to arbitrary trees without losing most variance, or concrete strict separation. Fresh challenge. Python3.13 -B ≤180000 charged states incl reserves. Same head as F122.

@@ -1,0 +1,1 @@
+Sol width406 requested model context, then provided the integral derivative argument for c/F and the endpoint bound for total width. The zero endpoint is by continuity. A vanishing yet sufficiently large fraction must realize it in the integer problem. Inference unknown.

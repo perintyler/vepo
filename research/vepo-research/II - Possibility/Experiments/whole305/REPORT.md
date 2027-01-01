@@ -1,0 +1,9 @@
+# Matched whole-file peak is 96 files and 3044004 payload bytes
+
+Private c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. Compare the Rust projection of 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf using identical lexical and module-line observations. Each whole-file choice is binary. Exhaust each local scope of at most three files, derive all valid binary implications and verify equivalence to its entire relation. This specialization of the [implication graph](https://doi.org/10.1016/0020-0190(79)90002-4) checks 31627 local assignments. Adding conventional module lines increases directed edges from 655 to 696 and peak from 75 to 96.
+
+Every legal state agrees within each strongly connected component. Thus even allowing reversals each component must switch from old to new simultaneously at least once. One component per batch in reverse topological order attains both minimum peak cardinality and minimum peak additive payload for nonnegative destination lengths, as Sol checked. Its 56 batches are not an optimum batch count. Tiny isolated and mutual dependency cases gave peak one and two.
+
+Using route304 with the width check alone relaxed to 195, both schedules passed. The whole-file witness writes 4254170 bytes over 151 files, peak 3044004. The 21-batch switched witness writes 4597997 bytes in 165 file visits, peak 589473 and at most eight files. Thus peak file count falls twelvefold, peak payload falls by 2454531 bytes and total payload grows by 343827 bytes. These are complete buffers at every changed path, without compression, metadata, deduplication or measured I/O. No payload optimality claim for the switched plan.
+
+From Slot set E here and run bash "$E/replay.sh" with obligations11 cache. Stages executed separately. Evidence 8ccdf681225333d1ea42ceb2aa42183dd027e1e82ebe6d296483cb9fc5ca7996. Next verify native root traversal and bound the payload optimum.

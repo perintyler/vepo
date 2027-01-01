@@ -1,0 +1,4 @@
+random Counter({'paths': 145, 'distinct': 101, 'queries': 87, 'rounds': 44, 'empty': 26, 'nontrivial': 6})
+variable 23 9 8 45 [1, 2, 4, 5, 7, 6] (1, 2, 4, 3, 2, 1)
+product 4096 1 13 [1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2] (1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+boundary ok

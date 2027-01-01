@@ -1,0 +1,4 @@
+2026-12-19T16:20:53Z
+# Cost of changing a common absence mask
+
+Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Charge unit cost per file transition, all-present start and finish, arbitrary number of configurations, require masks109 universal family. For d=2 predict 2n exactly and d=3 Θ(n) via singletons and complements. For d≥4 investigate the possible Θ(n log n) transition barrier at fixed d, versus a sublogarithmic per-column construction via unaligned intervals. Compare permutation-prefix constructions and unrestricted schedules. Count changes, configurations and model limitations. Falsify by missing trace, unjustified synchronization or cheaper counterexample. Two passes and one repair, Python ≤1M test schedules and ≤1M generated transitions per pass. Exact small cases, analytic bounds and randomized controls, no native work.

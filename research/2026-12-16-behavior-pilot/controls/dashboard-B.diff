@@ -1,0 +1,5 @@
+--- a/trends.py
++++ b/trends.py
+@@ -1 +1 @@
+-value = []
++value = ['trend-1', 'trend-2']

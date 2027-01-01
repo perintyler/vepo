@@ -1,0 +1,1 @@
+Sol menu_swap verified the normalized product, uniform quadratic coefficient and weighted expansion 5/16 at d=ln 2. The product factor decreases in input so the right derivative is ≥q/(2−q)>0. Costs unknown.

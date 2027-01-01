@@ -1,0 +1,10 @@
+tools ('b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6', 'syntax.go.v1')
+0 273c612313f3925a28f5e403c0cb6b3db9dfc90b 3d77abf254a6e3ce363327052923554ed3d4053d1a76ea6e97835e3f2f2736cc
+1 be08ae392c4c86a547dd86c83440141524eb62d2 5c2c89df8de5eee83743208d674dcaa9eea69ab99b01eb9cc56bc03020ecc84d
+2 9530be7504d1a5273cea4db721509df5b68684d5 bbdaf8987d0a98c52d5d658b793c6d8bcf64b41a0a522dff58be4777289cb18d
+3 6362aac76d7a06cf1b5a747ac2160b48d3e60765 a13405f1071985acd356fa8bb9e796682722b1dcf0925a9bca6f11ba7be790be
+4 e0f9c2d0637b9c4bc94f6879458c1cb190e34f6c bd2bd955f3bff4d6e5400bbbe73de6488a0cbc19b868b025be1b4e0dafd50d23
+5 93fa685fcf0f4e1953932622451b0e2ae7552191 3e3886e5ab807d297e65a05bffb2cf8d0be42d5995062f085c7884e7d7db6cc7
+pin 3e3886e5ab807d297e65a05bffb2cf8d0be42d5995062f085c7884e7d7db6cc7 objects [('273c612313f3925a28f5e403c0cb6b3db9dfc90b', 125), ('be08ae392c4c86a547dd86c83440141524eb62d2', 125), ('9530be7504d1a5273cea4db721509df5b68684d5', 126), ('6362aac76d7a06cf1b5a747ac2160b48d3e60765', 126), ('e0f9c2d0637b9c4bc94f6879458c1cb190e34f6c', 125), ('93fa685fcf0f4e1953932622451b0e2ae7552191', 126), ('c40f991642c50db949a545b987bf7d776f9a505dcbec78c0d7a8aaa886b90903', 29), ('6556f57935af0ceb465fcdac36edc4f76b094b15d1927f4e981e49d04524efcb', 27), ('8c9e8efd928ee7202a26420f3190ad4a47e16f383e16b8c323e857f4d9ad33da', 29), ('bdf25e1ba12eda47286fe6dc4a3f050cc62a144cfb81fc0181a6557cfae5ad79', 29)]
+setup 49 cases 100
+{'match': Counter({'wire': 292056, 'probes': 674, 'calls': 472, 'extra': 34, 'parses': 4}), 'balanced': Counter({'wire': 272701, 'probes': 682, 'calls': 276, 'extra': 42, 'parses': 4}), 'native': Counter({'wire': 449352, 'probes': 1200, 'extra': 560, 'calls': 200, 'parses': 4}), 'flood': Counter({'wire': 298042, 'probes': 641, 'calls': 639, 'parses': 4, 'extra': 1}), 'round': Counter({'wire': 283229, 'probes': 641, 'calls': 503, 'parses': 4, 'extra': 1})} Counter({'oracle': 640, 'cold': 232, 'withdraw': 114, 'restore': 114, 'warm': 4}) 167 2590 8338

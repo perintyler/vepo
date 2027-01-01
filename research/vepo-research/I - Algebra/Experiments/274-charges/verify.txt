@@ -1,0 +1,4 @@
+verified research/delta-algebra/CHARGES.md
+verified research/delta-algebra/charges.py
+verified research/delta-algebra/test_charges.py
+745 748 25baadef72ba65fcd359b2436690a0d02857abdbe44d263bb7d8fc15093f12b8

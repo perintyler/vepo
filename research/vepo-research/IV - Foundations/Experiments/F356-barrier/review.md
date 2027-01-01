@@ -1,0 +1,1 @@
+Sol path356 independently found the pendant path charging all off-path pairs touching its first K vertices, and the K+1 forced changes. The suggested 1/m normalization assumes the roots are restricted externally. For our law use half pair mass and split the other half over endpoint singleton rows. Upper bound open in review. Inference unknown.

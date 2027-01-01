@@ -1,0 +1,4 @@
+verified research/delta-algebra/CONCESSIONS.md
+verified research/delta-algebra/concessions.py
+verified research/delta-algebra/test_concessions.py
+760 763 0671c51685b9fbef7e49a833aa0742738d5e3f59dd9f06b77facfa956ff811fd

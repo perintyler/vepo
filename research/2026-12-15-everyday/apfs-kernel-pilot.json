@@ -1,0 +1,74 @@
+{
+  "fixture": "linux",
+  "platform": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+  "versions": {
+    "main": [
+      "vepo 0.1.0 (15ebb92, clean)",
+      "0de13ca36ed292154511c2a06ba2e713f14c6494199aa5832715cc692667ae5f"
+    ],
+    "preview": [
+      "vepo 0.1.0 (15ebb92, dirty)",
+      "2da82f386eb0d62ef2fc1a7f16ce3e86ed78e6145032f5a64fd63637d5bb9754"
+    ]
+  },
+  "methods": [
+    "main",
+    "preview",
+    "sparse",
+    "tuned",
+    "git",
+    "wt"
+  ],
+  "n": 1,
+  "harness": "7dfb5c3354e345cd4a7746de6e58b5f65a4d442c566670b18a9533d9204260de",
+  "fixture_id": "bf5628ff6d9e805453af9be230c43e590d7440dc",
+  "git": "git version 2.53.0",
+  "wt": "wt v0.84.0",
+  "guard": {
+    "harness": "everyday-loop",
+    "cpus": 10,
+    "start": {
+      "time": "2026-12-15T16:33:52-0500",
+      "loadavg": [
+        25.91,
+        34.64,
+        30.82
+      ],
+      "swap_used_mb": 20327.9,
+      "disk_free_gb": {
+        "~/.cache/vepo-bench": 53.39,
+        "/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T": 53.39,
+        "~/.cache/vepo/daily.mGGhB0JO": 53.39
+      }
+    },
+    "end": {
+      "time": "2026-12-15T16:41:14-0500",
+      "loadavg": [
+        43.43,
+        38.54,
+        34.03
+      ],
+      "swap_used_mb": 19060.0,
+      "disk_free_gb": {
+        "~/.cache/vepo-bench": 50.63,
+        "/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T": 50.63,
+        "~/.cache/vepo/daily.mGGhB0JO": 50.63
+      }
+    },
+    "lock": {
+      "path": "~/.cache/vepo-bench/lock",
+      "waited_s": 0.2,
+      "inherited": false
+    },
+    "noisy_threshold": {
+      "load_per_cpu": 0.5,
+      "own_load": 1.0
+    },
+    "noisy": true,
+    "noisy_reasons": [
+      "load 25.91 at start is above 5.0 (0.5 x 10 cores)",
+      "load 43.43 at end is above 6.0 (0.5 x 10 cores + 1 for the harness itself)"
+    ],
+    "exit": 0
+  }
+}

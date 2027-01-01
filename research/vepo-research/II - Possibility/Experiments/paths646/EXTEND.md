@@ -1,0 +1,2 @@
+2026-12-20T18:08:46Z
+The 16→0 audit found a strict reversal and a one-byte cost difference. Extend the certificate to every affected pair in seams636 under both layers. Check the no-collateral property directly by incidence in the masks and in each guard. Save compact chunk incidence with hashes for subsequent byte-cost research. Confirm the full per-file guard language and inventory projection IDs. No additional claim on other histories. Same resource caps.

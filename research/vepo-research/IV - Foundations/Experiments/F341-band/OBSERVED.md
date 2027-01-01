@@ -1,0 +1,2 @@
+Sun Dec 20 05:35:02 UTC 2026
+Contrast with observing all m exact population tables that are near uniform. Prediction worst regret then stays p/2 identically for one missing view via endpoint chord slope range. Check this sharp bound at n=2..6 random fixed-seed integer population and uniform via F333. For bound-only prior use F340's finite controls plus larger m and exact counting. Verify prior-weighted lower certificates with count-compressed optimization. Keep ≤850000 verification units in one pass.

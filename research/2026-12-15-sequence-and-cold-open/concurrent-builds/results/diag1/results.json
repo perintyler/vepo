@@ -1,0 +1,2326 @@
+{
+ "machine": {
+  "platform": "Linux-7.0.0-1021-gcp-x86_64-with-glibc2.39",
+  "cpus": 8,
+  "mem_gb": 33.6
+ },
+ "tools": {
+  "vepo": "vepo 0.1.0 (da5f17b, clean)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "git": "git version 2.43.0"
+ },
+ "vepo_sha256": "e7ed87d9ba6c7383cee8b383d2629bece6088ab9149cff3a33e07d0573e4e62b",
+ "harness_sha256": "6512df75bfa18b131b64f979d3196683e5b43497653062479c873febd1484cb3",
+ "base": "4649aa9700619f94cf9c66876e9549d83420e16c",
+ "ns": [
+  4
+ ],
+ "methods": [
+  "slot-seeded"
+ ],
+ "rounds": 12,
+ "warmup": 0,
+ "iters": 1,
+ "sabotage": null,
+ "cargo_jobs": "default (no -j, CARGO_BUILD_JOBS unset) for every method",
+ "work_fs": "btrfs",
+ "vepo_home": "/work/cb/vhome-diag1",
+ "reference_ms": 12533.395,
+ "prep": {
+  "slot-seeded": {
+   "what": "cold build in the vepo host checkout (base commit); its target/ is present only while a slot-seeded run is prepared and running",
+   "ms": 7208.146,
+   "crates_compiled": 33,
+   "target_mb": 343.156446
+  }
+ },
+ "expected": {
+  "0/0": "9bb11792ab4dd8002718cd718ec80a278e2cede01f640e72daa06e3bc92ecf89",
+  "0/1": "775c4b81b6fbb2af361c43427001196583838b3e19967cc7fd01f3bfe432229e",
+  "1/0": "aeb6bce7f932d92c32a9960414903c31d17d9c9762d0bc80d4e456b5b16ee78e",
+  "1/1": "d19a327898267b8e920be55196b26457c6a20b6fe738537c180dc2bc84abf6bf",
+  "2/0": "1d28f69f6691cbe67a991216c71bdc1a1aff539c8ca5f8cbc741bbd09d675f66",
+  "2/1": "339a8bea4564be5f3aefb43ab1359da247ef3c70014d68f04a82140cb3a98997",
+  "3/0": "c5c2e68555f52fb1fdd7fa52745209013def614a8bf8912df0e178a9b1f4f240",
+  "3/1": "a463cb2bfadd0f7ed98eb6ba41529c8fad031aeeb6308f85b2184de7709c25e0"
+ },
+ "runs": [
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 0,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r0/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r0-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 893.045,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7249.142,
+      "probe_ms": 16.908,
+      "pass_ms": 8160.982
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 25.787,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 950.208,
+       "probe_ms": 7.934,
+       "pass_ms": 984.492
+      }
+     ],
+     "steady_ms": 984.642
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r0/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r0-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 892.563,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7397.234,
+      "probe_ms": 7.723,
+      "pass_ms": 8300.198
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 40.146,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 929.65,
+       "probe_ms": 9.036,
+       "pass_ms": 979.17
+      }
+     ],
+     "steady_ms": 979.389
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r0/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r0-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 892.596,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7273.863,
+      "probe_ms": 11.959,
+      "pass_ms": 8180.443
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 39.367,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 938.469,
+       "probe_ms": 7.663,
+       "pass_ms": 985.838
+      }
+     ],
+     "steady_ms": 985.903
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r0/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r0-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 892.115,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7329.481,
+      "probe_ms": 10.176,
+      "pass_ms": 8233.483
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 25.374,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 962.224,
+       "probe_ms": 7.262,
+       "pass_ms": 995.307
+      }
+     ],
+     "steady_ms": 995.627
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 8300.271,
+   "cold_cpu_s": 51.54,
+   "cold_children_cpu_s": 50.61,
+   "mem": {
+    "cold": {
+     "build_mb": 3449.9,
+     "vepo_mb": 95.0,
+     "total_mb": 3527.2,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 532.3
+    },
+    "steady": {
+     "build_mb": 1741.3,
+     "vepo_mb": 98.2,
+     "total_mb": 1839.6,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 206.0
+    }
+   },
+   "steady_wall_ms": 995.666,
+   "steady_cpu_s": 5.18,
+   "steady_children_cpu_s": 4.97,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 98.2,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.8,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 293.231
+  },
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 1,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r1/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r1-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 193.893,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7497.593,
+      "probe_ms": 7.456,
+      "pass_ms": 7700.188
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 9.825,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 965.912,
+       "probe_ms": 7.605,
+       "pass_ms": 983.814
+      }
+     ],
+     "steady_ms": 984.147
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r1/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r1-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 197.284,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7396.659,
+      "probe_ms": 8.919,
+      "pass_ms": 7604.125
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 12.486,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 959.251,
+       "probe_ms": 7.935,
+       "pass_ms": 980.265
+      }
+     ],
+     "steady_ms": 980.323
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r1/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r1-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 195.63,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7155.326,
+      "probe_ms": 10.386,
+      "pass_ms": 7362.474
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.751,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 955.224,
+       "probe_ms": 8.608,
+       "pass_ms": 978.1
+      }
+     ],
+     "steady_ms": 978.245
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r1/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r1-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 197.689,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7196.685,
+      "probe_ms": 9.344,
+      "pass_ms": 7405.318
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 11.038,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 985.167,
+       "probe_ms": 7.01,
+       "pass_ms": 1003.74
+      }
+     ],
+     "steady_ms": 1004.016
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 7700.268,
+   "cold_cpu_s": 51.31,
+   "cold_children_cpu_s": 50.7,
+   "mem": {
+    "cold": {
+     "build_mb": 3702.8,
+     "vepo_mb": 94.9,
+     "total_mb": 3780.1,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 344.1
+    },
+    "steady": {
+     "build_mb": 1610.7,
+     "vepo_mb": 89.3,
+     "total_mb": 1700.0,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 322.9
+    }
+   },
+   "steady_wall_ms": 1004.061,
+   "steady_cpu_s": 5.11,
+   "steady_children_cpu_s": 4.99,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 89.3,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.8,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 301.502
+  },
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 2,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r2/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r2-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 198.712,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7471.376,
+      "probe_ms": 7.614,
+      "pass_ms": 7678.996
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.324,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 970.131,
+       "probe_ms": 7.621,
+       "pass_ms": 991.342
+      }
+     ],
+     "steady_ms": 991.498
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r2/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r2-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 207.356,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7289.351,
+      "probe_ms": 9.432,
+      "pass_ms": 7507.678
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 16.811,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 956.927,
+       "probe_ms": 8.076,
+       "pass_ms": 982.118
+      }
+     ],
+     "steady_ms": 982.186
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r2/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r2-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 202.23,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7233.157,
+      "probe_ms": 10.93,
+      "pass_ms": 7447.438
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 21.676,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 966.414,
+       "probe_ms": 7.298,
+       "pass_ms": 995.607
+      }
+     ],
+     "steady_ms": 995.845
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r2/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r2-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 202.341,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7442.303,
+      "probe_ms": 7.947,
+      "pass_ms": 7653.825
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 14.075,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 963.434,
+       "probe_ms": 8.012,
+       "pass_ms": 985.743
+      }
+     ],
+     "steady_ms": 986.147
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 7679.063,
+   "cold_cpu_s": 51.57,
+   "cold_children_cpu_s": 50.87,
+   "mem": {
+    "cold": {
+     "build_mb": 3798.6,
+     "vepo_mb": 94.8,
+     "total_mb": 3876.7,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 246.9
+    },
+    "steady": {
+     "build_mb": 1739.6,
+     "vepo_mb": 89.5,
+     "total_mb": 1829.0,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 288.6
+    }
+   },
+   "steady_wall_ms": 995.871,
+   "steady_cpu_s": 5.09,
+   "steady_children_cpu_s": 5.0,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 89.5,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.8,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 295.042
+  },
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 3,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r3/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r3-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 207.479,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7541.767,
+      "probe_ms": 7.707,
+      "pass_ms": 7758.21
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.275,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 974.168,
+       "probe_ms": 7.965,
+       "pass_ms": 995.647
+      }
+     ],
+     "steady_ms": 995.786
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r3/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r3-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 208.539,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7484.423,
+      "probe_ms": 11.221,
+      "pass_ms": 7706.029
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 14.393,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 947.255,
+       "probe_ms": 7.856,
+       "pass_ms": 969.807
+      }
+     ],
+     "steady_ms": 969.863
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r3/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r3-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 198.095,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7461.441,
+      "probe_ms": 7.648,
+      "pass_ms": 7668.356
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 9.877,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 981.45,
+       "probe_ms": 7.115,
+       "pass_ms": 998.696
+      }
+     ],
+     "steady_ms": 998.904
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r3/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r3-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 207.377,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7422.698,
+      "probe_ms": 9.663,
+      "pass_ms": 7641.433
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 11.033,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 944.867,
+       "probe_ms": 9.591,
+       "pass_ms": 965.695
+      }
+     ],
+     "steady_ms": 966.127
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 7758.287,
+   "cold_cpu_s": 51.48,
+   "cold_children_cpu_s": 50.8,
+   "mem": {
+    "cold": {
+     "build_mb": 3790.6,
+     "vepo_mb": 96.6,
+     "total_mb": 3869.5,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 276.0
+    },
+    "steady": {
+     "build_mb": 1499.6,
+     "vepo_mb": 90.4,
+     "total_mb": 1590.0,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 307.7
+    }
+   },
+   "steady_wall_ms": 998.93,
+   "steady_cpu_s": 5.06,
+   "steady_children_cpu_s": 4.98,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 90.4,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.8,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 300.464
+  },
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 4,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r4/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r4-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 171.143,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": false,
+      "blocking": [],
+      "build_ms": 7223.96,
+      "probe_ms": 12.068,
+      "pass_ms": 7408.268
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 10.223,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 941.921,
+       "probe_ms": 10.513,
+       "pass_ms": 962.924
+      }
+     ],
+     "steady_ms": 962.983
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r4/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r4-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 231.179,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7309.964,
+      "probe_ms": 9.277,
+      "pass_ms": 7551.798
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 11.212,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 951.123,
+       "probe_ms": 7.91,
+       "pass_ms": 970.478
+      }
+     ],
+     "steady_ms": 970.619
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r4/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r4-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 229.669,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7283.855,
+      "probe_ms": 7.852,
+      "pass_ms": 7522.453
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.196,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 980.564,
+       "probe_ms": 7.593,
+       "pass_ms": 1001.566
+      }
+     ],
+     "steady_ms": 1001.784
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r4/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r4-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 227.057,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7424.794,
+      "probe_ms": 7.795,
+      "pass_ms": 7661.315
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 18.379,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 959.884,
+       "probe_ms": 7.836,
+       "pass_ms": 986.326
+      }
+     ],
+     "steady_ms": 986.69
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 7661.371,
+   "cold_cpu_s": 51.62,
+   "cold_children_cpu_s": 51.01,
+   "mem": {
+    "cold": {
+     "build_mb": 3757.9,
+     "vepo_mb": 95.3,
+     "total_mb": 3834.1,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 124.9
+    },
+    "steady": {
+     "build_mb": 1211.1,
+     "vepo_mb": 87.8,
+     "total_mb": 1299.0,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 221.9
+    }
+   },
+   "steady_wall_ms": 1001.834,
+   "steady_cpu_s": 5.17,
+   "steady_children_cpu_s": 5.04,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 87.8,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.8,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 304.339
+  },
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 5,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r5/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r5-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 212.891,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7240.448,
+      "probe_ms": 8.937,
+      "pass_ms": 7464.102
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.4,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 968.022,
+       "probe_ms": 7.394,
+       "pass_ms": 989.085
+      }
+     ],
+     "steady_ms": 989.233
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r5/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r5-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 203.746,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7534.387,
+      "probe_ms": 7.866,
+      "pass_ms": 7747.361
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 10.346,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 958.855,
+       "probe_ms": 8.693,
+       "pass_ms": 978.13
+      }
+     ],
+     "steady_ms": 978.197
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r5/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r5-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 213.383,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7139.003,
+      "probe_ms": 9.516,
+      "pass_ms": 7363.076
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 11.16,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 965.353,
+       "probe_ms": 8.656,
+       "pass_ms": 985.419
+      }
+     ],
+     "steady_ms": 985.642
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r5/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r5-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 193.741,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7035.678,
+      "probe_ms": 10.268,
+      "pass_ms": 7241.367
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 18.417,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 965.873,
+       "probe_ms": 7.252,
+       "pass_ms": 991.792
+      }
+     ],
+     "steady_ms": 992.085
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 7747.427,
+   "cold_cpu_s": 51.55,
+   "cold_children_cpu_s": 50.79,
+   "mem": {
+    "cold": {
+     "build_mb": 3709.1,
+     "vepo_mb": 94.9,
+     "total_mb": 3787.6,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 410.6
+    },
+    "steady": {
+     "build_mb": 1428.5,
+     "vepo_mb": 90.0,
+     "total_mb": 1518.5,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 272.9
+    }
+   },
+   "steady_wall_ms": 992.114,
+   "steady_cpu_s": 5.13,
+   "steady_children_cpu_s": 5.02,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 90.0,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.8,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 304.736
+  },
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 6,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r6/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r6-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 199.038,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7671.122,
+      "probe_ms": 8.104,
+      "pass_ms": 7879.723
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.216,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 983.613,
+       "probe_ms": 7.182,
+       "pass_ms": 1004.292
+      }
+     ],
+     "steady_ms": 1004.456
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r6/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r6-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 207.568,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7671.277,
+      "probe_ms": 8.004,
+      "pass_ms": 7888.615
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 11.322,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 962.054,
+       "probe_ms": 9.88,
+       "pass_ms": 983.474
+      }
+     ],
+     "steady_ms": 983.763
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r6/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r6-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 210.088,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7591.647,
+      "probe_ms": 12.959,
+      "pass_ms": 7815.98
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 10.37,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 967.955,
+       "probe_ms": 7.923,
+       "pass_ms": 986.485
+      }
+     ],
+     "steady_ms": 986.562
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r6/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r6-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 209.387,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7671.519,
+      "probe_ms": 7.654,
+      "pass_ms": 7890.036
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 14.387,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 980.64,
+       "probe_ms": 7.636,
+       "pass_ms": 1002.893
+      }
+     ],
+     "steady_ms": 1003.124
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 7890.06,
+   "cold_cpu_s": 51.45,
+   "cold_children_cpu_s": 50.8,
+   "mem": {
+    "cold": {
+     "build_mb": 3813.8,
+     "vepo_mb": 95.1,
+     "total_mb": 3891.1,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 281.3
+    },
+    "steady": {
+     "build_mb": 1643.1,
+     "vepo_mb": 89.0,
+     "total_mb": 1732.1,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 230.5
+    }
+   },
+   "steady_wall_ms": 1004.51,
+   "steady_cpu_s": 5.18,
+   "steady_children_cpu_s": 5.04,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 89.0,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.8,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 303.762
+  },
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 7,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r7/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r7-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 202.94,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7545.803,
+      "probe_ms": 7.702,
+      "pass_ms": 7758.113
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.87,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 947.305,
+       "probe_ms": 8.477,
+       "pass_ms": 970.224
+      }
+     ],
+     "steady_ms": 970.369
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r7/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r7-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 205.498,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7474.145,
+      "probe_ms": 11.377,
+      "pass_ms": 7692.174
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 14.214,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 962.749,
+       "probe_ms": 7.469,
+       "pass_ms": 985.022
+      }
+     ],
+     "steady_ms": 985.081
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r7/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r7-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 203.418,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7387.121,
+      "probe_ms": 13.115,
+      "pass_ms": 7605.068
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 11.773,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 942.964,
+       "probe_ms": 8.698,
+       "pass_ms": 963.736
+      }
+     ],
+     "steady_ms": 964.009
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r7/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r7-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 194.628,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": false,
+      "blocking": [],
+      "build_ms": 7572.738,
+      "probe_ms": 7.522,
+      "pass_ms": 7776.816
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 11.262,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 963.466,
+       "probe_ms": 7.583,
+       "pass_ms": 982.569
+      }
+     ],
+     "steady_ms": 982.78
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 7776.886,
+   "cold_cpu_s": 51.59,
+   "cold_children_cpu_s": 50.86,
+   "mem": {
+    "cold": {
+     "build_mb": 3914.7,
+     "vepo_mb": 146.3,
+     "total_mb": 3993.7,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 280.4
+    },
+    "steady": {
+     "build_mb": 1428.0,
+     "vepo_mb": 90.6,
+     "total_mb": 1518.6,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 246.4
+    }
+   },
+   "steady_wall_ms": 985.136,
+   "steady_cpu_s": 5.06,
+   "steady_children_cpu_s": 4.95,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 90.6,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.8,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 313.796
+  },
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 8,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r8/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r8-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 195.127,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7437.585,
+      "probe_ms": 11.951,
+      "pass_ms": 7646.48
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.149,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 964.868,
+       "probe_ms": 7.919,
+       "pass_ms": 986.182
+      }
+     ],
+     "steady_ms": 986.4
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r8/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r8-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 196.394,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7620.114,
+      "probe_ms": 7.736,
+      "pass_ms": 7825.386
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 10.426,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 971.731,
+       "probe_ms": 7.905,
+       "pass_ms": 990.314
+      }
+     ],
+     "steady_ms": 990.382
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r8/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r8-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 201.906,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7567.795,
+      "probe_ms": 16.43,
+      "pass_ms": 7787.275
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 11.369,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 959.161,
+       "probe_ms": 8.666,
+       "pass_ms": 979.4
+      }
+     ],
+     "steady_ms": 979.551
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r8/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r8-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 207.508,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7625.224,
+      "probe_ms": 7.319,
+      "pass_ms": 7841.315
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 14.253,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 979.859,
+       "probe_ms": 7.49,
+       "pass_ms": 1001.889
+      }
+     ],
+     "steady_ms": 1002.161
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 7841.366,
+   "cold_cpu_s": 51.66,
+   "cold_children_cpu_s": 50.89,
+   "mem": {
+    "cold": {
+     "build_mb": 3853.0,
+     "vepo_mb": 96.4,
+     "total_mb": 3931.3,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 542.0
+    },
+    "steady": {
+     "build_mb": 1729.9,
+     "vepo_mb": 90.1,
+     "total_mb": 1820.0,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 117.4
+    }
+   },
+   "steady_wall_ms": 1002.202,
+   "steady_cpu_s": 5.11,
+   "steady_children_cpu_s": 5.01,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 90.1,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.8,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 300.31
+  },
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 9,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r9/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r9-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 202.542,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7667.977,
+      "probe_ms": 7.691,
+      "pass_ms": 7879.404
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 11.239,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 972.248,
+       "probe_ms": 7.594,
+       "pass_ms": 991.295
+      }
+     ],
+     "steady_ms": 991.44
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r9/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r9-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 207.816,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7540.854,
+      "probe_ms": 10.861,
+      "pass_ms": 7760.668
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 14.428,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 971.521,
+       "probe_ms": 7.592,
+       "pass_ms": 993.847
+      }
+     ],
+     "steady_ms": 994.066
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r9/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r9-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 192.816,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7658.565,
+      "probe_ms": 8.21,
+      "pass_ms": 7861.24
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 9.909,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 962.292,
+       "probe_ms": 8.248,
+       "pass_ms": 980.692
+      }
+     ],
+     "steady_ms": 980.755
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r9/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r9-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 197.706,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7677.493,
+      "probe_ms": 7.329,
+      "pass_ms": 7883.766
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.081,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 961.889,
+       "probe_ms": 7.916,
+       "pass_ms": 983.114
+      }
+     ],
+     "steady_ms": 983.414
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 7883.827,
+   "cold_cpu_s": 51.48,
+   "cold_children_cpu_s": 50.73,
+   "mem": {
+    "cold": {
+     "build_mb": 3961.5,
+     "vepo_mb": 96.4,
+     "total_mb": 4037.1,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 310.8
+    },
+    "steady": {
+     "build_mb": 1734.8,
+     "vepo_mb": 87.6,
+     "total_mb": 1822.4,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 174.8
+    }
+   },
+   "steady_wall_ms": 994.104,
+   "steady_cpu_s": 5.11,
+   "steady_children_cpu_s": 4.98,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 87.6,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.8,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 306.02
+  },
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 10,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r10/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r10-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 199.961,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7623.547,
+      "probe_ms": 7.413,
+      "pass_ms": 7832.099
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 10.325,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 949.253,
+       "probe_ms": 9.564,
+       "pass_ms": 969.394
+      }
+     ],
+     "steady_ms": 969.468
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r10/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r10-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 201.374,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7599.337,
+      "probe_ms": 7.461,
+      "pass_ms": 7809.578
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.454,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 963.838,
+       "probe_ms": 7.625,
+       "pass_ms": 985.143
+      }
+     ],
+     "steady_ms": 985.304
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r10/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r10-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 208.939,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7583.936,
+      "probe_ms": 8.267,
+      "pass_ms": 7802.528
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.767,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 951.241,
+       "probe_ms": 8.232,
+       "pass_ms": 973.595
+      }
+     ],
+     "steady_ms": 973.848
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r10/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r10-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 208.227,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7527.42,
+      "probe_ms": 11.374,
+      "pass_ms": 7748.563
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 11.223,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 984.442,
+       "probe_ms": 7.084,
+       "pass_ms": 1002.966
+      }
+     ],
+     "steady_ms": 1003.284
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 7832.163,
+   "cold_cpu_s": 51.38,
+   "cold_children_cpu_s": 50.67,
+   "mem": {
+    "cold": {
+     "build_mb": 3881.5,
+     "vepo_mb": 95.9,
+     "total_mb": 3958.0,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 375.3
+    },
+    "steady": {
+     "build_mb": 1291.4,
+     "vepo_mb": 88.3,
+     "total_mb": 1379.7,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 64.4
+    }
+   },
+   "steady_wall_ms": 1003.332,
+   "steady_cpu_s": 5.13,
+   "steady_children_cpu_s": 5.03,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 88.3,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.9,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 302.803
+  },
+  {
+   "method": "slot-seeded",
+   "n": 4,
+   "round": 11,
+   "warmup": false,
+   "lines": [
+    {
+     "i": 0,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r11/skeletons/ripgrep/slot-2",
+     "ref": "cbeb589b-slot-seeded-n4-r11-L0",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 203.898,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7301.231,
+      "probe_ms": 7.994,
+      "pass_ms": 7514.195
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 13.134,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 949.825,
+       "probe_ms": 7.671,
+       "pass_ms": 970.866
+      }
+     ],
+     "steady_ms": 971.011
+    },
+    {
+     "i": 1,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r11/skeletons/ripgrep/slot-0",
+     "ref": "cbeb589b-slot-seeded-n4-r11-L1",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 203.123,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7546.747,
+      "probe_ms": 7.901,
+      "pass_ms": 7759.02
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 11.301,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 961.255,
+       "probe_ms": 7.579,
+       "pass_ms": 980.354
+      }
+     ],
+     "steady_ms": 980.571
+    },
+    {
+     "i": 2,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r11/skeletons/ripgrep/slot-3",
+     "ref": "cbeb589b-slot-seeded-n4-r11-L2",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 198.554,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7169.169,
+      "probe_ms": 13.631,
+      "pass_ms": 7382.479
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 10.059,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 949.461,
+       "probe_ms": 7.588,
+       "pass_ms": 967.447
+      }
+     ],
+     "steady_ms": 967.507
+    },
+    {
+     "i": 3,
+     "root": "/work/cb/diag1/work/pool-slot-seeded-n4-r11/skeletons/ripgrep/slot-1",
+     "ref": "cbeb589b-slot-seeded-n4-r11-L3",
+     "cold": {
+      "alloc_stderr": "",
+      "alloc_ms": 197.723,
+      "target_link": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+      "source_nlink": 1,
+      "compiled": 9,
+      "blocked": false,
+      "blocked_pkg_cache": true,
+      "blocking": [
+       "Blocking waiting for file lock on package cache"
+      ],
+      "build_ms": 7360.251,
+      "probe_ms": 8.621,
+      "pass_ms": 7568.337
+     },
+     "steady": [
+      {
+       "k": 1,
+       "edit_ms": 14.242,
+       "compiled": 3,
+       "blocked": false,
+       "blocked_pkg_cache": true,
+       "blocking": [
+        "Blocking waiting for file lock on package cache"
+       ],
+       "build_ms": 959.035,
+       "probe_ms": 7.305,
+       "pass_ms": 980.8
+      }
+     ],
+     "steady_ms": 981.078
+    }
+   ],
+   "slot_targets_before_mb": {},
+   "vepo_procs_at_start": 0,
+   "cold_wall_ms": 7759.083,
+   "cold_cpu_s": 51.58,
+   "cold_children_cpu_s": 50.93,
+   "mem": {
+    "cold": {
+     "build_mb": 3754.7,
+     "vepo_mb": 95.7,
+     "total_mb": 3832.8,
+     "vepo_procs": 8,
+     "sys_used_delta_mb": 434.5
+    },
+    "steady": {
+     "build_mb": 1447.5,
+     "vepo_mb": 89.8,
+     "total_mb": 1537.4,
+     "vepo_procs": 4,
+     "sys_used_delta_mb": 285.1
+    }
+   },
+   "steady_wall_ms": 981.103,
+   "steady_cpu_s": 5.11,
+   "steady_children_cpu_s": 5.0,
+   "recorded_ok": true,
+   "lease_rss_end_mb": 89.8,
+   "vepo_procs_at_end": 4,
+   "target_dirs": [
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-1",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-2",
+    "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-3"
+   ],
+   "target_mb": 1368.5,
+   "target_exclusive_mb": 829.9,
+   "vepo_procs_after_teardown": 0,
+   "teardown_ms": 547.595
+  }
+ ],
+ "finder": {
+  "slot_dir": "/work/cb/diag1/work/pool-setup/skeletons/ripgrep/slot-0",
+  "target": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26/slot-0",
+  "slot_fs": "btrfs",
+  "source_nlink": 1,
+  "vepo_process_comms": [
+   "vepo"
+  ]
+ },
+ "slot_target_root": "/work/cb/vhome-diag1/.cache/vepo/cargo-target/fb48bf26",
+ "slot_target_fs": "btrfs",
+ "vepo_procs_after_remove": 0
+}

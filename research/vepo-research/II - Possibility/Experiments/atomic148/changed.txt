@@ -1,0 +1,6 @@
+research/possibility/atomic_groups.py
+research/possibility/atomic_moves.py
+research/possibility/atomic_total.py
+research/possibility/atomic_orders.py
+research/possibility/test_atomic.py
+research/possibility/ATOMIC_ORDERS.md

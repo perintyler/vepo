@@ -1,0 +1,2 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 8 Counter({'lastraw': 3184, 'firstraw': 3136, 'firstroots': 2326, 'lastroots': 2280, 'firstupdates': 2092, 'lastupdates': 2078, 'lastrot': 73, 'last': 73, 'firstrot': 72, 'first': 72, 'windows': 32})
+d6036f206787580a4b0f6d8548b43e1579589ecf 32 Counter({'lastraw': 7351, 'firstraw': 6342, 'lastroots': 3227, 'lastupdates': 3150, 'firstroots': 2988, 'firstupdates': 2902, 'lastrot': 34, 'last': 34, 'firstrot': 29, 'first': 29, 'windows': 8})

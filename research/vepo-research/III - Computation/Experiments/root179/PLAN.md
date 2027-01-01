@@ -1,0 +1,4 @@
+2026-12-19T20:13:52Z
+# A super-root for arbitrary packed discounts
+
+Vepo reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same one-visit gate graph, arbitrary nonnegative singleton vertex weights w and packed prices p_e between max and sum of endpoint prices. Hypothesis augment with one source linking to live endpoints for discount d_e=sum−p_e and ordinary weights m_e=min. The maximum spanning tree gives optimal savings even with several seeds per component. Challenge feasibility of leaking activation or claiming unmatched seed bonuses. Seek a single online pointwise optimizer for every price system and test price per returned file. Rival augmented bound unattainable, controller needs unknown future. Test adversarial and zero prices, parallel edges and disconnected cases with independent oracle. ≤6 serial passes ≤5M counted transitions and ≤400k keys per pass, no native runs or timings.

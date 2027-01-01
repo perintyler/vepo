@@ -1,0 +1,4 @@
+verified research/delta-algebra/PROPAGATION.md
+verified research/delta-algebra/propagation.py
+verified research/delta-algebra/test_propagation.py
+532 535 662a1ad1f70a3310ab8d4be0c97eff3f4b44e00c29b992f7f5e388bcc9d0d4f8

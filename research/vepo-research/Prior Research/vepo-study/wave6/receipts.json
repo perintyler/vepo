@@ -1,0 +1,392 @@
+{
+ "v6a0": {
+  "pin": "680ed8efefd8220c2679246888925ab1d372e29145dddbb70c81eae0646768df",
+  "files": {
+   "B.py": {
+    "bytes": 1324,
+    "sha": "936c154a52cbc75870083627cd9d33845c1d9adbd393cef856e2e9da13d6eaad",
+    "mode": false
+   },
+   "test_B.py": {
+    "bytes": 1060,
+    "sha": "7b35d3513b1b1f52eaad44a62ebf7f342fa119c402f7d5fbab73a9293e820e5c",
+    "mode": false
+   }
+  }
+ },
+ "v6a1": {
+  "pin": "57185ebcc78ff0645756de5afe0b51d9cc56054afb2b66858787151e9bc5e9ba",
+  "files": {
+   "C.py": {
+    "bytes": 1922,
+    "sha": "0aacc2acf626dfeef628a5dd6518debe3177dfddd41eaf6a57720c44b52451d2",
+    "mode": false
+   },
+   "test_C.py": {
+    "bytes": 1878,
+    "sha": "9faf3f3776a6f8b25e10aac35f046346c0051bf94cfc15cd763576ccc67f5642",
+    "mode": false
+   }
+  }
+ },
+ "v6a2": {
+  "pin": "64778c5f42ef317daa877fa59fbe3a8bb7bc7675f48d6eb627632a34a90e4f4d",
+  "files": {
+   "A.py": {
+    "bytes": 2395,
+    "sha": "17884275f3404f06a2e93768a54cc7f4fea2b6bfe38ef7e52128f2f674e7baac",
+    "mode": false
+   },
+   "test_A.py": {
+    "bytes": 1327,
+    "sha": "fd66daef16a4e49cf5a7b35aeb46703f3f67b564b795c202fa6c845e4660bcba",
+    "mode": false
+   },
+   "B.py": {
+    "bytes": 957,
+    "sha": "07531e6e71d6fe86c75a5b835cceead7bd9283936831f7cbe79354163c9772d8",
+    "mode": false
+   },
+   "test_B.py": {
+    "bytes": 815,
+    "sha": "34e955bc57103ed65b6504f44069c92c28e1f7b0fa3342db2a214c0afe88007d",
+    "mode": false
+   },
+   "C.py": {
+    "bytes": 1477,
+    "sha": "2041776d6ea86db3b95ea01e54d0bc9a7ec253af712e5f7a2ac1c046cc5aa769",
+    "mode": false
+   },
+   "test_C.py": {
+    "bytes": 1313,
+    "sha": "de863045f5064e5a61a680030d4cf605c3da87a13e3228c7d17eb531ce1016a2",
+    "mode": false
+   },
+   "D.py": {
+    "bytes": 1592,
+    "sha": "4269f687b31fafb9e30725cc8d143ed602b2c50b1451c59d1a250ea6c1e1caf3",
+    "mode": false
+   },
+   "test_D.py": {
+    "bytes": 1082,
+    "sha": "d23e8726b178fca1f2838a9a416ec96bb9d232f82d1d02a92d8574d70cdd1412",
+    "mode": false
+   }
+  }
+ },
+ "v6a3": {
+  "pin": "cb2a423750b642d1a3bc6fea0d6763498109cc30c85338fb1874e84c31fbe95b",
+  "files": {
+   "B.py": {
+    "bytes": 1399,
+    "sha": "797d25fa6ba25c5088df20dd17c1d46972fbe752a8bef30455ddab4465252fc8",
+    "mode": false
+   },
+   "test_B.py": {
+    "bytes": 812,
+    "sha": "b28139a6596a574d9800b9c3b8da126d8d48777b813192b0f136a67d40ea3474",
+    "mode": false
+   }
+  }
+ },
+ "v6a4": {
+  "pin": "bd8c5096b8511b010fdd04c1315ebfba5d61b122262b77053ef862f4e4472cd3",
+  "files": {
+   "A.py": {
+    "bytes": 2659,
+    "sha": "7b218acd5251632f53de660313d4311556217f44e79fa203af251cad1aebbc16",
+    "mode": false
+   },
+   "test_A.py": {
+    "bytes": 793,
+    "sha": "7f2b01012ef71ab0c370ef431cda24c603d06bf91dc5cbfcb80d8de9c94c771e",
+    "mode": false
+   }
+  }
+ },
+ "v6a5": {
+  "pin": "056c0c0a54fb79d28ba0da0a03286800666cc2f0c81370b195cfb7eea597ad82",
+  "files": {
+   "A.py": {
+    "bytes": 2465,
+    "sha": "b334915428943e71401543d1ea3165c8c6a4d30d9257aac1636ba89ea8bf81e8",
+    "mode": false
+   },
+   "test_A.py": {
+    "bytes": 2024,
+    "sha": "d419250135b480c96a9f683d86e26bb35047e2b18cb7cfd197f31811b9f09c8c",
+    "mode": false
+   }
+  }
+ },
+ "v6a6": {
+  "pin": "e281f0f723d5fbfe729776c5517e65947ab8309351d47ad19bf05b55ed7f0b97",
+  "files": {
+   "D.py": {
+    "bytes": 1733,
+    "sha": "1774c52b84ac5728c21a4d6d46f12b027f53a89696c4cce8c78ce78e97766461",
+    "mode": false
+   },
+   "test_D.py": {
+    "bytes": 1845,
+    "sha": "e9ea1796e09c40f217b0805671f0a28411e3b2d3aefee3d7f106023b66d23c82",
+    "mode": false
+   }
+  }
+ },
+ "v6a7": {
+  "pin": "795b9214b2c59da88f297da64ccb9297e042c5f6efebe280f528513b34f19e34",
+  "files": {
+   "C.py": {
+    "bytes": 1899,
+    "sha": "2621c4dfcd0d3c4d740ffe5aa03c847ae514f97f4c711a46f0794024ccf61bef",
+    "mode": false
+   },
+   "test_C.py": {
+    "bytes": 1822,
+    "sha": "4b172a8e35ba82e13cd561e598d5827885ff312aba2df1a573cda4734cdfe834",
+    "mode": false
+   }
+  }
+ },
+ "v6a8": {
+  "pin": "b786128bdc9e2b49e19844462f26878c0393d3bd966ef02f2519ca959289ea3b",
+  "files": {
+   "A.py": {
+    "bytes": 1862,
+    "sha": "a4094a7b8ac2daa82450ca86e205f590746913e37a757f50dbdcac5f449b0abe",
+    "mode": false
+   },
+   "test_A.py": {
+    "bytes": 323,
+    "sha": "23500490c3b6d3f37e0a97db877b6601587184801c6b78ab4d202da4ddcabf47",
+    "mode": false
+   },
+   "B.py": {
+    "bytes": 843,
+    "sha": "d8788df4f6d29393a169c090adfe7e4431c7ba7e3433eb099a8d53a8a91bcd05",
+    "mode": false
+   },
+   "test_B.py": {
+    "bytes": 330,
+    "sha": "3ec8d9d279badd3ce57b56c0d2a095cd66394d92ebddeb5fe96bbb0ba4b3305f",
+    "mode": false
+   },
+   "C.py": {
+    "bytes": 1258,
+    "sha": "ef9a08a6179e55e4ce60bc225fa738adea2c34f8d05a832a80bf8b123d9bec1a",
+    "mode": false
+   },
+   "test_C.py": {
+    "bytes": 367,
+    "sha": "f62bb1b40ab3f914157843b28273288c6add03ba4c17d2a00b2afa31f36d4ea2",
+    "mode": false
+   },
+   "D.py": {
+    "bytes": 1181,
+    "sha": "c24860b3217cc22ee7765bc27c0f1fd3d7fcb700fd802667dda455602a31a6c4",
+    "mode": false
+   },
+   "test_D.py": {
+    "bytes": 411,
+    "sha": "e5bc39eaa3c4d6f330dd6bc6a68b4d1ff6077b1fb200a9a2dac9ee3955e73cd0",
+    "mode": false
+   }
+  }
+ },
+ "v6a9": {
+  "pin": "fc4128bb10bcea9e0c90834b7ee10076609aaff7ffeee7894e01d7943b7c8e20",
+  "files": {
+   "D.py": {
+    "bytes": 1866,
+    "sha": "e473e9a107007ff96936d9d4c51c2d4d451c040ab056f16cb3ac731d2e8f22bc",
+    "mode": false
+   },
+   "test_D.py": {
+    "bytes": 1494,
+    "sha": "e7e61fbd4e3cf0092699b54a3bc4eb0c78042bf022a2f27f384ef06747496cf3",
+    "mode": false
+   }
+  }
+ },
+ "luna1": {
+  "pin": "b786128bdc9e2b49e19844462f26878c0393d3bd966ef02f2519ca959289ea3b",
+  "files": {
+   "A.py": {
+    "bytes": 1862,
+    "sha": "a4094a7b8ac2daa82450ca86e205f590746913e37a757f50dbdcac5f449b0abe",
+    "mode": false
+   },
+   "test_A.py": {
+    "bytes": 323,
+    "sha": "23500490c3b6d3f37e0a97db877b6601587184801c6b78ab4d202da4ddcabf47",
+    "mode": false
+   },
+   "B.py": {
+    "bytes": 843,
+    "sha": "d8788df4f6d29393a169c090adfe7e4431c7ba7e3433eb099a8d53a8a91bcd05",
+    "mode": false
+   },
+   "test_B.py": {
+    "bytes": 330,
+    "sha": "3ec8d9d279badd3ce57b56c0d2a095cd66394d92ebddeb5fe96bbb0ba4b3305f",
+    "mode": false
+   },
+   "C.py": {
+    "bytes": 1258,
+    "sha": "ef9a08a6179e55e4ce60bc225fa738adea2c34f8d05a832a80bf8b123d9bec1a",
+    "mode": false
+   },
+   "test_C.py": {
+    "bytes": 367,
+    "sha": "f62bb1b40ab3f914157843b28273288c6add03ba4c17d2a00b2afa31f36d4ea2",
+    "mode": false
+   },
+   "D.py": {
+    "bytes": 1181,
+    "sha": "c24860b3217cc22ee7765bc27c0f1fd3d7fcb700fd802667dda455602a31a6c4",
+    "mode": false
+   },
+   "test_D.py": {
+    "bytes": 411,
+    "sha": "e5bc39eaa3c4d6f330dd6bc6a68b4d1ff6077b1fb200a9a2dac9ee3955e73cd0",
+    "mode": false
+   }
+  }
+ },
+ "luna4": {
+  "pin": "f91c9574c0e85ded666261a7f13fda0c7dd9c466185a8db841b2d633059596f7",
+  "files": {
+   "B.py": {
+    "bytes": 1399,
+    "sha": "797d25fa6ba25c5088df20dd17c1d46972fbe752a8bef30455ddab4465252fc8",
+    "mode": false
+   },
+   "test_B.py": {
+    "bytes": 812,
+    "sha": "b28139a6596a574d9800b9c3b8da126d8d48777b813192b0f136a67d40ea3474",
+    "mode": false
+   },
+   "A.py": {
+    "bytes": 2659,
+    "sha": "7b218acd5251632f53de660313d4311556217f44e79fa203af251cad1aebbc16",
+    "mode": false
+   },
+   "test_A.py": {
+    "bytes": 793,
+    "sha": "7f2b01012ef71ab0c370ef431cda24c603d06bf91dc5cbfcb80d8de9c94c771e",
+    "mode": false
+   },
+   "C.py": {
+    "bytes": 1899,
+    "sha": "2621c4dfcd0d3c4d740ffe5aa03c847ae514f97f4c711a46f0794024ccf61bef",
+    "mode": false
+   },
+   "test_C.py": {
+    "bytes": 1822,
+    "sha": "4b172a8e35ba82e13cd561e598d5827885ff312aba2df1a573cda4734cdfe834",
+    "mode": false
+   },
+   "D.py": {
+    "bytes": 1866,
+    "sha": "e473e9a107007ff96936d9d4c51c2d4d451c040ab056f16cb3ac731d2e8f22bc",
+    "mode": false
+   },
+   "test_D.py": {
+    "bytes": 1494,
+    "sha": "e7e61fbd4e3cf0092699b54a3bc4eb0c78042bf022a2f27f384ef06747496cf3",
+    "mode": false
+   }
+  }
+ },
+ "sol1": {
+  "pin": "64778c5f42ef317daa877fa59fbe3a8bb7bc7675f48d6eb627632a34a90e4f4d",
+  "files": {
+   "A.py": {
+    "bytes": 2395,
+    "sha": "17884275f3404f06a2e93768a54cc7f4fea2b6bfe38ef7e52128f2f674e7baac",
+    "mode": false
+   },
+   "test_A.py": {
+    "bytes": 1327,
+    "sha": "fd66daef16a4e49cf5a7b35aeb46703f3f67b564b795c202fa6c845e4660bcba",
+    "mode": false
+   },
+   "B.py": {
+    "bytes": 957,
+    "sha": "07531e6e71d6fe86c75a5b835cceead7bd9283936831f7cbe79354163c9772d8",
+    "mode": false
+   },
+   "test_B.py": {
+    "bytes": 815,
+    "sha": "34e955bc57103ed65b6504f44069c92c28e1f7b0fa3342db2a214c0afe88007d",
+    "mode": false
+   },
+   "C.py": {
+    "bytes": 1477,
+    "sha": "2041776d6ea86db3b95ea01e54d0bc9a7ec253af712e5f7a2ac1c046cc5aa769",
+    "mode": false
+   },
+   "test_C.py": {
+    "bytes": 1313,
+    "sha": "de863045f5064e5a61a680030d4cf605c3da87a13e3228c7d17eb531ce1016a2",
+    "mode": false
+   },
+   "D.py": {
+    "bytes": 1592,
+    "sha": "4269f687b31fafb9e30725cc8d143ed602b2c50b1451c59d1a250ea6c1e1caf3",
+    "mode": false
+   },
+   "test_D.py": {
+    "bytes": 1082,
+    "sha": "d23e8726b178fca1f2838a9a416ec96bb9d232f82d1d02a92d8574d70cdd1412",
+    "mode": false
+   }
+  }
+ },
+ "sol4": {
+  "pin": "d2cadd45d4a5c7d295e39eb993fd90a41c245bb85178af04ab0c56f641af01e3",
+  "files": {
+   "B.py": {
+    "bytes": 1324,
+    "sha": "936c154a52cbc75870083627cd9d33845c1d9adbd393cef856e2e9da13d6eaad",
+    "mode": false
+   },
+   "test_B.py": {
+    "bytes": 1060,
+    "sha": "7b35d3513b1b1f52eaad44a62ebf7f342fa119c402f7d5fbab73a9293e820e5c",
+    "mode": false
+   },
+   "C.py": {
+    "bytes": 1922,
+    "sha": "0aacc2acf626dfeef628a5dd6518debe3177dfddd41eaf6a57720c44b52451d2",
+    "mode": false
+   },
+   "test_C.py": {
+    "bytes": 1878,
+    "sha": "9faf3f3776a6f8b25e10aac35f046346c0051bf94cfc15cd763576ccc67f5642",
+    "mode": false
+   },
+   "A.py": {
+    "bytes": 2465,
+    "sha": "b334915428943e71401543d1ea3165c8c6a4d30d9257aac1636ba89ea8bf81e8",
+    "mode": false
+   },
+   "test_A.py": {
+    "bytes": 2024,
+    "sha": "d419250135b480c96a9f683d86e26bb35047e2b18cb7cfd197f31811b9f09c8c",
+    "mode": false
+   },
+   "D.py": {
+    "bytes": 1733,
+    "sha": "1774c52b84ac5728c21a4d6d46f12b027f53a89696c4cce8c78ce78e97766461",
+    "mode": false
+   },
+   "test_D.py": {
+    "bytes": 1845,
+    "sha": "e9ea1796e09c40f217b0805671f0a28411e3b2d3aefee3d7f106023b66d23c82",
+    "mode": false
+   }
+  }
+ }
+}

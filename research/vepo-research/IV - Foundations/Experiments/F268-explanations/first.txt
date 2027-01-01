@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F268-explanations/offline.py", line 10, in <module>
+    assert reserved<=630000
+           ^^^^^^^^^^^^^^^^
+AssertionError

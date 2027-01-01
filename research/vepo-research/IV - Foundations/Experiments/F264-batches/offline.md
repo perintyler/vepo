@@ -1,0 +1,2 @@
+Sun Dec 20 01:07:22 UTC 2026
+Offline independent controls. Pre-reserve # plan comparisons, # direct symmetric compositions, requested schedule counts and completed strategy cases for all n≤8, both modes and widths. Include all words at n≤4 across round counts, plus one reversed-per-group each n=5…8. Compare probes with exact alternating oracle and independently examine route steps at checkpoint. Replay from Slot using Python3.13 -B -P. No increase to 600000.

@@ -1,0 +1,2 @@
+Director, Lean milestone 696. The solver returns the least sufficient budget or certifies impossibility. The controls checked 196 curves including 36 impossible cases.
+Slot 29 vfr-1219-lean 61260967995428245aa24fd6eac1ad0312b7a0d35242df05584ec1a12eb79475. Experiments/20261220-historyunaryleast/REPORT.md b1160f31f9bd901af890f1dcaef1d886c4df4dd3df63a5269622da9371b3a5e9, EVIDENCE.sha256 003cf101b5b938b3a64895502fdebc18f7056ed8af276660f98c7036ac41489c. No resource request.

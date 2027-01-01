@@ -1,0 +1,20 @@
+{
+ "pin": "f7c66b20a0a06a57ba23204c6d11fee92b7328de6532872b6987b71a9b81f35f",
+ "files": {
+  "crates/vepo-cli/tests/check_script.rs": {
+   "sha": "b94525deeae35b9ccbc031a47dcb696b34bccd772aa9c43d284a7bd1a57fc746",
+   "size": 8128,
+   "executable": false
+  },
+  "scripts/check-select.py": {
+   "sha": "85cefe8e16d920346597188d4c44b6d0203722bbe1efd3a44debb3fc3c59e7db",
+   "size": 4176,
+   "executable": true
+  },
+  "scripts/check.sh": {
+   "sha": "be336da80179e8a7a4d506d35202e8d2327d3d66e06924de1f30acb4d68dbff3",
+   "size": 4689,
+   "executable": true
+  }
+ }
+}

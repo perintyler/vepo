@@ -1,0 +1,75 @@
+[
+  {
+    "role": "possibility",
+    "run": "20261219T073841.718981Z",
+    "state": "no exit recorded",
+    "last": "2026-12-19T08:03:40.309080Z",
+    "last_lifecycle": null,
+    "checkin": {
+      "thread": "01a28d3d-411d-7680-ad61-c99b671412fa",
+      "role": "possibility",
+      "ref": "vfr-1219-possibility",
+      "run": "20261219T073841.718981Z",
+      "utc": "2026-12-19T07:39:36.080664+00:00",
+      "slot": "23",
+      "model": "gpt-6.3-astra",
+      "effort": "high",
+      "cli_id": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a",
+      "mcp_id": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a"
+    },
+    "counts": {
+      "mcp_tool": 14,
+      "command": 453,
+      "slot_bypass": 8,
+      "run": 1
+    },
+    "operations": {
+      "vepo_read": 12,
+      "read": 217,
+      "slot": 151,
+      "status": 2,
+      "ls": 8,
+      "op": 35,
+      "diff": 2,
+      "grep": 18,
+      "vepo_batch_edit": 2,
+      "init": 6,
+      "gc": 11,
+      "new": 2,
+      "run": 1
+    },
+    "failures": {
+      "read/not_found": 2,
+      "run/command_failed": 1
+    },
+    "bypasses": {
+      "cli/init": 6,
+      "cli/new": 2
+    },
+    "builds": [
+      "2bb27f6",
+      "d6036f2-dirty"
+    ],
+    "alerts": [
+      "build mismatch"
+    ],
+    "launch": {
+      "bypass": true,
+      "role": "possibility",
+      "model": "gpt-6.3-astra",
+      "threads": 3,
+      "ref": "vfr-1219-possibility",
+      "head": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a",
+      "build": {
+        "sha": "2bb27f6",
+        "dirty": false
+      },
+      "mode": "start",
+      "sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6",
+      "effort": "high",
+      "slot": "23",
+      "base": "d6036f206787580a4b0f6d8548b43e1579589ecf"
+    },
+    "exit": {}
+  }
+]

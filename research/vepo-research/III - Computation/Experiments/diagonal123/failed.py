@@ -1,0 +1,167 @@
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'reader62'))
+from reader import Witness,combine,server
+import sys
+from pathlib import Path
+from dataclasses import replace
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'bind61'))
+from adapter import hasher
+
+from fixture import restore
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'names86'))
+from online import Online
+from pathlib import Path
+import contextlib,subprocess,sys,json,os,hashlib
+root,exe,lib,output=map(lambda x:Path(x).resolve(),sys.argv[1:])
+root.mkdir(mode=0o700)
+env={k:v for k,v in os.environ.items() if not k.startswith(('VEPO_','GIT_'))}
+env.update(HOME=str(root),GIT_CONFIG_NOSYSTEM='1')
+calls=requests=occurrences=0
+recipe=('b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6','syntax.go.v1')
+print('tools',recipe,flush=True)
+assert hashlib.sha256(exe.read_bytes()).hexdigest()==recipe[0]
+assert hashlib.sha256(lib.read_bytes()).hexdigest()=='2188e1f07b7823cd7bffa16c3392cc2d87894f8cfe190f28c19871c95e7a47ec'
+digest=hasher(lib)
+def args(*a):
+    global calls
+    assert calls<200
+    calls+=1
+    return [exe,'-C',root,*a]
+def call(*a,data=None,check=True):
+    r=subprocess.run(args(*a),input=data,text=True,capture_output=True,timeout=20,cwd=root,env=env)
+    if check and r.returncode:raise RuntimeError((a,r.returncode,r.stderr))
+    return r
+def read(pin,path):
+    return call('read',pin,path,'--json',check=False)
+def latest(ref):
+    return json.loads(call('op','log','--ref',ref,'-l','1','--json').stdout)[0]
+@contextlib.contextmanager
+def stream():
+    with subprocess.Popen(args('syntax','--stream'),cwd=root,env=env,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as process:
+        def ask(ids,paths):
+            global requests,occurrences
+            requests+=1
+            occurrences+=len(paths)*len(ids)
+            assert occurrences<=12500
+            process.stdin.write(json.dumps(dict(paths=paths,deltas=ids))+'\n')
+            process.stdin.flush()
+            row=json.loads(process.stdout.readline())
+            assert [r['delta_id'] for r in row['report']['results']]==ids,row
+            return row
+        try:yield ask
+        finally:
+            process.stdin.close()
+            assert process.wait(timeout=10)==0
+subprocess.run(['git','init','-q','-b','main'],env=env,cwd=root,check=True)
+base=restore(root)
+assert base=='9b3d5493b7862cc53c4bd4f6e7ea62e73d35703f'
+call('init')
+import zlib
+from collections import Counter
+from grid import gather,matching
+
+objects={}
+def loose(kind,data):
+    body=kind+b' '+str(len(data)).encode()+b'\0'+data
+    oid=hashlib.sha1(body).hexdigest()
+    p=root/'.git'/'objects'/oid[:2]/oid[2:]
+    p.parent.mkdir(exist_ok=True)
+    with p.open('xb') as f:f.write(zlib.compress(body))
+    objects[oid]=p
+    return oid
+paths=[f'unit{i}.go' for i in range(6)]
+group=[p for p in paths for _ in range(2)]
+sources={1<<i:f'package p\nvar v{i} int\n'.encode() for i in range(18)}
+for i in [0,2,7,11,15]:sources[1<<i]=f'package p\nfunc f{i}(\n'.encode()
+ids={k:digest(data) for k,data in sources.items()}
+labels=ids.copy()
+tree=b''
+for j,p in enumerate(paths):
+    labels[1<<j]=loose(b'blob',sources[1<<j])
+    tree+=b'100644 '+p.encode()+b'\0'+bytes.fromhex(labels[1<<j])
+tree_id=loose(b'tree',tree)
+who=b'Fixture <fixture@example.invalid> 946684800 +0000'
+pins=[]
+bases=[]
+inc=[]
+for i,path in enumerate(group):
+    b=loose(b'commit',b'tree '+tree_id.encode()+b'\nauthor '+who+b'\ncommitter '+who+b'\n\n'+f'base {i}\n'.encode())
+    bases.append(b)
+    ref=f'row{i}'
+    call('new',ref,'--base',b)
+    parent=latest(ref)['new_delta_id']
+    key=1<<(6+i)
+    call('edit',ref,path,'--expected-delta-id',parent,'--expected-digest',ids[1<<(i//2)],'--stdin',data=sources[key].decode())
+    record=latest(ref)
+    assert record['old_delta_id']==parent
+    pin=record['new_delta_id']
+    pins.append(pin)
+    inc.append({p:key if p==path else 1<<j for j,p in enumerate(paths)})
+    assert json.loads(read(pin,path).stdout)==dict(delta_id=pin,path=path,content=sources[key].decode(),executable=False)
+    d=ids[key]
+    objects[d]=root/'.vepo'/'objects'/d[:2]/d[2:]
+    print(i,pin,b,flush=True)
+assert len(set(pins))==len(set(bases))==12
+trusted={k:p.read_bytes() for k,p in objects.items()}
+print('object labels',labels)
+held={}
+def adjust(absent,cost):
+    for k,p in objects.items():
+        if k in absent and k not in held:
+            target=root/('hold-'+k)
+            assert not target.exists()
+            p.rename(target)
+            held[k]=target
+            cost['withdraw']+=1
+        if k not in absent and k in held:
+            hold=held[k]
+            assert not p.exists()
+            hold.rename(p)
+            del held[k]
+            cost['restore']+=1
+
+orders=[[p] for p in paths]+[paths,paths[::-1]]
+full=(1<<12)-1
+cases=[(full,[]),(0,[])]+[(1<<i,[]) for i in range(12)]
+cases+=[(0x555,[]),(0xaaa,[]),(full,[7]),(full,[0]),(full,[2,7]),(full^1,[7,2]),(full,[0,3,6,14]),(1,[0]),(full,[])]
+modes=['tour','first','local','native']
+stats={m:Counter() for m in modes}
+cost=Counter()
+trace=[]
+def check():
+    with stream() as ask:row=ask(pins,paths)
+    for i,o in enumerate(row['report']['results']):
+        assert len(o['files'])==6
+        for p,f in zip(paths,o['files'],strict=True):
+            assert f['path']==p and f['executable']==False and f['digest']==ids[inc[i][p]]
+    return row
+setup=check()
+try:
+    with contextlib.ExitStack() as st:
+        clients={m:st.enter_context(stream()) for m in modes}
+        hot=st.enter_context(stream())
+        for t,(a,loss) in enumerate(cases):
+            removed={b for i,b in enumerate(bases) if not a>>i&1}|{labels[1<<j] for j in loss}
+            adjust(removed,cost)
+            print('case',t,a,loss,flush=True)
+            result={m:gather(pins,bases,inc,ids,orders,clients[m],m,group,labels) for m in modes}
+            observed=[hot(pins,o) for o in orders]
+            idx=t%len(orders)
+            with stream() as ask:fresh=ask(pins,orders[idx])
+            assert fresh['report']==observed[idx]['report']
+            active=[i for i in range(12) if a>>i&1]
+            oracle=12+sum(any(p!=group[i] for i in active) for p in paths)
+            for m,z in result.items():
+                assert z['reports']==[e['report'] for e in observed] and z['active']==active,(t,m)
+                assert z['probes']>=oracle
+                if m=='tour':assert z['probes']==oracle and z['calls']<=9
+                for k in ['probes','calls','parses']:stats[m][k]+=z[k]
+                stats[m]['max_calls']=max(stats[m]['max_calls'],z['calls'])
+            cost.update(cold=fresh['parses'],warm=sum(e['parses'] for e in observed),oracle=oracle)
+            trace.append(dict(active=a,missing=loss,result=result,observed=observed,fresh=fresh,oracle=oracle))
+finally:adjust(set(),cost)
+assert all(p.read_bytes()==trusted[k] for k,p in objects.items())
+assert check()==setup
+print(stats,cost,calls,requests,occurrences)
+output.write_text(json.dumps(dict(trace=trace,setup=setup),separators=(',',':'),sort_keys=True)+'\n')

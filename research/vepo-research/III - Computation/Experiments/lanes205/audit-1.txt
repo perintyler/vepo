@@ -1,0 +1,24 @@
+edited Counter({'wire': 339963, 'positions': 949, 'parses': 66, 'calls': 22}) probes 0 full parses 66
+lanes memo [] 0
+eligible memo 0 64 64
+memo Counter({'wire': 378667, 'positions': 1006, 'replayed': 424, 'parses': 66, 'stored': 64, 'calls': 22}) probes 0 full parses 66
+lanes bin [5] 0
+eligible bin 5 11 16
+bin Counter({'wire': 360017, 'positions': 953, 'derived': 408, 'error': 158, 'replayed': 69, 'calls': 22, 'parses': 14, 'stored': 11, 'refused': 1}) probes 5 full parses 19
+lanes one [26] 17
+eligible one 26 8 34
+one Counter({'wire': 359026, 'positions': 950, 'derived': 430, 'error': 158, 'replayed': 50, 'calls': 22, 'parses': 11, 'stored': 8, 'refused': 2}) probes 26 full parses 37
+lanes flat [6, 1, 3, 1, 0] 2
+eligible flat 11 8 19
+flat Counter({'wire': 359026, 'positions': 950, 'derived': 430, 'error': 158, 'replayed': 50, 'calls': 22, 'parses': 11, 'stored': 8, 'refused': 2}) probes 11 full parses 22
+lanes geom [1, 2, 1, 3, 2] 0
+eligible geom 9 8 17
+geom Counter({'wire': 359026, 'positions': 950, 'derived': 430, 'error': 158, 'replayed': 50, 'calls': 22, 'parses': 11, 'stored': 8, 'refused': 2}) probes 9 full parses 20
+lanes best [1, 3, 1, 4, 0] 0
+eligible best 9 8 17
+best Counter({'wire': 359026, 'positions': 950, 'derived': 430, 'error': 158, 'replayed': 50, 'calls': 22, 'parses': 11, 'stored': 8, 'refused': 2}) probes 9 full parses 20
+lanes seq [1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] 0
+eligible seq 9 8 17
+seq Counter({'wire': 359026, 'positions': 950, 'derived': 430, 'error': 158, 'replayed': 50, 'calls': 22, 'parses': 11, 'stored': 8, 'refused': 2}) probes 9 full parses 20
+registration 33808
+single packet oracles 26

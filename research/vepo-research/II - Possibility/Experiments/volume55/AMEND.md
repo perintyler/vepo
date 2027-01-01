@@ -1,0 +1,2 @@
+2026-12-19T12:09:04Z
+Single-value greedy much weaker than expected. Strengthen by saturating tied choices and maximizing log(volume gain)/cost, per budget from a singleton at the same exact optimum. Include every safe extra value on the chosen path up to each attainable threshold. Compare all 33 costs. No claim of prespecified performance. Separate run with same per-arm discovery caps, ≤6M candidate tests per arm and no new global masks or native calls. Prediction grouped greedy equals optimal at least half the budgets on extended.

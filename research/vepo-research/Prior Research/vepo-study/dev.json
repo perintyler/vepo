@@ -1,0 +1,126 @@
+[
+  {
+    "tag": "authors1",
+    "names": [
+      "ci66-watch"
+    ],
+    "deltas": [
+      "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342"
+    ],
+    "paths": [
+      "crates/vepo-mcp/src/flow.rs",
+      "crates/vepo-mcp/src/flow/identity.rs",
+      "crates/vepo-mcp/src/flow/plan.rs",
+      "crates/vepo-mcp/src/lib.rs",
+      "crates/vepo-mcp/src/shared.rs",
+      "examples/integration/motion.py"
+    ]
+  },
+  {
+    "tag": "authors2",
+    "names": [
+      "ci66-watch",
+      "ci66-plan"
+    ],
+    "deltas": [
+      "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+      "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b"
+    ],
+    "paths": [
+      "crates/vepo-mcp/src/flow.rs",
+      "crates/vepo-mcp/src/flow/identity.rs",
+      "crates/vepo-mcp/src/flow/plan.rs",
+      "crates/vepo-mcp/src/lib.rs",
+      "crates/vepo-mcp/src/shared.rs",
+      "examples/integration/motion.py"
+    ]
+  },
+  {
+    "tag": "authors4",
+    "names": [
+      "ci66-watch",
+      "ci66-plan",
+      "ci66-docs",
+      "ci66-handoff"
+    ],
+    "deltas": [
+      "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+      "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b",
+      "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+      "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8"
+    ],
+    "paths": [
+      "crates/vepo-mcp/src/flow.rs",
+      "crates/vepo-mcp/src/flow/identity.rs",
+      "crates/vepo-mcp/src/flow/plan.rs",
+      "crates/vepo-mcp/src/lib.rs",
+      "crates/vepo-mcp/src/shared.rs",
+      "examples/integration/motion.py"
+    ]
+  },
+  {
+    "tag": "authors6",
+    "names": [
+      "ci66-watch",
+      "ci66-plan",
+      "ci66-docs",
+      "ci66-handoff",
+      "ci66-restart",
+      "ci66-virtual"
+    ],
+    "deltas": [
+      "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+      "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b",
+      "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+      "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8",
+      "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0",
+      "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190"
+    ],
+    "paths": [
+      "crates/vepo-mcp/src/flow.rs",
+      "crates/vepo-mcp/src/flow/identity.rs",
+      "crates/vepo-mcp/src/flow/plan.rs",
+      "crates/vepo-mcp/src/lib.rs",
+      "crates/vepo-mcp/src/shared.rs",
+      "examples/integration/motion.py"
+    ]
+  },
+  {
+    "tag": "distinct_bases",
+    "names": [
+      "ci66-watch",
+      "ci66-safe",
+      "three.psur2dmR-main"
+    ],
+    "deltas": [
+      "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+      "77bcac46f2ed2704e4f0cea70e892d2da746d05902c27b40c24b80db6e8004b9",
+      "66eb47924d28bc040963091a3e0fc7fe2c41c7bde5c25d818c6508739d22ec0a"
+    ],
+    "paths": [
+      "crates/vepo-mcp/src/flow.rs"
+    ]
+  },
+  {
+    "tag": "mixed_failure",
+    "names": [
+      "ci66-watch",
+      "ci66-plan",
+      "ci66-docs",
+      "ci66-handoff",
+      "ci66-restart",
+      "ci66-virtual"
+    ],
+    "deltas": [
+      "1b9711a9a5ea4e3bb3d10b47e5f094c3e56680cce396491c661a1b7cfeec8342",
+      "28bcf73434e4f7433ba1e0e26dec6d288581217fa572c4f6b4d83d1c3e2f742b",
+      "b1ae23b6f652e385dd740b181c6129af19a7f67ea43f5db826b50362f2cf7391",
+      "860e307da56c3e9f06402c36ccc5bee463686de76e5795ec09e93e6a1f482ca8",
+      "014d838e7c02b8023c2c15b0f5064d9eb7265d7b6a910ab081312ba88fbf31b0",
+      "1aa2deb5abcdc5454f4171590f5cfe51779fedc5f263b2b02e88de671348d190"
+    ],
+    "paths": [
+      "examples/integration/watch.py"
+    ]
+  }
+]

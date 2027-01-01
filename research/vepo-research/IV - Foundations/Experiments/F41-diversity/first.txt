@@ -1,0 +1,11 @@
+tiny Counter({'reserve': 18000, 'tuple': 12352, 'choice': 7000, 'rank': 1000, 'case': 875, 'mult': 647}) 39874
+(3, 3) collision 18 3/2 7/4
+(4, 1, 1) collision 18 3/2 65/36
+trial 0 151 20.414231 20.414231
+trial 1 1537 2.0 2.0
+trial 2 516 5.992622 6.103558
+trial 3 3072 1.0 1.0
+digits 3 2 8
+digits 3 3 8
+digits 4 3 64
+Counter({'digit': 72978, 'subsets': 20560, 'reserve': 18000, 'tuple': 12352, 'choice': 7000, 'sample': 5276, 'rank': 1000, 'case': 875, 'mult': 647}) 138688

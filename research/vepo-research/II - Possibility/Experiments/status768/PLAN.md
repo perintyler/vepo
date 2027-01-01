@@ -1,0 +1,2 @@
+2026-12-21T01:26:08Z
+Private 499bf79387aba8008735b48000a094aec6cd57e5b2d42846dc8e624b32532298. Qualify inherited nested status for arbitrary and extra-distance selections. Preserve nearest and lift contracts. Predict exact agreement on native767 double at 426 and previous native755 extra layer except nested status, direct minimal in-memory regression proving distinction and configured and direct tests. Same caps as native767 serial, no timing.

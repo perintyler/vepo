@@ -1,0 +1,1 @@
+Sol stuck_review confirmed completeness via the last job of the stalled set and proposed forbidding every merge blocked at that last job together. Root extends to all possible pairs even if not merged by the current relaxation. Cost unknown.

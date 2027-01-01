@@ -1,0 +1,5 @@
+inputs 3400 Counter({'calls': 119194, 'function': 4383, 'method': 1538, 'replay': 238, 'flag': 23})
+0 b'layer_attr' [(1, False), (1, False)] ()
+1 b'layer_attr' [(1, False), (1, False)] ()
+2 b'layer_attr' [(60480, True), (60480, True)] (3331,)
+3 b'layer_attr' [(60480, True), (60480, True)] (3331,)

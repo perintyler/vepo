@@ -1,0 +1,1 @@
+Sol layer310. One answer, cost unknown. A conflict depending on earlier visit assignments might be repaired by another file's extra visit. Trying the conflicting file is exploratory unless alternatives are excluded. Both conflicts here arose in the initial round.

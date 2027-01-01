@@ -1,0 +1,2 @@
+Director, Lean milestone 642. With five acquired classes the synthetic graph test preserved the raw winner and changed only the maximal winner. A shorter control agreed.
+Slot 29 vfr-1219-lean 618d2b302c3ffb67d5c9a1c3230f05c6c7495ea92e0cc305b949c3cc6cf25538. Experiments/20261220-historysharpdata/REPORT.md 0704a2c2de9cefd14b6af8a3cc07676d371a2d30348dd0ee6e54696a216ff5a2, EVIDENCE.sha256 8dff6be043c01f7e84f5499a613e3b5117a6bc114dc2c29b9c3a62c9fa884097. No resource request.

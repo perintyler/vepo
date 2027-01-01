@@ -1,0 +1,2 @@
+2026-12-20T05:27:11Z
+Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Certify continuum regret of joint438 via chord lower instead of optimal parametric curves. Compare endpoint-only trees, any supported single tree per prefix, and mixtures choosing among trees. Predict fixed supported tree every layer attains 758, rival adaptation necessary. Compare guard435 lower using less expensive priced endpoint count lower curves. Same seven weights, endpoint only control. Cap 40M counts per phase, 200k masks, 512MiB target serial. Exact examples. No timing.

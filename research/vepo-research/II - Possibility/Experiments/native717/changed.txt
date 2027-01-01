@@ -1,0 +1,6 @@
+research/possibility/effect_compile.py
+research/possibility/effect_prices.py
+research/possibility/effect_locks.py
+research/possibility/source_effects.py
+research/possibility/test_source_effects.py
+research/possibility/SOURCE_EFFECTS.md

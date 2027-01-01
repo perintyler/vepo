@@ -1,0 +1,1 @@
+Sol pivot485, unknown cost. Hit every local clause of excess b whose cube admits a joint external excess above 2-b. This suffices as local losses take their maximum. One file, two lengths each pay 1 or 2 respectively to avoid loss two. Starting exact, cheaper length drops first so cost two remains instead of one.

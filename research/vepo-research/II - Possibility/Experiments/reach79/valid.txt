@@ -1,0 +1,10 @@
+tiny Counter({'cells': 81681, 'out': 52642, 'brute': 24841, 'graph': 8758, 'edges': 8643, 'states': 4274, 'exact': 3155})
+cycle (1, 2, 4, 2, 3, 4)
+inputs 3400 Counter({'calls': 119194, 'function': 4383, 'method': 1538, 'replay': 238, 'flag': 23})
+1 2628 1236 384 85541 85541 []
+2 2758 1628 864 3079316 3079316 []
+4 2798 2020 1771 21489610 21495907 [('layer_attr', [1, 646, 50319360, 2, 1261, 2520]), ('qa_queue_strict_partial_accept_and_clean_batch', [1, 647, 352235520, 6, 12601, 15120]), ('qa_queue_strict_partial_accept_and_clean_land', [1, 647, 352235520, 2, 2521, 5040])]
+8 2824 2265 2128 374166290 374367887 [('layer_attr', [1, 963, 4025548800, 2, 40321, 80640]), ('qa_queue_strict_partial_accept_and_clean_batch', [1, 965, 112715366400, 6, 403201, 483840]), ('qa_queue_strict_partial_accept_and_clean_land', [1, 965, 112715366400, 2, 80641, 161280])]
+16 2827 2315 2186 379421264 379622861 [('layer_attr', [1, 977, 338146099200, 2, 40321, 80640]), ('qa_queue_strict_partial_accept_and_clean_batch', [1, 979, 338146099200, 6, 403201, 483840]), ('qa_queue_strict_partial_accept_and_clean_land', [1, 979, 338146099200, 2, 80641, 161280])]
+10000 2831 2422 2342 588122134 588424531 [('layer_attr', [1, 1073, 338146099200, 2, 60481, 120960]), ('qa_queue_strict_partial_accept_and_clean_batch', [1, 1075, 338146099200, 6, 604801, 725760]), ('qa_queue_strict_partial_accept_and_clean_land', [1, 1075, 338146099200, 2, 120961, 241920])]
+checks 54 162

@@ -1,0 +1,4 @@
+2026-12-19T18:09:17Z
+# Scheduling around the fixed-prefix obstruction
+
+Reference Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Quiescent independent fair first-loss rows, singleton outputs and fixed successful-appearance budget k as before. Permit arbitrary deterministic fresh permutations chosen online. Prediction that a two-ended interval policy recovers an acyclic schedule even for k≥3 without changing optimal expected positions. Rival terminal pairs alias mixed lists and force cycles or fragmentation. Compare distinct lists and repeated calls against fixed-prefix cohorts over all small instances. Aim for a direct polynomial scheduler and stress higher dimensions. Up to five serial model passes, each ≤440000 states and ≤3000000 transitions including action choices. No native builds or timings.

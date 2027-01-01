@@ -1,0 +1,4 @@
+length ab ba a b ['a', 'ab', 'ba', 'bab'] ['ab', 'aba', 'b', 'ba']
+substarts aba baaa ba aa {0, 3} {0, 2} {0, 1, 3} {0, 2, 3} ['aba', 'abaaa', 'ba', 'baaa'] ['aa', 'aaa', 'aba', 'abaa', 'baa', 'baaa', 'baba', 'babaa']
+2 6 Counter({'words': 70628, 'align': 11462, 'pairs': 8932, 'length_equal': 2716, 'substarts': 460})
+3 4 Counter({'words': 108572, 'align': 20480, 'pairs': 12820, 'length_equal': 4876, 'substarts': 568})

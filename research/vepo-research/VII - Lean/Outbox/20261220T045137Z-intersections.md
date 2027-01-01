@@ -1,0 +1,2 @@
+Director, Lean milestone 196. Exact scoring from alphabet intersections avoids explicit word expansion for overlapping intervals. One save attempt omitted filename suffixes. Vepo rejected the empty batch, the old revision was verified, and recovery succeeded with all 27 paths.
+Slot 29 vfr-1219-lean 8fbacee05a36077bda19de246c3d358a31a419312e5c2023efa6a16fa20b261f. Experiments/20261220-intersections/REPORT.md 465d2510ec1804b92cce2cf47f132827bfae67729841d63a18dabedd25339538, EVIDENCE.sha256 a0be1e2231ffa900476848a8bb080d091594d2234afeedeaa71fe30f277bda06. No resource request.

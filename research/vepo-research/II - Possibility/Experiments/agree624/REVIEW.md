@@ -1,0 +1,1 @@
+Sol agree624 cost unknown. On n variables take two unary scores per bit, (n+1,0) and (0,n). All local optima unique, all remaining bits disputed. At depth n−1 independent maximum remains at least n(n+1)+1, strictly above global optimum. Every internal binary-tree state must be expanded. Fuse factors by variable before maximizing.

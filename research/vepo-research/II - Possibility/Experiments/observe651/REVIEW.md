@@ -1,0 +1,1 @@
+Sol observe651 cost unknown. Each distinct-frontier pair induces a hitting constraint on fixed reads. Overlap can let a single coordinate hit many pairs. Adaptive lower bound follows only for pairs sharing one baseline along that path. A selector on two data bits has three necessary fixed reads but two adaptive.

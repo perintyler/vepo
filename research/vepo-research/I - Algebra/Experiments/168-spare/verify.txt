@@ -1,0 +1,4 @@
+verified research/delta-algebra/SPARE.md
+verified research/delta-algebra/spare.py
+verified research/delta-algebra/test_spare.py
+427 430 521794c17740b4865b743dd889822a4b46ac2d157f8b3fe70c4f3dc3ea504107

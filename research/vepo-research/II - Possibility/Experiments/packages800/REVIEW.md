@@ -1,0 +1,1 @@
+Sol packages800 cost unknown. Dense completion upper bounds any incidental sparse merges. Partition into maximal exceptional subtrees of a true optimum makes the bound tight by Huffman. Zero spans require separate treatment.

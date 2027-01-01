@@ -1,0 +1,8 @@
+tiny 33284 8373
+stars 1 2 22
+stars 2 4 74
+stars 3 8 275
+stars 4 16 1330
+stars 5 32 6978
+stars 6 64 36134
+isolates 25 599

@@ -1,0 +1,1 @@
+Counter({'assignment': 573440, 'cap': 62720, 'forest': 6006, 'cycle_equal': 1767, 'cycle_gap': 1187})

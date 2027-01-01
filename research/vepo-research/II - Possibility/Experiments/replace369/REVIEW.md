@@ -1,0 +1,1 @@
+Fresh Sol replace369, proof only, cost unknown. Universal helper count lower follows when each witness rules out all routes avoiding its required set. Quotient must lift legal moves with original labels and multiplicities. All original routes must project, and the per-pair maximum is a distinct quantity. Verify actual full masks and map equivalence explicitly.

@@ -1,0 +1,4 @@
+Sat Dec 19 12:26:20 UTC 2026
+# Unbounded dimensions and component information
+
+Take d independently length-constrained fields each the F56 one-marker family of n+1 outcomes. Each component is an arbitrary product over fields, each field law induced by positive site odds. Mix r components across fields. Conjecture optimum worst expected waves of fixed-law frontier policy is Θ(d log(n+1)+dn r^(−2/d)) with absolute constants even as d grows. Rival single hard field penalty, or high-dimensional suppression via hidden correlations. Upper product net. Lower via distant target in L1, random face removal with replacement and an exhaustion bound for faces. Falsifier counterexample to predicted conditional hazard sum or random drift law. Local deterministic Python3.13 -B, pre-reserve ≤175000 aggregate structural units incl retries, cases, transitions. No timing. Fresh reviewer.

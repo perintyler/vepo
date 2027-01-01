@@ -1,0 +1,17 @@
+# Enumerating the inverse of a price frontier without enumerating the inputs
+
+Private 947a63d5516d31927df996e07031ff4fdfc8ec8f5a0798a8a888636d82a00960, 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b → d6036f206787580a4b0f6d8548b43e1579589ecf. Within product700 choose uniformly from 2^353 visible inputs. The top 721629 price sets by preimage size cover exactly 7676504555413 / 8796093022208, about 87.27%. The largest alone has 85577728 × 2^310 inputs at price rank 748852. There are 2856192 price sets with just 2^310 inputs each. Entropy is about 19.486 bits. This is a model distribution. No developer frequency assumption is justified by these data.
+
+## Exact conditional index
+
+Replace packed reachability in [subset sum](https://uwaterloo.ca/computer-science/sites/default/files/uploads/documents/cs-2012-21.pdf) with a coefficient of five bytes per sum. File count and flip count are external row keys. Each file subset translates and adds the preceding table, preserving multiplicities by the unique last file choice. Every coefficient is bounded by 7 × 2^34 before alias weighting. Thus no carries cross fields. For the histogram, equivalent lists of anchors and equal local weights share a table. We explicitly require equal weights within a shape for this shortcut. Weight outside the field and multiply by the number of such shapes for histogram frequencies. Summing masses yields exactly 2^43 before adding passive bits.
+
+For a query, partition by local code, then by last file choice recursively. The block size for a code is its surviving prefix coefficient times its aliases times 2^310. Peel off passive and alias digits before descending. Rank adds preceding block sizes, select subtracts them. These are inverse by disjointness and exhaustive coverage, giving a uniform sampler from a uniform bounded integer. This adapts [Cover's enumerative coding](https://ieeexplore.ieee.org/abstract/document/1054929) to the translated multiobjective price index. Sol's warning is essential. Two different codes with one anchor are two different blocks, even if the reachability bitset cannot tell them apart.
+
+## Work and independent checks
+
+Prefix build 11034 shifts, 169842040 logical packed bits, 18396632 shifted or destination 64-bit width charges. With histogram 13242 shifts, 392342800 bits summed, 31461119 width charges, 5562519 coefficient slots and 422632 bins. These exclude the product proof and Boolean atlas and do not measure instructions or time. A two-half complement join took 4456448 term visits to build 51809 and 26986 distinct signatures, then 1614842 probes on 127 price queries. All code block sizes matched including both maxima. Prefix lookup used 511 coefficient reads over those queries. The join has much lower setup width pressure for a few queries. Units differ.
+
+All 375 sampled inverse checks passed. Exhaustive small oracles cover 43029 inputs including unequal weights, identical anchors and repeated sums. Equal weights on 34 separate files collapse to 35 offsets, middle coefficient 2333606220. Binary weights on 34 files hit the Boolean width guard. A single 32M byte item still fits. Resource refusal leaves an unknown answer. Replay bash "$E/replay.sh" from the Slot with E here. Next test automatic discovery of uniform optimal repairs across intervals. High concentration inside one selected cube says little about coverage outside it.
+
+Evidence b6b5d29010077c24523c415cf4adc3a091c3c5be0c4a3ee4ddf672cc3c2dcc2a.

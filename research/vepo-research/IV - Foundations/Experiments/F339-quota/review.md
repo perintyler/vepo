@@ -1,0 +1,1 @@
+Sol quota339 verified the colex rank update maintaining C(seen,ones) by two exact recurrences. On one, add C(seen,ones+1) to rank and count. On zero use the ratio (seen+1)/(seen+1−ones). Rank 001010 is 4. Inference unknown.

@@ -1,0 +1,4 @@
+adapters             slot=20  pid=71457  /Users/tyler/.cache/vepo/trial.VRdZUput/pool/repo/slot-20
+evidence             slot=19  pid=71352  /Users/tyler/.cache/vepo/trial.VRdZUput/pool/repo/slot-19
+integration          slot=18  pid=71185  /Users/tyler/.cache/vepo/trial.VRdZUput/pool/repo/slot-18
+native               slot=17  pid=70986  /Users/tyler/.cache/vepo/trial.VRdZUput/pool/repo/slot-17

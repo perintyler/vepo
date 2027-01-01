@@ -1,0 +1,21 @@
+{
+  "utc": "2026-12-19T13:25:23.721822+00:00",
+  "path": "/Users/tyler/repos/vepo-research/II - Possibility/Experiments/contexts76",
+  "platform": "darwin",
+  "unavailable": {},
+  "advisories": [],
+  "disk": {
+    "total_bytes": 994662584320,
+    "free_bytes": 42420629504
+  },
+  "cpu": {
+    "logical_cpus": 10,
+    "load_averages_1_5_15_min": [
+      3.154296875,
+      3.81298828125,
+      3.92529296875
+    ]
+  },
+  "memory_pressure_level": 1,
+  "swap_usage": "total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)"
+}

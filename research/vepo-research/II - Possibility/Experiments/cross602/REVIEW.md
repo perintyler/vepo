@@ -1,0 +1,1 @@
+Sol cross602 independent unknown cost. x1(1-x2)y1 + x2(1-x1)y2 has identity mixed differences at zero but prefixes 00 and 11 coincide. A triangular condition suffices if flipping the diagonal bit always changes the corresponding ordered probe given all earlier bits. Distinguish the first changed bit.

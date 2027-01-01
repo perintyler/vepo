@@ -1,0 +1,1 @@
+Sol block696 unknown cost. One lift per undominated sum price proves prices only. To retain all claimed ties need lift every observed union at a surviving price. Powers-of-two opposing costs can retain all 2^k sums.

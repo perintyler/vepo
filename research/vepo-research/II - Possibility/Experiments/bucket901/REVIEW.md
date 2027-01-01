@@ -1,0 +1,1 @@
+Sol bucket901 reasoning only. Image optimization preserves price, multiplicity can collapse if both inputs affect a joint observation but are not individually recoverable. XOR example. Fixture uses AND with two assignments at weight one. Cost unknown.

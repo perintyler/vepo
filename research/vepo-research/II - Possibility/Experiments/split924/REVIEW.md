@@ -1,0 +1,1 @@
+Fresh gpt-6.2-sol one proof challenger, cost unknown. Six bits flip in order 1,2,3,1,4,5,6,4. Keep just nine visited models via blocking clauses. Induced path. Every split leaves a repeated bit on one side so two shortest legs need not suffice. Test checks all nonconsecutive distances and the split inequalities.

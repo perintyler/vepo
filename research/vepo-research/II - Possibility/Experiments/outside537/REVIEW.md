@@ -1,0 +1,1 @@
+Sol outside537 unknown cost. R(s) equals M(s) times the outside completions. At M=0 require R=0 and use a zero placeholder only in the product with P, since actual outside may be positive. Sum explicitly over declared scopes even when a test vanishes.

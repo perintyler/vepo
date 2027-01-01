@@ -1,0 +1,502 @@
+diff --git a/crates/vepo-cli/src/workspace_mgr.rs b/crates/vepo-cli/src/workspace_mgr.rs
+index 449fd4e..7e5aeed 100644
+--- a/crates/vepo-cli/src/workspace_mgr.rs
++++ b/crates/vepo-cli/src/workspace_mgr.rs
+@@ -30,6 +30,7 @@ use vepo_core::{
+     WorkspaceInfo, WorkspaceState, SCHEMA_VERSION,
+ };
+ use vepo_direct::VirtualView;
++use vepo_project::reconcile::{Decision, Entry, PathState};
+ 
+ pub const PRIMARY_WORKSPACE_ID: &str = "user-primary";
+ const META_FILE: &str = ".vepo-slot-meta";
+@@ -340,7 +341,24 @@ enum DiskEntry {
+     Symlink(Vec<u8>),
+ }
+ 
+-fn read_disk_entry(full: &Path) -> Result<DiskEntry> {
++// A Git link is a leaf. Its target never contributes descendants to this view.
++fn blocked_parent(root: &Path, rel: &str) -> Result<bool> {
++    for (i, _) in rel.match_indices('/') {
++        match fs::symlink_metadata(root.join(&rel[..i])) {
++            Ok(m) if !m.is_dir() => return Ok(true),
++            Ok(_) => (),
++            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
++            Err(e) => return Err(e.into()),
++        }
++    }
++    Ok(false)
++}
++
++fn read_disk_entry(root: &Path, rel: &str) -> Result<DiskEntry> {
++    if blocked_parent(root, rel)? {
++        return Ok(DiskEntry::Missing);
++    }
++    let full = &root.join(rel);
+     let meta = match fs::symlink_metadata(full) {
+         Ok(m) => m,
+         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(DiskEntry::Missing),
+@@ -351,7 +369,7 @@ fn read_disk_entry(full: &Path) -> Result<DiskEntry> {
+     if meta.file_type().is_symlink() {
+         let target = fs::read_link(full)?;
+         return Ok(DiskEntry::Symlink(
+-            target.to_string_lossy().into_owned().into_bytes(),
++            target.as_os_str().as_encoded_bytes().to_vec(),
+         ));
+     }
+     if meta.is_dir() {
+@@ -372,24 +390,14 @@ fn read_disk_entry(full: &Path) -> Result<DiskEntry> {
+ 
+ /// Fingerprint of what a path holds, used to detect changes between planning and writing.
+ /// A directory and a missing path are the same ("no file here"), as in [`Want::matches`].
+-type Observed = BTreeMap<String, blake3::Hash>;
++type Observed = BTreeMap<String, Entry>;
+ 
+-fn fingerprint(d: &DiskEntry) -> blake3::Hash {
+-    let mut h = blake3::Hasher::new();
++fn fingerprint(d: &DiskEntry) -> Entry {
+     match d {
+-        DiskEntry::Missing | DiskEntry::Dir => {
+-            h.update(b"none");
+-        }
+-        DiskEntry::File { bytes, exec } => {
+-            h.update(if *exec { b"filex" } else { b"file-" });
+-            h.update(bytes);
+-        }
+-        DiskEntry::Symlink(t) => {
+-            h.update(b"link-");
+-            h.update(t);
+-        }
++        DiskEntry::Missing | DiskEntry::Dir => Entry::Absent,
++        DiskEntry::File { bytes, exec } => Entry::file(bytes, *exec),
++        DiskEntry::Symlink(t) => Entry::link(t),
+     }
+-    h.finalize()
+ }
+ 
+ /// What one path should hold in a line's view.
+@@ -400,16 +408,17 @@ struct Want {
+ }
+ 
+ impl Want {
+-    fn matches(&self, disk: &DiskEntry) -> bool {
+-        match (&self.content, disk) {
+-            (None, DiskEntry::Missing | DiskEntry::Dir) => true,
+-            (Some((b, e)), DiskEntry::File { bytes, exec }) => {
+-                !self.symlink && b == bytes && e == exec
+-            }
+-            (Some((b, _)), DiskEntry::Symlink(t)) => b == t,
+-            _ => false,
++    fn entry(&self) -> Entry {
++        match &self.content {
++            None => Entry::Absent,
++            Some((bytes, _)) if self.symlink => Entry::link(bytes),
++            Some((bytes, exec)) => Entry::file(bytes, *exec),
+         }
+     }
++
++    fn matches(&self, disk: &DiskEntry) -> bool {
++        self.entry() == fingerprint(disk)
++    }
+ }
+ 
+ /// Paths a Delta's ops can change, including rename sources.
+@@ -477,7 +486,7 @@ fn wants_for(
+             bail!("UNSUPPORTED: `{p}` is a Git submodule; `vepo switch` cannot project submodules (use a Slot: `vepo slot create <ref>`)");
+         }
+         let symlink = if touched.contains(p) {
+-            view.symlink_target(p).is_some()
++            view.projected_link(p)?.is_some()
+         } else {
+             mode == Some("120000")
+         };
+@@ -631,7 +640,7 @@ fn collect_dirty_disk_ops(
+     let mut ops = Vec::new();
+     let mut observed = Observed::new();
+     for (rel, want) in &wants {
+-        let disk = read_disk_entry(&ws_dir.join(rel))?;
++        let disk = read_disk_entry(ws_dir, rel)?;
+         observed.insert(rel.clone(), fingerprint(&disk));
+         if want.matches(&disk) {
+             continue;
+@@ -643,7 +652,8 @@ fn collect_dirty_disk_ops(
+                 base_hash: None,
+             },
+             DiskEntry::Symlink(t) => vepo_core::OpKind::PutSymlink {
+-                target: String::from_utf8_lossy(&t).into_owned(),
++                target: String::from_utf8(t)
++                    .with_context(|| format!("cannot save non-UTF-8 link at {rel}. Move the link itself outside the workspace, then retry recovery with `workspace recover user-primary --as <new-name>`. Keep the original link until you verify the recovered files"))?,
+             },
+             DiskEntry::Missing | DiskEntry::Dir => vepo_core::OpKind::DeleteFile,
+         };
+@@ -834,6 +844,8 @@ struct ProjectionPlan {
+     /// What each of those paths held when it was saved or checked; apply refuses to touch a
+     /// path that changed since (an editor writing during the switch).
+     observed: Observed,
++    /// Only these leaves require a write. Verification still covers every path.
++    updates: BTreeSet<String>,
+ }
+ 
+ /// Compute what to write so the directory shows `dest` and refuse if that would touch anything
+@@ -886,13 +898,26 @@ fn plan_projection(
+         }
+     };
+     let mut unattributed = Vec::new();
+-    for p in &unknown {
+-        let disk = read_disk_entry(&ws_dir.join(p))?;
+-        observed.insert(p.clone(), fingerprint(&disk));
+-        let current_ok = prev_wants.get(p).is_some_and(|w| w.matches(&disk));
+-        let already_target = wants.get(p).is_some_and(|w| w.matches(&disk));
+-        if !current_ok && !already_target {
+-            unattributed.push(p.clone());
++    let mut updates = BTreeSet::new();
++    for (p, want) in &wants {
++        // Saved work belongs to the outgoing line. Its exact observed entry
++        // becomes the expected baseline for this switch. Other entries must
++        // still match one of the two views.
++        let (previous, working) = if let Some(&saved) = known.get(p) {
++            (saved, saved)
++        } else {
++            let disk = fingerprint(&read_disk_entry(ws_dir, p)?);
++            observed.insert(p.clone(), disk);
++            (prev_wants[p].entry(), disk)
++        };
++        match PathState::managed(previous, working, want.entry()).decide() {
++            Ok(Decision::Replace(_)) => {
++                updates.insert(p.clone());
++            }
++            Ok(Decision::Current) => (),
++            // The directory changes ownership here. Preserving an unknown
++            // local exception in the next line would make the switch untrue.
++            Ok(Decision::Preserve) | Err(_) => unattributed.push(p.clone()),
+         }
+     }
+ 
+@@ -908,7 +933,9 @@ fn plan_projection(
+             continue;
+         }
+         let full = ws_dir.join(p);
+-        if fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
++        if !blocked_parent(ws_dir, p)?
++            && fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
++        {
+             for f in walk_files(&full)? {
+                 let rel = f
+                     .strip_prefix(ws_dir)
+@@ -920,17 +947,14 @@ fn plan_projection(
+                 }
+             }
+         }
+-        let mut parent = Path::new(p).parent();
+-        while let Some(par) = parent.filter(|x| !x.as_os_str().is_empty()) {
+-            let rel = par.to_string_lossy().to_string();
+-            let m = fs::symlink_metadata(ws_dir.join(par));
+-            if m.as_ref()
+-                .is_ok_and(|m| !m.is_dir() || m.file_type().is_symlink())
+-                && !removals.contains(&rel)
+-            {
+-                unattributed.push(rel);
++        for (i, _) in p.match_indices('/') {
++            let rel = &p[..i];
++            if fs::symlink_metadata(ws_dir.join(rel)).is_ok_and(|m| !m.is_dir()) {
++                if !removals.iter().any(|r| r.as_str() == rel) {
++                    unattributed.push(rel.to_owned());
++                }
++                break;
+             }
+-            parent = par.parent();
+         }
+     }
+     if !unattributed.is_empty() {
+@@ -943,7 +967,11 @@ fn plan_projection(
+             unattributed.iter().take(10).cloned().collect::<Vec<_>>().join(", ")
+         );
+     }
+-    Ok(ProjectionPlan { wants, observed })
++    Ok(ProjectionPlan {
++        wants,
++        observed,
++        updates,
++    })
+ }
+ 
+ fn walk_files(dir: &Path) -> Result<Vec<PathBuf>> {
+@@ -1010,7 +1038,7 @@ fn write_file_monotonic(dst: &Path, bytes: &[u8], executable: bool) -> Result<bo
+ #[cfg(unix)]
+ fn write_symlink(dst: &Path, target: &[u8]) -> Result<bool> {
+     if let Ok(cur) = fs::read_link(dst) {
+-        if cur.to_string_lossy().as_bytes() == target {
++        if cur.as_os_str().as_encoded_bytes() == target {
+             return Ok(false);
+         }
+     }
+@@ -1020,7 +1048,8 @@ fn write_symlink(dst: &Path, target: &[u8]) -> Result<bool> {
+     if let Some(parent) = dst.parent() {
+         fs::create_dir_all(parent)?;
+     }
+-    std::os::unix::fs::symlink(String::from_utf8_lossy(target).as_ref(), dst)?;
++    use std::os::unix::ffi::OsStrExt;
++    std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(target), dst)?;
+     Ok(true)
+ }
+ 
+@@ -1084,12 +1113,13 @@ fn apply_projection(ws_dir: &Path, plan: &ProjectionPlan, base_oid: &str) -> Res
+         Ok(())
+     };
+     // Removals first, so a file can replace a directory and vice versa.
+-    for (rel, want) in &plan.wants {
++    for rel in &plan.updates {
++        let want = &plan.wants[rel];
+         if want.content.is_some() {
+             continue;
+         }
+         let full = ws_dir.join(rel);
+-        let disk = read_disk_entry(&full)?;
++        let disk = read_disk_entry(ws_dir, rel)?;
+         match disk {
+             DiskEntry::File { .. } | DiskEntry::Symlink(_) => {
+                 before_write(rel, &disk, changed)?;
+@@ -1100,16 +1130,20 @@ fn apply_projection(ws_dir: &Path, plan: &ProjectionPlan, base_oid: &str) -> Res
+             DiskEntry::Missing | DiskEntry::Dir => {}
+         }
+     }
+-    for (rel, want) in &plan.wants {
++    for rel in &plan.updates {
++        let want = &plan.wants[rel];
+         let Some((bytes, exec)) = &want.content else {
+             continue;
+         };
+         let full = ws_dir.join(rel);
+-        let disk = read_disk_entry(&full)?;
++        let disk = read_disk_entry(ws_dir, rel)?;
+         if want.matches(&disk) {
+             continue;
+         }
+         before_write(rel, &disk, changed)?;
++        if blocked_parent(ws_dir, rel)? {
++            bail!("cannot write through a non-directory ancestor of {rel}");
++        }
+         if fs::symlink_metadata(&full).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
+             // Planning proved every file under it was removed above; only empty dirs can remain.
+             remove_empty_dir_tree(&full)?;
+@@ -1164,7 +1198,7 @@ fn verify_projection(
+             .get(p)
+             .or_else(|| extra.get(p))
+             .expect("want computed");
+-        let disk = read_disk_entry(&ws_dir.join(p))?;
++        let disk = read_disk_entry(ws_dir, p)?;
+         if !want.matches(&disk) {
+             problems.push(format!("`{p}` does not match the target view"));
+         }
+diff --git a/crates/vepo-cli/tests/workspace_switch.rs b/crates/vepo-cli/tests/workspace_switch.rs
+index 1e0e195..e37c271 100644
+--- a/crates/vepo-cli/tests/workspace_switch.rs
++++ b/crates/vepo-cli/tests/workspace_switch.rs
+@@ -1102,3 +1102,84 @@ fn randomized_switch_sequences_never_lose_or_mix_work() {
+         );
+     }
+ }
++
++#[cfg(unix)]
++#[test]
++fn switch_reconciliation_distinguishes_link_from_file_with_identical_bytes() {
++    let dir = setup();
++    let repo = dir.path();
++    fs::write(repo.join("kind"), b"target").unwrap();
++    git(repo, &["add", "kind"]);
++    git(repo, &["commit", "-qm", "add kind"]);
++    vepo_ok(repo, &["new", "a"]);
++    vepo_ok(repo, &["new", "b"]);
++    let ws = switch(repo, "a");
++    fs::remove_file(ws.join("kind")).unwrap();
++    std::os::unix::fs::symlink("target", ws.join("kind")).unwrap();
++    switch(repo, "b");
++    assert!(ws.join("kind").symlink_metadata().unwrap().is_file());
++    assert_eq!(fs::read(ws.join("kind")).unwrap(), b"target");
++    switch(repo, "a");
++    assert_eq!(fs::read_link(ws.join("kind")).unwrap(), Path::new("target"));
++}
++
++#[cfg(unix)]
++#[test]
++fn switch_reconciliation_directory_replaced_by_git_link_is_a_leaf() {
++    let dir = setup();
++    let repo = dir.path();
++    for name in ["real", "dir"] {
++        fs::create_dir(repo.join(name)).unwrap();
++        fs::write(repo.join(name).join("file"), name).unwrap();
++    }
++    std::os::unix::fs::symlink("real", repo.join("old")).unwrap();
++    git(repo, &["add", "dir", "real", "old"]);
++    git(repo, &["commit", "-qm", "link and directory"]);
++    vepo_ok(repo, &["new", "a"]);
++    vepo_ok(repo, &["new", "b"]);
++    vepo_ok(repo, &["rm", "b", "dir/file"]);
++    vepo_ok(repo, &["mv", "b", "old", "dir"]);
++    let ws = switch(repo, "a");
++    switch(repo, "b");
++    assert_eq!(fs::read_link(ws.join("dir")).unwrap(), Path::new("real"));
++    switch(repo, "a");
++    assert_eq!(fs::read(ws.join("dir/file")).unwrap(), b"dir");
++    assert_eq!(fs::read(ws.join("real/file")).unwrap(), b"real");
++}
++
++#[cfg(unix)]
++#[test]
++fn switch_reconciliation_non_utf8_recovery_preserves_link_and_explains_retry() {
++    use std::os::unix::ffi::OsStrExt;
++    let dir = setup();
++    let repo = dir.path();
++    let raw = std::ffi::OsStr::from_bytes(&[0xff]);
++    std::os::unix::fs::symlink(raw, repo.join("old")).unwrap();
++    git(repo, &["add", "old"]);
++    git(repo, &["commit", "-qm", "raw link"]);
++    vepo_ok(repo, &["new", "A"]);
++    vepo_ok(repo, &["new", "B"]);
++    vepo_ok(repo, &["mv", "B", "old", "a"]);
++    edit_line(repo, "B", "z", "after link");
++    let ws = switch(repo, "A");
++    let (rc, out, err) = run_env(
++        repo,
++        vepo_bin(),
++        &["switch", "B"],
++        None,
++        &[("VEPO_TEST_ABORT_SWITCH_AFTER_WRITES", "2")],
++    );
++    assert_eq!(rc, 86, "{out} {err}");
++    let args = ["workspace", "recover", "user-primary", "--as", "rescued"];
++    let (rc, out, err) = run(repo, vepo_bin(), &args, None);
++    assert_ne!(rc, 0, "{out} {err}");
++    assert!(err.contains("Move the link itself"), "{out} {err}");
++    assert_eq!(fs::read_link(ws.join("a")).unwrap(), Path::new(raw));
++    let outside = tempfile::tempdir().unwrap();
++    fs::rename(ws.join("a"), outside.path().join("saved")).unwrap();
++    vepo_ok(repo, &args);
++    assert_eq!(
++        fs::read_link(outside.path().join("saved")).unwrap(),
++        Path::new(raw)
++    );
++}
+diff --git a/crates/vepo-project/src/reconcile.rs b/crates/vepo-project/src/reconcile.rs
+index 4989743..4b7830e 100644
+--- a/crates/vepo-project/src/reconcile.rs
++++ b/crates/vepo-project/src/reconcile.rs
+@@ -115,6 +115,77 @@ pub fn diverged(previous: Entry, working: Entry, target: Entry) -> bool {
+     previous != target && working != previous && working != target
+ }
+ 
++impl Entry {
++    pub fn file(bytes: &[u8], executable: bool) -> Self {
++        Self::File {
++            content: blake3::hash(bytes),
++            executable,
++        }
++    }
++
++    pub fn link(target: &[u8]) -> Self {
++        Self::Symlink {
++            target: blake3::hash(target),
++        }
++    }
++}
++
++#[derive(Debug, PartialEq, Eq)]
++pub enum Decision {
++    Current,
++    Preserve,
++    Replace(Replacement),
++}
++
++impl PathState {
++    /// The caller has established ownership and separately guarded the index.
++    pub fn managed(previous: Entry, working: Entry, target: Entry) -> Self {
++        Self {
++            previous: Some(previous),
++            working: Some(working),
++            target: Some(target),
++            ownership: Ownership::Managed,
++            index: Index::Clean,
++        }
++    }
++
++    /// Per-leaf contract shared by lease sync, workspace switching and
++    /// incremental pool reuse. Each caller owns its directory shape checks.
++    pub fn decide(self) -> Result<Decision, Reason<'static>> {
++        let (Some(previous), Some(target), Some(working)) =
++            (self.previous, self.target, self.working)
++        else {
++            return Err(Reason::Unknown);
++        };
++        if self.ownership == Ownership::Unknown || self.index == Index::Unknown {
++            return Err(Reason::Unknown);
++        }
++        if previous == target {
++            return Ok(if working != target || self.index == Index::Staged {
++                Decision::Preserve
++            } else {
++                Decision::Current
++            });
++        }
++        if self.ownership == Ownership::Protected {
++            return Err(Reason::Protected);
++        }
++        if self.index == Index::Staged {
++            return Err(Reason::Staged);
++        }
++        if diverged(previous, working, target) {
++            return Err(Reason::Diverged);
++        }
++        if working == target {
++            return Ok(Decision::Current);
++        }
++        Ok(Decision::Replace(Replacement {
++            expected: working,
++            target,
++        }))
++    }
++}
++
+ /// Decide a batch atomically. The backend supplies a filesystem comparison key
+ /// for a relative path, preserving separators and folding aliases to the same
+ /// spelling (including reserved names). Return None if equivalence is unknown.
+@@ -140,34 +211,15 @@ pub fn plan<'a>(
+             return Err(refuse(Reason::Overlap(other)));
+         }
+ 
+-        let (Some(previous), Some(target), Some(working)) =
+-            (state.previous, state.target, state.working)
+-        else {
+-            return Err(refuse(Reason::Unknown));
+-        };
+-        if state.ownership == Ownership::Unknown || state.index == Index::Unknown {
+-            return Err(refuse(Reason::Unknown));
+-        }
+-        if previous == target {
+-            if working != target || state.index == Index::Staged {
++        match state.decide().map_err(refuse)? {
++            Decision::Replace(update) => {
++                plan.updates.insert(path, update);
++            }
++            Decision::Preserve => {
+                 plan.preserved.insert(path);
+             }
+-        } else if state.ownership == Ownership::Protected {
+-            return Err(refuse(Reason::Protected));
+-        } else if state.index == Index::Staged {
+-            return Err(refuse(Reason::Staged));
+-        } else if diverged(previous, working, target) {
+-            return Err(refuse(Reason::Diverged));
+-        } else if working == previous {
+-            plan.updates.insert(
+-                path,
+-                Replacement {
+-                    expected: working,
+-                    target,
+-                },
+-            );
++            Decision::Current => {}
+         }
+-        // A managed working entry already equal to the new target needs no write.
+     }
+ 
+     // The input and filesystem keys need not sort in the same order.

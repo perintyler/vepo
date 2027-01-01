@@ -1,0 +1,1 @@
+Sun Dec 20 05:17:50 UTC 2026 First saved panel cmp reported line order only from the path set in the driver. LC_ALL=C sorted outputs match exactly. Preserve both. Sort paths in the driver, replay twice from different seeds, compare ordered and sorted results. Solver unchanged.

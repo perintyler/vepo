@@ -1,0 +1,7 @@
+1 Counter({'transitions': 4, 'states': 3, 'safe': 2, 'params': 1, 'rounds': 1})
+2 Counter({'transitions': 126, 'states': 57, 'safe': 32, 'rounds': 9, 'params': 7})
+3 Counter({'transitions': 2555, 'states': 705, 'safe': 353, 'rounds': 49, 'params': 31})
+4 Counter({'transitions': 41082, 'states': 7185, 'safe': 3347, 'rounds': 201, 'params': 111})
+5 Counter({'transitions': 583868, 'states': 65505, 'safe': 29047, 'rounds': 697, 'params': 351})
+6 Counter({'transitions': 733038, 'states': 74253, 'safe': 32210, 'rounds': 733, 'params': 363})
+7 Counter({'transitions': 1304769, 'states': 100497, 'safe': 40698, 'rounds': 772, 'params': 375})

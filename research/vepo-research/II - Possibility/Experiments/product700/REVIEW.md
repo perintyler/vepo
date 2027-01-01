@@ -1,0 +1,1 @@
+Sol product700 cost unknown. Audit path union independently from XOR. Verify a uniform one-unit shift preserves normalized shape with adjacent prices. Here labelled bytes are charged by changed observation ID and paths by union. We enforce disjoint XOR families.

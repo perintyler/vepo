@@ -1,0 +1,4 @@
+Counter({'uncovered': 256, 'static': 256, 'zero joint': 134, 'possible': 122})
+3 Bound(static=3, load=2, passes=(2, 1), divisor=Fraction(21, 8), miss=Fraction(202606168810247, 281474976710656))
+8 Bound(static=8, load=2, passes=(2, 1), divisor=Fraction(21, 8), miss=Fraction(14641451438697, 35184372088832))
+64 Bound(static=64, load=2, passes=(2, 1), divisor=Fraction(21, 8), miss=Fraction(253112972487, 281474976710656))

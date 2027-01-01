@@ -1,0 +1,2 @@
+2026-12-19T08:48:15Z
+Before test. Add witness synthesis with unbounded typed leaf values. For common roots try each plan's mandatory inputs and all admissible inputs, assigning distinct fresh nonconstant values. Four tests suffice both for domain and for variable tracking. Different roots permit one fresh child witness in a less constrained input. Verify on all 141246 distinct pairs of observed signatures from the original 6175 histories including failure, reversing a sample if needed. Additional cap 1.2M plan executions. No direct source edits before recording plan.

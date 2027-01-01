@@ -1,0 +1,4 @@
+verified research/delta-algebra/SURGERY.md
+verified research/delta-algebra/surgery.py
+verified research/delta-algebra/test_surgery.py
+206 209 ef3a770ca625b1ab64bfc70c751c8891844391f070efe72bcac5b92679b46633

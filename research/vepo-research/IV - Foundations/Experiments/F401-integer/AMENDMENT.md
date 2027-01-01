@@ -1,0 +1,2 @@
+Sun Dec 20 08:05:20 UTC 2026
+The first fixture required a converse bin no larger than the assigned digit even when the forward spacing used extra budget. At ratio 5 a lone digit one has score 6δ, converse bin two. The correct converse bounds total bins. Test that, and test exact digit equality using common spacing from full budget L as a separate control. Reserve 750000 for original, 375000 per corrected pass.

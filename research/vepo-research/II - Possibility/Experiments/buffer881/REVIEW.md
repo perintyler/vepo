@@ -1,0 +1,1 @@
+Sol buffer881 fresh reasoning only, cost unknown. Keep coverage denominators including refusals. Attribute paired differences only on joint successes. Require matching ranks, populations and canonical output vectors, allowing distinct paths. No timing.

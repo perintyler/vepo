@@ -1,0 +1,1 @@
+Fresh Sol panel_alias. One source with a true fault bit. In each pair expect true then false. Correct row fails both pairs. Sharing the first successful comparison instead of the raw flag would incorrectly pass. Added mixed-expectation alias test plus distinct Delta on same literal path. No tools. Cost unknown.

@@ -1,0 +1,50 @@
+--- replay_trace.py
++++ replay_trace.py
+@@ -139,7 +139,7 @@
+                 continue
+             try:
+                 obj = json.loads(s)
+-            except json.JSONDecodeError:
++            except (json.JSONDecodeError, ValueError, RecursionError):
+                 malformed += 1
+                 continue
+             if not isinstance(obj, dict):
+@@ -147,10 +147,22 @@
+                 continue
+             # Support legacy VEPO_RG_SHIM_LOG format ({mode, reason, ms, args}).
+             if "surface" not in obj and "mode" in obj and "args" in obj:
++                raw_ms = obj.get("ms", 0.0)
+                 try:
+-                    ms_val = float(obj.get("ms", 0.0))
+-                except (TypeError, ValueError):
++                    ms_val = float(raw_ms)
++                except (TypeError, ValueError, OverflowError):
++                    if isinstance(raw_ms, (int, float)) and not isinstance(raw_ms, bool):
++                        malformed += 1
++                        continue
+                     ms_val = 0.0
++                if raw_ms is not None and isinstance(raw_ms, (int, float, str)) and not isinstance(raw_ms, bool):
++                    if not __import__("math").isfinite(ms_val) or ms_val < 0:
++                        malformed += 1
++                        continue
++                    scaled = ms_val * 1000
++                    if not __import__("math").isfinite(scaled):
++                        malformed += 1
++                        continue
+                 obj = {
+                     "schema": 0,
+                     "surface": "rg_shim",
+--- test_evidence_R.py
++++ test_evidence_R.py
+@@ -0,0 +1,11 @@
++import json, tempfile, unittest
++from pathlib import Path
++import replay_trace as r
++
++class Evidence(unittest.TestCase):
++    def test_bad_legacy_ms_skipped_and_line_numbers_preserved(self):
++        with tempfile.TemporaryDirectory() as d:
++            p=Path(d)/'trace'
++            p.write_text('\n'.join([json.dumps({"mode":"x","args":[],"ms":-1}),json.dumps({"mode":"x","args":[],"ms":"Infinity"}),json.dumps({"mode":"x","args":[],"ms":None})]))
++            rows,bad=r.parse_trace_file_with_stats(p)
++            self.assertEqual(bad,2); self.assertEqual(rows[0]['_line'],3); self.assertEqual(rows[0]['duration_us'],0)

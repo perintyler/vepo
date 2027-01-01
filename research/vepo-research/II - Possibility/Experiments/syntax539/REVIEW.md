@@ -1,0 +1,1 @@
+Sol syntax539, unknown cost. Passing isolated files is insufficient if a module target is absent at its resolved path during joint invocation. Require actual materialization for that test, limit isolated claims to local acceptance.

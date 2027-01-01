@@ -1,0 +1,153 @@
+{
+  "recorded_at": "2026-12-15T23:14:11.524823+00:00",
+  "window": [
+    "2026-12-15T22:31:08Z",
+    "2026-12-15T23:01:08Z"
+  ],
+  "note": "Reconstructed matching window, exact original endpoints unknown. Durations are nearest-rank p50, p95, and sum in seconds. Summed process time can overlap. Remainder is total minus exec minus mount, not specific to unmount.",
+  "events": 378,
+  "saves": {
+    "ok": 34
+  },
+  "leased": 0,
+  "warm": {
+    "n": 120,
+    "overhead": [
+      3.4035,
+      24.848,
+      832.024
+    ],
+    "mount": [
+      1.0079,
+      21.165,
+      636.464
+    ],
+    "remainder": [
+      0.4257,
+      7.8027,
+      195.56
+    ],
+    "mount_pct": 76.5,
+    "parents": {
+      "run": 120
+    },
+    "exit": {
+      "zero": 90,
+      "non_zero": 29,
+      "signal": 1
+    },
+    "repos": 2
+  },
+  "capture_on": {
+    "n": 39,
+    "overhead": [
+      4.8135,
+      31.0383,
+      301.635
+    ],
+    "mount": [
+      2.8016,
+      24.8219,
+      229.36
+    ],
+    "remainder": [
+      0.5651,
+      7.8027,
+      72.276
+    ],
+    "mount_pct": 76.0,
+    "parents": {
+      "run": 39
+    },
+    "exit": {
+      "zero": 28,
+      "non_zero": 10,
+      "signal": 1
+    },
+    "repos": 1
+  },
+  "capture_off": {
+    "n": 81,
+    "overhead": [
+      1.3779,
+      24.1252,
+      530.389
+    ],
+    "mount": [
+      0.5771,
+      21.165,
+      407.105
+    ],
+    "remainder": [
+      0.4045,
+      7.8672,
+      123.284
+    ],
+    "mount_pct": 76.8,
+    "parents": {
+      "run": 81
+    },
+    "exit": {
+      "zero": 62,
+      "non_zero": 19
+    },
+    "repos": 2
+  },
+  "by_build": {
+    "9ce89b2": {
+      "n": 102,
+      "overhead": [
+        1.6668,
+        17.2572,
+        445.279
+      ],
+      "mount": [
+        0.5868,
+        16.9102,
+        285.763
+      ],
+      "remainder": [
+        0.4257,
+        7.6306,
+        159.517
+      ],
+      "mount_pct": 64.2,
+      "parents": {
+        "run": 102
+      },
+      "exit": {
+        "zero": 78,
+        "non_zero": 23,
+        "signal": 1
+      },
+      "repos": 2
+    },
+    "3d6ccde": {
+      "n": 18,
+      "overhead": [
+        21.0235,
+        33.2801,
+        386.745
+      ],
+      "mount": [
+        18.8931,
+        32.2347,
+        350.702
+      ],
+      "remainder": [
+        0.4175,
+        13.0121,
+        36.043
+      ],
+      "mount_pct": 90.7,
+      "parents": {
+        "run": 18
+      },
+      "exit": {
+        "zero": 12,
+        "non_zero": 6
+      },
+      "repos": 1
+    }
+  }
+}

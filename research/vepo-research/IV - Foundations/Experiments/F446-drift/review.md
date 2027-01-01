@@ -1,0 +1,1 @@
+Fresh Sol drift446 counted 30×9 candidate replacements minus four conflict orientations out of 30×27 possibilities. Uniform old triple and omitted member matter. A fixed pair may have a different number. No tools. Inference unknown.

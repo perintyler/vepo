@@ -1,0 +1,1 @@
+Independent Sol bridge849 reasoning only, cost unknown. Equal response pairs must include common feasible support on all remaining assignments. Gather all dependent factors before eliminating. Independently minimizing a protected final bit can invent a pair of costs impossible for any shared endpoint.

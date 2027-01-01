@@ -1,0 +1,1 @@
+Sol switch357 proved both directions using the components of each separator deletion and two paths per nonbridge block, deleting the edge leaving the local root on the resulting cycle. No counterexample. Inference unknown.

@@ -1,0 +1,3 @@
+Sat Dec 19 18:40:47 UTC 2026
+# Can late fallback attain both resource minima?
+F155 model but the worker may safely exceed the deadline after seeing some answers. Zero errors on precedence, probability of completing in t=ceil(log₂ n+log₂ log₂ n) tends to one. q∼2k, b∼k individual lower bounds should be jointly attainable via chained coding. Sol F155 suggested paired side information. Rivals: residual positive excess advice even with late fallback, or a gap between unique recovery and certification. Try vector cut positions choosing sparse probe lists for preceding groups, binning and exact verification. Deterministic Python3.13 -B ≤500000 structural units including reserves. Same controls. Fresh Sol.

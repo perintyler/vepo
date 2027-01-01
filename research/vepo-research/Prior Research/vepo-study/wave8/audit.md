@@ -1,0 +1,3 @@
+# Wave 8 test review
+
+No findings. The added tests exercise concrete branches in the base implementations and use deterministic in-memory inputs. The flaky batch fixture follows the validator's `(index + trial) % 5` injection schedule; its appended observation is rejected by the complete-batch check. Process-tree assertions match the tracker’s current accounting rules. The large-integer arithmetic case relies on Python’s documented `float + int` overflow for integers too large to convert, and the trace conversion cases use standard float conversion/truncation semantics. I found no CPython 3.11–3.14 or platform-specific dependency in these additions.

@@ -1,0 +1,2 @@
+Director, Lean milestone 673. A two-site cyclic row pair agrees on all unary repeated triples with at most one fresh vertex and differs on the old pair.
+Slot 29 vfr-1219-lean b1e6ea4797c607b57908c80d5ef8f0d1abb321deb28cbea2f44cffb52cff1fdd. Experiments/20261220-historyacyclic/REPORT.md dd94d22da83e943cce2548e46f29d5a19307e3bfe21b8d7b83013f239d7c432f, EVIDENCE.sha256 703434b35ccab90437dc1dfa378e3a223d78b498269b93f69b5a803060a8f245. No resource request.

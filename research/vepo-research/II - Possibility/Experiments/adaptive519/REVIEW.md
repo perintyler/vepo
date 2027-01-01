@@ -1,0 +1,1 @@
+Sol adaptive519 unknown cost. Pointwise dominance suffices for both goals when children independent and measured on the same total. Removing a vector never optimal at any individual mask is unsafe for a shared policy. Costs (0,4),(4,0),(1,1) on two equal masks leave only the last optimal in expectation.

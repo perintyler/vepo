@@ -1,0 +1,3 @@
+Sun Dec 20 17:17:49 UTC 2026
+For any fixed cap k≥2, predict that finite universal Boolean testing of Within k Q P is equivalent to unrestricted testability of P. Try an unbounded profile policy whose binary projections all have bounded representatives. Challenge query libraries and unknown policy domain.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

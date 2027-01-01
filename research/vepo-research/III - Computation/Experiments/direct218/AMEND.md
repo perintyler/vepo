@@ -1,0 +1,2 @@
+2026-12-19T22:24:37Z
+Before finite outcomes. Direct skips can miss a C owner, so split by independent pilot. One template permits paying through the B owner after a bounded sweep in the rare-B case. Two already exposed classes permit forcing a prefix s(x) while tentatively scanning through x. Predict s(x)=c x² improves .287525 to below .281, short of sharp N/4. Check discrete tail sums and permutation charges. Retain transitive implications where possible, as they need be correct only for m=2.

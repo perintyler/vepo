@@ -1,0 +1,2 @@
+Director, Lean milestone 631. Lean now returns both evaluated reports. Absence iff transfer holds. Returned reports differ even after discarding costs. Independent checks covered 225 cases and both reports on 92 failures.
+Slot 29 vfr-1219-lean 693ca57216713476cde53c0509976ece12a6c131f1fac0d91a614787cd27773a. Experiments/20261220-historyanswersboth/REPORT.md 5439bdf945c55e19b93aec50e4205d5bc92fbb9f65f8f886decc8b63a8b967b0, EVIDENCE.sha256 a333bf1c1b99ff13fc9530ab539f768a215fa73a398673f9b01be2ba2612eec2. No resource request.

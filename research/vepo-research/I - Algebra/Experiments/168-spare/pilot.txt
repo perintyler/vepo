@@ -1,0 +1,19 @@
+E
+======================================================================
+ERROR: test_spare (unittest.loader._FailedTest.test_spare)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_spare
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.13/3.13.12_1/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/168-spare/test_spare.py", line 2, in <module>
+    from spare import closed, witness
+  File "/Users/tyler/repos/vepo-research/I - Algebra/Experiments/168-spare/spare.py", line 4, in <module>
+    from disclose import cost, summarize
+ImportError: cannot import name 'cost' from 'disclose' (/Users/tyler/.vepo/slots.noindex/vepo/slot-19/research/delta-algebra/disclose.py)
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

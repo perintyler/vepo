@@ -1,0 +1,2 @@
+Sat Dec 19 18:24:39 UTC 2026
+Sol acyclic_width independently proved hardness by putting a full copy of a formula's clause chain on each of three paths. Each clause-step has one two-bit guard per literal requiring preceding path bit zero and that literal satisfied. Three pairwise inconsistent start guards link terminals of other paths. A concrete cycle requires two starts, impossible. Any partial deadlock has a cycle crossing every clause on some path, enforcing satisfaction. Satisfying assignment blocks all paths. Cost unknown.

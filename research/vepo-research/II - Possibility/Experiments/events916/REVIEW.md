@@ -1,0 +1,1 @@
+Fresh gpt-6.2-sol, one correction challenge. Cost unknown. Both thresholds on the same projected universe, coverage for L≤H, actual intersection by interval support. Hidden restrictions can puncture an interval. Sol's arbitrary distance table leaves {0,2} after a hidden pin from support {0,1,2}. Restrict only complete visible fibers.

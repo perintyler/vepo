@@ -1,0 +1,189 @@
+edit('scripts/proc_sampler.py', '''        self.last_cpu: dict[int, float] = {}
+        self.peak_rss_kb = 0''', '''        self.last_cpu: dict[int, float] = {}
+        self.detached_prior_cpu: dict[int, float] = {}
+        self.peak_rss_kb = 0''')
+edit('scripts/proc_sampler.py', '''    def detached_cpu_s(self) -> float:
+        return sum(self.last_cpu[pid] - self.first_cpu[pid] for pid in self.last_cpu)''', '''    def detached_cpu_s(self) -> float:
+        return sum(self.detached_prior_cpu.get(pid, 0.0) + self.last_cpu[pid] - self.first_cpu[pid] for pid in self.last_cpu)''')
+edit('scripts/proc_sampler.py', '''        tree = descendants(procs, self.root)
+        skip = ancestors(procs, self.root)''', '''        skip = ancestors(procs, self.root) | {self.root}
+        tree = descendants(procs, self.root) - skip''')
+edit('scripts/proc_sampler.py', '''            if pid not in self.first_cpu:
+                # A process that was already running when the window opened is charged
+                # only for what it uses from then on.
+                self.first_cpu[pid] = self.baseline[pid].cpu_s if pid in self.baseline else 0.0
+            self.last_cpu[pid] = max(p.cpu_s, self.first_cpu[pid])''', '''            if pid not in self.first_cpu:
+                # Subtract an ordinary pre-window baseline, unless this counter already
+                # fell below it on first detached observation (a new lifetime).
+                baseline = self.baseline[pid].cpu_s if pid in self.baseline else 0.0
+                self.first_cpu[pid] = baseline if p.cpu_s >= baseline else 0.0
+            previous = self.last_cpu.get(pid)
+            if previous is not None and p.cpu_s < previous:
+                self.detached_prior_cpu[pid] = self.detached_prior_cpu.get(pid, 0.0) + previous - self.first_cpu[pid]
+                self.first_cpu[pid] = 0.0
+            self.last_cpu[pid] = p.cpu_s''')
+edit('scripts/queue_report.py', '''def validate(row):
+    labels = CASES[row["case"]]''', '''def validate(row):
+    def number(value):
+        return type(value) in (int, float) and (type(value) is int or __import__("math").isfinite(value))
+    for key in ("select_s", "wall_s"):
+        if key not in row or not number(row[key]):
+            raise ValueError("invalid timing")
+    for key in ("checks", "total"):
+        if key not in row or type(row[key]) is not int:
+            raise ValueError("invalid charges")
+    if "trial" in row and (type(row["trial"]) is not int or row["trial"] < 0):
+        raise ValueError("invalid trial")
+    if type(row.get("ok")) is not bool:
+        raise ValueError("invalid verdict")
+    if "injected" in row and type(row["injected"]) is not bool:
+        raise ValueError("invalid injected flag")
+    labels = CASES[row["case"]]''')
+edit('scripts/queue_report.py', '''        or row["checks"] % quorum
+        or row["select_s"] <= 0''', '''        or row["checks"] % quorum
+        or row["select_s"] <= 0''')
+edit('scripts/queue_report.py', '''        r["set"] != "".join(k for k in labels if k in r["set"])
+        or type(r["pass"]) is not bool
+        or r["seconds"] < 0''', '''        r["set"] != "".join(k for k in labels if k in r["set"])
+        or type(r["pass"]) is not bool
+        or not number(r.get("seconds"))
+        or r["seconds"] < 0''')
+edit('scripts/queue_report.py', '''    for line in (run_dir / "runs.jsonl").read_text().splitlines():
+        r = json.loads(line)
+        validate(r)''', '''    for line in (run_dir / "runs.jsonl").read_text().splitlines():
+        r = json.loads(line)
+        if not isinstance(r.get("trial"), int) or isinstance(r.get("trial"), bool) or r["trial"] < 0:
+            raise ValueError("invalid trial")
+        validate(r)''')
+edit('scripts/replay_trace.py', '''import os
+
+import selectors''', '''import os
+
+import math
+
+import selectors''')
+edit('scripts/replay_trace.py', '''            except json.JSONDecodeError:
+                malformed += 1
+                continue''', '''            except (json.JSONDecodeError, ValueError, RecursionError):
+                malformed += 1
+                continue''')
+edit('scripts/replay_trace.py', '''                obj = {
+                    "schema": 0,''', '''                if not math.isfinite(ms_val) or ms_val < 0:
+                    malformed += 1
+                    continue
+                scaled = ms_val * 1000
+                if not math.isfinite(scaled):
+                    malformed += 1
+                    continue
+                obj = {
+                    "schema": 0,''')
+edit('scripts/replay_trace.py', '''                    "duration_us": int(ms_val * 1000),''', '''                    "duration_us": int(scaled),''')
+edit('scripts/bench_guard.py', '''"""One benchmark at a time per machine, and a record of how busy the machine was.''', '''"""Serialize benchmarks and record machine load before and after each run.''')
+edit('scripts/bench_guard.py', '''from typing import Callable
+
+def judge(start: dict, end: dict | None, cpus: int, own_load: float, fraction: float) -> list[str]:
+    """Reasons this run is noisy; empty means quiet."""
+    reasons = []
+    limit = cpus * fraction
+    if start.get("loadavg") and start["loadavg"][0] > limit:
+        reasons.append(f"load {start['loadavg'][0]:.2f} at start is above {limit:.1f} ({fraction:g} x {cpus} cores)")
+    if end and end.get("loadavg") and end["loadavg"][0] > limit + own_load:
+        reasons.append(
+            f"load {end['loadavg'][0]:.2f} at end is above {limit + own_load:.1f} "
+            f"({fraction:g} x {cpus} cores + {own_load:g} for the harness itself)"
+        )
+    return reasons''', '''from typing import Callable
+
+import math
+
+def judge(start: dict, end: dict | None, cpus: int, own_load: float, fraction: float) -> list[str]:
+    """Reasons this run is noisy; empty means quiet."""
+    reasons = []
+    valid_cpus = type(cpus) is int and cpus > 0
+    valid_fraction = type(fraction) in (int, float) and math.isfinite(fraction) and fraction >= 0
+    valid_own = type(own_load) in (int, float) and math.isfinite(own_load) and own_load >= 0
+    limit = cpus * fraction if valid_cpus and valid_fraction else math.inf
+    if not valid_cpus:
+        reasons.append("invalid cpus for load judgment")
+    if not valid_fraction:
+        reasons.append("invalid load fraction for load judgment")
+    if not valid_own:
+        reasons.append("invalid own load for load judgment")
+    if valid_cpus and valid_fraction and (not math.isfinite(limit)):
+        reasons.append("load threshold overflowed")
+    def snapshot_reason(snapshot, label, threshold):
+        if snapshot is None:
+            return None
+        try:
+            loads = snapshot.get("loadavg")
+        except (AttributeError, TypeError):
+            loads = None
+        if not isinstance(loads, (list, tuple)) or not loads:
+            return f"missing or invalid {label} load average"
+        value = loads[0]
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            return f"invalid {label} load average"
+        if threshold is not None and value > threshold:
+            if label == "start":
+                return f"load {value:.2f} at start is above {threshold:.1f} ({fraction:g} x {cpus} cores)"
+            return (f"load {value:.2f} at end is above {threshold:.1f} "
+                    f"({fraction:g} x {cpus} cores + {own_load:g} for the harness itself)")
+        return None
+    first = snapshot_reason(start, "start", limit if valid_cpus and valid_fraction and math.isfinite(limit) else None)
+    if first:
+        reasons.append(first)
+    # None means the caller did not request an end measurement.
+    if end is not None:
+        threshold = limit + own_load if valid_cpus and valid_fraction and valid_own else None
+        if threshold is not None and not math.isfinite(threshold):
+            reasons.append("end load threshold overflowed")
+            threshold = None
+        last = snapshot_reason(end, "end", threshold)
+        if last:
+            reasons.append(last)
+    return reasons''')
+test('P', '''import unittest
+from proc_sampler import Proc, TreeTracker
+
+class TreeTrackerEvidence(unittest.TestCase):
+    def test_root_ancestor_cycle_excluded_and_cpu_reset_accumulates(self):
+        t=TreeTracker(1)
+        t.observe({1:Proc(1,1,5,"root"),2:Proc(1,2,1,"kid"),3:Proc(4,1,2,"anc"),4:Proc(3,1,1,"cycle")},0)
+        self.assertEqual(t.seen,{2})
+        self.assertEqual(t.detached_cpu_s(),0)
+        t.observe({2:Proc(9,2,3,"kid")},1)
+        self.assertEqual(t.detached_cpu_s(),2)
+        t.observe({2:Proc(9,2,0.5,"kid")},2)
+        self.assertEqual(t.detached_cpu_s(),2.5)
+''')
+test('Q', '''import unittest
+from queue_report import validate
+
+class ValidationEvidence(unittest.TestCase):
+    def test_bad_scalar_types_rejected(self):
+        for value in (True,float("nan"),float("inf")):
+            with self.assertRaises((ValueError, KeyError)):
+                validate({"case":"clean4","selected":"", "runs":[],"labels":[],"total":value,"checks":0,"select_s":1,"wall_s":2,"ok":True,"method":"queue"})
+''')
+test('R', '''import json, tempfile, unittest
+from pathlib import Path
+from replay_trace import parse_trace_file_with_stats
+
+class TraceEvidence(unittest.TestCase):
+    def test_bad_legacy_timing_skipped_and_line_numbers_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"x"
+            p.write_text("{\\"mode\\":\\"x\\",\\"args\\":[],\\"ms\\":-1}\\n{\\"mode\\":\\"x\\",\\"args\\":[],\\"ms\\":\\"nan\\"}\\n{\\"mode\\":\\"x\\",\\"args\\":[],\\"ms\\":2}\\n")
+            rec,bad=parse_trace_file_with_stats(p)
+            self.assertEqual(bad,2); self.assertEqual(rec[0]["_line"],3); self.assertEqual(rec[0]["duration_us"],2000)
+''')
+test('B', '''import unittest
+from bench_guard import judge
+
+class JudgeEvidence(unittest.TestCase):
+    def test_missing_and_bad_load_are_reported(self):
+        self.assertTrue(judge({},None,4,0,0.5))
+        self.assertTrue(judge({"loadavg":[True]},None,4,0,0.5))
+        self.assertEqual(judge({"loadavg":[1.0]},None,4,0,0.5),[])
+        self.assertTrue(judge({"loadavg":[1.0]}, {"loadavg":[]},4,0,0.5))
+''')

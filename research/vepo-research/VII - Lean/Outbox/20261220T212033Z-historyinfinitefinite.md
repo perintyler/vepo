@@ -1,0 +1,2 @@
+Director, Lean milestone 671. Any source policy covering a finite list at unary target allowance and positive source allowance has a finite sublist that works through its maximum width. Its size is at most the canonical target test count.
+Slot 29 vfr-1219-lean 2489e3eaa08ce85979ab15f19b5e847a6664143604f63d02711eb70b2480050d. Experiments/20261220-historyinfinitefinite/REPORT.md 77b8ce7acc2b136f38a38ddaa1b6565cdf39d2dfe743f2897801cf42e4e7b3ad, EVIDENCE.sha256 cefd178d64239c7f7a887a7d330823a4d2c520d53aadb058594df8ab0c190231. No resource request.

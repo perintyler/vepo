@@ -1,0 +1,9 @@
+# Scheduling disjoint two-change recovery on immutable IDs
+
+Saved 4a266aec0fa7c56cdc20fdff2ed739153f62ca624b816702e48a7c70f8e648c4, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence a40f2d79ef7cf8af008230e658b5025439603ffea7ef3eabc268d1e64f4a5cc4.
+
+From 2af64d6196312a3829ef1438d011618b5407687ef91fbfa43714d4664bd70cb7 add research/foundations/two_change.py, test_two_change.py, TWO_CHANGE.md. Implement F645–647 for at least eight snapshots. Four [disjoint matchings](https://www.lamsade.dauphine.fr/~cornaz/Enseignement/M2_MODO/DATA/A2.PDF) cover the anchor graph and all independent groups. Up to three more handle an unmatched residue, never needed for n≥38. The planner exposes complete immutable pair lists before any observations. This module makes no external requests. The Python decoder executes the parallelizable groups sequentially.
+
+For every bit test all 29 normalized anchor patterns with masks. Once anchors are decoded, the only local deviations are the zero, one or two flips specified by F647. Count changes across the whole interleaving, then reject if incorrect comparisons share a position across bits. Sol's distinct temporary pulses show why the global check matters. The guide specifies the scope of the guarantees and the required ordering.
+
+Python3.13.12 -B -m unittest discover -s research/foundations -v passed 513 tests plus the guide. Five additions include schedule and price checks through 128 snapshots, all legal histories packed across bit lanes at eight lengths, flipping every answer in each individual wave in turn, adverse joint errors, interleaving and shape guards. 1006366 incremental units inclusive draft and direct. Saved bytes and modes verified and named sync lifted zero. Syntax clean across 210 files. Configured vepo check ran Rust formatting only with existing host lock warning. Inference unknown. Next perform a saved-history replay including two-change predicates.

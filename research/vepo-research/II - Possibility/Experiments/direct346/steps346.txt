@@ -1,0 +1,71 @@
+def library(V, L, tests):
+    """Add cheap whole-file moves to the proved groups and all singletons."""
+    groups = defaultdict(set)
+    for i in V:
+        for f in L[i]:
+            groups[f].add(i)
+    full = set((frozenset(r) for r in groups.values() if files(r, L) <= 8))
+    extra = set((frozenset(r) for r in tests)) | {frozenset([v]) for v in V}
+    key = lambda r: (-len(r), sorted(r))
+    return sorted(full, key=key) + sorted(extra - full, key=key)
+
+
+def block(A, B, masks):
+    """Bits for moves that lose every old witness without adding any new one."""
+    m = -1
+    for x in A:
+        m &= masks[x]
+    for x in B:
+        m &= ~masks[x]
+    return m
+
+
+def mask_table(V, T):
+    masks = {x: 0 for x in V}
+    for i, t in enumerate(T):
+        for x in t:
+            masks[x] |= 1 << i
+    return masks
+
+
+def splice(D, R, L, T, masks, w):
+    """Advance one end at a time. Concatenate the two arms around the final jump."""
+    live = set(D)
+    arms = [[], []]
+    rows = [(set(a), set(b)) for a, b in R]
+    active = (1 << len(T)) - 1
+    while files(live, L) > 8:
+        ban = [0, 0]
+        for a, b in rows:
+            ban[0] |= block(a, b, masks)
+            ban[1] |= block(b, a, masks)
+        w.charge('block', sum((len(a) + len(b) for a, b in rows)))
+        while True:
+            choices = active & ~(ban[0] & ban[1])
+            if not choices:
+                raise ValueError('incomplete menu')
+            bit = choices & -choices
+            active ^= bit
+            step = T[bit.bit_length() - 1] & live
+            if step:
+                break
+        side = int(bool(ban[0] & bit))
+        arms[side].append(step)
+        updated = []
+        for a, b in rows:
+            left, right = (b, a) if side else (a, b)
+            if right & step:
+                continue
+            left -= step
+            require(left)
+            updated.append((a, b))
+        rows = updated
+        live -= step
+    return arms[0] + ([live] if live else []) + arms[1][::-1]
+
+
+def verifyroute(D, R, P, L):
+    t = {v: i for i, row in enumerate(P) for v in row}
+    require(t.keys() == D and sum(map(len, P)) == len(D))
+    require(all((0 < files(r, L) <= 8 for r in P)))
+    require(all((max((t[a] for a in A)) >= min((t[b] for b in B)) for A, B in R)))

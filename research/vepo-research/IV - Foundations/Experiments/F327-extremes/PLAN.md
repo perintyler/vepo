@@ -1,0 +1,3 @@
+Sun Dec 20 04:40:16 UTC 2026
+# The exceptional midpoint case
+F326 notation n=4t+2,k=2t+1,even t≥2. Predicted impossibility of signed moment match with order-convex positives. If x at k−t has positive mass, conditional moments through t force substantial positive mass at rank k+t above it. Seek contradiction using weighted counts, common (k+1)-coordinate parity projections, or a sharper separation polynomial. Rival compatible extremal layers may exist. Test exact necessary inequalities or small support reductions up to ≤1300000 guarded Python3.13 -B units incl replay. No timing. Saved 6622dba79ada3ea114a638927d28c740fd18ee231bb1d6c858f5db50e1e3a0ad, base d6036f206787580a4b0f6d8548b43e1579589ecf.

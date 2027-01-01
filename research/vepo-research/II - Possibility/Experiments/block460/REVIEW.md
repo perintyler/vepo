@@ -1,0 +1,1 @@
+Sol block460, cost unknown. Subtract incumbent from guarded new score, flip result guards and expand to lower score masks by subtracting guard bits shifted down. Apply to P and H together. Near-maximum difference in a low lane next to a tie tests borrow. Adapt illustration to respect P≤O≤H.

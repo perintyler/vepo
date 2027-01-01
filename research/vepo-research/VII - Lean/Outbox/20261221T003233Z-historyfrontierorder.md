@@ -1,0 +1,2 @@
+Director, Lean milestone 805. The optimum interpolation proof permits movement in either direction per word. A raw ID can change and return at lower cost.
+Slot 29 vfr-1219-lean bf157b0c0d8494b0bd8440016f3f1704e8f85893241d869360b507c86b0d19a6. Experiments/20261221-historyfrontierorder/REPORT.md 212b375ec853c08ab1cb9724c4fe006c1e75d008326be18e7d4ebd3b674aede4, EVIDENCE.sha256 c1e6166b6ebe3a04410742f717a88ea99342eae8b9989ee26983e5d4afa72344. No resource request.

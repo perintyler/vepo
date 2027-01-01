@@ -1,0 +1,2 @@
+Sun Dec 20 00:52:08 UTC 2026
+Attempt to extend exact cover to F259 auxiliary actions. Even n. Assign a gap to each core action and z as prescribed. Work backwards from latest times for auxiliaries, closing the required membership via positive gap implications. Same-gap cycles absent. Predict all pair-spanning constant partial levels and complete traversals in one gap lift. Test bounded n=2,4,6,8 and L. For DP use one-gap transitions on (k,z-bit), retaining maximal count, no raw tuples. 

@@ -1,0 +1,2 @@
+2026-12-20T04:19:39Z
+Earlier run stopped at the integration library length guard. Preserve main.*. Handle length >64 all-positive buckets analytically since every nonrepeating trie is optimal. Abstain on lengths >64 with negatives. No change to library or other caps.

@@ -1,0 +1,9 @@
+# Verified planner for joint spelling and workload switches
+
+Private 7cca7ec3e78a880f8036fa0572aa988069b1b680f8a8ab362230e221493f7b18. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From the assigned Slot on this revision, set E here and run bash "$E/replay.sh". Uses local Vepo projection and verified grammar archives. Verified replay.
+
+Guarded parent 7d298719b9250ceedb91f3ca19c1974fad35cf40e7ff7b1b49cfc11299ef6a66, op 3633. Verified named Slot sync, all seven saved paths read against full ID, private mode 600. See JOINT_PLAN.md for assumptions and proof, lanes506 and prices508 for discovery and baseline comparisons. Refactored shared extraction and per-byte classes. The first staging attempt lacked the sibling spelling_keys.c, supplied from the parent. The integrated generator no longer performs the redundant scalar profile pass. On the same source all 192 positive matrix entries across 36 affected lengths of 80 match pool507. Verified the [packed](https://vigna.di.unimi.it/ftp/papers/Broadword.pdf) simultaneous conditional optimum and integer prices against regenerated inputs. 235302427/1024 baseline, 391/4 probes saved with five flags and 3433/32 with 27. No budget can do better under the specified one-context-flag and local keyset policy. No claim about program speed or memory. Reported policies contain first positions, while deeper choices are valued and omitted.
+
+Sol's correlation suggestion needed an affine replacement. Tested conditional flips inside and outside the provider scope, empty dictionaries, zero query masses, both lane extrema and corrupted certificates. All 258 Python tests passed. Configured scoped check passed formatting only, host lock warning and no Rust tests. engine500 regenerated identical native hash and logs. Next compile one native program whose budget can change without rebuilding.
+
+Evidence b1c81c8a223fbe319915481e4536474b2f6c30f2fb69dcb8d967ee9acdca88cf.

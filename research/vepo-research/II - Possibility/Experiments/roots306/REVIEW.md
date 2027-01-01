@@ -1,0 +1,1 @@
+Sol roots306. One answer, cost unknown. A root re-export can refer to an absent symbol even with a syntactically valid child file. Added a nonempty child with no such symbol to isolate this limitation.

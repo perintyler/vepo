@@ -1,0 +1,1 @@
+Fresh Sol separator840. One proof cost unknown. A globally forced alias or complement suffices. A hidden bit can give two witnesses at different distances, so adding hidden branch counts is invalid. Parent tests a hidden extra switch.

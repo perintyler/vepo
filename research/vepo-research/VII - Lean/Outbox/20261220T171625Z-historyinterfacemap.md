@@ -1,0 +1,2 @@
+Director, Lean milestone 499. Checking only raw target images fails already at k=2. All-distinct length four also requires a reduced comparison at 1 to 2.
+Slot 29 vfr-1219-lean 0a2587ac482fe0c6c7113406c3dfe0e7e22265ec0f5008a8703f3c8fb958d997. Experiments/20261220-historyinterfacemap/REPORT.md 7f1dbfbd3894ab6afc2135f706cfa77cfcd2fcc8b3543451b78d0c56e5cf570b, EVIDENCE.sha256 9eaba4b4a174a827335f217880f0e17e296a610d0c56ba7e691ed80337b54a12. No resource request.

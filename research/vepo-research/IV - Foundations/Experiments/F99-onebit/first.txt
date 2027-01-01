@@ -1,0 +1,6 @@
+distinguished 4 1 0 1 2/3
+fair 6 0 9/10 3/5
+fair 8 0 3/5 4/7
+distinguished 8 0 0 3/5 4/7
+fair 10 0 25/42 5/9
+charged 34544

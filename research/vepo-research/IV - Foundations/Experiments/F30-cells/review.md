@@ -1,0 +1,4 @@
+Independent Sol cell_bound, fresh context, analytical only, costs unknown. Findings transcribed by the lead.
+
+q,r = divmod(t,k). Minimum m = ceil((h−r)/q) since cells after position k in descending order have size at most q. Start with r cells of q+1 and m−r of q and delete the surplus (<q). For k≥2 the volume ratio of binom(m,k) to L=binom(h,k)/binom(t,k) is at most B=binom(2k−1,k). Bound the ith factor (m−i)(t−i)/(h−i) by 2k−1−i since q(m−i)≤h−i for i≥1. At i=0 use mt/h≤max(t/q,k+1−1/q)≤2k−1. k=1 exact.
+Sharp after rounding for each fixed k. Take t=2k−1, send h to infinity so ratio tends to B. Rödl gives covering count C/L→1. Pick 0<epsilon<log2 B−(ceil(log2 B)−1). At first L(h)≥2^(n−epsilon), successive ratios tend to one. log2 C=n−epsilon+o(1) while partition log count increases by log2 B+o(1). Rounded difference eventually ceil(log2 B). No small witness size or construction costs claimed.

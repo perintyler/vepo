@@ -1,0 +1,9 @@
+test_compact (test_discover.DiscoverTests.test_compact) ... ok
+test_invisible_boundaries (test_discover.DiscoverTests.test_invisible_boundaries) ... ok
+test_no_product (test_discover.DiscoverTests.test_no_product) ... ok
+test_overlapping_ends (test_discover.DiscoverTests.test_overlapping_ends) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.001s
+
+OK

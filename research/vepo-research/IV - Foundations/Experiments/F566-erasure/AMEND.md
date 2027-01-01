@@ -1,0 +1,2 @@
+Sun Dec 20 15:47:05 UTC 2026
+Sol counterexample A2 only n=3 d=1 gives 6 rather than 5 as interior erased boundaries can also force a partner. Correct prediction. Use actual cuts L≤U. If L<U require no B bought at L+1 and no A bought at U, ≤d of each sign bought in (L,U]. Maximize U−L + bought A through L + bought B above U, then add n. This prices forced partners exactly. Include the original formula as failed control.

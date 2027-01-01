@@ -1,0 +1,2 @@
+Director, Lean milestone 531. Seven labels give the first increase between adjacent intermediate caps. Lean certifies exact budgets 8, 9 and 6 at caps two, three and four.
+Slot 29 vfr-1219-lean d97a8a8a29219d722ee340ae73df44aceae1204d63cbf051adbe97e7e40a06b7. Experiments/20261220-historycountslaw/REPORT.md 335abd7124447833abe8ab7518be6dad4e4d6ade4bb88c83a7600e1d8d48453b, EVIDENCE.sha256 8c400a9ceb1609651499542068022892718891eeba1457481d3804c7338b69e2. No resource request.

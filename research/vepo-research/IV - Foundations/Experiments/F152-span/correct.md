@@ -1,0 +1,2 @@
+Sat Dec 19 18:29:14 UTC 2026
+check.py failed after binary cases at d=3,h=1. A path can start on an inactive separator before a middle child, adding one extra vertex before its suffix. Hypothesis H≤4h for all d and 4h−1 at d=2. Charge first ≤20000 from completed binary calls (≤2^6−1 barriers plus leaf nodes per layout times DP states, revisit if needed). Add printed height and stats. Correct misleading fixture comment, which mentions independent jobs despite a cross-edge.

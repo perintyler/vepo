@@ -1,0 +1,37 @@
+# Which traces make many shifted proposals easy?
+
+Fix a word of length n and its self-accepting product of absolute masks on a constant alphabet. An edit list uses exact original coordinates and explicit replacement literals. Q counts lists, edits and literals. Decide mask membership for every edited word, rejecting length changes. A rejection requires normal fallback where the client asks for syntax. Checking the mask alone provides no failure diagnostic.
+
+For every length b that is a power of two, take the distinct b-tuples of masks from complete **aligned target blocks**. Let K be the maximum number of such tuples accepting the same contiguous b-symbol source substring, over all lengths and all source starts. There is an exact index using Õ(n(1+K)) storage and Õ(n(1+K min(K,√n))) preprocessing. Afterwards a batch costs Õ(Q). This is a structural alternative to the unconditional band18 algorithm at small K.
+
+## Construction
+
+Assign canonical IDs to equal masks at length one. For every source symbol store the IDs accepting it. For b>1 intern each ordered pair of half IDs occurring at aligned target blocks. Each distinct pair is an edge in a bipartite graph on the left and right half types. At every possible source start, the matching IDs are exactly the edges between the reported sets for its two halves. This is necessary and sufficient by product membership, giving the induction. Answer a requested run by splitting its target interval into maximal aligned dyadic blocks. There are at most two per scale. For each block test its ID in the matching set at the corresponding source start. Check literal bytes directly and combine in proposal order.
+
+One join method looks up the Cartesian product. A fresh Sol reviewer instead suggested an orientation with small outdegree. In the pilot orient an edge from its lower-degree endpoint, using the left on ties. A vertex of degree d emits at most d edges, and its outgoing neighbors each have degree at least d. Since the opposite side has degree sum e, the outdegree is at most min(d,e/d)≤√e for d>0. Scan the outgoing edges of both matched lists and check the opposite endpoint. Every answer appears once. Choose the cheaper candidate count per start, charging list inspection too. At length b, e≤n/b. Summing the bound over starts and levels proves the claim with comparison sorting and binary searches. The Python pilot uses exact equality in dictionaries and sets. It counts pairs, not hash-table resolution or allocated bytes. The fixed alphabet permits constant-size membership tables for singletons. An alphabet that grows or large mask descriptions require additional costs.
+
+## Finite control versus a stack
+
+A deterministic one-pass transducer has k states. From each state and input symbol it emits a mask containing the symbol and chooses a successor. Require that every symbol in the mask gives **both the same mask and the same successor** from this state. Fix a source substring and an aligned accepting tuple. Starting from the generator state of that target block and reading this source substring must reproduce every target mask by induction. At most k initial states are available, hence K≤k. Equal successor alone fails for one state which emits {a,b} on a and {b} on b. This result does not assume the generator or its state labels are supplied to the index.
+
+If the machine is supplied explicitly, one can alternatively precompute the emitted tuple ID and exit state for every source start, length and initial state by composing halves. Include exact target IDs in the same interning pass. Each query block tries the original entry state of its target block. This gives Õ(nk) preprocessing and Õ(Q) batch cost under the same stability requirement. It does not infer such a machine from masks.
+
+A single stack suffices to restore the conditional obstruction in band18. Prepend the reverse list of flags for the binary masks {0,1} and {0}, followed by a delimiter. Push the flags with singleton observations. During the payload pop one flag per symbol, reporting only whether the flag and payload bit are both one. The machine has fixed control, every observed class preserves the action, and the original payload produces zero on every pop. On unchanged headers its trace is preserved exactly when the edited payload passes its masks. The final verdict may simply be whether any pop failed. Shift all proposal coordinates past the unchanged header. This doubles input length up to one symbol and leaves edit volume unchanged. Distinct call and return alphabets make the stack behavior visible as in [Alur and Madhusudan](https://www.cis.upenn.edu/~alur/Stoc04.pdf). Thus even the one-pass deterministic restriction does not alone exclude a triangle reduction. This is a constructed observer. It proves nothing about the expressiveness of the particular Vepo Go trace.
+
+Compare [dynamic membership for regular languages](https://arxiv.org/abs/2102.07728) and [transducers on compressed strings](https://drops.dagstuhl.de/storage/00lipics/lipics-vol374-icalp2026/html/LIPIcs.ICALP.2026.170/LIPIcs.ICALP.2026.170.html). The particular index needs only the ambiguity of observed target blocks on actual source substrings. A deterministic generator is a sufficient condition. Independent Sol also describes a general list-join obstruction with growing alphabets, outside the fixed-alphabet, single-source theorem. It is not a lower bound for that theorem.
+
+## Checks and cost
+
+Python 3.13.12 seed 19001. The pilot covered all 1364 self-accepting binary mask and word pairs through length five, 100 random stable machines of one through eight states and twelve scaling or fallback cases. All 69,748 interval answers agreed with the direct checker. State bounds held. The counters called maximum in the aggregate rows sum per-case maxima. Individual rows report the maximum reached, a lower bound on K if interrupted. There were 495,321 candidate tests, compared to 2,418,989 possible Cartesian probes in the inspected prefixes, plus 507,692 list visits. Seven budgets stopped construction. Their partial indexes were discarded and 984,864 fallback positions scanned. No savings are credited for the abandoned builds.
+
+On 4096 alternating symbols the index used 20,493 pair checks, 45,080 list visits and 304 query blocks for 64 different shifts. A direct sweep checked 130,048 positions. A word baseline needed just 2079 nominal 64-bit tests after bit preparation. With one repeated shift the direct sweep needed only 4094 checks, and the index still paid its build plus 704 block queries. Word tests use exact Python integer masks simulating the number of inspected output chunks. Counts of different work units do not imply a CPU speedup. The stack control tested 1296 unchanged-header comparisons and 324 single header flips with no exception.
+
+Mathematical companion to af842496d6e3f42bd5aec0c8e03f635dc67f167ee1abfcd63d221ae453d3e714, Git d6036f206787580a4b0f6d8548b43e1579589ecf, clean Vepo 2bb27f6. No Vepo code change in this cycle. Replay here with assertions and pipe failure propagation.
+
+    shasum -a 256 -c evidence.sha
+    python3.13 -B test.py | diff - first.txt
+    python3.13 -B stack.py | diff - stack.txt
+
+Next ask whether the actual masks can support a lower-cost adaptive test, and what can be certified for a pushdown observer when only a bounded prefix of the entry stack is examined.
+
+Evidence manifest SHA-256 ad4a9706fb23597804ad4d075d6ca70f561fc082c15589fc92436f1da2a6f29a.

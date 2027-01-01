@@ -1,0 +1,1 @@
+Fresh Sol scan635 supplied the clipped prefix proof with incoming bound L+1 for segment length L and log squared depth. The code uses the larger representable signed range [−4L,4L−1], still sufficient for both children. Sol suggested carry prefix for log times log-log depth. A separate blocking argument in the report yields logarithmic depth. Inference unknown.

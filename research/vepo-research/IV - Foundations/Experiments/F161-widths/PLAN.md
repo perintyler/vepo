@@ -1,0 +1,3 @@
+Sat Dec 19 19:03:09 UTC 2026
+# Varying the software interface between stages
+F160 arbitrary maps but stage i has input set [s_i], s₁=1 (only initial input matters), output set [s_{i+1}], s_i≥2 for i≥2 incl final. All prefix states. Assign each stage a wave r_i∈{1..R}. Predict optimal cost min Σ min(s_{h_i},...,s_i) where h_i=1+max({j<i : r_j≥r_i}∪{0}). This tabulates the possible input states across earlier-finished stages. Rival partial work lower via subset anticipation and observed output coincidences. Aim proof or minimal counterexample and efficient optimizer. Deterministic Python3.13 -B ≤600000 structural operations incl retries; new Sol. Same controls.

@@ -1,0 +1,1 @@
+Independent Sol static441, cost unknown, one reasoning answer. Necessary condition using blended tree minima below weighted endpoint references plus scaled regret. Minima can use different trees at different weights. (0,2),(2,0) pass weighted tests at one though fixed choice incurs two.

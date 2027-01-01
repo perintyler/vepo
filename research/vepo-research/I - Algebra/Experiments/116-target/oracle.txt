@@ -1,0 +1,2 @@
+Counter({'trees': 125106, 'gadgets': 43680, 'masks': 8502, 'pattern': 1155, 'cases': 600, 'all_masks': 595, 'probes': 474, 'feasible': 413, 'verified': 413, 'infeasible': 187, 'ambiguous': 129, 'ties': 33})
+601080390 Counter({'joins': 12176, 'entries': 11552, 'nodes': 7823, 'matches': 2112, 'score': 126, 'width': 1})

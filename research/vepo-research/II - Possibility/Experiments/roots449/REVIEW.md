@@ -1,0 +1,1 @@
+Independent Sol roots449, one reasoning answer, cost unknown. Cancel common terms, discard a candidate if a lower bound on its excess over another is positive or zero with lower tie priority. Memoize normalized residuals with candidate identities and collapse identical children. Handle empty case outside the selector. Exponential worst case remains.

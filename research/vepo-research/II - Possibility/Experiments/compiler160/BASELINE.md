@@ -1,0 +1,2 @@
+2026-12-19 18:05:35 UTC
+Compare cached programs vs ablation on frozen masks by all 13 previous orders per pair (three separately optimized plus ten best insertion) and only three insertion orders from this compiler, oracle at all 861 denominator-40 weights. Report maximum additive deficit on grid as lower bound, exact fractions. Verify the compact program attains minimum at the selected mixture and on every denominator-40 weight relative to larger candidate set and check direct source pair 126.

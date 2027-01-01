@@ -1,0 +1,1 @@
+Fresh Sol full444 confirmed that two sets of central endpoints need only be nonempty with union size at least two. Retaining two distinct central sites when available preserves this. One certificate plus a different central site suffices when only one side can be certified or both require the same center. Outer sites are in distinct lanes. No tools. Inference unknown.

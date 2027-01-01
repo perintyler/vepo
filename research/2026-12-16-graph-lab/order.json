@@ -1,0 +1,1997 @@
+{
+  "sqlite": "3.54.0",
+  "schema": "\nCREATE TABLE member(id INTEGER PRIMARY KEY, plan TEXT, cents INTEGER, note TEXT);\nCREATE TABLE archive(member_id INTEGER PRIMARY KEY, note TEXT);\nCREATE TABLE inbox(item TEXT);\nCREATE TABLE delivered(item TEXT);\nCREATE TABLE labels(name TEXT);\nCREATE TABLE ran(name TEXT PRIMARY KEY);\nINSERT INTO inbox VALUES ('welcome');\n",
+  "projection": {
+    "members": "SELECT id, plan, cents, note FROM member ORDER BY id",
+    "archive": "SELECT member_id, note FROM archive ORDER BY member_id",
+    "delivered": "SELECT item FROM delivered ORDER BY item",
+    "labels": "SELECT name FROM labels ORDER BY name"
+  },
+  "cases": {
+    "reprice": {
+      "status": "business_difference",
+      "scripts": {
+        "A": "UPDATE member SET cents=125 WHERE plan='legacy'",
+        "B": "UPDATE member SET plan='basic' WHERE plan='legacy'"
+      },
+      "seed": [
+        [
+          1,
+          "legacy",
+          100,
+          "original"
+        ],
+        [
+          2,
+          "pro",
+          300,
+          "retain"
+        ]
+      ],
+      "runs": [
+        {
+          "path": "direct",
+          "snapshots": [
+            {
+              "visible": "AB",
+              "source_sha256": "4608b9a3c94511565acf6d4ec9a1e2c356fa5ee94c9ceffb5042d99afa7bfca5"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                125,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "A>joined",
+          "snapshots": [
+            {
+              "visible": "A",
+              "source_sha256": "e9c25104373c784d1cc77388cacb46cdf53e5038e4273dce1d00f76d4e8f4da9"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "4608b9a3c94511565acf6d4ec9a1e2c356fa5ee94c9ceffb5042d99afa7bfca5"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                125,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "B>joined",
+          "snapshots": [
+            {
+              "visible": "B",
+              "source_sha256": "4d469a9c56b317ac61ef656de77dcb212f37e3949807afbf19829de7e282ee48"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "4608b9a3c94511565acf6d4ec9a1e2c356fa5ee94c9ceffb5042d99afa7bfca5"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "A",
+              "rows": 0
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                100,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": [
+            "members"
+          ]
+        }
+      ]
+    },
+    "archive": {
+      "status": "business_difference",
+      "scripts": {
+        "A": "INSERT INTO archive SELECT id,note FROM member WHERE id=1",
+        "B": "UPDATE member SET note=NULL WHERE id=1"
+      },
+      "seed": [
+        [
+          1,
+          "legacy",
+          100,
+          "original"
+        ],
+        [
+          2,
+          "pro",
+          300,
+          "retain"
+        ]
+      ],
+      "runs": [
+        {
+          "path": "direct",
+          "snapshots": [
+            {
+              "visible": "AB",
+              "source_sha256": "d76ca58973af8f31a1e8d14854fa1fb32eee7a24a8c12b5139f3004025d93d87"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                null
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [
+              [
+                1,
+                "original"
+              ]
+            ],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "A>joined",
+          "snapshots": [
+            {
+              "visible": "A",
+              "source_sha256": "a3d9f4aad59167b2f3a9d79c2ba7567860d095314e8d012964d2ad645b2addba"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "d76ca58973af8f31a1e8d14854fa1fb32eee7a24a8c12b5139f3004025d93d87"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                null
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [
+              [
+                1,
+                "original"
+              ]
+            ],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "B>joined",
+          "snapshots": [
+            {
+              "visible": "B",
+              "source_sha256": "42877df20095e02507cd3c3707a4a377a6d604fe5cebe7215d0a2bd583d5873d"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "d76ca58973af8f31a1e8d14854fa1fb32eee7a24a8c12b5139f3004025d93d87"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "A",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                null
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [
+              [
+                1,
+                null
+              ]
+            ],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": [
+            "archive"
+          ]
+        }
+      ]
+    },
+    "retire_inbox": {
+      "status": "execution_error",
+      "scripts": {
+        "A": "INSERT INTO delivered SELECT item FROM inbox",
+        "B": "DROP TABLE inbox"
+      },
+      "seed": [
+        [
+          1,
+          "legacy",
+          100,
+          "original"
+        ],
+        [
+          2,
+          "pro",
+          300,
+          "retain"
+        ]
+      ],
+      "runs": [
+        {
+          "path": "direct",
+          "snapshots": [
+            {
+              "visible": "AB",
+              "source_sha256": "1ae29e05236420c8f1be4e89ae8b10da49790fcb9b81b1f6e208d31fbb9084d3"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": -1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [
+              [
+                "welcome"
+              ]
+            ],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "A>joined",
+          "snapshots": [
+            {
+              "visible": "A",
+              "source_sha256": "3f5ab77353f9d77bfe9e2e59acc978801888b5033dc80f59cda51160e43727cd"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "1ae29e05236420c8f1be4e89ae8b10da49790fcb9b81b1f6e208d31fbb9084d3"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": -1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [
+              [
+                "welcome"
+              ]
+            ],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "B>joined",
+          "snapshots": [
+            {
+              "visible": "B",
+              "source_sha256": "8d7f51906acb99809b66172e530a81fe2d8821aaf4dd264734e872bc54b19bff"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "1ae29e05236420c8f1be4e89ae8b10da49790fcb9b81b1f6e208d31fbb9084d3"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": -1
+            }
+          ],
+          "error": {
+            "migration": "A",
+            "message": "no such table: inbox"
+          },
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": null
+        }
+      ]
+    },
+    "separate_rows": {
+      "status": "equivalent_for_projection",
+      "scripts": {
+        "A": "UPDATE member SET cents=125 WHERE id=1",
+        "B": "UPDATE member SET cents=325 WHERE id=2"
+      },
+      "seed": [
+        [
+          1,
+          "legacy",
+          100,
+          "original"
+        ],
+        [
+          2,
+          "pro",
+          300,
+          "retain"
+        ]
+      ],
+      "runs": [
+        {
+          "path": "direct",
+          "snapshots": [
+            {
+              "visible": "AB",
+              "source_sha256": "a2a5612f5c2b1b1fb95738e6119f85fcd9636b25c29dbbcfd52504c3b99fc927"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                125,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                325,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "A>joined",
+          "snapshots": [
+            {
+              "visible": "A",
+              "source_sha256": "7d72d55606919daebb8b669cf57fe1fe232297b12c4a1e999fb33a615f82ea88"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "a2a5612f5c2b1b1fb95738e6119f85fcd9636b25c29dbbcfd52504c3b99fc927"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                125,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                325,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "B>joined",
+          "snapshots": [
+            {
+              "visible": "B",
+              "source_sha256": "cf930b4df5c836fb67335df4a3138ed2da9d33fd667e6748afb14d9d4eca7fda"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "a2a5612f5c2b1b1fb95738e6119f85fcd9636b25c29dbbcfd52504c3b99fc927"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "A",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                125,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                325,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        }
+      ]
+    },
+    "additive": {
+      "status": "equivalent_for_projection",
+      "scripts": {
+        "A": "UPDATE member SET cents=cents+20",
+        "B": "UPDATE member SET cents=cents+5"
+      },
+      "seed": [
+        [
+          1,
+          "legacy",
+          100,
+          "original"
+        ],
+        [
+          2,
+          "pro",
+          300,
+          "retain"
+        ]
+      ],
+      "runs": [
+        {
+          "path": "direct",
+          "snapshots": [
+            {
+              "visible": "AB",
+              "source_sha256": "0a9d187bbe0ad56d8706af49b9c53981331f2190dedde3ec598e653736b4c5af"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 2
+            },
+            {
+              "migration": "B",
+              "rows": 2
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                125,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                325,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "A>joined",
+          "snapshots": [
+            {
+              "visible": "A",
+              "source_sha256": "26649468677a0804a13484901b06d9248ecfade5ac161fd8f06ee68d4571cd82"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "0a9d187bbe0ad56d8706af49b9c53981331f2190dedde3ec598e653736b4c5af"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 2
+            },
+            {
+              "migration": "B",
+              "rows": 2
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                125,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                325,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "B>joined",
+          "snapshots": [
+            {
+              "visible": "B",
+              "source_sha256": "37ddfb2c602cf696ab91e8efc03a7ee047e7434a92f7cd0a67b379a2298c11c5"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "0a9d187bbe0ad56d8706af49b9c53981331f2190dedde3ec598e653736b4c5af"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": 2
+            },
+            {
+              "migration": "A",
+              "rows": 2
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                125,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                325,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        }
+      ]
+    },
+    "unordered_labels": {
+      "status": "equivalent_for_projection",
+      "scripts": {
+        "A": "INSERT INTO labels VALUES ('red')",
+        "B": "INSERT INTO labels VALUES ('blue')"
+      },
+      "seed": [
+        [
+          1,
+          "legacy",
+          100,
+          "original"
+        ],
+        [
+          2,
+          "pro",
+          300,
+          "retain"
+        ]
+      ],
+      "runs": [
+        {
+          "path": "direct",
+          "snapshots": [
+            {
+              "visible": "AB",
+              "source_sha256": "7c8e5221f462c40e3c96cc6ec242d53c6012e1a6606976cd21e6d0577a415b97"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": [
+              [
+                "blue"
+              ],
+              [
+                "red"
+              ]
+            ]
+          },
+          "labels_in_insert_order": [
+            "red",
+            "blue"
+          ],
+          "changed_tables": []
+        },
+        {
+          "path": "A>joined",
+          "snapshots": [
+            {
+              "visible": "A",
+              "source_sha256": "0e303342c5718b0a22ae58a1224893e675ea23645dee52ec8740c0371393d023"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "7c8e5221f462c40e3c96cc6ec242d53c6012e1a6606976cd21e6d0577a415b97"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": [
+              [
+                "blue"
+              ],
+              [
+                "red"
+              ]
+            ]
+          },
+          "labels_in_insert_order": [
+            "red",
+            "blue"
+          ],
+          "changed_tables": []
+        },
+        {
+          "path": "B>joined",
+          "snapshots": [
+            {
+              "visible": "B",
+              "source_sha256": "a56c584f36e6bbcc15f45825dc27df8830a0a3c0b33f598cfa0d39268df77e13"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "7c8e5221f462c40e3c96cc6ec242d53c6012e1a6606976cd21e6d0577a415b97"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "A",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": [
+              [
+                "blue"
+              ],
+              [
+                "red"
+              ]
+            ]
+          },
+          "labels_in_insert_order": [
+            "blue",
+            "red"
+          ],
+          "changed_tables": []
+        }
+      ]
+    },
+    "no_legacy": {
+      "status": "equivalent_for_projection",
+      "scripts": {
+        "A": "UPDATE member SET cents=125 WHERE plan='legacy'",
+        "B": "UPDATE member SET plan='basic' WHERE plan='legacy'"
+      },
+      "seed": [
+        [
+          2,
+          "pro",
+          300,
+          "retain"
+        ]
+      ],
+      "runs": [
+        {
+          "path": "direct",
+          "snapshots": [
+            {
+              "visible": "AB",
+              "source_sha256": "4608b9a3c94511565acf6d4ec9a1e2c356fa5ee94c9ceffb5042d99afa7bfca5"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 0
+            },
+            {
+              "migration": "B",
+              "rows": 0
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "A>joined",
+          "snapshots": [
+            {
+              "visible": "A",
+              "source_sha256": "e9c25104373c784d1cc77388cacb46cdf53e5038e4273dce1d00f76d4e8f4da9"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "4608b9a3c94511565acf6d4ec9a1e2c356fa5ee94c9ceffb5042d99afa7bfca5"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 0
+            },
+            {
+              "migration": "B",
+              "rows": 0
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "B>joined",
+          "snapshots": [
+            {
+              "visible": "B",
+              "source_sha256": "4d469a9c56b317ac61ef656de77dcb212f37e3949807afbf19829de7e282ee48"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "4608b9a3c94511565acf6d4ec9a1e2c356fa5ee94c9ceffb5042d99afa7bfca5"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": 0
+            },
+            {
+              "migration": "A",
+              "rows": 0
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        }
+      ]
+    },
+    "three_way": {
+      "status": "business_difference",
+      "scripts": {
+        "A": "UPDATE member SET plan='basic' WHERE id=1",
+        "B": "UPDATE member SET note='approved' WHERE id=1",
+        "C": "UPDATE member SET cents=80 WHERE plan='basic' AND note='approved'"
+      },
+      "seed": [
+        [
+          1,
+          "legacy",
+          100,
+          "original"
+        ],
+        [
+          2,
+          "pro",
+          300,
+          "retain"
+        ]
+      ],
+      "runs": [
+        {
+          "path": "direct",
+          "snapshots": [
+            {
+              "visible": "ABC",
+              "source_sha256": "2329b040628eceb3d657510c776058a8c80c42a5e5935932abff7a1b07546265"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "C",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                80,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "A>B>joined",
+          "snapshots": [
+            {
+              "visible": "A",
+              "source_sha256": "dba4e9a74f32a59589dc895efbcb0a9994571c73ba3c6e92bf63a9e2f5068a32"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "5e149428fdf21f1924359255d412fee9b11bda9d4f94b841b5a8c46ff403c811"
+            },
+            {
+              "visible": "ABC",
+              "source_sha256": "2329b040628eceb3d657510c776058a8c80c42a5e5935932abff7a1b07546265"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "C",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                80,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "A>C>joined",
+          "snapshots": [
+            {
+              "visible": "A",
+              "source_sha256": "dba4e9a74f32a59589dc895efbcb0a9994571c73ba3c6e92bf63a9e2f5068a32"
+            },
+            {
+              "visible": "AC",
+              "source_sha256": "7cd56cb6cc518458a6465ce94aebd383cb53ce2b3e399215be25b8b1f26c8fcf"
+            },
+            {
+              "visible": "ABC",
+              "source_sha256": "2329b040628eceb3d657510c776058a8c80c42a5e5935932abff7a1b07546265"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "C",
+              "rows": 0
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                100,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": [
+            "members"
+          ]
+        },
+        {
+          "path": "B>A>joined",
+          "snapshots": [
+            {
+              "visible": "B",
+              "source_sha256": "5fb7e24a52dfd32b245c5647a44edff011ebe664d1f161d0ff8f8bee5a0767d6"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "5e149428fdf21f1924359255d412fee9b11bda9d4f94b841b5a8c46ff403c811"
+            },
+            {
+              "visible": "ABC",
+              "source_sha256": "2329b040628eceb3d657510c776058a8c80c42a5e5935932abff7a1b07546265"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "C",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                80,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "B>C>joined",
+          "snapshots": [
+            {
+              "visible": "B",
+              "source_sha256": "5fb7e24a52dfd32b245c5647a44edff011ebe664d1f161d0ff8f8bee5a0767d6"
+            },
+            {
+              "visible": "BC",
+              "source_sha256": "64e12db0833560f9e771d1ed97d7fce6ef3522628401de8cfe0da5e85918deb0"
+            },
+            {
+              "visible": "ABC",
+              "source_sha256": "2329b040628eceb3d657510c776058a8c80c42a5e5935932abff7a1b07546265"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "C",
+              "rows": 0
+            },
+            {
+              "migration": "A",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                100,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": [
+            "members"
+          ]
+        },
+        {
+          "path": "C>A>joined",
+          "snapshots": [
+            {
+              "visible": "C",
+              "source_sha256": "57ad6497d243e768c6a9ba65e0601e5299497d016f0823e3da2a2d317461ffef"
+            },
+            {
+              "visible": "AC",
+              "source_sha256": "7cd56cb6cc518458a6465ce94aebd383cb53ce2b3e399215be25b8b1f26c8fcf"
+            },
+            {
+              "visible": "ABC",
+              "source_sha256": "2329b040628eceb3d657510c776058a8c80c42a5e5935932abff7a1b07546265"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "C",
+              "rows": 0
+            },
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                100,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": [
+            "members"
+          ]
+        },
+        {
+          "path": "C>B>joined",
+          "snapshots": [
+            {
+              "visible": "C",
+              "source_sha256": "57ad6497d243e768c6a9ba65e0601e5299497d016f0823e3da2a2d317461ffef"
+            },
+            {
+              "visible": "BC",
+              "source_sha256": "64e12db0833560f9e771d1ed97d7fce6ef3522628401de8cfe0da5e85918deb0"
+            },
+            {
+              "visible": "ABC",
+              "source_sha256": "2329b040628eceb3d657510c776058a8c80c42a5e5935932abff7a1b07546265"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "C",
+              "rows": 0
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "A",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                100,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": [
+            "members"
+          ]
+        }
+      ]
+    }
+  },
+  "pair_checks": {
+    "AB": {
+      "status": "equivalent_for_projection",
+      "scripts": {
+        "A": "UPDATE member SET plan='basic' WHERE id=1",
+        "B": "UPDATE member SET note='approved' WHERE id=1"
+      },
+      "seed": [
+        [
+          1,
+          "legacy",
+          100,
+          "original"
+        ],
+        [
+          2,
+          "pro",
+          300,
+          "retain"
+        ]
+      ],
+      "runs": [
+        {
+          "path": "direct",
+          "snapshots": [
+            {
+              "visible": "AB",
+              "source_sha256": "5e149428fdf21f1924359255d412fee9b11bda9d4f94b841b5a8c46ff403c811"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                100,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "A>joined",
+          "snapshots": [
+            {
+              "visible": "A",
+              "source_sha256": "dba4e9a74f32a59589dc895efbcb0a9994571c73ba3c6e92bf63a9e2f5068a32"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "5e149428fdf21f1924359255d412fee9b11bda9d4f94b841b5a8c46ff403c811"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                100,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "B>joined",
+          "snapshots": [
+            {
+              "visible": "B",
+              "source_sha256": "5fb7e24a52dfd32b245c5647a44edff011ebe664d1f161d0ff8f8bee5a0767d6"
+            },
+            {
+              "visible": "AB",
+              "source_sha256": "5e149428fdf21f1924359255d412fee9b11bda9d4f94b841b5a8c46ff403c811"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "A",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                100,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        }
+      ]
+    },
+    "AC": {
+      "status": "equivalent_for_projection",
+      "scripts": {
+        "A": "UPDATE member SET plan='basic' WHERE id=1",
+        "C": "UPDATE member SET cents=80 WHERE plan='basic' AND note='approved'"
+      },
+      "seed": [
+        [
+          1,
+          "legacy",
+          100,
+          "original"
+        ],
+        [
+          2,
+          "pro",
+          300,
+          "retain"
+        ]
+      ],
+      "runs": [
+        {
+          "path": "direct",
+          "snapshots": [
+            {
+              "visible": "AC",
+              "source_sha256": "7cd56cb6cc518458a6465ce94aebd383cb53ce2b3e399215be25b8b1f26c8fcf"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "C",
+              "rows": 0
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                100,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "A>joined",
+          "snapshots": [
+            {
+              "visible": "A",
+              "source_sha256": "dba4e9a74f32a59589dc895efbcb0a9994571c73ba3c6e92bf63a9e2f5068a32"
+            },
+            {
+              "visible": "AC",
+              "source_sha256": "7cd56cb6cc518458a6465ce94aebd383cb53ce2b3e399215be25b8b1f26c8fcf"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "A",
+              "rows": 1
+            },
+            {
+              "migration": "C",
+              "rows": 0
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                100,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "C>joined",
+          "snapshots": [
+            {
+              "visible": "C",
+              "source_sha256": "57ad6497d243e768c6a9ba65e0601e5299497d016f0823e3da2a2d317461ffef"
+            },
+            {
+              "visible": "AC",
+              "source_sha256": "7cd56cb6cc518458a6465ce94aebd383cb53ce2b3e399215be25b8b1f26c8fcf"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "C",
+              "rows": 0
+            },
+            {
+              "migration": "A",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "basic",
+                100,
+                "original"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        }
+      ]
+    },
+    "BC": {
+      "status": "equivalent_for_projection",
+      "scripts": {
+        "B": "UPDATE member SET note='approved' WHERE id=1",
+        "C": "UPDATE member SET cents=80 WHERE plan='basic' AND note='approved'"
+      },
+      "seed": [
+        [
+          1,
+          "legacy",
+          100,
+          "original"
+        ],
+        [
+          2,
+          "pro",
+          300,
+          "retain"
+        ]
+      ],
+      "runs": [
+        {
+          "path": "direct",
+          "snapshots": [
+            {
+              "visible": "BC",
+              "source_sha256": "64e12db0833560f9e771d1ed97d7fce6ef3522628401de8cfe0da5e85918deb0"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "C",
+              "rows": 0
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "B>joined",
+          "snapshots": [
+            {
+              "visible": "B",
+              "source_sha256": "5fb7e24a52dfd32b245c5647a44edff011ebe664d1f161d0ff8f8bee5a0767d6"
+            },
+            {
+              "visible": "BC",
+              "source_sha256": "64e12db0833560f9e771d1ed97d7fce6ef3522628401de8cfe0da5e85918deb0"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "B",
+              "rows": 1
+            },
+            {
+              "migration": "C",
+              "rows": 0
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        },
+        {
+          "path": "C>joined",
+          "snapshots": [
+            {
+              "visible": "C",
+              "source_sha256": "57ad6497d243e768c6a9ba65e0601e5299497d016f0823e3da2a2d317461ffef"
+            },
+            {
+              "visible": "BC",
+              "source_sha256": "64e12db0833560f9e771d1ed97d7fce6ef3522628401de8cfe0da5e85918deb0"
+            }
+          ],
+          "applied": [
+            {
+              "migration": "C",
+              "rows": 0
+            },
+            {
+              "migration": "B",
+              "rows": 1
+            }
+          ],
+          "error": null,
+          "business": {
+            "members": [
+              [
+                1,
+                "legacy",
+                100,
+                "approved"
+              ],
+              [
+                2,
+                "pro",
+                300,
+                "retain"
+              ]
+            ],
+            "archive": [],
+            "delivered": [],
+            "labels": []
+          },
+          "labels_in_insert_order": [],
+          "changed_tables": []
+        }
+      ]
+    }
+  },
+  "databases": 37,
+  "counterexample": {
+    "equal_pairs": [
+      "AB",
+      "AC",
+      "BC"
+    ],
+    "direct_cents": 80,
+    "divergent_orders": [
+      "ACB",
+      "BCA",
+      "CAB",
+      "CBA"
+    ],
+    "divergent_cents": 100
+  }
+}

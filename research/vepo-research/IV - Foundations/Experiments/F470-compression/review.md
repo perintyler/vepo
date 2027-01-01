@@ -1,0 +1,1 @@
+Sol compression470 independently noticed sum of crossing counts equals total short arc length, 2n+3 in the long-penalty families, necessarily 1 modulo 3. This includes the wrapping span-four arc through two empty events. Inference unknown.

@@ -1,0 +1,4 @@
+verified research/delta-algebra/TRACE_TRIPLE.md
+verified research/delta-algebra/test_trace_triple.py
+verified research/delta-algebra/trace_triple.py
+116 119 d622e0e36158e8af850e7f8c978d84376c0733f1013c6612f417495ea446fe44

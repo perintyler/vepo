@@ -1,0 +1,247 @@
+diff --git a/crates/vepo-cli/src/main.rs b/crates/vepo-cli/src/main.rs
+--- a/crates/vepo-cli/src/main.rs
++++ b/crates/vepo-cli/src/main.rs
+@@ -4674,7 +4674,7 @@
+                 };
+                 let (delta_name, slot_dir, resp) =
+                     if !raw_target.contains('/') && !raw_target.starts_with('.') {
+-                        match lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id)) {
++                        match lease::sync_lease_resp(&effective_repo, &raw_target, Some(op_id), None) {
+                             Ok(r) => {
+                                 let sdir = r.slot_dir.clone().unwrap_or_default();
+                                 (raw_target.clone(), sdir, r)
+@@ -4686,7 +4686,9 @@
+                             let Some(meta) = lease::resolve_slot_target(&effective_repo, &raw_target)? else {
+                                 return unavailable();
+                             };
+-                            let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
++                            let r = lease::sync_lease_resp(
++                                &effective_repo, &meta.delta, Some(op_id), meta.slot_session.as_deref(),
++                            )?;
+                             (meta.delta, meta.slot_dir, r)
+                             }
+                         }
+@@ -4697,7 +4699,9 @@
+                         if implicit_hook && hook_slot_was_reassigned(&meta) {
+                             return Ok(());
+                         }
+-                        let r = lease::sync_lease_resp(&effective_repo, &meta.delta, Some(op_id))?;
++                        let r = lease::sync_lease_resp(
++                                &effective_repo, &meta.delta, Some(op_id), meta.slot_session.as_deref(),
++                            )?;
+                         (meta.delta, meta.slot_dir, r)
+                     };
+                 if json {
+@@ -6939,8 +6943,17 @@
+                 .and_then(|left| fs::canonicalize(right).map(|right| left == right))
+                 .unwrap_or(false)
+     };
+-    !same_path(Path::new(&socket), Path::new(&meta.sock_path))
+-        && same_path(Path::new(&slot), Path::new(&meta.slot_dir))
++    if !same_path(Path::new(&slot), Path::new(&meta.slot_dir)) {
++        return false;
++    }
++    let inherited_session = std::env::var("VEPO_SLOT_SESSION")
++        .ok()
++        .filter(|s| !s.is_empty());
++    let session_changed = inherited_session
++        .as_deref()
++        .zip(meta.slot_session.as_deref())
++        .is_some_and(|(previous, current)| previous != current);
++    session_changed || !same_path(Path::new(&socket), Path::new(&meta.sock_path))
+ }
+ 
+ /// Resolve a slot target either from an explicit CLI argument or from Codex/Claude hook JSON on stdin.
+@@ -7566,6 +7579,9 @@
+     for (k, v) in &meta.services {
+         env_map.insert(k.clone(), v.clone());
+     }
++    if let Some(session) = &meta.slot_session {
++        env_map.insert("VEPO_SLOT_SESSION".to_string(), session.clone());
++    }
+     env_map
+ }
+ 
+diff --git a/crates/vepo-cli/src/lease.rs b/crates/vepo-cli/src/lease.rs
+--- a/crates/vepo-cli/src/lease.rs
++++ b/crates/vepo-cli/src/lease.rs
+@@ -42,6 +42,8 @@
+     pub slot_dir: String,
+     pub sock_path: String,
+     pub pid: u32,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub slot_session: Option<String>,
+     #[serde(default)]
+     task_locked: bool,
+     pub compose_project: String,
+@@ -1018,6 +1020,7 @@
+     vepo_project::trace_slot_phase("watcher", watch_start);
+ 
+     let sock_path = lease_sock_path(repo_root, target);
++    let slot_session = format!("{}-{}", std::process::id(), now_unix_secs());
+ 
+     let meta = LeaseMeta {
+         delta: target.to_string(),
+@@ -1028,6 +1031,7 @@
+         slot_dir: checkout.mount_path.display().to_string(),
+         sock_path: sock_path.display().to_string(),
+         pid: std::process::id(),
++        slot_session: Some(slot_session.clone()),
+         task_locked: true,
+         compose_project: compose_project.clone(),
+         services: lease_env.clone(),
+@@ -1451,7 +1455,6 @@
+         }
+     };
+     // Index metadata cannot attest which files the user staged.
+-    let slot_session = format!("{}-{}", std::process::id(), now_unix_secs());
+     let do_checkpoint = |cur: &mut Delta,
+                          cur_ops_by_path: &mut BTreeMap<String, Vec<DeltaOp>>,
+                          last_committed_id: &mut DeltaId,
+@@ -2050,18 +2053,25 @@
+         }
+         // A new daemon can reuse both the socket and numbered directory.
+         // Refuse before inspecting or publishing the new owner's pending work.
+-        if req.op == "checkpoint"
+-            && (req
+-                .slot_session
+-                .as_ref()
+-                .is_some_and(|s| s != &slot_session)
++        let session_changed = req
++            .slot_session
++            .as_ref()
++            .is_some_and(|s| s != &slot_session);
++        let stale_checkpoint = req.op == "checkpoint"
++            && (session_changed
+                 || req
+                     .expected_base_oid
+                     .as_ref()
+-                    .is_some_and(|b| b != &cur.base.git_oid))
+-        {
++                    .is_some_and(|b| b != &cur.base.git_oid));
++        let stale_owner = matches!(req.op.as_str(), "sync_all" | "end") && session_changed;
++        if stale_checkpoint || stale_owner {
++            let error = if stale_checkpoint {
++                "lease owner or base changed since sync_all"
++            } else {
++                "lease owner changed since resolving Slot"
++            };
+             let reply = LeaseResp {
+-                error: Some("lease owner or base changed since sync_all".into()),
++                error: Some(error.into()),
+                 ..Default::default()
+             };
+             let _ = writeln!(stream, "{}", serde_json::to_string(&reply)?);
+@@ -3169,6 +3179,7 @@
+     repo_root: &Path,
+     target: &str,
+     parent_op_id: Option<&str>,
++    slot_session: Option<&str>,
+ ) -> Result<LeaseResp> {
+     // No fallback to `checkpoint` + bare `sync`: a refusal from `sync_all` (unsaved Slot writes,
+     // overlapping edits) protects the user's files, and bare `sync` would overwrite them anyway.
+@@ -3180,6 +3191,7 @@
+             capture: true,
+             run_id: parent_op_id.map(str::to_string),
+             events_off: req_events_off(),
++            slot_session: slot_session.map(str::to_string),
+             ..Default::default()
+         },
+     )
+@@ -3249,6 +3261,7 @@
+         discard_staged,
+         run_id: parent_op_id.map(str::to_string),
+         events_off: req_events_off(),
++        slot_session: meta.slot_session.clone(),
+         ..Default::default()
+     };
+     #[cfg(unix)]
+diff --git a/crates/vepo-cli/tests/lifecycle_chaos.rs b/crates/vepo-cli/tests/lifecycle_chaos.rs
+--- a/crates/vepo-cli/tests/lifecycle_chaos.rs
++++ b/crates/vepo-cli/tests/lifecycle_chaos.rs
+@@ -797,6 +797,12 @@
+ 
+ #[test]
+ fn hooks_ignore_a_checkout_reassigned_to_another_lease() {
++    for retired_name in ["retired", "owner"] {
++        assert_reassigned_checkout_hooks(retired_name);
++    }
++}
++
++fn assert_reassigned_checkout_hooks(retired_name: &str) {
+     let tmp = TempDir::new().unwrap();
+     let repo = tmp.path();
+     fs::write(repo.join("tracked.txt"), "base\n").unwrap();
+@@ -811,14 +817,17 @@
+         ))
+         .unwrap()
+     };
+-    let retired = create("retired");
+-    run_ok(repo, &vepo, &["slot", "remove", "retired"]);
++    let retired = create(retired_name);
++    run_ok(repo, &vepo, &["slot", "remove", retired_name]);
+     let owner = create("owner");
+     let _guard = SlotGuard::new(repo.to_path_buf(), "owner");
+     assert_eq!(retired["path"], owner["path"]);
++    let same_socket = retired["env"]["VEPO_LEASE_SOCK"] == owner["env"]["VEPO_LEASE_SOCK"];
++    assert_eq!(same_socket, retired_name == "owner");
++    let retired_session = retired["env"]["VEPO_SLOT_SESSION"].as_str().unwrap();
+     assert_ne!(
+-        retired["env"]["VEPO_LEASE_SOCK"],
+-        owner["env"]["VEPO_LEASE_SOCK"]
++        retired_session,
++        owner["env"]["VEPO_SLOT_SESSION"].as_str().unwrap()
+     );
+     let slot = Path::new(owner["path"].as_str().unwrap());
+     let owner_head = || {
+@@ -836,6 +845,7 @@
+             .args(["slot", command, "--from-hook"])
+             .env_remove("VEPO_SLOT_DIR")
+             .env_remove("VEPO_LEASE_SOCK")
++            .env_remove("VEPO_SLOT_SESSION")
+             .stdin(Stdio::piped())
+             .stdout(Stdio::piped())
+             .stderr(Stdio::piped());
+@@ -867,6 +877,30 @@
+             run_ok(repo, &vepo, &["slot", "path", "owner"]).trim(),
+             slot.to_str().unwrap()
+         );
++    }
++
++    // A request already addressed to the reused socket still needs an owner check.
++    for command in ["sync_all", "end"] {
++        let mut stream =
++            UnixStream::connect(owner["env"]["VEPO_LEASE_SOCK"].as_str().unwrap()).unwrap();
++        stream
++            .set_read_timeout(Some(Duration::from_secs(5)))
++            .unwrap();
++        writeln!(
++            stream,
++            "{}",
++            serde_json::json!({
++                "op": command, "capture": true, "slot_session": retired_session
++            })
++        )
++        .unwrap();
++        let mut line = String::new();
++        BufReader::new(stream).read_line(&mut line).unwrap();
++        let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
++        assert_eq!(reply["ok"], false);
++        assert_eq!(reply["error"], "lease owner changed since resolving Slot");
++        assert_eq!(owner_head(), before);
++        assert_eq!(fs::read_to_string(&file).unwrap(), "pending owner edit\n");
+     }
+ 
+     let alias = repo.join("owner-socket-alias");
+diff --git a/docs/CODEX.md b/docs/CODEX.md
+--- a/docs/CODEX.md
++++ b/docs/CODEX.md
+@@ -131,7 +131,7 @@
+ - Reads Codex's hook JSON (`{"cwd": "/path/to/slot-0", ...}`) from stdin.
+ - Automatically locates the owning repository via the `.vepo-repo-root` marker in the slot's cache tree (no `-C <repo>` needed).
+ - If `cwd` is **not** a `vepo` slot (for example, a normal non-vepo Codex session), it exits `0` quietly.
+-- An implicit sync or release hook also exits quietly if its inherited Slot path now belongs to a different lease socket. Hooks without a Slot binding still resolve the current Slot by path.
++- An implicit sync or release hook also exits quietly if its inherited Slot path now belongs to a different lease. For bindings with `VEPO_SLOT_SESSION`, reopening the same Delta also invalidates earlier hooks. Hooks without a Slot binding still resolve the current Slot by path.
+ 
+ ## 4. `vepo slot` Command Reference
+ 

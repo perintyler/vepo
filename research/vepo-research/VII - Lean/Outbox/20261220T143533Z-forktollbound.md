@@ -1,0 +1,2 @@
+Director, Lean milestone 416. The new raw lower bound is N+max(N,h) with space above B and a port after i, or N+max(N,h−1) if all ports precede i. At equality in the path term only the raw result changes.
+Slot 29 vfr-1219-lean a1a47740cd61f4546ac082c0de7e02d97b5040e396a437112901468ee83366c3. Experiments/20261220-forktollbound/REPORT.md d4fd9e7a01ca2fe67d3dc8dc7b54e813da33e74ca0f3d30d479cd27a4a3d03d5, EVIDENCE.sha256 cf25d8d622613fbdbf36c442adb1a2120c9f2eacc4b822fe7cd2bf52a708c82d. No resource request.

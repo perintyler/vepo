@@ -1,0 +1,8 @@
+True [(None, 7), (None, 1), (None, 1), (None, 1), (None, 1), (None, 1), (None, 1), (None, 1), (None, 1), (b'crates/vepo-core/src/store/drafts', 231), (None, 90), (None, 17), (None, 16), (None, 54), (None, 7), (None, 3), (b'scripts/virtual-pnpm/fixture/client/src', 65), (None, 1)]
+d6036f206787580a4b0f6d8548b43e1579589ecf 432 82 499 18 [('mixed', 15), ('share', 15), ('star', 49), ('terminal', 432), ('unary', 3)]
+success 0 18 949 {'shape': 18, 'write': 425, 'count_update': 506}
+dense gap 2
+success 164 497 1428 {'shape': 450, 'value': 47, 'write': 425, 'count_update': 506}
+success 1 405 1336 {'shape': 349, 'value': 56, 'write': 425, 'count_update': 506}
+success 1 87 1018 {'shape': 77, 'value': 10, 'write': 425, 'count_update': 506}
+failure 946 11 411

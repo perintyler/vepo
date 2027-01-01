@@ -1,0 +1,59 @@
+{
+  "sync": {
+    "pairs": 120,
+    "off": {
+      "median_ms": 2.0455,
+      "p95_ms": 2.2907
+    },
+    "on": {
+      "median_ms": 2.1422,
+      "p95_ms": 2.4653
+    },
+    "paired_median_ms": 0.1153,
+    "paired_bootstrap_95_ms": [
+      0.0837,
+      0.1399
+    ],
+    "positive_event_bytes_on": 120,
+    "positive_event_bytes_off": 0,
+    "median_bytes_on": 232.0
+  },
+  "diff": {
+    "pairs": 120,
+    "off": {
+      "median_ms": 2.187,
+      "p95_ms": 2.5304
+    },
+    "on": {
+      "median_ms": 2.2521,
+      "p95_ms": 2.5935
+    },
+    "paired_median_ms": 0.06,
+    "paired_bootstrap_95_ms": [
+      0.0321,
+      0.0825
+    ],
+    "positive_event_bytes_on": 120,
+    "positive_event_bytes_off": 0,
+    "median_bytes_on": 232.0
+  },
+  "run": {
+    "pairs": 120,
+    "off": {
+      "median_ms": 24.3116,
+      "p95_ms": 29.3221
+    },
+    "on": {
+      "median_ms": 24.5113,
+      "p95_ms": 29.0752
+    },
+    "paired_median_ms": 0.2965,
+    "paired_bootstrap_95_ms": [
+      -0.0481,
+      0.5999
+    ],
+    "positive_event_bytes_on": 120,
+    "positive_event_bytes_off": 0,
+    "median_bytes_on": 564.0
+  }
+}

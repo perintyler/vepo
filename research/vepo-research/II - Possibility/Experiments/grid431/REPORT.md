@@ -1,0 +1,11 @@
+# Interleaving non-independent flips by sparse differences
+
+Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay.
+
+Same endpoints and continuum as envelope428. Randomly distribute the current order between two subsequences, preserving relative order on each. A vertex (i,j) in their grid determines a dictionary. For each length evaluate endpoint costs only on that length's local grid, scatter each mixed finite difference on first attainment of the two local indices. Zero extension below either axis. Two global prefix sums recover each vertex by telescoping since the local indices only advance on their own flips. This extends stair415 to splits sharing factors. A single arbitrary dense factor could eliminate all savings. Sol independently obtained this scheme and histogram DP.
+
+The larger integer endpoint regret h contributes 1024^h. With 643 layers no carry. Minimizing total thus lexicographically minimizes descending sorted regrets. Store only one live grid row and one direction byte per vertex. Drop vertices over incumbent peak. The incumbent remains feasible. Big integers cost up to about 10 times the allowed peak in bits per retained entry. Use seed 431, forty splits per start. Each balanced split represents binomial(642,321) interleavings when perfectly even, with up to 103684 cells, overlapping across iterations. No global optimality claim. This is a large-neighborhood heuristic with exact inner [reconfiguration](https://arxiv.org/abs/1404.3801) DP.
+
+From proof426, peak 1810 reduced to **809** verified on continuum at 605 older, newer 807. 26 local interior maxima above endpoints. 4141879 grid cells including initial check, 121920 local cells, 44323 events, 57788 distinct local masks, 14128212 endpoint term visits, in addition to envelope428 tables and final comparator. From beam430, 1522 to 950 with 13662221 visits. Tiny 1818 interleavings and all scores checked. No timing claim. Next strengthen 549 lower by joining independent endpoint root choices on shared switches.
+
+Evidence 44d584ffe4fce76dff9955dd6a66c59a05ca8870858e1495305b42d8219229b3.

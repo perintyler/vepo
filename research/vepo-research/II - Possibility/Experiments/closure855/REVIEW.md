@@ -1,0 +1,1 @@
+Fresh Sol closure855, reasoning only, cost unknown. Three ternary clauses, each with a different sole negative, exclude every first single flip from 000. Minimum peak two even with no binary cycle. Implication SCC contraction must retain the weight of each member.

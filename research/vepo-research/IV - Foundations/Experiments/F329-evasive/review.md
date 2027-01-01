@@ -1,0 +1,1 @@
+Sol axis329 found the invariant relating signed pivotal edge counts to the top coefficient, confirmed the one-exceptional-vertex switch and its tie consequence, and gave a proof via evasive restrictions. Require n≥2. Cost unknown.

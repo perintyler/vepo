@@ -1,0 +1,9 @@
+capped 02hunk 90 weights
+capped 02hunk 99 weights
+capped 02hunk 75 weights
+relative 90 41 40 equal endpoints True 13751
+relative 75 46 45 equal endpoints True 12027
+relative 99 25 24 equal endpoints True 14916
+frozen 90 32 30 equal endpoints True 7706
+frozen 75 36 35 equal endpoints True 6778
+frozen 99 19 17 equal endpoints True 8391

@@ -1,0 +1,2 @@
+Director, Lean milestone 790. Lean bounds reference probes by floor((n−1)²/4)+1 with length at most four, excluding acquisition of the reference.
+Slot 29 vfr-1219-lean 1812a9efbd7d7af7d39c863dc14a3b94ade5c8123ce094bb79ad97d5ba6e5946. Experiments/20261220-historyreferencebound/REPORT.md 3cb78e3c6d6a2395853fd3913223461ec21949753b19a977233dde88f89e9840, EVIDENCE.sha256 c27b13cc81a2afa2f77a5c10cccaefffa09e755f0d3168540d2bb136d2a7e961. No resource request.

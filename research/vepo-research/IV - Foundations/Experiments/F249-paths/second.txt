@@ -1,0 +1,9 @@
+2 3 [('direct', 794), ('outside', 56)]
+3 1 [('detour', 1), ('direct', 1514), ('outside', 36)]
+3 2 [('detour', 21), ('direct', 3642), ('outside', 78)]
+3 3 [('detour', 41), ('direct', 7552), ('outside', 209)]
+4 1 [('detour', 4), ('direct', 5643), ('outside', 29)]
+4 2 [('detour', 109), ('direct', 13501), ('outside', 225)]
+mismatch (0, 1, 2, 3, 4, 5, 6) (2, 4, 5, 6, 0, 3, 1) [(0, 0, 3, 1), (2, 0, 1, 1), (2, 1, 3, 1)]
+4 3 [('detour', 160), ('direct', 14168), ('greedy failure', 19), ('outside', 304)]
+123267

@@ -1,0 +1,7 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 419 13 Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+dense 58 3 3186012
+dense 58 4 94958920
+Counter({'atoms': 246840, 'steps': 214858, 'transitions': 902, 'jobs': 902, 'files': 419, 'mutable': 176})
+2 Counter({'opt': 144664, 'baseline': 92054, 'work': 35802, 'local': 1616, 'jobs': 902, 'files': 419, 'unforced': 343, 'free': 337, 'bits': 337, 'coordinated': 4})
+3 Counter({'opt': 117728, 'baseline': 90000, 'work': 45900, 'local': 3152, 'jobs': 844, 'bits': 502, 'unforced': 459, 'files': 418, 'free': 402, 'coordinated': 51, 'dense_skip': 1})
+4 Counter({'work': 235036, 'opt': 108664, 'baseline': 90000, 'local': 6488, 'jobs': 844, 'bits': 764, 'unforced': 542, 'free': 479, 'files': 418, 'coordinated': 69, 'dense_skip': 1})

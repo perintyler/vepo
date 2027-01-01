@@ -1,0 +1,6 @@
+2026-12-19T13:51:03Z
+# Locate and eliminate conservative refusal from overlapping row supports
+
+Reference planes59 7fab0f2cd73097447310bc62dd3fff4def4b0051bd275ed1ea1c54e35b9792e3 and Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. The deep fixture rejected every reference on duplicate row support. Predict intermediate tree rotations give a transient overlapping position, or a stack merge may actually duplicate a row term. Find the first occurrence precisely. Audit source before relaxing any guard. If a bad intermediate can flow to a control or diagnostic, require refusal or a stronger representation. Investigate a deferred rejection that follows live dependencies, conserving signed arithmetic and all score checks.
+
+Try the deep case and earlier controls plus alternate depths, compare direct independent responses and exact recovered masks on observations, measure operations and refusals. Any admitted divergent row or control dependence, unsupported missing propagation, or no gain on the deep case falsifies. Seek independent challenge. One diagnostic and one amended lightweight C build, up to two compile repairs after headroom. At most 1200 total C parses, 2000000 lexer events and 500000 score operations per pass for two passes plus one bounded repair. Frozen controls remain intact. No timing or heavy builds.

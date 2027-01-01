@@ -1,0 +1,2 @@
+Sun Dec 20 01:42:40 UTC 2026
+Deterministic upper via grids. Choose integer h, M≤N^3/h^4 probes up to constants. Largest gap O_w(h²) via two coordinates step h² and third free. To exclude ab≫h³ use steps 2^i h on the close pair and floor(h²/2^i) on remaining label. Total geometric cost. Check exclusion by candidate-prefix necessary conditions on a fixed nontrivial small path and sample larger; compare count bound with hidden block family in next cycle. No digital-net assumptions. Include two-chain grids as control.

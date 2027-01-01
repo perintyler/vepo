@@ -1,0 +1,3 @@
+Sat Dec 19 14:32:34 UTC 2026
+# Is fairness worth one private bit?
+Same stable named two-call model as F91, even n, peak ε=n/(2(n−1)), maximum singleton-summed savings n²/4. Demand every singleton's expected savings within relative δ of n/4. Predict exact equality costs one additional bit within a minimum unoriented menu, and a critical δ of order n^(−1/2) for avoiding the extra bit on such menus. Test whether unrestricted mixtures can evade this and derive lower bounds or explicit separating designs. No compromise on per-input all-count guarantee. Local deterministic Python3.13 -B, ≤180000 operations with reserve and fresh proof review.

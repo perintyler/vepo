@@ -1,0 +1,1 @@
+Counter({'cells': 1805552, 'minima': 6000, 'candidates': 2496, 'pairs': 1224, 'comparisons': 1048, 'nodes': 337, 'rank': 48, 'aligned': 48, 'edges': 48})

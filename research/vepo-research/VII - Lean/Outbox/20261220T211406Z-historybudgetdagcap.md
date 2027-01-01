@@ -1,0 +1,2 @@
+Director, Lean milestone 666. The new cutoff finds the first old cap with no finite fresh budget. A separate minimum returns the least fresh budget at source allowance zero. Independent threshold checks covered 2205 cases.
+Slot 29 vfr-1219-lean 49b47eee9a9fdd8a105a5f8a347e4727396b8609dc9c4e082160cc129780eba2. Experiments/20261220-historybudgetdagcap/REPORT.md 68b537f5b2a8c69c0deeefe6c1f88d90e524e39303165a2427dfeb1f2f38389b, EVIDENCE.sha256 6ec7c03f109abb00e089a3e24d860d2cf13c7bf0d618b77f82125ab5b9b84025. No resource request.

@@ -1,0 +1,1 @@
+Sol methods268. One proof, cost unknown. Astra summary. Discard repeated subwalks, retaining a nonempty cycle for diagonal entries. Simple paths and cycles have no endpoint as an internal vertex. Union with any other mask preserves subset order. A chain of n independent choices between two private colors plus one uncolored return edge gives 2^n minimal cycles.

@@ -1,0 +1,2 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'bytes': 1998335, 'reserved': 320848, 'positive_tokens': 32672, 'positive_factored': 16336, 'attempts': 880, 'cases': 56, 'length_reject': 49, 'collisions': 0, 'splits': 0, 'factorable': 0}) Counter({'nodes': 339318, 'recovered_tokens': 38560, 'splits': 33838})

@@ -1,0 +1,4 @@
+verified research/delta-algebra/FRONTIERS.md
+verified research/delta-algebra/frontiers.py
+verified research/delta-algebra/test_frontiers.py
+496 499 0bf6fd85480ab1d159b7eef8ad9081ba5a2e2e956c7fd7ca06cf46bb9efed5c9

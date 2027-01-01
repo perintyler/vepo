@@ -1,0 +1,7 @@
+--- a/.gitignore
++++ b/.gitignore
+@@ -8,3 +8,4 @@
+ macos/VepoFS/VepoFS.xcodeproj/
+ __pycache__/
+ *.pyc
++/plans/

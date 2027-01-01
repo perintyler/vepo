@@ -1,0 +1,102 @@
+tools ('b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6', '2ad7a0981068186478d4bed57f5b6b39dc0f7929fd8a61d3383a0618ce1e3421')
+setup 9b3d5493b7862cc53c4bd4f6e7ea62e73d35703f e08929a3651d90c4eb642b4b85a9fda7d20198a4fd02d71ef66b0fd2ba57f9bd 68
+0 0 False 1 0 0 0
+1 0 False 0 1 1 None
+2 1 False 0 0 0 0
+3 2 False 1 0 1 0
+4 0 False 1 0 0 0
+5 0 False 0 None 1 None
+6 3 False 1 0 0 0
+7 3 False 0 1 1 None
+8 4 False 0 0 0 0
+9 5 False 1 0 1 0
+10 3 False 1 0 0 0
+11 3 False 0 None 1 None
+12 6 False 1 0 0 0
+13 6 False 0 1 1 None
+14 7 False 0 0 0 0
+15 8 False 1 0 1 0
+16 6 False 1 0 0 0
+17 6 False 0 None 1 None
+18 9 False 1 0 0 0
+19 9 False 0 1 1 None
+20 10 False 0 0 0 0
+21 11 False 1 0 1 0
+22 9 False 1 0 0 0
+23 9 False 0 None 1 None
+cut 23 plan {'plans': 1, 'positions': 70, 'reads': 24, 'bytes': 624, 'discovery_bytes': 624, 'key_bytes': 480, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 624} {}
+cut 23 first {'reads': 20, 'bytes': 522, 'discovery_bytes': 522, 'key_bytes': 400, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 522, 'bypass': 4, 'fallback': 4, 'fallback_parses': 4} {0: 1, 3: 1, 6: 1, 9: 1}
+cut 23 lru {'reads': 24, 'bytes': 624, 'discovery_bytes': 624, 'key_bytes': 480, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 624} {}
+cut 23 single {'reads': 16, 'bytes': 420, 'discovery_bytes': 420, 'key_bytes': 320, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 420, 'bypass': 8, 'fallback': 8, 'fallback_parses': 4} {0: 2, 3: 2, 6: 2, 9: 2}
+24 12 False 1 0 0 0
+25 12 True 0 1 1 None
+26 12 False 0 1 1 None
+27 12 True None None None None
+28 13 True 1 0 0 0
+29 13 True 1 0 1 0
+30 13 False 1 0 0 0
+31 14 False 1 0 1 0
+32 14 False 0 1 0 None
+33 14 False None None None None
+34 14 True None None None None
+cut 34 plan {'plans': 4, 'positions': 195, 'reads': 32, 'bytes': 794, 'discovery_bytes': 794, 'key_bytes': 580, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 794, 'fallback': 6, 'fallback_parses': 1, 'reset': 3, 'bypass': 3, 'failed_bypass': 2} {14: 1}
+cut 34 first {'reads': 28, 'bytes': 692, 'discovery_bytes': 692, 'key_bytes': 500, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 692, 'bypass': 7, 'fallback': 10, 'fallback_parses': 5, 'reset': 3, 'failed_bypass': 2} {0: 1, 3: 1, 6: 1, 9: 1, 14: 1}
+cut 34 lru {'reads': 32, 'bytes': 794, 'discovery_bytes': 794, 'key_bytes': 580, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 794, 'fallback': 6, 'fallback_parses': 1, 'reset': 3, 'bypass': 3, 'failed_bypass': 2} {14: 1}
+cut 34 single {'reads': 21, 'bytes': 522, 'discovery_bytes': 522, 'key_bytes': 380, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 522, 'bypass': 14, 'fallback': 16, 'fallback_parses': 6, 'failed_bypass': 3, 'reset': 2} {0: 2, 3: 2, 6: 2, 9: 2, 12: 1, 14: 2}
+35 15 False 1 0 1 0
+36 15 False 0 1 0 None
+37 15 False None None None None
+38 15 False None None None None
+39 15 False None None None None
+40 15 False None None None None
+cut 40 plan {'plans': 4, 'positions': 195, 'reads': 34, 'bytes': 866, 'discovery_bytes': 866, 'key_bytes': 620, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 866, 'fallback': 10, 'fallback_parses': 2, 'reset': 3, 'bypass': 7, 'failed_bypass': 2} {14: 1, 15: 4}
+cut 40 first {'reads': 30, 'bytes': 764, 'discovery_bytes': 764, 'key_bytes': 540, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 764, 'bypass': 11, 'fallback': 14, 'fallback_parses': 6, 'reset': 3, 'failed_bypass': 2} {0: 1, 3: 1, 6: 1, 9: 1, 14: 1, 15: 4}
+cut 40 lru {'reads': 34, 'bytes': 866, 'discovery_bytes': 866, 'key_bytes': 620, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 866, 'fallback': 10, 'fallback_parses': 2, 'reset': 3, 'bypass': 7, 'failed_bypass': 2} {14: 1, 15: 4}
+cut 40 single {'reads': 22, 'bytes': 558, 'discovery_bytes': 558, 'key_bytes': 400, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 558, 'bypass': 19, 'fallback': 21, 'fallback_parses': 7, 'failed_bypass': 3, 'reset': 2} {0: 2, 3: 2, 6: 2, 9: 2, 12: 1, 14: 2, 15: 5}
+41 12 False 1 0 1 0
+42 12 False 0 1 0 None
+43 12 False None None None None
+44 12 False None None None None
+45 13 False 1 0 1 0
+46 13 False 0 1 0 None
+47 13 False None None None None
+48 14 False 1 0 1 0
+49 14 False 0 1 0 None
+50 14 False None None None None
+51 14 False None None None None
+52 15 False 1 0 1 0
+53 15 False 0 1 0 None
+54 15 False None None None None
+55 15 False None None None None
+56 15 False None None None None
+57 15 False None None None None
+cut 57 plan {'plans': 4, 'positions': 195, 'reads': 42, 'bytes': 1142, 'discovery_bytes': 1142, 'key_bytes': 780, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 1142, 'fallback': 19, 'fallback_parses': 4, 'reset': 3, 'bypass': 16, 'failed_bypass': 2} {14: 3, 15: 8, 12: 2, 13: 1}
+cut 57 first {'reads': 38, 'bytes': 1040, 'discovery_bytes': 1040, 'key_bytes': 700, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 1040, 'bypass': 20, 'fallback': 23, 'fallback_parses': 8, 'reset': 3, 'failed_bypass': 2} {0: 1, 3: 1, 6: 1, 9: 1, 14: 3, 15: 8, 12: 2, 13: 1}
+cut 57 lru {'reads': 42, 'bytes': 1142, 'discovery_bytes': 1142, 'key_bytes': 780, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 1142, 'fallback': 19, 'fallback_parses': 4, 'reset': 3, 'bypass': 16, 'failed_bypass': 2} {14: 3, 15: 8, 12: 2, 13: 1}
+cut 57 single {'reads': 26, 'bytes': 696, 'discovery_bytes': 696, 'key_bytes': 480, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 696, 'bypass': 32, 'fallback': 34, 'fallback_parses': 8, 'failed_bypass': 3, 'reset': 2} {0: 2, 3: 2, 6: 2, 9: 2, 12: 4, 14: 5, 15: 10, 13: 2}
+58 0 False 1 0 1 0
+59 0 False 0 1 0 None
+60 1 False 1 0 1 0
+61 2 False 1 0 0 0
+62 1 False 1 0 0 0
+63 1 False 0 1 None None
+cut 63 plan {'plans': 4, 'positions': 195, 'reads': 48, 'bytes': 1273, 'discovery_bytes': 1273, 'key_bytes': 900, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 1273, 'fallback': 19, 'fallback_parses': 4, 'reset': 3, 'bypass': 16, 'failed_bypass': 2} {14: 3, 15: 8, 12: 2, 13: 1}
+cut 63 first {'reads': 44, 'bytes': 1171, 'discovery_bytes': 1171, 'key_bytes': 820, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 1171, 'bypass': 20, 'fallback': 23, 'fallback_parses': 8, 'reset': 3, 'failed_bypass': 2} {0: 1, 3: 1, 6: 1, 9: 1, 14: 3, 15: 8, 12: 2, 13: 1}
+cut 63 lru {'reads': 47, 'bytes': 1251, 'discovery_bytes': 1251, 'key_bytes': 880, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 1251, 'fallback': 20, 'fallback_parses': 5, 'reset': 3, 'bypass': 17, 'failed_bypass': 2} {14: 3, 15: 8, 12: 2, 13: 1, 1: 1}
+cut 63 single {'reads': 30, 'bytes': 784, 'discovery_bytes': 784, 'key_bytes': 560, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 784, 'bypass': 34, 'fallback': 36, 'fallback_parses': 9, 'failed_bypass': 3, 'reset': 2} {0: 3, 3: 2, 6: 2, 9: 2, 12: 4, 14: 5, 15: 10, 13: 2, 1: 1}
+64 3 False 1 0 1 0
+65 3 False 0 1 0 None
+66 4 False 1 0 1 0
+67 5 False 1 0 0 0
+68 4 False 1 0 0 0
+69 4 False 0 1 None None
+cut 69 plan {'plans': 4, 'positions': 195, 'reads': 54, 'bytes': 1422, 'discovery_bytes': 1422, 'key_bytes': 1020, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 1422, 'fallback': 19, 'fallback_parses': 4, 'reset': 3, 'bypass': 16, 'failed_bypass': 2} {14: 3, 15: 8, 12: 2, 13: 1}
+cut 69 first {'reads': 50, 'bytes': 1320, 'discovery_bytes': 1320, 'key_bytes': 940, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 1320, 'bypass': 20, 'fallback': 23, 'fallback_parses': 8, 'reset': 3, 'failed_bypass': 2} {0: 1, 3: 1, 6: 1, 9: 1, 14: 3, 15: 8, 12: 2, 13: 1}
+cut 69 lru {'reads': 52, 'bytes': 1375, 'discovery_bytes': 1375, 'key_bytes': 980, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 1375, 'fallback': 21, 'fallback_parses': 6, 'reset': 3, 'bypass': 18, 'failed_bypass': 2} {14: 3, 15: 8, 12: 2, 13: 1, 1: 1, 4: 1}
+cut 69 single {'reads': 34, 'bytes': 884, 'discovery_bytes': 884, 'key_bytes': 640, 'probes': 1, 'sent': 47, 'steps': 49, 'decisions': 17, 'slots': 17, 'reps': 0, 'digested': 884, 'bypass': 36, 'fallback': 38, 'fallback_parses': 10, 'failed_bypass': 3, 'reset': 2} {0: 3, 3: 3, 6: 2, 9: 2, 12: 4, 14: 5, 15: 10, 13: 2, 1: 1, 4: 1}
+plan servers 5 MCP rpc bytes 10668 30992
+first servers 5 MCP rpc bytes 9935 28719
+lru servers 5 MCP rpc bytes 10299 29861
+single servers 3 MCP rpc bytes 6698 19455
+calls requests occurrences 109 241 241
+parses 16 65

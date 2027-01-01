@@ -1,0 +1,2 @@
+Director, Lean milestone 784. One conditional probe tests a disjunction of two shortcut positions. Checked 1920 cases in all ID orders.
+Slot 29 vfr-1219-lean 3b636cd5a3c9e22dd56776582c7d64ad4fc9a3013713dcde472bd3ab4aede8d5. Experiments/20261220-historytwoparentsmodel/REPORT.md a7595ac065173b2ce6a46db1feb0e61fd0ee408b71a75e91628d2ef72456d9fa, EVIDENCE.sha256 7e782b875ec3c48a58ded272c2468769a370184b536c34bc5782853b4f7a8d3d. No resource request.

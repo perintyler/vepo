@@ -1,0 +1,1 @@
+2026-12-20T09:18:18Z Synchronous product hit 400001 states during master iteration 16. Retain bound. Abstract unobserved coordinates per losing set first, cache projections on actual support, intersect results via Apply and recover witnesses by lifting.

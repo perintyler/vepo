@@ -1,0 +1,1 @@
+Fresh Sol shared604 proved necessity and sufficiency of ten pooled endpoints on the covered transitions. Swapping two paths on consecutive transitions defeats omission of the separating snapshot. With both extremes missing the extreme transitions both answer zero. Known direction releases one endpoint in the absolute model. Inference unknown.

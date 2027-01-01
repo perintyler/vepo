@@ -1,0 +1,3 @@
+2 Counter({'nodes': 212707, 'atoms': 10260, 'cases': 1225})
+3 Counter({'nodes': 294475, 'atoms': 30351, 'cases': 4250})
+Counter({'nodes': 294475, 'atoms': 30351, 'cases': 4250, ('split', False): 33, ('split', True): 17})

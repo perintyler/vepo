@@ -1,0 +1,2 @@
+Director, Lean milestone 586. If every mixed target is wider than the old cap, zero-parent target implication holds iff a mixed target at cap at least two has some mixed source. Any source parent budget works.
+Slot 29 vfr-1219-lean 4107e23da65906616ce7a3576bbff6804292c2c5d25dd8ac09fc06b385970e2b. Experiments/20261220-historyzerowide/REPORT.md c3b1eb4d8ad8b9cd2783a684682e04918452458567c3a728043da718bf2456be, EVIDENCE.sha256 43330ff85faec498001918976e9ec1a063de4439a52b744af80243cfee709897. No resource request.

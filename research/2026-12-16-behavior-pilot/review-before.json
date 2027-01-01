@@ -1,0 +1,6 @@
+{
+  "scope": "Summarized before the comparisons. AI proxy reviews of ordinary candidate descriptions. No original source or tool access. Confidence is self-reported.",
+  "user": {"task":"plans","reply":"plans/ in the reop.","interpretation":"Use root-level plans/ for the pilot. This does not decide every nested path or accept a test.","invoice":"No preference recorded. Leave undecided."},
+  "R1": {"order":["plans","independent","hash"],"plans":"Choose /plans/ with independent research/ if intended. Check nested example, root file and folder. Medium.","independent":"Allow the version change subject to standalone tests of invalid and valid input and unchanged URLs. High.","hash":"Defer until hashability demonstrated. Check ordinary and trimmed dictionary keys before and after hashing and invalid pre-release letters. Medium."},
+  "R2": {"order":["hash","independent","plans"],"plans":"Choose /plans/ and keep research/. Test nested source paths, root documents and a regular file named plans. Moderate.","independent":"Allow the version change independently subject to validation and a URL smoke check. Moderate.","hash":"Hold validation alone. Verify cold and warm cache lookup and set membership and invalid pre-release letters. High."}
+}

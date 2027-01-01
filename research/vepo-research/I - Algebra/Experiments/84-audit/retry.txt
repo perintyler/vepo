@@ -1,0 +1,3 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
+Counter({'framed': 17123979, 'training_bytes': 15852355, 'bytes': 1999775, 'tokens': 482396, 'proposal_bytes': 416112, 'cells': 399992, 'training_bits': 46848, 'votes': 14741, 'mask_bits': 4296, 'queries': 4020, 'training': 2722, 'probes': 275, 'cases': 71, 'correct': 71, 'accepted': 71, 'exact': 66, 'retry': 4, 'undecided': 0, 'wrong': 0})
+Counter({'mask_bits': 285, 'exact': 68, 'probes': 15, 'accepted': 0, 'undecided': 0, 'wrong': 0})

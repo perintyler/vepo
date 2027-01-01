@@ -1,0 +1,4 @@
+verified research/delta-algebra/SUBSIDY.md
+verified research/delta-algebra/subsidy.py
+verified research/delta-algebra/test_subsidy.py
+787 790 ce9860b184a2707bf6e2c706cb55f433e397732c6bec4fe97a3219e655b77981

@@ -1,0 +1,1 @@
+Sol two237 independently proposed the dense top band plus sparse full anchor rows. Taking every fifth row and the top 3/40 fraction gives a 391/400 upper bound by bounding the number of unequal gaps and all remaining comparison widths. I instead test diagonal barriers three thresholds apart with a separate excess argument. Inference unknown.

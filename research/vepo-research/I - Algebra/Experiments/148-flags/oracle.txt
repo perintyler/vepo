@@ -1,0 +1,1 @@
+Counter({'sets': 65661, 'cases': 420, 'infeasible': 287, 'tight': 16})

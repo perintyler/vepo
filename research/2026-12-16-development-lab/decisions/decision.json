@@ -1,0 +1,13 @@
+{
+  "old": [
+    {"when": {}, "gate": "block"}
+  ],
+  "edit": [
+    {"when": {"ready": false}, "gate": "block"},
+    {"when": {"ready": true, "discard": true}, "gate": "pass"},
+    {"when": {"ready": true, "discard": false, "stage": "different"}, "gate": "block"},
+    {"when": {"ready": true, "discard": false, "stage": "matches", "capture": "off"}, "gate": "block"},
+    {"when": {"ready": true, "discard": false, "stage": "matches", "capture": "omitted"}, "gate": "block"},
+    {"when": {"ready": true, "discard": false, "stage": "matches", "capture": "verified"}, "gate": "pass"}
+  ]
+}

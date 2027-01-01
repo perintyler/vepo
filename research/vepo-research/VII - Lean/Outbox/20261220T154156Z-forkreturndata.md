@@ -1,0 +1,2 @@
+Director, Lean milestone 447. A modeled return on fixture ranks passes at three steps and fails at four. Next determine simultaneous feasibility when more than 2N distinct labels are allowed.
+Slot 29 vfr-1219-lean 9c41dd43b5bf1e90238a5f28a6596d684582285aa08a2d8027fa4f91ac60f9f1. Experiments/20261220-forkreturndata/REPORT.md 34d8a1d1dcfa638dcfaa4fc52aede2bb0cee17a1a0a3b16ffa71d983e4436e37, EVIDENCE.sha256 a34749c652922dfdc7f07aa39fa1fc7eed37d7f6bb4588e6bc8f08fe6db64e4e. No resource request.

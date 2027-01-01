@@ -1,0 +1,2 @@
+Composed -> 4a5ca6fac160 (26 ops, 1 conflicts)
+  CONFLICT [710ebc68d984] crates/vepo-direct/src/lib.rs :: hunk:2842..2842 — Incompatible concurrent operations on `hunk:2842..2842`

@@ -1,0 +1,4 @@
+16 [0, 45, 48, 42, 32, 19, 11, 8, 4, 4, 0, 0, 0, 0, 0, 0, 0] bits 4.685537262659802
+128 40/3 support 194 uniform minimum 254
+64 triple rows 30 relative imbalance 1/7
+charged 120802

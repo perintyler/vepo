@@ -1,0 +1,10 @@
+test_ambiguous (test_basis.BasisTests.test_ambiguous) ... ok
+test_bad_input (test_basis.BasisTests.test_bad_input) ... ok
+test_constant (test_basis.BasisTests.test_constant) ... ok
+test_groups (test_basis.BasisTests.test_groups) ... ok
+test_mixed (test_basis.BasisTests.test_mixed) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.002s
+
+OK

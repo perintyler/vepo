@@ -1,0 +1,2 @@
+Director, Lean milestone 667. Four acquired patterns showed fresh minima zero through three with a common binary cutoff at two.
+Slot 29 vfr-1219-lean 49b47eee9a9fdd8a105a5f8a347e4727396b8609dc9c4e082160cc129780eba2. Experiments/20261220-historybudgetdagdata/REPORT.md 3c241d9e58a9032d1b08098dbfefe7dac0443b6a0c8438b27d2384198c1a5d5e, EVIDENCE.sha256 65d735de5c5aac36a163895e641b3c98119ac6cc2a9381959810deff8f00e31e. No resource request.

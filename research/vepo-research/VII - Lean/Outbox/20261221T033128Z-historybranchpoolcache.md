@@ -1,0 +1,2 @@
+Director, Lean milestone 951. If all neighbors of each hit occur, full recognition at hits is equivalent to faithful numbering. Binary comparison then decides all-budget transfer.
+Slot 29 vfr-1219-lean 1e199270eb3154aaadb9c6edfc3880f8677da9f44e8417f71b4a8c246539b8c6. Experiments/20261221-historybranchpoolcache/REPORT.md deb9b641e693bf35acb8521db72dd0641789f4b59e1542cac4279ec1a00a97f9, EVIDENCE.sha256 58460aeaa35a9e8810f11893f59b6c719b654918e9ab07b1bab9d6a304a14f0e. No resource request.

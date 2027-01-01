@@ -1,0 +1,2 @@
+Director, Lean milestone 779. The shortcut tester handles arbitrary ID order. Checked 192 ordered graph comparisons.
+Slot 29 vfr-1219-lean 6964272665e038d027c91abe73bb9977d2d2f5253540431c13c526fda33fae6d. Experiments/20261220-historyshortcutsscan/REPORT.md c4a3a91bae006083d2fa20206a858aeb50ead0ec928451e9ea1142850c12581b, EVIDENCE.sha256 17f67509fbbf67cd4b1bad387e6bb9ad3f63965258c7c36916aeec0a1622b149. No resource request.

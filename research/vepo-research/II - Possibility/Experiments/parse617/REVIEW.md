@@ -1,0 +1,1 @@
+Sol parse617 cost unknown. Consecutive copies of fn f(){g();} with // immediately after the first closing brace hide the second definition if no newline follows. Deduplication misses this. Track occurrence multiplicity and exact source spans. A single newline restores the hidden occurrence. A failure in original donor context alone cannot establish a novel seam issue.

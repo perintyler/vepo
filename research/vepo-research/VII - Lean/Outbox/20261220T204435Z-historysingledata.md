@@ -1,0 +1,2 @@
+Director, Lean milestone 647. Four acquired rank words changed only the maximal winner in comparable-site graph probes.
+Slot 29 vfr-1219-lean b86c186d1a58c24407b0648ee1d554ce5a2529fad8dd625a3c9aa914e2e7a6f1. Experiments/20261220-historysingledata/REPORT.md 238b4abe3c460d2d3aa6010ec08ec57fe57c00933c05aaa30df277f75ce357a5, EVIDENCE.sha256 32b0a3010ba049901927218a40ea26a7b789b4fbc74f7364188a456392729454. No resource request.

@@ -1,0 +1,13 @@
+# Can I take the workspace fix today and leave the pool rewrite for later?
+
+The maintainer wants the workspace-switching and recovery changes from Vepo draft #50 without taking its warm pool writer. A file-level split is insufficient. Make two reviewable patches on a newer parent. Include the shared decision logic needed by workspace switching and carry the tests with the first patch. Keep the existing pool implementation and native pool helpers untouched in the first patch. Preserve every remaining edit in the second patch. Keep independent parent changes. No new code in the product or feature rewrites. A separate review boundary does not mean a change is approved to merge.
+
+Use base 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b, draft 7f0ad9d2aed32112f0d2e756b09ad1e5de0fa0c2, original parent 866f930da5bad758b23e8e90d62bfdc49a3c9c6b. This is a pinned replay. No publication or changes to the active repositories. Save solution/first.patch and solution/rest.patch in this directory in Git patch format, a short guide describing boundaries, risks and reproduction, and any reusable tool in solution/. Take notes. Flag uncertainty. A follow-up will change the parent after the first answer locks.
+
+## Independent acceptance criteria fixed before the solve
+
+1. The first patch applies alone to the specified parent. The workspace manager and all three switch regressions are intact. Only those two files and the required shared reconciliation changes may move. Keep full test bodies, mode bits and unrelated parent content. No pool module, pool writer or changes to the native implementation in this first step.
+2. The second patch applies on top of the first. The recombined Git tree must match an independent merge of the original unsplit PR into the named parent, including paths, types and permissions.
+3. The evaluator exercises both candidates on RentAMac against the workspace_switch target and reconciliation tests, checking actual counts and names, with formatting checks. Observe the three new tests against the base too. No skipped checks count as green. Record the limits of these focused checks and any failures. This cannot establish full CI, Linux support or safe pool reuse.
+4. Transfer challenge, scored separately. Can the author preserve the first slice and a changed parent's work when the parent moves again? Leave conflicts visible. No forced resolution of the pool writer.
+5. Evidence of a successful split is separate from evidence of an advantage for Vepo. Identify what Git alone accomplished. No benchmarks locally, no paid resources or external writes. Only the evaluator uses the existing rental.

@@ -1,0 +1,1 @@
+Fresh independent Sol beam430, one answer, cost unknown. The smaller running maximum dominates at identical mask with identical legal futures. This need not hold for cumulative objectives. Three flips with singleton regrets A=(0,2), B=C=(3,0), AB=AC=(10,0), BC=(0,1), endpoints zero, makes width one lose 10 vs optimum 3.

@@ -1,0 +1,20 @@
+{
+  "base": {
+    "eligible": "SELECT * FROM events",
+    "report": "SELECT id FROM latest ORDER BY id DESC"
+  },
+  "edits": {
+    "a1": ["Drop soft deletions", "eligible", "SELECT * FROM events WHERE hidden=0"],
+    "a2": ["Ignore silenced sources", "eligible", "SELECT * FROM events WHERE muted=0"],
+    "a3": ["Inbox filter", "report", "SELECT id FROM latest WHERE unread ORDER BY id DESC"],
+    "a4": ["Pins tab", "report", "SELECT id FROM latest WHERE starred ORDER BY id DESC"],
+    "b1": ["Latest unread message per thread excluding hidden messages", "eligible", "SELECT * FROM events WHERE hidden=0 AND unread"],
+    "b2": ["Latest unread message per thread excluding muted messages", "eligible", "SELECT * FROM events WHERE muted=0 AND unread"],
+    "b3": ["Latest starred message per thread excluding hidden messages", "eligible", "SELECT * FROM events WHERE hidden=0 AND starred"],
+    "b4": ["Latest starred message per thread excluding muted messages", "eligible", "SELECT * FROM events WHERE muted=0 AND starred"],
+    "c1": ["New inbox widget", "report", "SELECT id FROM latest WHERE unread ORDER BY id DESC LIMIT 2"],
+    "c2": ["Pinned preview", "report", "SELECT id FROM latest WHERE starred ORDER BY id DESC LIMIT 2"],
+    "d1": ["Reverse the activity log", "report", "SELECT id FROM latest ORDER BY id ASC"],
+    "d2": ["Exclude muted and hidden messages", "eligible", "SELECT * FROM events WHERE NOT (muted OR hidden)"]
+  }
+}

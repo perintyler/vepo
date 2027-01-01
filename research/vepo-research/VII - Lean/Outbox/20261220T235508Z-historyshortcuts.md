@@ -1,0 +1,2 @@
+Director, Lean milestone 778. On a known line of descent only nonconsecutive pairs need testing. Checked 34 rank schedules.
+Slot 29 vfr-1219-lean 6964272665e038d027c91abe73bb9977d2d2f5253540431c13c526fda33fae6d. Experiments/20261220-historyshortcuts/REPORT.md 22ba2bd3c902ef7575286b313f281588e5a11724cb0584a341c29d9a8face1da, EVIDENCE.sha256 64ccfda7cdcba5e335c2043663f842ef7ecb803fbf7e793d8050c0677053daa0. No resource request.

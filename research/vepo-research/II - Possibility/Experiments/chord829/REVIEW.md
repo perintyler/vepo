@@ -1,0 +1,1 @@
+Sol chord829. One brief proof, cost unknown. Positive caps preserve dominance and collinear points, strict corner covers residual, skip either unit gap. Proposed constrained lexicographic successor as alternative when direct bounds available.

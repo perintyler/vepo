@@ -1,0 +1,1 @@
+Sol slices477 cost unknown. All candidate replacements must respect each new fiber cut. Shared-value conflicts can combine because masks are independent across files. Disjoint scopes force a globally exact option. Finite branching progresses, independent costs give node lower bounds.

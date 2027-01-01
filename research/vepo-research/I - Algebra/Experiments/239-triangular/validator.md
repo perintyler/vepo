@@ -1,0 +1,1 @@
+Sol triangular_review confirmed signature distinguishability and matching duality, using first differing job on a chain. The same proof works for arbitrary consumer posets by selecting a minimal difference and executing its downset. Stale exactness would be impossible. Cost unknown.

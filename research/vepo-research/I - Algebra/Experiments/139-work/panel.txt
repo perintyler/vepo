@@ -1,0 +1,19 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 249 432 Work(roots=432, value=0, shape=1612, write=425, count_update=1598) 774
+residuals [((50, 74), Work(roots=1, value=1, shape=0, write=2, count_update=4)), ((55, 74), Work(roots=6, value=6, shape=0, write=12, count_update=24))]
+1 Work(roots=432, value=0, shape=1612, write=425, count_update=1598) False
+2 Work(roots=502, value=70, shape=1612, write=495, count_update=1598) False
+3 Work(roots=566, value=134, shape=1612, write=559, count_update=1598) False
+4 Work(roots=631, value=199, shape=1612, write=631, count_update=1626) False
+8 Work(roots=765, value=333, shape=1612, write=765, count_update=1626) False
+249 Work(roots=1756, value=1324, shape=1612, write=1756, count_update=1626) False
+3 Work(roots=493, value=61, shape=1612, write=486, count_update=1598) True
+3 Work(roots=491, value=59, shape=1612, write=484, count_update=1598) True
+3 Work(roots=501, value=69, shape=1612, write=494, count_update=1598) True
+4 Work(roots=500, value=68, shape=1612, write=493, count_update=1598) True
+4 Work(roots=499, value=67, shape=1612, write=492, count_update=1598) True
+4 Work(roots=516, value=84, shape=1612, write=509, count_update=1598) True
+5 Work(roots=538, value=106, shape=1612, write=531, count_update=1598) True
+5 Work(roots=557, value=125, shape=1612, write=557, count_update=1626) True
+5 Work(roots=528, value=96, shape=1612, write=521, count_update=1598) True
+3 134 8 [(0, 1), (1, 2), (2, 1), (4, 1), (5, 2), (6, 1)]
+4 175 216 [(115, 1), (116, 10), (117, 39), (118, 74), (119, 68), (120, 24)]

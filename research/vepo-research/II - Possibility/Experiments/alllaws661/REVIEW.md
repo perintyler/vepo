@@ -1,0 +1,1 @@
+Sol alllaws661 cost unknown. Request x, optional a=NOT x, b=NOT x OR y, c=NOT x OR NOT y. Unique minimum {a} misses sufficient {b,c}. The union of minimal violated-law cuts is exact support. Disabling one minimal cut hits all other minimal cuts and adding any of its members must repair the answer.

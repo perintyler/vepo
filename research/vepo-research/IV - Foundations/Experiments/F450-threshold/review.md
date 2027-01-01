@@ -1,0 +1,1 @@
+Fresh Sol threshold450 independently derived q=2p(1−p), the edge-simple trail expectation bound, fixed-length Poisson limits by factorial moments and the disjoint-cycle lower bound at and above the critical point. No tools. Inference unknown.

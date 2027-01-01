@@ -1,0 +1,6 @@
+- t1_P.py — Accept. Covers a previously charged detached process becoming an ancestor, exact and zero below-baseline boundaries, and a busy quiet-window spanning a return below root and a reset. Assertions follow the exposed sample history structure also used by existing tests. All three tests stand independently.
+- t3_P.py — Accept. The cycle test extends the existing two-node cycle with a matched three-node cycle, off-branch exclusion and quiet assertions. The independent-reset scenario combines existing boundaries with a return below root and a second detachment. Both tests stand independently.
+- t2_Q.py — Accept. The complete ledger isolates trial handling from incomplete fixture failures and contrasts it with legacy validation. Equal-to-boolean numbers at expected true and false injection positions, strict timing ordering, and a negative final audit duration are sound independent tests.
+- t6_Q.py — Accept. Fixtures support the legacy false verdict, zero duration, final-run type checks, timing order, additional full flaky batches, schedule and majority checks, and a valid-ledger control for malformed trials. All six tests stand independently.
+
+All four are offline and portable on CPython 3.11+. No candidates were executed. Prefer t1 for P and t6 for Q on breadth of distinct behavioral coverage.

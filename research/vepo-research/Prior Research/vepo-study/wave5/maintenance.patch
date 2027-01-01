@@ -1,0 +1,570 @@
+diff --git a/scripts/bench_guard.py b/scripts/bench_guard.py
+index 241bd68..5c16107 100644
+--- a/scripts/bench_guard.py
++++ b/scripts/bench_guard.py
+@@ -22,8 +22,9 @@ Every timing harness in `scripts/` runs through this module:
+    is also appended to `~/.cache/vepo-bench/runs.jsonl`.
+ 3. **Noisy flag.** A run is `noisy` if the 1-minute load average was above half the
+    cores when it started, or above half the cores plus the harness's own parallelism when
+-   it ended. `render_bench.py` refuses noisy results, so they can't reach docs/ or the
+-   README.
++   it ended. A run is also noisy when a supplied snapshot has no usable one-minute
++   load reading or when the threshold cannot be computed. `render_bench.py` refuses
++   noisy results, so they can't reach docs/ or the README.
+ 
+ Environment:
+   VEPO_BENCH_LOCK=wait|refuse   what to do when the lock is held (default: wait)
+@@ -40,6 +41,7 @@ from __future__ import annotations
+ 
+ import fcntl
+ import json
++import math
+ import os
+ import re
+ import shutil
+@@ -47,6 +49,9 @@ import subprocess
+ import sys
+ import tempfile
+ import time
++from collections.abc import Mapping
++from decimal import Decimal
++from numbers import Rational, Real
+ from pathlib import Path
+ from typing import Callable
+ 
+@@ -133,17 +138,68 @@ def snapshot(disk_paths: list[Path]) -> dict:
+     return snap
+ 
+ 
++def _valid_load(value) -> bool:
++    if isinstance(value, bool):
++        return False
++    if isinstance(value, Decimal):
++        return value.is_finite() and value >= 0
++    if isinstance(value, Rational):
++        return value >= 0
++    return isinstance(value, Real) and math.isfinite(value) and value >= 0
++
++
++def _format_load(value, spec: str) -> str:
++    try:
++        return format(value, spec)
++    except (ArithmeticError, TypeError, ValueError):
++        # Python can reject float formatting for large integers and fractions.
++        if isinstance(value, int):
++            return format(Decimal(value), spec)
++        return str(value)
++
++
+ def judge(start: dict, end: dict | None, cpus: int, own_load: float, fraction: float) -> list[str]:
+     """Reasons this run is noisy; empty means quiet."""
+     reasons = []
+-    limit = cpus * fraction
+-    if start.get("loadavg") and start["loadavg"][0] > limit:
+-        reasons.append(f"load {start['loadavg'][0]:.2f} at start is above {limit:.1f} ({fraction:g} x {cpus} cores)")
+-    if end and end.get("loadavg") and end["loadavg"][0] > limit + own_load:
+-        reasons.append(
+-            f"load {end['loadavg'][0]:.2f} at end is above {limit + own_load:.1f} "
+-            f"({fraction:g} x {cpus} cores + {own_load:g} for the harness itself)"
+-        )
++    valid_cpus = isinstance(cpus, int) and not isinstance(cpus, bool) and cpus > 0
++    valid_fraction = _valid_load(fraction)
++    valid_own_load = _valid_load(own_load)
++    if not valid_cpus:
++        reasons.append("invalid CPU count (expected a positive integer)")
++    if not valid_fraction:
++        reasons.append("invalid load fraction (expected a finite nonnegative number)")
++    if not valid_own_load:
++        reasons.append("invalid harness load (expected a finite nonnegative number)")
++
++    limits = {}
++    if valid_cpus and valid_fraction:
++        try:
++            limits["start"] = cpus * fraction
++        except (ArithmeticError, TypeError):
++            limits["start"] = math.inf
++        if end is not None and valid_own_load:
++            try:
++                limits["end"] = limits["start"] + own_load
++            except (ArithmeticError, TypeError):
++                limits["end"] = math.inf
++
++    for when, snapshot in (("start", start), ("end", end)):
++        if when == "end" and snapshot is None:
++            continue
++        limit = limits.get(when)
++        if limit is not None and not _valid_load(limit):
++            reasons.append(f"cannot compute a finite load limit at {when}")
++            limit = None
++        loads = snapshot.get("loadavg") if isinstance(snapshot, Mapping) else None
++        if not isinstance(loads, (list, tuple)) or not loads or not _valid_load(loads[0]):
++            reasons.append(f"invalid one-minute load at {when} (expected a finite nonnegative loadavg entry)")
++            continue
++        load = loads[0]
++        if limit is not None and load > limit:
++            details = f"{_format_load(fraction, 'g')} x {_format_load(cpus, '')} cores"
++            if when == "end":
++                details += f" + {_format_load(own_load, 'g')} for the harness itself"
++            reasons.append(f"load {_format_load(load, '.2f')} at {when} is above {_format_load(limit, '.1f')} ({details})")
+     return reasons
+ 
+ 
+diff --git a/scripts/proc_sampler.py b/scripts/proc_sampler.py
+index 01a0349..ea6dd5a 100644
+--- a/scripts/proc_sampler.py
++++ b/scripts/proc_sampler.py
+@@ -128,7 +128,8 @@ def snapshot() -> dict[int, Proc]:
+     return procs
+ 
+ 
+-def descendants(procs: dict[int, Proc], root: int) -> set[int]:
++def descendants(procs: dict[int, Proc], root: int, *, blocked: set[int] | None = None) -> set[int]:
++    """Walk children without crossing excluded parents in a cyclic snapshot."""
+     kids: dict[int, list[int]] = {}
+     for pid, p in procs.items():
+         kids.setdefault(p.ppid, []).append(pid)
+@@ -136,7 +137,7 @@ def descendants(procs: dict[int, Proc], root: int) -> set[int]:
+     todo = [root]
+     while todo:
+         for kid in kids.get(todo.pop(), ()):
+-            if kid not in out:
++            if kid not in out and (blocked is None or kid not in blocked):
+                 out.add(kid)
+                 todo.append(kid)
+     return out
+@@ -170,22 +171,26 @@ class TreeTracker:
+         self.seen: set[int] = set()  # every pid tracked so far
+         self.first_cpu: dict[int, float] = {}
+         self.last_cpu: dict[int, float] = {}
++        self._prior_cpu: dict[int, float] = {}
+         self.peak_rss_kb = 0
+         self.samples = 0
+         # (time, CPU seconds used by detached processes so far, live detached count, their RSS)
+         self.history: list[tuple[float, float, int, int]] = []
+ 
+     def detached_cpu_s(self) -> float:
+-        return sum(self.last_cpu[pid] - self.first_cpu[pid] for pid in self.last_cpu)
++        return sum(
++            self._prior_cpu.get(pid, 0.0) + (cpu - self.first_cpu[pid])
++            for pid, cpu in self.last_cpu.items()
++        )
+ 
+     def observe(self, procs: dict[int, Proc], now: float) -> None:
+-        tree = descendants(procs, self.root)
+-        skip = ancestors(procs, self.root)
++        skip = ancestors(procs, self.root) | {self.root}
++        tree = descendants(procs, self.root, blocked=skip)
+         detached: set[int] = set()
+         for pid, p in procs.items():
+             if pid not in skip and pid not in tree and pid not in detached and (pid in self.seen or self.match(pid, p)):
+                 detached.add(pid)
+-                detached |= descendants(procs, pid) - tree - skip  # a daemon's own helpers
++                detached |= descendants(procs, pid, blocked=skip) - tree  # a daemon's own helpers
+         self.seen |= tree | detached
+         total = sum(procs[pid].rss_kb for pid in tree)
+         detached_rss = live = 0
+@@ -197,8 +202,15 @@ class TreeTracker:
+             if pid not in self.first_cpu:
+                 # A process that was already running when the window opened is charged
+                 # only for what it uses from then on.
+-                self.first_cpu[pid] = self.baseline[pid].cpu_s if pid in self.baseline else 0.0
+-            self.last_cpu[pid] = max(p.cpu_s, self.first_cpu[pid])
++                baseline = self.baseline.get(pid)
++                self.first_cpu[pid] = baseline.cpu_s if baseline and baseline.cpu_s <= p.cpu_s else 0.0
++            elif p.cpu_s < self.last_cpu[pid]:
++                # A lower counter reveals a reset. Reuse with a higher counter
++                # cannot be distinguished from continued work on this snapshot.
++                previous_charge = self.last_cpu[pid] - self.first_cpu[pid]
++                self._prior_cpu[pid] = self._prior_cpu.get(pid, 0.0) + previous_charge
++                self.first_cpu[pid] = 0.0
++            self.last_cpu[pid] = p.cpu_s
+         self.peak_rss_kb = max(self.peak_rss_kb, total)
+         self.samples += 1
+         self.history.append((now, self.detached_cpu_s(), live, detached_rss))
+diff --git a/scripts/queue_report.py b/scripts/queue_report.py
+index 8e7116a..7e7f6d1 100644
+--- a/scripts/queue_report.py
++++ b/scripts/queue_report.py
+@@ -1,6 +1,7 @@
+ """Validate a complete queue trial ledger and render reproducible Markdown tables."""
+ 
+ import json
++import math
+ import sys
+ from collections import defaultdict
+ from pathlib import Path
+@@ -27,13 +28,27 @@ TITLES = {
+ }
+ 
+ 
++def _finite_number(value):
++    return type(value) is int or (type(value) is float and math.isfinite(value))
++
++
+ def validate(row):
+     labels = CASES[row["case"]]
+     chosen = row["selected"]
+     runs = row["runs"]
+     quorum = 3 if row["case"] == "flake4" else 1
++    if "trial" in row or quorum == 3:
++        trial = row.get("trial")
++        if type(trial) is not int or trial < 0:
++            raise ValueError("invalid trial")
++    if type(row["ok"]) is not bool:
++        raise ValueError("invalid final verdict")
+     if (
+-        row["labels"] != labels
++        type(row["total"]) is not int
++        or type(row["checks"]) is not int
++        or not _finite_number(row["select_s"])
++        or not _finite_number(row["wall_s"])
++        or row["labels"] != labels
+         or row["total"] != len(runs)
+         or not runs
+         or row["checks"] != len(runs) - quorum
+@@ -46,6 +61,8 @@ def validate(row):
+     if any(
+         r["set"] != "".join(k for k in labels if k in r["set"])
+         or type(r["pass"]) is not bool
++        or ("injected" in r and type(r["injected"]) is not bool)
++        or not _finite_number(r["seconds"])
+         or r["seconds"] < 0
+         for r in runs
+     ):
+@@ -58,7 +75,7 @@ def validate(row):
+         chosen != labels
+         or any(
+             r["set"] != labels
+-            or r["injected"] != ((i + row["trial"]) % 5 == 0)
++            or r.get("injected") != ((i + row["trial"]) % 5 == 0)
+             or r["injected"] == r["pass"]
+             for i, r in enumerate(runs)
+         )
+@@ -79,6 +96,8 @@ def load(run_dir):
+     data = defaultdict(dict)
+     for line in (run_dir / "runs.jsonl").read_text().splitlines():
+         r = json.loads(line)
++        if "trial" not in r:
++            raise ValueError("missing trial")
+         validate(r)
+         key = r["case"], r["method"]
+         if r["trial"] in data[key]:
+diff --git a/scripts/replay_trace.py b/scripts/replay_trace.py
+index d4d79fc..6d54b61 100755
+--- a/scripts/replay_trace.py
++++ b/scripts/replay_trace.py
+@@ -30,6 +30,7 @@ from __future__ import annotations
+ import argparse
+ import difflib
+ import json
++import math
+ import os
+ import selectors
+ import shutil
+@@ -139,7 +140,7 @@ def parse_trace_file_with_stats(path: Path) -> tuple[list[dict[str, Any]], int]:
+                 continue
+             try:
+                 obj = json.loads(s)
+-            except json.JSONDecodeError:
++            except (ValueError, RecursionError):
+                 malformed += 1
+                 continue
+             if not isinstance(obj, dict):
+@@ -151,13 +152,20 @@ def parse_trace_file_with_stats(path: Path) -> tuple[list[dict[str, Any]], int]:
+                     ms_val = float(obj.get("ms", 0.0))
+                 except (TypeError, ValueError):
+                     ms_val = 0.0
++                except OverflowError:
++                    malformed += 1
++                    continue
++                duration_us = ms_val * 1000
++                if ms_val < 0 or not math.isfinite(duration_us):
++                    malformed += 1
++                    continue
+                 obj = {
+                     "schema": 0,
+                     "surface": "rg_shim",
+                     "args": obj.get("args", []),
+                     "mode": obj.get("mode", "unknown"),
+                     "reason": obj.get("reason", "unknown"),
+-                    "duration_us": int(ms_val * 1000),
++                    "duration_us": int(duration_us),
+                     "env": {},
+                     "_line": line_no,
+                 }
+diff --git a/scripts/test_bench_guard.py b/scripts/test_bench_guard.py
+index b7c396e..00abfa9 100644
+--- a/scripts/test_bench_guard.py
++++ b/scripts/test_bench_guard.py
+@@ -11,6 +11,8 @@ import tempfile
+ import textwrap
+ import time
+ import unittest
++from decimal import Decimal
++from enum import IntEnum
+ from pathlib import Path
+ 
+ HERE = Path(__file__).resolve().parent
+@@ -327,5 +329,59 @@ class RenderTest(unittest.TestCase):
+             self.assertEqual(subprocess.run(cmd, capture_output=True, text=True).returncode, 0)
+ 
+ 
++class BenchGuardTests(unittest.TestCase):
++    def test_supplied_snapshots_require_a_valid_first_load(self):
++        valid = {"loadavg": [0]}
++        invalid = [
++            {}, {"loadavg": None}, {"loadavg": []}, {"loadavg": "0"}, {"loadavg": {0: 0}},
++            {"loadavg": ["0"]}, {"loadavg": [False]}, {"loadavg": [-1]},
++            {"loadavg": [float("nan")]}, {"loadavg": [float("inf")]},
++        ]
++        self.assertEqual(len(bench_guard.judge(None, None, 4, 1, 0.5)), 1)
++        for snapshot in invalid:
++            with self.subTest(snapshot=snapshot):
++                self.assertIn("at start", bench_guard.judge(snapshot, valid, 4, 1, 0.5)[0])
++                self.assertIn("at end", bench_guard.judge(valid, snapshot, 4, 1, 0.5)[0])
++        self.assertEqual(len(bench_guard.judge({}, {}, 4, 1, 0.5)), 2)
++        self.assertEqual(bench_guard.judge(valid, None, 4, 1, 0.5), [])
++
++    def test_thresholds_and_reasons(self):
++        self.assertEqual(bench_guard.judge({"loadavg": (2, None)}, {"loadavg": [3, False]}, 4, 1, 0.5), [])
++        self.assertEqual(
++            bench_guard.judge({"loadavg": [2.01]}, {"loadavg": [3.01]}, 4, 1, 0.5),
++            ["load 2.01 at start is above 2.0 (0.5 x 4 cores)",
++             "load 3.01 at end is above 3.0 (0.5 x 4 cores + 1 for the harness itself)"],
++        )
++
++    def test_invalid_parameters_and_overflowed_limits(self):
++        low = {"loadavg": [0]}
++        for args in (
++            (False, 1, 0.5), (0, 1, 0.5), (4.0, 1, 0.5),
++            (4, float("nan"), 0.5), (4, False, 0.5), (4, -1, 0.5),
++            (4, 1, float("inf")), (4, 1, True), (4, 1, -0.5), (4, 1, "0.5"),
++        ):
++            with self.subTest(args=args):
++                self.assertTrue(bench_guard.judge(low, None, *args))
++        self.assertIn("at start", bench_guard.judge(low, None, 4, 0, 1e308)[0])
++        self.assertIn("at end", bench_guard.judge(low, low, 1, 1e308, 1e308)[0])
++
++    def test_integer_subclasses_are_valid_core_counts(self):
++        class Cores(IntEnum):
++            FOUR = 4
++
++        self.assertEqual(bench_guard.judge({"loadavg": [1]}, None, Cores.FOUR, 1, 0.5), [])
++
++    def test_decimal_load_and_limit(self):
++        above = {"loadavg": [Decimal("3")]}
++        self.assertEqual(bench_guard.judge(above, None, 4, 1, Decimal("0.5")),
++                         ["load 3.00 at start is above 2.0 (0.5 x 4 cores)"])
++        self.assertTrue(bench_guard.judge({"loadavg": [Decimal("NaN")]}, None, 4, 1, 0.5))
++
++    def test_only_compute_requested_limits(self):
++        quiet = {"loadavg": [0]}
++        self.assertEqual(bench_guard.judge(quiet, None, 1, 1e308, 1e308), [])
++        self.assertTrue(bench_guard.judge({"loadavg": [10**401]}, None, 1, 0, 10**400))
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/scripts/test_proc_sampler.py b/scripts/test_proc_sampler.py
+index f575126..13148c7 100644
+--- a/scripts/test_proc_sampler.py
++++ b/scripts/test_proc_sampler.py
+@@ -222,5 +222,38 @@ class LiveTest(unittest.TestCase):
+         self.assertGreater(mem.peak_kb, 60 * 1024)
+ 
+ 
++def proc(parent, cpu=0, rss=10):
++    return Proc(parent, rss, cpu, "")
++
++
++class TreeTrackerTests(unittest.TestCase):
++    def test_cycles_exclude_root_and_ancestors(self):
++        tracker = ps.TreeTracker(1, match=lambda pid, process: pid in (1, 2))
++        tracker.observe({1: proc(2, 100, 100), 2: proc(1, 100, 100), 3: proc(1), 4: proc(3)}, 0)
++        self.assertEqual(tracker.seen, {3, 4})
++        self.assertEqual(tracker.peak_rss_kb, 20)
++        tracker.observe({1: proc(1, 100, 100), 3: proc(1), 4: proc(3)}, 1)
++        self.assertEqual(tracker.seen, {3, 4})
++        self.assertEqual(tracker.peak_rss_kb, 20)
++        self.assertEqual(tracker.detached_cpu_s(), 0)
++
++    def test_cycle_cannot_claim_an_ancestors_other_children(self):
++        tracker = ps.TreeTracker(1)
++        tracker.observe({1: proc(2), 2: proc(1), 3: proc(1), 4: proc(2)}, 0)
++        self.assertEqual(tracker.seen, {3})
++        tracker.observe({1: proc(2), 2: proc(0), 3: proc(1), 4: proc(2, 30)}, 1)
++        self.assertEqual(tracker.detached_cpu_s(), 0)
++
++    def test_detached_charges_survive_counter_drops(self):
++        tracker = ps.TreeTracker(1, baseline={2: proc(1, 10), 3: proc(1, 10)})
++        tracker.observe({1: proc(0), 2: proc(1, 11), 3: proc(1, 11)}, 0)
++        tracker.observe({1: proc(0), 2: proc(0, 12), 3: proc(0, 1)}, 1)
++        tracker.observe({1: proc(0), 3: proc(0, 2)}, 2)
++        tracker.observe({1: proc(0), 2: proc(0, 1), 3: proc(0, 2)}, 3)
++        tracker.observe({1: proc(0), 2: proc(0, 0), 3: proc(0, 2)}, 4)
++        tracker.observe({1: proc(0), 2: proc(0, 2), 3: proc(0, 3)}, 5)
++        self.assertEqual([sample[1] for sample in tracker.history], [0, 3, 4, 5, 5, 8])
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/scripts/test_queue_bench.py b/scripts/test_queue_bench.py
+index fa2bcee..6312f0e 100644
+--- a/scripts/test_queue_bench.py
++++ b/scripts/test_queue_bench.py
+@@ -1,5 +1,6 @@
+ """Tests of the queue benchmark's selection, isolation and accounting rules."""
+ 
++import copy
+ import json
+ import tempfile
+ import unittest
+@@ -130,5 +131,80 @@ class Search(unittest.TestCase):
+                     report.load(root)
+ 
+ 
++def clean_row():
++    labels = report.CASES["clean4"]
++    return {
++        "case": "clean4",
++        "selected": labels,
++        "labels": labels,
++        "method": "queue",
++        "accepted": labels,
++        "checks": 1,
++        "total": 2,
++        "select_s": 1,
++        "wall_s": 2,
++        "ok": True,
++        "runs": [{"set": labels, "pass": True, "seconds": 1} for _ in range(2)],
++    }
++
++
++class QueueReportTests(unittest.TestCase):
++    def test_legacy_row_and_large_json_integers(self):
++        row = clean_row()
++        report.validate(row)
++        row.update(select_s=10**500, wall_s=10**500 + 1)
++        row["runs"][0]["seconds"] = 10**500
++        report.validate(row)
++
++    def test_timing_fields_require_finite_numbers(self):
++        for key in ("select_s", "wall_s", "seconds"):
++            for value in (True, "1", None, float("nan"), float("inf"), float("-inf")):
++                with self.subTest(key=key, value=value):
++                    row = clean_row()
++                    target = row["runs"][0] if key == "seconds" else row
++                    target[key] = value
++                    with self.assertRaises(ValueError):
++                        report.validate(row)
++
++    def test_typed_fields(self):
++        for key, value in (
++            ("checks", True), ("checks", 1.0), ("total", 2.0), ("ok", 1),
++            ("trial", -1), ("trial", True), ("trial", 0.0),
++        ):
++            with self.subTest(key=key, value=value):
++                row = clean_row()
++                row[key] = value
++                with self.assertRaises(ValueError):
++                    report.validate(row)
++        row = clean_row()
++        row["runs"][0]["injected"] = 0
++        with self.assertRaises(ValueError):
++            report.validate(row)
++
++    def test_flake_requires_injected_and_trial(self):
++        labels = report.CASES["flake4"]
++        row = clean_row()
++        row.update(case="flake4", selected=labels, labels=labels, accepted=labels, trial=0, checks=3, total=6)
++        row["runs"] = [
++            {"set": labels, "pass": i % 5 != 0, "injected": i % 5 == 0, "seconds": 1}
++            for i in range(6)
++        ]
++        report.validate(row)
++        for key in ("trial", "injected"):
++            with self.subTest(key=key):
++                malformed = copy.deepcopy(row)
++                del (malformed if key == "trial" else malformed["runs"][0])[key]
++                with self.assertRaises(ValueError):
++                    report.validate(malformed)
++
++    def test_load_requires_trial_on_every_row(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp)
++            (path / "load.json").write_text(json.dumps({"noisy": False}))
++            (path / "runs.jsonl").write_text(json.dumps(clean_row()) + "\n")
++            with self.assertRaisesRegex(ValueError, "trial"):
++                report.load(path)
++
++
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/scripts/test_replay_trace.py b/scripts/test_replay_trace.py
+index c9cedc7..58f4e4e 100644
+--- a/scripts/test_replay_trace.py
++++ b/scripts/test_replay_trace.py
+@@ -8,6 +8,7 @@ import sys
+ import tempfile
+ import unittest
+ from pathlib import Path
++from unittest.mock import patch
+ 
+ import replay_trace
+ 
+@@ -247,5 +248,55 @@ class ReplayTraceTests(unittest.TestCase):
+             self.assertIn("init_timeout", res_hang["mismatches"][0]["reason"])
+ 
+ 
++class TraceTimingTests(unittest.TestCase):
++    def test_legacy_timing_and_physical_line_numbers(self):
++        def legacy(**fields):
++            return json.dumps({"mode": "native", "args": [], **fields})
++
++        rows = [
++            legacy(),
++            "",
++            legacy(ms=None),
++            legacy(ms="unconvertible"),
++            legacy(ms="1.2349"),
++            legacy(ms=-1),
++            legacy(ms="-1"),
++            legacy(ms=float("nan")),
++            legacy(ms="inf"),
++            legacy(ms="-Infinity"),
++            legacy(ms="1e309"),
++            legacy(ms=10**400),
++            legacy(ms=1e308),
++            json.dumps({"surface": "rg_shim", "mode": "modern", "args": [], "ms": -1, "duration_us": 42}),
++        ]
++        records, malformed = self.parse(rows)
++        self.assertEqual(malformed, 8)
++        self.assertEqual([(r["_line"], r["duration_us"]) for r in records],
++                         [(1, 0), (3, 0), (4, 0), (5, 1234), (14, 42)])
++        self.assertEqual(records[-1]["ms"], -1)
++
++    def test_json_decoder_limits_count_as_malformed(self):
++        # The decoder's actual nesting and digit limits vary by interpreter.
++        decode = json.loads
++
++        def limited_decode(line):
++            if line == "deep":
++                raise RecursionError("nesting limit")
++            if line == "long":
++                raise ValueError("digit limit")
++            return decode(line)
++
++        with patch.object(json, "loads", side_effect=limited_decode):
++            records, malformed = self.parse(["long", "deep", '{"surface":"modern"}'])
++        self.assertEqual(malformed, 2)
++        self.assertEqual(records, [{"surface": "modern", "_line": 3}])
++
++    def parse(self, rows):
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "trace.jsonl"
++            path.write_text("\n".join(rows) + "\n")
++            return replay_trace.parse_trace_file_with_stats(path)
++
++
+ if __name__ == "__main__":
+     unittest.main()

@@ -1,0 +1,1 @@
+Sol repair311. One response, cost unknown. A full-buffer payload bound is the largest mandatory final file or the average of a lower bound on cumulative payload divided by available batches, rounded up. At 167 visits and capacity eight in 21 batches, twenty must be full.

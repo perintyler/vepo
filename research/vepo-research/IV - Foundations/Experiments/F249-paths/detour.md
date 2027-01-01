@@ -1,0 +1,2 @@
+Sun Dec 20 00:08:07 UTC 2026
+Predicted family X Y t b → b t X Y with p=|X| and q=|Y|. Forbid t last on each x,b,t and t first on each y,b,t. All x must leave before b enters, all y after. Forces X and Y reversed and restored, exact 2pq+2(p+q)+1 swaps vs 2(p+q)+1 ordinary. General moves split A right and B left, constraints on cut flips are topological. Seek exact objective for linear extension minimizing same-direction pair cost.

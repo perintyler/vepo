@@ -1,0 +1,7 @@
+reserve 28506 67680 25488 121674
+separators 2 [7]
+separators 3 [7, 8]
+separators 4 [7, 8, 8]
+separators 5 [7, 8, 8, 8]
+separators 6 [7, 8, 8, 8, 8]
+total 25488

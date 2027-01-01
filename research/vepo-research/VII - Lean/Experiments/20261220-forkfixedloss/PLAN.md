@@ -1,0 +1,3 @@
+Sun Dec 20 12:50:14 UTC 2026
+Challenge whether fixed lists under erasures can rotate or mix queries. Predict e+1 copies per disjoint obligation, with exact product for fixed and sum for adaptive. Require marked erasures, arbitrary allowed visible word lengths and total score. Preserve any negative control.
+Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

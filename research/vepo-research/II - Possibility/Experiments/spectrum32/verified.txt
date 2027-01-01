@@ -1,0 +1,3 @@
+floor 7619 controls 32 cells 94 witness 7706 index 3586 34062 7302
+floor 6349 controls 36 cells 105 witness 6778 index 7471 83339 14929
+floor 8381 controls 19 cells 70 witness 8391 index 342 1319 544

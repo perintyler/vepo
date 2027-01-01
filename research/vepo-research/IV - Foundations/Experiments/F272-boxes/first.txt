@@ -1,0 +1,7 @@
+reserve 145590
+layouts 2 4 3 1 25 1 9
+layouts 2 4 3 2 9 16 13
+layouts 2 4 3 3 4 23 17
+layouts 3 3 5 1 64 1 10
+layouts 3 3 5 2 13 206 32
+total 28222

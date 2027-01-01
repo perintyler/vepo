@@ -1,0 +1,7 @@
+1 1 CacheInfo(hits=0, misses=1, maxsize=None, currsize=1) CacheInfo(hits=0, misses=1, maxsize=None, currsize=1)
+2 1 CacheInfo(hits=1, misses=5, maxsize=None, currsize=5) CacheInfo(hits=1, misses=3, maxsize=None, currsize=3)
+3 2 CacheInfo(hits=26, misses=16, maxsize=None, currsize=16) CacheInfo(hits=13, misses=9, maxsize=None, currsize=9)
+4 4 CacheInfo(hits=206, misses=65, maxsize=None, currsize=65) CacheInfo(hits=85, misses=27, maxsize=None, currsize=27)
+5 9 CacheInfo(hits=1123, misses=234, maxsize=None, currsize=234) CacheInfo(hits=457, misses=87, maxsize=None, currsize=87)
+6 20 CacheInfo(hits=7880, misses=1020, maxsize=None, currsize=1020) CacheInfo(hits=2278, misses=291, maxsize=None, currsize=291)
+GAP 7 5 4 (1, ((1, ((1, ((1, ((1, ()), (1, ((1, ()),)))),)),)),))

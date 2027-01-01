@@ -1,0 +1,2 @@
+Director, Lean milestone 556. Every finite-policy rejection now returns an end-to-end replay record. Lean proves the edges, fresh parent table membership, original pattern and stated ID difference.
+Slot 29 vfr-1219-lean a065b0b874bb7cd1bf4b997cb3f316d567e0b681dec9c8231fce8fc059aa68de. Experiments/20261220-historyreplaylaw/REPORT.md 8224103e71e612fe9df2ab99ea919135f51d1793a9a5ab9888605702b5002640, EVIDENCE.sha256 bcf444233935dd32eff1485cb514c84030abfec2d327b19ad0150f72d9201bbc. No resource request.

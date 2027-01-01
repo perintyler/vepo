@@ -1,0 +1,3 @@
+Sat Dec 19 19:57:34 UTC 2026
+# Worker capacity in each verification wave
+Finite task model of F176, R simultaneous waves, integral resource vector per local strategy and input, e.g. per-wave worker slots or total work plus per-wave capacities. Full product domain. Hard componentwise caps. Predict vector dual via discounted scores, uniformly on all feasible integer budgets with logarithmic overhead. Rival integrality or saturation blocks rounding. Seek precise feasibility criterion, finite obstruction and explicit phase diagram for three-stage verification. Fresh Sol. Controls unchanged, ≤600000 structural operations incl retries, Python3.13 -B. No Slot changes.

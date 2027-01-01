@@ -1,0 +1,1 @@
+Sol interpolate691 unknown cost. First disagreement returns opposite of inferring side. Conflict returns opposite its side. Reverse closure must traverse private implications too. Verify each retained inference through side-local propagation with earlier shared signs.

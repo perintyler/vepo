@@ -1,0 +1,3 @@
+Sat Dec 19 11:56:41 UTC 2026
+# A small kernel for maximum independent batch planning
+F48 merger rule for unary arbitrary byte predicates. Predict any safe triple forces at most 3k−5 possible distinct texts. Therefore maximum safe batch can be computed exactly in fixed parameter time in k with the F49 pair oracle and capped enumeration. Seek sharp higher-arity bounds, maximum for a given k, constructive inverses, and tests adversarial to the prediction. Local Python3.13 -B, no measurements of speed, ≤190000 state, case, graph or transition charges including reserves, independent review. Prototype in guarded saved Delta if useful.

@@ -1,0 +1,164 @@
+--- queue_report.py
++++ queue_report.py
+@@ -3,6 +3,7 @@
+ import json
+ import sys
+ from collections import defaultdict
++from math import isfinite
+ from pathlib import Path
+ from statistics import median
+ 
+@@ -27,18 +28,29 @@
+ }
+ 
+ 
++def _finite_number(value):
++    return type(value) is int or (type(value) is float and isfinite(value))
++
++
+ def validate(row):
+     labels = CASES[row["case"]]
+     chosen = row["selected"]
+     runs = row["runs"]
+     quorum = 3 if row["case"] == "flake4" else 1
++    trial = row.get("trial", 0)
++    if (quorum == 3 and "trial" not in row) or type(trial) is not int or trial < 0:
++        raise ValueError("invalid trial")
+     if (
+         row["labels"] != labels
++        or type(row["total"]) is not int
+         or row["total"] != len(runs)
+         or not runs
++        or type(row["checks"]) is not int
+         or row["checks"] != len(runs) - quorum
+         or row["checks"] < quorum
+         or row["checks"] % quorum
++        or not _finite_number(row["select_s"])
++        or not _finite_number(row["wall_s"])
+         or row["select_s"] <= 0
+         or row["wall_s"] <= row["select_s"]
+     ):
+@@ -46,6 +58,8 @@
+     if any(
+         r["set"] != "".join(k for k in labels if k in r["set"])
+         or type(r["pass"]) is not bool
++        or ("injected" in r and type(r["injected"]) is not bool)
++        or not _finite_number(r["seconds"])
+         or r["seconds"] < 0
+         for r in runs
+     ):
+@@ -58,7 +72,7 @@
+         chosen != labels
+         or any(
+             r["set"] != labels
+-            or r["injected"] != ((i + row["trial"]) % 5 == 0)
++            or r.get("injected") != ((i + trial) % 5 == 0)
+             or r["injected"] == r["pass"]
+             for i, r in enumerate(runs)
+         )
+@@ -66,7 +80,8 @@
+         raise ValueError("incorrect flaky schedule or decision")
+     if chosen and not any(r["set"] == chosen and r["pass"] for r in runs[:-quorum]):
+         raise ValueError("no successful pre-audit observation")
+-    if (sum(r["pass"] for r in runs[-quorum:]) > quorum // 2) != row["ok"]:
++    audit_passed = sum(r["pass"] for r in runs[-quorum:]) > quorum // 2
++    if type(row["ok"]) is not bool or audit_passed != row["ok"]:
+         raise ValueError("incorrect final verdict")
+     if row["method"] == "queue" and chosen != row["accepted"]:
+         raise ValueError("queue result changed")
+@@ -79,6 +94,8 @@
+     data = defaultdict(dict)
+     for line in (run_dir / "runs.jsonl").read_text().splitlines():
+         r = json.loads(line)
++        if "trial" not in r:
++            raise ValueError("missing trial")
+         validate(r)
+         key = r["case"], r["method"]
+         if r["trial"] in data[key]:
+--- test_evidence_Q.py
++++ test_evidence_Q.py
+@@ -0,0 +1,84 @@
++"""Exercise queue report validation at the ledger's JSON type boundaries."""
++
++import json
++from pathlib import Path
++from tempfile import TemporaryDirectory
++import unittest
++
++import queue_report as report
++
++
++def legacy_row():
++    labels = report.CASES["clean4"]
++    return {
++        "case": "clean4",
++        "method": "queue",
++        "labels": labels,
++        "selected": labels,
++        "accepted": labels,
++        "runs": [{"set": labels, "pass": True, "seconds": 0} for _ in range(2)],
++        "checks": 1,
++        "total": 2,
++        "ok": True,
++        "select_s": 1,
++        "wall_s": 2.5,
++    }
++
++
++class QueueReportValidation(unittest.TestCase):
++    def test_rejects_invalid_timings(self):
++        for field in ("select_s", "wall_s", "seconds"):
++            for value in (float("nan"), float("inf"), float("-inf"), True, "1", None, []):
++                with self.subTest(field=field, value=value):
++                    row = legacy_row()
++                    record = row["runs"][0] if field == "seconds" else row
++                    record[field] = value
++                    with self.assertRaises(ValueError):
++                        report.validate(row)
++
++    def test_legacy_row_and_large_integer_timings(self):
++        row = legacy_row()
++        report.validate(row)
++        big = 10**400
++        row.update(select_s=big, wall_s=big + 1, trial=big)
++        row["runs"][0].update(seconds=big, injected=False)
++        report.validate(row)
++
++    def test_rejects_non_integer_counts_and_bad_trials(self):
++        for field, values in {
++            "checks": (True, 1.0, "1"),
++            "total": (False, 2.0, "2"),
++            "trial": (False, 0.0, "0", -1, None),
++        }.items():
++            for value in values:
++                with self.subTest(field=field, value=value):
++                    row = legacy_row()
++                    row[field] = value
++                    with self.assertRaises(ValueError):
++                        report.validate(row)
++
++    def test_rejects_numeric_boolean_fields(self):
++        for field in ("ok", "injected"):
++            for value in (1, 0, None, "true"):
++                with self.subTest(field=field, value=value):
++                    row = legacy_row()
++                    record = row["runs"][0] if field == "injected" else row
++                    record[field] = value
++                    with self.assertRaises(ValueError):
++                        report.validate(row)
++
++    def test_load_requires_a_valid_trial(self):
++        with TemporaryDirectory() as directory:
++            root = Path(directory)
++            (root / "load.json").write_text(json.dumps({"noisy": False}))
++            for fields in ({}, {"trial": False}, {"trial": 0.0}, {"trial": -1}):
++                with self.subTest(fields=fields):
++                    row = legacy_row()
++                    row.update(fields)
++                    (root / "runs.jsonl").write_text(json.dumps(row) + "\n")
++                    with self.assertRaisesRegex(ValueError, "trial"):
++                        report.load(root)
++
++
++if __name__ == "__main__":
++    unittest.main()

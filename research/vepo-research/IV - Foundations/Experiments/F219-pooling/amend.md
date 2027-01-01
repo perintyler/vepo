@@ -1,0 +1,2 @@
+Sat Dec 19 22:12:42 UTC 2026
+Extend to region partition with arbitrary internal repacking and unequal capacities. Test also a b by b grid of candidates observed by rows and columns. Predict Ω(b log b /ρ²) even with row and column repacking, refuting a relaxation in which every subset U merely requires log(1+|U|) total visits to intersecting panels. Prove by per-candidate stopped likelihood mixtures at first heavily observed panel containing it. Verify small null transcript kernels and LP constraints. Same limits.

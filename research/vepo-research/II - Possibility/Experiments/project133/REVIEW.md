@@ -1,0 +1,3 @@
+Fresh Sol project133, two messages and one final answer, cost unknown.
+Counterexample even with nonnegative costs. M={m}, S=O={o}, f(A)=1 when A={o} and zero otherwise. This is submodular, f(M union S)=f(M)=0. The order m,o has prefix sum zero and f({o})=1.
+For each prefix P diminishing returns gives f(P) ≥ f(P intersect M) because each optional label has zero marginal at full mandatory coverage. Summing gives the induced mandatory prefix sum plus f(P intersect M) for each prefix ending at an optional label. A placement-independent lower bound replaces those terms by |S| times the minimum over mandatory prefixes including empty.

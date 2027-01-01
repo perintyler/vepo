@@ -1,0 +1,3 @@
+d6036f206787580a4b0f6d8548b43e1579589ecf 8 Counter({'entries': 8381, 'incompatible': 743, 'cases': 281, 'library': 229, 'bits': 4, 'rawbits': 4})
+d6036f206787580a4b0f6d8548b43e1579589ecf 32 Counter({'entries': 16291, 'incompatible': 1526, 'cases': 257, 'library': 159, 'rawbits': 6, 'bits': 5})
+d6036f206787580a4b0f6d8548b43e1579589ecf 249 Counter({'entries': 40176, 'incompatible': 4278, 'cases': 250, 'library': 93, 'rawbits': 8, 'bits': 7})

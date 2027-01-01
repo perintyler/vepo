@@ -1,0 +1,1 @@
+Sol round262 independently proved the simulation, warning to condition only on earlier exposures and to cap even infeasible transcripts at Q before analysis. Charging reciprocal binomial products on real histories conditioned on misses need not hold. Cost unknown.

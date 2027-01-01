@@ -1,0 +1,4 @@
+2026-12-19T10:24:27Z
+# Control hierarchy and repeated demands
+
+A pushdown observer can use an unchanged header of reverse mask flags followed by the actual stream to produce exactly the binary hard masks in band18, in one pass with one stack. Predict the gap to fixed finite control survives a self-certifying deterministic trace. Need check header observations, exact trace equivalence, edit coordinate transport, repeated symbols and actual proposal costs. Test on bounded binary masks, with and without changing the header. Compare periodic acceptance to packed-word and repeated-shift strategies under existing total caps. Initial experiments did not count these two baselines. Do not extrapolate to actual Go. Define bits and control, avoid new dependency assumptions. A failed proof must state which transitions violate the hypothesis.

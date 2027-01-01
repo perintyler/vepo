@@ -1,0 +1,1 @@
+loss >1.105 limit and n=1000, local limit >1.018

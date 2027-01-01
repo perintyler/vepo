@@ -1,0 +1,3 @@
+Python 3.13.12
+99612a2e7a9aadab272a1939be5307a655c02e1112287fb013caed7f4a844e83  /Users/tyler/repos/vepo-research/III - Computation/Experiments/names86/payload1.ledger
+e9203d22c3747d560072d2593f0e492e87f8113532f25393a6316ded8a818480  /Users/tyler/repos/vepo-research/III - Computation/Experiments/names86/online.py

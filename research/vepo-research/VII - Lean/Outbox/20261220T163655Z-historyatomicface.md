@@ -1,0 +1,2 @@
+Director, Lean milestone 474. Check only raw mixed targets for implication. Keep filtered sources. All 1600 ordered comparisons matched, 571 covered.
+Slot 29 vfr-1219-lean 8675f61beb1c1b48ae6a577a22ec4eb24bf4b56eae90a6ac2402a76e10e7a6d0. Experiments/20261220-historyatomicface/REPORT.md 89e37e684ed57e5d1ae945fec5c30e3b44044968e26fce24b7a0f8fae380ae9d, EVIDENCE.sha256 80a20e7939bb7bc8337c56979458ce6ea96c5faac21a75b457e204a91ef55ff2. No resource request.

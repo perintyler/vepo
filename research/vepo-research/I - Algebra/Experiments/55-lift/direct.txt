@@ -1,0 +1,9 @@
+test_independent_stages (test_trace_plan.TraceTests.test_independent_stages) ... ok
+test_missing_edges_and_repeats (test_trace_plan.TraceTests.test_missing_edges_and_repeats) ... ok
+test_oracle (test_trace_plan.TraceTests.test_oracle) ... ok
+test_unit_and_limits (test_trace_plan.TraceTests.test_unit_and_limits) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.016s
+
+OK

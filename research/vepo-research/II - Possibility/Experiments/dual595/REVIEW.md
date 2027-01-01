@@ -1,0 +1,1 @@
+Sol dual595 independent cost unknown. Fixing inputs to zero discards precisely the minimal forcing sets touching them. Remaining nonsingletons must all be hit (handle constants separately), NP-hard by vertex cover. Pair-only probes miss x1 OR (x2 AND x3 AND x4) against x1.

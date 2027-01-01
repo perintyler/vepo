@@ -1,0 +1,41 @@
+{
+  "arms": {
+    "algebra": {
+      "binary_sha256": "00214eda20e5fafb42a6d10e84f0329455d71cb757a41375f0385cf6d6f3672a",
+      "binary_version": "vepo 0.1.0 (unknown)",
+      "raw_sha256": "83ebd9b2953c2edf46d91104dc99f35778000c67cf0555aed4ca3ead2a49f34a",
+      "source_revision": "29da53ff62117d8f94f7ba03e9d71956bffb56854db3e5fbe03763bee1253361",
+      "summary_sha256": "21f23d40f1c81eee5560022545bc325e9de7aceb5225aadab232523318825414"
+    },
+    "computation": {
+      "binary_sha256": "31e0c6f93b3198d16004fb4aabc6bff548c1fc05a613496bfc59bcfc091581e4",
+      "binary_version": "vepo 0.1.0 (unknown)",
+      "raw_sha256": "65f9182c6032859271d83d93844b693a11b0f68d2b534819de560d411652d6ad",
+      "source_revision": "bd6fce606184d54b647c661d348e6cdb94c5f310d61c1ff5df9134ada2921e51",
+      "summary_sha256": "21f23d40f1c81eee5560022545bc325e9de7aceb5225aadab232523318825414"
+    },
+    "control": {
+      "binary_sha256": "4614221f751c0bcfb54b2abc2b27aa37c859aca34e0a1587962dfbbed3bed28b",
+      "binary_version": "vepo 0.1.0 (unknown)",
+      "raw_sha256": "2b0213757e20280db2e867071e23b9e4394f20b1af33bfad838aaf391b32f561",
+      "source_revision": "576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a",
+      "summary_sha256": "21f23d40f1c81eee5560022545bc325e9de7aceb5225aadab232523318825414"
+    },
+    "joined": {
+      "binary_sha256": "a3c7cdbe5ac6affb2bdf605920b95964e1932fd8271819ff82793033e82b66b9",
+      "binary_version": "vepo 0.1.0 (unknown)",
+      "raw_sha256": "4b095d62d473f38edf388d4f56c2d189d85419302c0053a8ecf67d9254873a55",
+      "source_revision": "cb49a73aa066ec559914accc9984b80bfd8034e177f0ec498fefa37b71655af5",
+      "summary_sha256": "21f23d40f1c81eee5560022545bc325e9de7aceb5225aadab232523318825414"
+    },
+    "pin": {
+      "binary_sha256": "b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6",
+      "binary_version": "vepo 0.1.0 (2bb27f6, clean)",
+      "raw_sha256": "1cbbc09d292ef4d083c68698a72662e3db9462ca6b1f750f58a0fc6fdd8811a4",
+      "source_revision": "2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c",
+      "summary_sha256": "21f23d40f1c81eee5560022545bc325e9de7aceb5225aadab232523318825414"
+    }
+  },
+  "build_receipt_sha256": "7f73158d7e59e9c0350a4e5e028544a369a656c59d2783fc0184635a01fa95b9",
+  "fixture_sha256": "f0539c486e5345e07ce110ea979e285d35d142e87ae776db76ba175e0e85bbcb"
+}

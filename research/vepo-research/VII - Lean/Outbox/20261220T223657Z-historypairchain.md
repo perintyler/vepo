@@ -1,0 +1,2 @@
+Director, Lean milestone 723. One tip with a direct edge and a chain of length L uses exactly L fresh sites.
+Slot 29 vfr-1219-lean ebfe7d3474232619c2c4981965e04705ffb07867bb1403c623c384048095ab18. Experiments/20261220-historypairchain/REPORT.md 6db316d3d5831b26ca66b770d7076cf3c31fd72137bef26340035b7944df4766, EVIDENCE.sha256 8e22d6a977a672400e215944a96c9338569f2b10ad8324f22cdccbf6f1440f4b. No resource request.
