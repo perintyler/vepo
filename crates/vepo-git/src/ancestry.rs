@@ -5,6 +5,7 @@
 //! (the Delta already contains `HEAD`; rebasing would drop the base's own commits), diverged,
 //! from an unrelated history, or not present in the repository at all.
 
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::process::Command;
 
@@ -120,6 +121,79 @@ pub fn is_shallow(repo_root: &Path) -> bool {
     git(repo_root, &["rev-parse", "--is-shallow-repository"])
         .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "true")
         .unwrap_or(false)
+}
+
+/// Per-report answers for one pinned target. Many bases near the tip can
+/// share one bounded Git walk. Keep the ordinary one-off query for small sets.
+#[derive(Default)]
+pub(super) struct RelationCache {
+    by_base: BTreeMap<String, BaseRelation>,
+}
+
+impl RelationCache {
+    pub(super) fn relation(&mut self, root: &Path, base: &str, target: &str) -> BaseRelation {
+        if base == target && !base.is_empty() {
+            return BaseRelation::Same;
+        }
+        if let Some(known) = self.by_base.get(base) {
+            return known.clone();
+        }
+        // This miss always grows the map, even if the walk fails, so try it once.
+        if self.by_base.len() == 4 && super::is_hex_oid(target) && super::is_hex_oid(base) {
+            if let Some(prefix) = linear_ancestors(root, target) {
+                for (n, oid) in prefix.into_iter().enumerate() {
+                    self.by_base
+                        .entry(oid)
+                        .or_insert(BaseRelation::Behind { behind: n + 1 });
+                }
+            }
+        }
+        self.by_base
+            .entry(base.to_owned())
+            .or_insert_with(|| base_relation(root, base, target))
+            .clone()
+    }
+}
+
+fn linear_ancestors(root: &Path, target: &str) -> Option<Vec<String>> {
+    let commit = format!("{target}^{{commit}}");
+    let out = git(
+        root,
+        &["rev-list", "--parents", "--max-count=257", &commit, "--"],
+    )
+    .ok()?;
+    if !out.status.success() || !out.stderr.is_empty() {
+        return None;
+    }
+    linear_prefix(target, std::str::from_utf8(&out.stdout).ok()?)
+}
+
+// Along single-parent edges, every step removes exactly one reachable commit.
+// The first merge itself is countable but its parents are not. A shallow root
+// has no visible parents. Never infer a result from an unvisited parent ID.
+fn linear_prefix(target: &str, text: &str) -> Option<Vec<String>> {
+    let mut expected = target;
+    let mut seen = HashSet::new();
+    let mut chain = Vec::new();
+    for line in text.lines() {
+        let mut fields = line.split(' ');
+        let oid = fields.next()?;
+        if oid != expected || !seen.insert(oid) {
+            return None;
+        }
+        if oid != target {
+            chain.push(oid.to_owned());
+        }
+        let Some(parent) = fields.next() else { break };
+        if parent.len() != target.len() || !super::is_hex_oid(parent) || seen.contains(parent) {
+            return None;
+        }
+        if fields.next().is_some() {
+            break;
+        }
+        expected = parent;
+    }
+    Some(chain)
 }
 
 fn parse_counts(text: &str) -> Option<(usize, usize)> {
@@ -271,6 +345,60 @@ mod tests {
     }
 
     #[test]
+    fn linear_prefix_rejects_gaps_cycles_and_malformed_ids() {
+        let a = "a".repeat(40);
+        let b = "b".repeat(40);
+        let c = "c".repeat(40);
+        assert_eq!(
+            linear_prefix(&a, &format!("{a} {b}\n{b} {c}\n")),
+            Some(vec![b.clone()])
+        );
+        assert_eq!(linear_prefix(&a, &format!("{a} {b}\n{c}\n")), None);
+        assert_eq!(linear_prefix(&a, &format!("{a} {b}\n{b} {a}\n")), None);
+        assert_eq!(linear_prefix(&a, &format!("{a} {b}\n{b} bad\n")), None);
+    }
+
+    #[test]
+    fn linear_status_stops_at_merge_and_counts_both_histories_before_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let d = tmp.path();
+        run(d, &["init", "-q", "-b", "main"]);
+        let root = commit(d, "file", "root");
+        run(d, &["checkout", "-q", "-b", "side"]);
+        let side = commit(d, "side", "branch");
+        run(d, &["checkout", "-q", "main"]);
+        let main = commit(d, "file", "main");
+        run(d, &["merge", "-q", "--no-ff", "-m", "merge", "side"]);
+        let merge = run(d, &["rev-parse", "HEAD"]);
+        let history: Vec<_> = (0..7).map(|i| commit(d, "file", &i.to_string())).collect();
+        let tip = &history[6];
+        let mut cache = RelationCache::default();
+        for oid in &history[..4] {
+            assert_eq!(cache.relation(d, oid, tip), base_relation(d, oid, tip));
+        }
+        assert_eq!(cache.by_base.len(), 4);
+        assert_eq!(
+            cache.relation(d, &history[4], tip),
+            BaseRelation::Behind { behind: 2 }
+        );
+        assert_eq!(
+            cache.by_base.get(&merge),
+            Some(&BaseRelation::Behind { behind: 7 })
+        );
+        for parent in [main, side] {
+            assert!(!cache.by_base.contains_key(&parent));
+            assert_eq!(
+                cache.relation(d, &parent, tip),
+                BaseRelation::Behind { behind: 9 }
+            );
+        }
+        assert_eq!(
+            cache.relation(d, &root, tip),
+            BaseRelation::Behind { behind: 10 }
+        );
+    }
+
+    #[test]
     fn pinned_counts_require_commit_endpoints_and_preserve_diagnostics() {
         let tmp = tempfile::TempDir::new().unwrap();
         let d = tmp.path();
@@ -328,6 +456,7 @@ mod tests {
             base_relation(&clone, &c1, &local),
             BaseRelation::Behind { behind: 1 }
         );
+        assert_eq!(linear_ancestors(&clone, &local), Some(vec![c1.clone()]));
         let rel = base_relation(&clone, &c1, &c2);
         assert_eq!(
             rel,

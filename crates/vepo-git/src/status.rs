@@ -1,6 +1,6 @@
 //! Classify saved changes against one pinned local HEAD per request.
-use crate::ancestry::{base_relation, BaseRelation};
-use std::{collections::BTreeMap, path::Path};
+use crate::ancestry::{BaseRelation, RelationCache};
+use std::path::Path;
 use vepo_core::{Delta, DeltaId, GcGuard, StoreError, VepoStore};
 use vepo_direct::VirtualView;
 
@@ -36,7 +36,7 @@ pub struct HeadStatus<'a> {
     root: &'a Path,
     store: &'a VepoStore,
     head: &'a str,
-    relations: BTreeMap<String, BaseRelation>,
+    relations: RelationCache,
 }
 
 pub struct SavedStatus {
@@ -52,16 +52,14 @@ impl<'a> HeadStatus<'a> {
             root,
             store,
             head,
-            relations: BTreeMap::new(),
+            relations: RelationCache::default(),
         }
     }
 
     pub fn classify(&mut self, delta: &Delta) -> SavedStatus {
         let relation = self
             .relations
-            .entry(delta.base.git_oid.clone())
-            .or_insert_with(|| base_relation(self.root, &delta.base.git_oid, self.head))
-            .clone();
+            .relation(self.root, &delta.base.git_oid, self.head);
         let landed = saved_matches_head(self.root, self.store, delta, self.head, &relation);
         let behind_head = relation.is_behind() && !landed;
         SavedStatus {
