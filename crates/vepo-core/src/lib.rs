@@ -4,6 +4,7 @@ pub mod cas;
 pub mod config;
 pub mod events;
 pub mod interface;
+pub mod status_summary;
 pub mod store;
 pub mod trace;
 pub mod types;

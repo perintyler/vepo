@@ -277,6 +277,9 @@ enum Cmd {
     },
     /// Show Git HEAD, Delta bases relative to HEAD and a local target ref, and Slots
     Status {
+        /// List saved IDs and counts only, skipping ancestry, conflict radar and Slot checks
+        #[arg(long)]
+        summary: bool,
         /// Compare with this full refs/remotes/... or refs/heads/... ref without fetching
         #[arg(long)]
         target_ref: Option<String>,
@@ -1005,8 +1008,12 @@ enum Cmd {
         #[arg(last = true)]
         command: Vec<String>,
     },
-    /// Summarize local usage, run overhead, lifting coverage, and failures
+    /// Summarize local usage across repositories, run overhead, lifting coverage, and failures
     Stats {
+        /// Only include events tagged with this repository's existing store ID.
+        /// Excludes untagged events. In a Slot the owner repository is selected.
+        #[arg(long)]
+        repo_only: bool,
         /// Time window (e.g. `24h`, `7d`, `30d`); default `7d`
         #[arg(long)]
         since: Option<String>,
@@ -1827,10 +1834,21 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let d = store.fork_with_force(&from, &to, force)?;
             println!("Forked `{from}` -> `{to}` ({})", d.id.short());
         }
-        Cmd::Status { json, target_ref, watch_target } => report_status(&repo_root, target_ref.as_deref(), watch_target, |mut target| {
+        Cmd::Status { json, target_ref, watch_target, summary } => report_status(&repo_root, target_ref.as_deref(), watch_target, |mut target| {
             let started = std::time::Instant::now();
             let store = VepoStore::open_readonly(&repo_root)?;
             let head = current_head(&repo_root)?;
+            if summary {
+                let report = vepo_core::status_summary::StatusSummary::load(
+                    &repo_root, &store, head, target.reference, target.oid,
+                )?;
+                if json {
+                    println!("{}", serde_json::to_string(&report)?);
+                } else {
+                    println!("{report}");
+                }
+                return Ok(());
+            }
             let branch_out = std::process::Command::new("git")
                 .arg("-C")
                 .arg(&repo_root)
@@ -6603,13 +6621,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             }
         }
         Cmd::Stats {
+            repo_only,
             since,
             all,
             json,
             compare,
             build,
         } => {
+            let owner = repo_only.then(|| find_repo_root_from_slot_path(&repo_root).unwrap_or(repo_root));
             stats::cmd_stats(
+                owner.as_deref(),
                 since.as_deref(),
                 all,
                 json,

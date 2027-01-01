@@ -327,12 +327,16 @@ fn land_explains_a_base_ahead_of_head_instead_of_advising_rebase() {
 }
 
 fn mcp_status(fx: &Fixture) -> Value {
+    mcp_status_with(fx, serde_json::json!({}))
+}
+
+fn mcp_status_with(fx: &Fixture, arguments: Value) -> Value {
     use std::io::Write;
     let request = serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
-        "params": { "name": "vepo_status", "arguments": {} },
+        "params": { "name": "vepo_status", "arguments": arguments },
     });
     let mut child = fx
         .command(&["mcp"])
@@ -347,6 +351,66 @@ fn mcp_status(fx: &Fixture) -> Value {
     let resp: Value = serde_json::from_str(stdout.lines().next().unwrap()).unwrap();
     let text = resp["result"]["content"][0]["text"].as_str().unwrap();
     serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn status_summary_matches_saved_counts_and_marks_skipped_checks() {
+    let fx = ancestry_fixture();
+    let target = "refs/heads/unavailable";
+    let summary: Value = serde_json::from_str(&fx.vepo_ok(&[
+        "status",
+        "--summary",
+        "--json",
+        "--target-ref",
+        target,
+    ]))
+    .unwrap();
+    let mcp = mcp_status_with(&fx, serde_json::json!({"summary":true,"target_ref":target}));
+    assert_eq!(summary, mcp);
+    assert_eq!(summary["summary"], true);
+    assert_eq!(summary["target_ref"], target);
+    assert_eq!(summary.get("target_oid"), Some(&Value::Null));
+    let full = fx.status_json();
+    assert_eq!(summary["head"], full["head"]);
+    assert_eq!(
+        summary["deltas"].as_array().unwrap().len(),
+        full["deltas"].as_array().unwrap().len()
+    );
+    for d in full["deltas"].as_array().unwrap() {
+        let entry = Fixture::delta_json(&summary, d["name"].as_str().unwrap());
+        assert_eq!(entry["delta_id"], d["id"]);
+        for field in ["ops", "conflicts", "base_oid"] {
+            assert_eq!(entry[field], d[field]);
+        }
+        for field in [
+            "behind_head",
+            "landed",
+            "rebase_recommended",
+            "unsaved_changes",
+        ] {
+            assert!(entry.get(field).is_none());
+        }
+    }
+    assert!(full.get("summary").is_none());
+    for field in ["radar", "active_slots", "unreachable_slots", "mounts"] {
+        assert!(summary.get(field).is_none());
+    }
+    let text = fx.vepo_ok(&["status", "--summary"]);
+    for check in [
+        "ancestry",
+        "radar",
+        "landed",
+        "slots",
+        "unsaved_changes",
+        "mounts",
+    ] {
+        assert!(summary["skipped"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == check));
+        assert!(text.contains(check), "{text}");
+    }
 }
 
 #[test]

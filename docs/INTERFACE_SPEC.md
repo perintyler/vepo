@@ -247,6 +247,8 @@ Checkout-free cockpit returning `StatusResult`: active refs, `delta_id`s, `base_
 
 CLI and MCP also compare each saved base with one locally resolved target. Target detection reads local refs without requesting a network fetch. A local symbolic `refs/remotes/origin/HEAD` selects its branch even if that branch is unavailable. Otherwise the default is `refs/remotes/origin/main`, falling back to `refs/heads/main` only without origin. Override it with a full `refs/heads/…` or `refs/remotes/…` name via `--target-ref` or MCP `target_ref`. JSON includes `target_ref` and `target_oid` at the top level. An unavailable target has a null OID and an unknown relation. Each Delta reports `target_relation`, `target_commits_ahead` (commits only in its base), `target_commits_behind` (commits only in the target), and `target_advanced` (true only when the base is strictly behind). Divergence requires separate attention. The `landed` field indicates only that the base is strictly behind local HEAD and the saved changes match HEAD at every touched path, including file type and executable mode. It establishes neither publication to the target nor the safety of dropping a task. Check for unsaved work separately. A cached branch can lag the remote. CLI status compares active and unreachable Slots using each lease’s recorded base, which can differ from the saved Delta.
 
+`vepo status --summary` and MCP `vepo_status` with `summary: true` read saved inventory from an initialized store. Both return `summary: true`, local HEAD and target identity, and one row per saved name with `delta_id`, `base_oid`, `ops` and `conflicts`. These counts describe saved edits and existing conflicts. The `skipped` list explicitly identifies omitted analysis. Use full status for ancestry, saved-content matches, pairwise conflict warnings and CLI Slot information. Unreadable rows fail the summary.
+
 `vepo status --watch-target` prints an initial report and samples the local target every three seconds until interrupted. A change of resolved ref or commit, including loss or recovery of the ref, triggers another full report. With `--json` each report occupies one line of NDJSON. Intervening changes can be missed. Changes to Deltas, Slots or HEAD alone do not trigger output. The watcher never fetches branch updates, edits or rebases. On a partial clone, Git may retrieve missing objects when comparing saved content. Run `git fetch origin` separately to refresh remote-tracking refs.
 
 #### `vepo drop <ref> [--force]`  (`partial`)
@@ -448,8 +450,10 @@ Exports `[read_target]` to a standard Git branch without touching host `HEAD`. `
 |---|---|---|
 | `vepo setup <claude\|codex\|cursor\|windsurf\|zed\|vscode\|opencode\|rg\|merge-driver> [--global]` | Installs hooks, shims, and/or MCP config. | `implemented` (also `codex-app`, `t3code`, `gemini`, `all`, `--shim-dir`, `--no-shim`, `--uninstall`). `setup codex-app --uninstall` and `setup codex --global --uninstall` remove what vepo added to `~/.codex/config.toml` and leave the rest of the file byte for byte as it was. Re-running `vepo setup codex` rewrites a `PostToolUse` hook entry that is exactly the one an earlier build wrote (matcher `apply_patch\|shell`, the single `vepo slot sync --from-hook` hook) to the current matcher; an entry that differs in any way is left alone ([CODEX.md](CODEX.md)). |
 | `vepo doctor` | Checks repo opt-in, hooks, shims, workspace states (`crashed_dirty`, `quarantined_dirty`), incomplete `land` syncs, lock health, and Git limits. | `partial`: checks binary, PATH shims, opt-in, Slots, HEAD indexes and backends (`--json`). Does not report the User Primary Workspace or incomplete `land` syncs. |
-| `vepo stats [--repo <path>] [--since <dur>]` | Reports cold/warm/live distributions, mount/phase breakdowns, end-to-end overhead, short-command overhead, worker reuse rejection reasons, and lifting coverage. | `implemented` (`--repo` is the global `-C, --repo`; also `--all`, `--json`, `--compare`, `--build`) |
+| `vepo stats [--repo <path>] [--repo-only] [--since <dur>]` | Reports local usage, operation latency, run overhead, lifting coverage, failures and saves. The default report includes all stores in the local events directory, even with `--repo <path>`. | `implemented` (also `--all`, `--json`, `--compare`, `--build`) |
 | `vepo gc [--dry-run]` | Reclaims unreferenced Deltas and `idle_clean` workspaces only. `--dry-run` reports reclaimable bytes, retained bytes, and retention reason per resource class with explicit logical/physical/shared/unknown disk accounting. See §9 #6 for mandatory GC roots. | `partial`: `vepo gc` sweeps stale skeleton caches and orphaned per-Delta artifact directories; `--all` also sweeps machine-wide caches and pools for **every** repository; `--prune-landed` drops refs whose saved changes match local HEAD under the same comparison as CLI status. Check for unsaved work before pruning. Since #31 it never deletes a pooled Slot marked dirty or quarantined (and `--all` skips pools containing one), and it removes this repository's recovery folders only when older than 30 days, or older than 7 days beyond the newest 20 (`gc_keeps_a_slot_marked_dirty`). Per-class logical/physical/shared accounting is `planned`. |
+
+`vepo stats --repo-only` includes only events whose repository ID matches the selected store’s existing `.vepo/store-id`. A Slot selects its owner repository. Untagged events are excluded before aggregation, including for `--build` and `--compare`. Missing, unreadable or invalid IDs cause an error without creating a store ID. Scoped JSON reports include `"repo_only": true` and omit the ID itself.
 
 ---
 
@@ -846,7 +850,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo new` | `--from`, `--reuse`, `--switch` | planned | `vepo fork <from> <to>` covers `--from`. |
 | `vepo fork` | `--force` | implemented | Not in the design; §8 lists it as an alias. |
 | `vepo switch` | `--detached`, `--create`, `--save-as`, `--json` | partial | D1–D4, D11, D12 fixed by #29; refusals exit 1, no dependency sync. |
-| `vepo status` | `--json`, `--target-ref`, `--watch-target` | partial | Base relation by ancestry and unsaved Slot edits since #30; missing workspaces, advisories, verification status. |
+| `vepo status` | `--json`, `--target-ref`, `--watch-target`, `--summary` | partial | Base relation by ancestry and unsaved Slot edits since #30; missing workspaces, advisories, verification status. |
 | `vepo status` | `--all` | planned | |
 | `vepo drop` | `--force` | implemented | Refuses (exit 7) with unsaved Slot work; `--force` saves it to `recovered/<delta>-<time>` (#31). Refuses (exit 7) for the ref the User Primary Workspace holds unsaved work for (#29). |
 | `vepo workspace path` | | implemented | |
@@ -908,7 +912,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo export` | `--branch`, `--force` | partial | Checked-out branch refusal exits 1, not 7. A conflicted Delta is refused with `UNRESOLVED_CONFLICTS` (exit 1). |
 | `vepo setup` | `--global`, `--uninstall` | implemented | Uninstalling the Codex entries restores `~/.codex/config.toml` byte for byte. |
 | `vepo doctor` | | partial | Does not report the User Primary Workspace or incomplete land syncs. |
-| `vepo stats` | `--since` | implemented | |
+| `vepo stats` | `--since`, `--repo-only`, `--all`, `--json`, `--compare`, `--build` | implemented | See §3.7 for repository scope. |
 | `vepo gc` | `--dry-run` | partial | Sweeps caches and artifact dirs; no per-class accounting. |
 | `vepo mcp` | | partial | See §5. |
 | `vepo open` | | implemented | Hidden from `--help`. |

@@ -5732,7 +5732,15 @@ mod tests {
 
         let cas = vepo_core::CasStore::open(tmp.path().join("cas")).unwrap();
         let view = VirtualView::new(&repo, &[], &cas);
-        let proj = MacWarmSkeletonProjector::new(&repo, &head_oid);
+        // A previous run can still own the shared pool's bare basename.
+        // Exercise the real name resolver and mount in a fresh private pool.
+        let pools = tmp.path().join("pools");
+        let mut proj = stat_projector(&repo, &head_oid, &pools);
+        proj.pool_root = MacWarmSkeletonProjector::resolve_pool_root_in(
+            &pools,
+            &proj.repo_root,
+            &proj.repo_hash,
+        );
 
         // 1. Human-readable pool path uses clean repo basename (`vantage-core`)
         let pool_name = proj

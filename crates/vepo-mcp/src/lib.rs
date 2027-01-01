@@ -605,6 +605,7 @@ fn tool_definitions() -> Vec<Value> {
             "name": "vepo_status",
             "description": "Show active Deltas and compare their bases with HEAD (base_relation) and a locally known target (target_relation) without fetching.",
             "inputSchema": { "type": "object", "properties": {
+                "summary": {"type":"boolean","description":"Report saved IDs and counts only, skipping ancestry, conflict radar and Slot checks."},
                 "wait_for_integration": {"type":"boolean","description":"With --integrate, wait for the observed batch to finish or be superseded."},
                 "target_ref": { "type": "string", "minLength": 1, "description": "Full refs/remotes/... or refs/heads/... ref." }
             }}
@@ -1870,6 +1871,21 @@ fn dispatch_tool<'a>(
                 })
                 .transpose()?;
             let mut target = vepo_git::advance::Target::resolve(repo_root, requested);
+            if args.get("summary").is_some_and(|v| !v.is_boolean()) {
+                return Err("summary must be boolean".into());
+            }
+            if args["summary"] == true {
+                let store = VepoStore::open_readonly(repo_root).map_err(|e| e.to_string())?;
+                let report = vepo_core::status_summary::StatusSummary::load(
+                    repo_root,
+                    &store,
+                    current_head(repo_root).map_err(|e| e.to_string())?,
+                    target.reference,
+                    target.oid,
+                )
+                .map_err(|e| e.to_string())?;
+                return serde_json::to_value(report).map_err(|e| e.to_string());
+            }
             let head = current_head(repo_root).unwrap_or_default();
             let Some(store) = maybe_open_existing_store(repo_root, store) else {
                 return Ok(without_store(
@@ -4069,6 +4085,19 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         // and confirm stale sockets still fall back cleanly with Ok(None).
         let _ = std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600));
         drop(listener);
+        // A parallel fork in another test may briefly hold a duplicate
+        // listener until exec closes it. Establish the stale fixture before
+        // calling the code under test exactly once.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            match std::os::unix::net::UnixStream::connect(&sock) {
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => break,
+                Ok(_) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                other => panic!("expected a stale listener, got {other:?}"),
+            }
+        }
         let stale_res = try_mcp_run_in_lease(&dir, target, &cmd, &[], None);
         let _ = std::fs::remove_file(&sock);
         let _ = std::fs::remove_dir_all(&dir);
