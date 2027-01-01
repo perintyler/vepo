@@ -1,1 +1,0 @@
-Sol balance299 independently checked the selector-first rule for both scores and the hard branch a=1,z=0, regardless of which selector polynomial frequency chooses first. The direct bit z outranks other influences after a=1, whereas threshold terms dominate its monomial score. Inference unknown.

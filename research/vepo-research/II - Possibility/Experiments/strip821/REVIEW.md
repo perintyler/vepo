@@ -1,1 +1,0 @@
-Sol strip821, fresh independent proof only, unknown cost. Exactly one representative-zero output per free flip orbit. Its cardinality and degree must be shifted down by the number of complemented labels before binomial expansion. Aliases with multiple occurrences would need their own two-weight term. Physical witness multiplicities need not be invariant.

@@ -1,1 +1,0 @@
-Sol box272 provided the decisive largest-gap exclusion for m=3. Project earlier and later groups to independent true times inside a gap. Every true violation then also violates the surviving candidate. Sampling restricts the largest gap to O(sqrt(T log N)), T=N³/q. Tight-pair width plus this fact gives a stronger bound for a constant-width pair.

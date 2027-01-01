@@ -1,2 +1,0 @@
-Director, Lean milestone 811. With nonshrinking capacities and nonincreasing item weights, the coverage condition is equivalent to cold-plan replay including reference recognition. It does not specify a policy.
-Slot 29 vfr-1219-lean bf157b0c0d8494b0bd8440016f3f1704e8f85893241d869360b507c86b0d19a6. Experiments/20261221-historyfrontierreuse/REPORT.md 8c635c62aedec32153031b911643e2a24730f62399ce3a7c3d74bd08295ddc43, EVIDENCE.sha256 835a6bfeca0abfc70f6f3e05d4f8b132b85f8a1e28f14ddf0676a0632277ad06. No resource request.

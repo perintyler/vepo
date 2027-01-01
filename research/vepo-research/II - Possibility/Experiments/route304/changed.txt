@@ -1,4 +1,0 @@
-research/possibility/visit_route.py
-research/possibility/visits.json
-research/possibility/VISIT_ROUTE.md
-research/possibility/test_visit_route.py

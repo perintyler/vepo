@@ -1,1 +1,0 @@
-Sol finite367 strengthened the prediction to every informative sequential query being optimal. Queries on distinct coordinates commute and by induction each remains optimal in both branches of the other. Same-coordinate values are symmetric. Two-wide batches follow. Cost unknown.

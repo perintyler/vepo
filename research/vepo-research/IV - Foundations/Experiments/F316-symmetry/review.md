@@ -1,1 +1,0 @@
-Sol exchangeable316 independently gave the threshold mixture and extension through tail sums to every nondecreasing cost. With n=3 and mass .9 on zeros, .1 on ones, threshold 2 always needs two checks, while threshold 1 needs three on zeros, one on ones. The worst threshold changes when the cost is the indicator of reaching two versus three probes. Inference unknown.

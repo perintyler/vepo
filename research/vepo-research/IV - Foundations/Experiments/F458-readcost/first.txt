@@ -1,9 +1,0 @@
-(3, 3, 3) (1, 2, 1) 27 32768 18874
-(4, 4) (1, 2) 24 4096 1856
-(4, 4) (2, 2) 36 4096 1856
-(3, 3, 3) (1, 1, 1) 27 4096 1856
-(4, 2, 3) (3, 1, 1) 24 4096 1594
-fixed pairs True CacheInfo(hits=0, misses=53, maxsize=None, currsize=53)
-all pairs True CacheInfo(hits=0, misses=53, maxsize=None, currsize=53)
-all linear True CacheInfo(hits=0, misses=53, maxsize=None, currsize=53)
-charged incl replay 102840

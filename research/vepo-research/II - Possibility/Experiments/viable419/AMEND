@@ -1,2 +1,0 @@
-2026-12-20T04:38:39Z
-pair419 wrongly tried removing bits at zero. Grow undone masks by adding bits drawn from union of viable masks. No joint claim from pair.* failure. Validate independently on tiny.

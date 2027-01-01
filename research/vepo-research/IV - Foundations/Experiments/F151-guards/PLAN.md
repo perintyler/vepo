@@ -1,3 +1,0 @@
-Sat Dec 19 18:23:29 UTC 2026
-# Computing a common adaptive reveal order
-F150 requests (P,j) per binary target, cost in number of constraints, guard width |P|. Determine complexity of one strategy covering all, especially with no directed cycle on any complete input. Prediction width one trivial directed cycles, width two coNP-complete for feasibility. Is this still true with the acyclic promise? Seek sharper structural regimes and a compiler using locality; compare full histories with partial obstruction search. Python3.13 -B deterministic ≤600000 structural units including reserves, new Sol. No change of controls.

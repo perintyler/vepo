@@ -1,1 +1,0 @@
-Fresh Sol rescue156, one final, cost unknown. On two digits, take two terms whose old sets are each singleton and whose new sets are both the full pair. Swapping weights (1,2) and (2,1) swaps the unique optimum order. Both optima have peak one. The minimum maximum additive regret is exactly one.

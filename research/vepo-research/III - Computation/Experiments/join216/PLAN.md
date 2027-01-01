@@ -1,6 +1,0 @@
-2026-12-19T22:15:00Z
-# Batch positive proofs by relational matching
-
-Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same frozen panel and evidence as leaf215 and split206. Replace shifted prefix replay per row by a column-mask join on each distinct (entry state, offset, normalized relative return) obligation. Represent all rows as a mask. OR target sets of matching authenticated raw stopping prefixes keyed by state and normalized return. AND across the entire ordered representative template, deduplicating only identical tests. Maintain masks incrementally as new pivots add obligations and leaves. Fixed columns may be skipped on a known authentic pivot. No DFA calls. Compare scalar shifted reader, exact sliced membership with memo, incremental updates and fresh rebuilds. Hypothesis same per-step acceptance and fewer byte visits on shared documents, vulnerable to high signature fanout and repeated predicates. Include negative low-overlap and shape traps, reorders, loss of a leaf and lookahead-only changes. Reject if any differing positive set or uncharged work.
-
-≤3 lightweight nice Python 3.13 passes each ≤5M byte/mask operations in main comparisons per method, ≤500k template-row trials, frozen inputs only. No builds native timings remote or Slot edits. Sol inline challenge.

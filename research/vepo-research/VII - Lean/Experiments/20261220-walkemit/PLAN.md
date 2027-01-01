@@ -1,3 +1,0 @@
-Sun Dec 20 10:45:41 UTC 2026
-Derive a certificate-free compiler and closed replay for upper class tests on edge lists alone. Predict both opposite replay verdicts, no new classification errors, and explicit rejection only on failed inclusion. Test malformed bounds, cycle, missing branch and score-only change.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

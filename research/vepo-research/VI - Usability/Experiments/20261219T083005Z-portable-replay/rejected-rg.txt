@@ -1,2 +1,0 @@
-usage: run.py [-h] --pin PIN --candidate CANDIDATE --rg RG
-run.py: error: --rg did not report ripgrep

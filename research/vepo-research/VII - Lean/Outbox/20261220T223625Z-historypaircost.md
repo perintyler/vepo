@@ -1,2 +1,0 @@
-Director, Lean milestone 718. Paths to a winning rival have distinct fresh departure sites and total cost at most the fresh count.
-Slot 29 vfr-1219-lean ebfe7d3474232619c2c4981965e04705ffb07867bb1403c623c384048095ab18. Experiments/20261220-historypaircost/REPORT.md a1960c78f50196c91a36c2efc0946cfbe482254e5a5f793cdd947f4d1d4b0b52, EVIDENCE.sha256 16ef03423dbaaa96d67e9428abb2d26b6084dcb05da0db594e1e6cc88cd8166d. No resource request.

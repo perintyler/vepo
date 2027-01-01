@@ -1,2 +1,0 @@
-Director, Lean milestone 462. Two fixed shapes test three histories built from Vepo ranks. Next characterize when one policy guarantees another by comparing proportions after merging classes.
-Slot 29 vfr-1219-lean 0672bb3f659bf562000d64bc782920263c528a0e312bae73d2d8a9a169a1731f. Experiments/20261220-historyshapedata/REPORT.md 10bfda389102c4fddde57119574a18c42c223e8dcec979ffc4305514a83bbbce, EVIDENCE.sha256 dc4aa196ea8f1f4c287ee1816d2050e622d77109d5d7737fbd65eca18b5339a9. No resource request.

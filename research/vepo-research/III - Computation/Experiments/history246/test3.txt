@@ -1,3 +1,0 @@
-3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
-node 1043 b'package p\nfunc f(){\nfunc f(){ trueifvarvar...),a[0]...(/*[2]T{}\n}\n' b'package p\nfunc f(){\nfunc f(){( trueifvarvar...),a[0]...(/*[2]T{}\n}\n' (29, 29, b'(') b'1:1:unexpected syntax' b'1:1:unexpected syntax'
-Counter({'visits': 2485944, 'child': 2410838, 'freshvis': 887206, 'incvis': 677354, 'reuse': 50305, 'docs': 18000, 'err': 5984, 'fixed': 9, 'node': 1, 'same': 0})

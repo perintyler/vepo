@@ -1,4 +1,0 @@
-asymmetric (1028, 0, 0, 'replayed') (5, 2, 22, 'exact')
-symmetric (2, 0, 0, 'single') (2, 1, 5, 'exact')
-independent (2048, 0, 0, 'replayed') (2048, 10, 4112, 'replayed')
-unequal distances (5, 0, 0, 'single') (5, 2, 23, 'exact')

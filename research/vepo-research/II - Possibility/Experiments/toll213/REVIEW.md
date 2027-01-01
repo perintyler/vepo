@@ -1,3 +1,0 @@
-Sol toll213 independent proof, one response. Cost unknown. Summary by Astra.
-
-An independently optimal assignment requires new only where old alone is forbidden and old only where new alone is forbidden. A comparable contradictory pair forces positive added weight. Otherwise downward closure suffices. On two comparable files, distinct roots each excluding just one donor may conflict only when both queried. Enumerate all minimal witnesses by crossing each positive hit set and negative hit set after removing both veto sets. Allow equal roots, deduplicate and discard pairs containing singleton witnesses. O(files² roots²) after reachability. Adopted in bit-parallel form, excluding zero prices.

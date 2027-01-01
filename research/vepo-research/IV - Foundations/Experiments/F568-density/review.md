@@ -1,1 +1,0 @@
-Fresh Sol density568 proved negative coverage by clamping any true cut into the interval bought, since crossing between a true and a clamped cut requires only zeros forced by the definitions of the possible extrema. For n=2,d=1 A empty B1 only, the certified cut may differ from an initial true cut. Included. Inference unknown.

@@ -1,2 +1,0 @@
-Sat Dec 19 13:22:38 UTC 2026
-Cyclic cubic bipartite graphs with neighboring offsets 0,1,2 for k=3 through 7. Exhaust all unordered available mask pairs, check signed incidence, construct embedded paths, compute edge expansion of input by exhaustive small sides and compare balanced binary control. Predict 30k−1 masks, 16k−1 splits, 18k−2 unknown masks. Charge mask pairs, masks and equation incidences, paths and expansion subsets before running, limit 130000 plus 55000 reserve.

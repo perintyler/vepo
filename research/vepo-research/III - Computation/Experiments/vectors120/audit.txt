@@ -1,4 +1,0 @@
-min worst, regret, sum, mask (10, 2, 2384, 15)
-best aggregate (2384, 10, 2, 15)
-two (10, 2, 2528, 255)
-certificate sum 2128

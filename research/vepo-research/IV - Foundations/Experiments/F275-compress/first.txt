@@ -1,4 +1,0 @@
-reserved 376544
-projection 6 28 20
-projection 7 36 20
-checks 376544

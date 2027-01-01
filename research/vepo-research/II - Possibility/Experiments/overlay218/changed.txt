@@ -1,3 +1,0 @@
-research/possibility/overlay_menu.py
-research/possibility/test_overlay_menu.py
-research/possibility/OVERLAY_MENU.md

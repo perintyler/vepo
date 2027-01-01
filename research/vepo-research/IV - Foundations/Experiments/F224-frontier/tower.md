@@ -1,1 +1,0 @@
-Sol batchrec224 supplied the uniform inversion y1=320000u, y(j+1)=exp(yj), which dominates twice the exposure recurrence since xj≥log(20000(j+2)^4 u). Reverse KL and Pinsker handle the baseline. Inference unknown.

@@ -1,2 +1,0 @@
-2026-12-19T15:13:28Z
-Only 402 succeeds under the strict rule. Refine via normalization. A secondary may use a modified input forcing some common donor controls. Require that primary only gains observed bits or verify that anything lost is irrelevant. Compute remaining co-exception graph after forcing. Digits still isolated after normalization might have been paired on original source. Require isolated-sharing only for those without original co-exception edges or prove adjusted rule separately.

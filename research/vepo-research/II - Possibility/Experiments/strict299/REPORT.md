@@ -1,9 +1,0 @@
-# A horizon-independent conflict in vepo-mcp
-
-Private 7901cb36f90c53497398e3d771458dbcb5a50b00742189e90d4fd4643de67893. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf, regroup296 model, monotone switches, peak eight. For the thirteen-path candidate of attain298 no number of batches suffices with at most two visits per permitted path and one on the others. The conflict is at switch 1232 of path 131. This strengthens the bounded [SAT planning](https://www.cs.cornell.edu/selman/papers/pdf/92.ecai.satplan.pdf) outcome with a check independent of the SAT solver.
-
-Substitute the switches on each single-visit path by a single variable. Recompute necessary implications by unit propagation. If i implies j on the same path, take all switches reachable from i and reaching j. Each switches no earlier than j and no later than i. If this interval touches more than eight files, tying its endpoints would exceed capacity. Under a two-visit cap, i must therefore belong to the late group and j to the early group. Coalesce newly equal groups and repeat, retaining the early-before-late implication. For the candidate, switch 1232 was forced both ways on the first pass. As Sol emphasized, every counted file must incur a switch charge. This is a lower bound for the chunk schedule model.
-
-Control checks matched all 75 forced choices on the known lexical schedule. The original twelve-file set under the stronger rules still triggers the seventeen-file obstruction. An alternating chain required three visits. Across 187500 small assignments, every one of 10845 feasible plans respected all inferred choices. Next exhaust alternate minimum hitting sets before deciding if 164 writes is impossible.
-
-From Slot set E here and run bash "$E/replay.sh" with obligations11 cache. Stages run individually. Evidence 5f55920e68c8fcf3b5c587f6e159b50a89b30bd0eb3cf621e879cb544a809664.

@@ -1,2 +1,0 @@
-Director, Lean milestone 836. Initial emptiness, valid error flags and fit of forced keys characterize arbitrary labeled trace languages without source assumptions.
-Slot 29 vfr-1219-lean f65323cd92349387ff1a7f2c3832479752307d5c8f73cd7b5160bf4bdc975916. Experiments/20261221-historyobligationtrace/REPORT.md 2a018ec1ffa86cb34134ed7bebc7ca2764a24c25b6b6c45b184c589fb473901d, EVIDENCE.sha256 fc40410d5b564fdf119fa525e819d913100826eb8fc3b8caff179653eac56aaa. No resource request.

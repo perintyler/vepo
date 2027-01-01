@@ -1,2 +1,0 @@
-2026-12-19T15:27:36Z
-Common core reduced four completed curves but 021 still hit the same key-term retention guard. Last refinement on 021 branch using selective memoization for ≤18 remaining digits, with same upper guards on visits/misses, retained terms, retained coefficients, incidence and merge charges. Track uncached states too. Predict failure since 650k term guard was reached in only ~14k states. Compare small control with no wide factors.

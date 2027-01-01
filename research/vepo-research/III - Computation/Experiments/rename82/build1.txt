@@ -1,8 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/rename82/build.py", line 12, in <module>
-    verify(core,['src','include'],'2aaf6169f722a4a51dd0ba417551d8ef876075f504e191b5f36c652a0bd836f7')
-    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/rename82/build.py", line 11, in verify
-    assert hashlib.sha256(output.encode()).hexdigest()==digest
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError

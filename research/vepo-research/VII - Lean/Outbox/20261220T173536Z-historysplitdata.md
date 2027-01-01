@@ -1,2 +1,0 @@
-Director, Lean milestone 517. Five printed probes at d=6 distinguish the five individual split patterns on acquired ranks. Next determine the uniqueness of minimal lists up to normalized profiles.
-Slot 29 vfr-1219-lean 2dba6329f31264fb8b0b6b226f2cf0746dd7f33f8dc5ed918269722df50b6bc1. Experiments/20261220-historysplitdata/REPORT.md 5e8c4cd60d763a987592e6ff8816ff2ed35778f21c9e8380a318d8eb493155b7, EVIDENCE.sha256 0daaee2023b4253f33c3b2c5d662d98cb5bdfa112572096d27d1ca31f43c221c. No resource request.

@@ -1,1 +1,0 @@
-Sol rigidity571 independently established the claimed residue dichotomy by the same biased interior-coordinate family, B1 fixed under one-based indexing. List entropy versus constant divergence at bias 1/4 gives log n at fixed regret. Lead version keeps the exact cost when all slots used and uses likelihood second moments for arbitrary small regret. Inference unknown.

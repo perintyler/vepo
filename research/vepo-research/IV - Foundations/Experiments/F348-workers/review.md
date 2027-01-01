@@ -1,1 +1,0 @@
-Sol repair348 proved deterministic repair using a minimum-degree outside hub, cheapest prefix attachment and cheapest residue. Added cost ≤2/(q(n−q)). Chains meet prefix or hub after following at most q−1 unchanged edges then at most one redirected edge. Inference unknown.

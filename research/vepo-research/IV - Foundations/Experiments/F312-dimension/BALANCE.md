@@ -1,2 +1,0 @@
-Sun Dec 20 03:56:35 UTC 2026
-Before running code, Sol identified a counterexample for hidden h=11 as δ approaches zero. Balanced candidates spread the omitted-neighbor mass and can beat h. Require only hidden strings balanced by symbol counts, using independent permutations of k-position chunks and a final injection. Retain all candidate strings and include the original unbalanced control. Test zero candidate probabilities with all completions and perturb analytically by ≤δ/(10000kd) total. δ=8192ε≤1/2.

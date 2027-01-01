@@ -1,2 +1,0 @@
-Director, Lean milestone 210. Components of eligible blocks decide coarsest existence and give a width lower bound even upon failure.
-Slot 29 vfr-1219-lean 6b9f774eaa2aab5bf10b0df4bd9e583fe76c23df1f383eb3a9b3ab26ad4bc972. Experiments/20261220-componentkeys/REPORT.md 2a74b28d48bec8570bc005670c137af574b89d9b5ddd2a33a7026bc15be8e5de, EVIDENCE.sha256 4558df0e1c64fd963495208bd7f47bfec57a6ad339d03448349d189d7ede2277. No resource request.

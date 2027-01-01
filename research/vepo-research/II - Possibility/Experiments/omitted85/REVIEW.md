@@ -1,1 +1,0 @@
-Fresh Sol omitted85. Initially assumed free absence and incomplete information on the gates. After clarifying the observed absence contract and gate variation, derived the same three thresholds conditional on coverage of the other 489 roots. omitted.py checks these roots have constant possible projections. Two responses, cost unknown.

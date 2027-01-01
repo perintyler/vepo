@@ -1,4 +1,0 @@
-signed support 9 moments 24 denominator bits 120
-signed support 0 moments 24 denominator bits 1
-signed support 7 moments 24 denominator bits 121
-with replay 192720

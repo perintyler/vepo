@@ -1,3 +1,0 @@
-Counter({'tokens': 46296, 'assignments': 34992, 'queries': 24444, 'pairs': 5832, 'comparisons': 5460, 'cases': 4374})
-Counter({'tokens': 451338, 'assignments': 160866, 'queries': 60107, 'pairs': 30536, 'comparisons': 16254, 'cases': 8374})
-Counter({8: 56267, 7: 24453, 6: 16100, 4: 2342, 5: 729, 0: 72, 2: 30, 3: 7})

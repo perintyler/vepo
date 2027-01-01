@@ -1,4 +1,0 @@
-3 1339 35 Counter({'table': 20820})
-1578 1 Counter({'table': 20820, 'visits': 5661})
-4 1004 35 Counter({'table': 107944})
-1247 2 Counter({'table': 107944, 'visits': 52956})

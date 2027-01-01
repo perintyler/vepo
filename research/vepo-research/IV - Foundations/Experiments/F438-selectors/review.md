@@ -1,1 +1,0 @@
-Fresh Sol selector438 independently gave the 2/3 nats bound by majorizing each color separately using a total order. Did not resolve simultaneous attainability or improvement over rank. No tools. Inference unknown.

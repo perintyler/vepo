@@ -1,1 +1,0 @@
-Sol inversion492 independently derived exponential inversion via Newton divided differences and monomial bounds. For a hard stopping rule, sample until the first no on laws restricted to X≤b<1 and transfer a matched-moment pair to N tasks via the small reaching probability. Main proof instead alternates to control continuation uniformly on all X. Inference unknown.

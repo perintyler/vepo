@@ -1,2 +1,0 @@
-2026-12-20T05:23:51Z
-Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Optimize full six-byte suffix interleavings, then other lengths in turn within last 140. Predict 809 resists any single length vs coordinated substitutions in six enough. Start cube436. Two passes. Cap per sweep 200k scored masks, 40M transitions and term visits, 80k layer, 1M parents, 512 MiB serial target. Tiny oracle and full continuum. No timing.

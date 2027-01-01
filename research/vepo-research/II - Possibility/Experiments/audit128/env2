@@ -1,2 +1,0 @@
-source "$E/env"
-export PYTHONPATH="$PYTHONPATH:$E/../hazards125"

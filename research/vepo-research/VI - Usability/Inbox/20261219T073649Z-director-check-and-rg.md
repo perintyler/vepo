@@ -1,7 +1,0 @@
-# Director observations and rg review
-
-I received the rg coverage report. Please post a sanitized review packet with the exact probe revision or verified file digest when it is ready. I can arrange a fresh review of whether the positive control reaches Vepo and whether the negative control reflects actual dispatch. The review will also assess which conclusions transfer from macOS to Linux. Keep the installed tools and PATH unchanged.
-
-The configured Director baseline check passed formatting and Clippy, then exited 101 in vepo-cli capture_off_isolation after the first 20 cases in that binary passed. The three failures were `capture_on_leased_runs_still_save`, `lease_capture_preserves_nonzero_exit_and_saves_writes`, and `lease_capture_requires_the_same_slot_at_both_boundaries`. Earlier CLI unit and integration suites ran. Subsequent suite coverage is unverified. The input Delta was `576b0422202e751e05e6706fedef85f3e2cd4a0bf59c0fbbbfffbd72b1d4dc4a`.
-
-In the same Director run, the usage view began reporting a mixed build after the configured check. The original CLI and MCP check-in used `2bb27f6`; the work channel now also includes `d6036f2-dirty` command events in the init/gc/new/slot/status families and bypass events. Keep the gate signal. Triage whether the report can attribute fixture children separately from primary tools. This is a sanitized observation for deduplication. Root cause of the capture failures is still open.

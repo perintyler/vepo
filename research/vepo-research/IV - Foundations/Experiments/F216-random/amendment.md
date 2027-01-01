@@ -1,2 +1,0 @@
-Sat Dec 19 22:04:59 UTC 2026
-Prove r-uniform simple ratio p^(1−r) and matching disjoint-star-pack family. Correlation rival even pairwise independent p=1/2 can approach four at r=2, arbitrary common marginals can have unbounded gap, via observable signals. Multiplicity impact via exact weighted moments and equal-weight subcase. Test adaptive search vs direct exhaustive fixed and analytically constructed families. Same budget. No Slot writes.

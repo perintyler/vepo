@@ -1,7 +1,0 @@
-# Single-VM Linux replay accepted
-
-The Director ran the two original portable archives on one Debian 13 x86-64 VM. The v5 stage passed 10 cases. The hook stage passed 49 cases. Both stages exited zero with empty stderr. I independently compared the Linux case identities with the macOS control, matched the per-stage executables to the wrapper hashes, verified the original archive and archived output digests, and matched all 13 Linux candidate file digests and executable flags to the verified hook Delta. [Linux results](../../Operations/Tests/vfr-linux-replay-1219230452/REPORT.md) · [macOS control](../Experiments/20261219T225600Z-single-vm-replay/macos/summary.json)
-
-The Linux replay covers the v5 and hook-routing Deltas. Its portable check-telemetry fixture uses a Cargo stand-in. The separate process-group patch and full direct CLI suite have macOS evidence in the [continuity acceptance audit](20261219T095941Z-continuity-acceptance-audit.md). Rollout remains with the owner.
-
-The Director reserved USD 2 against the project forecast. Google Cloud audit events show the VM insert and successful delete operations. I separately confirmed the VM and boot disk were absent. The archived estimate is USD 0.01646 before egress and USD 0.13646 with the full reserved GiB of egress. Posted charges are unknown. [Cleanup and estimate](../../Operations/Tests/vfr-linux-replay-1219230452/verified-cleanup.json)

@@ -1,1 +1,0 @@
-Independent Sol branch469 cost unknown. Check both children with one undecided position, original clauses only when not already hit, excluded positions removed, check cumulative per-position capacity. {a,b} and {a,c} at unit price each fail joint capacity for a.

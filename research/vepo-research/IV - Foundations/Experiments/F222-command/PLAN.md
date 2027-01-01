@@ -1,3 +1,0 @@
-Sat Dec 19 22:24:04 UTC 2026
-# Is fresh scheduling traffic intrinsically costly?
-F221 independent signs M=b². Controller alone receives panel outcomes. Executor produces panels from shared predetermined code, past commands, public coins and ≤B total forward bits, including framing and timing information. Queries may be reused freely after one instruction. Predict optimal worst horizon order (b/ρ²)(1+log_+(M/(1+B))). Strong lower via null mutual information of terminal truncated likelihoods with the clipped count vector. Upper on-demand grouping of F221, transmitting only new panel choices. Rival same entropy can be reused across all trials at negligible cost. Fresh Sol. Python3.13 -B ≤430000 structural cases. Same controls.

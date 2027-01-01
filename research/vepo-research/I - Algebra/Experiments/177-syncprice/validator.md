@@ -1,1 +1,0 @@
-Fresh Sol syncprice_review independently obtained identical integer linear potential and minimum-degree recursion, via expected depth and entropy, charging asymmetric pivot edges to the half-integer case. Cost unknown. Parent uses arithmetic-geometric mean and investigates equality separately.

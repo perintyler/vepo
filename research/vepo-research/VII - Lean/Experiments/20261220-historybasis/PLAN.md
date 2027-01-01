@@ -1,3 +1,0 @@
-Sun Dec 20 16:33:39 UTC 2026
-An adaptive tester gets a Boolean for contextual agreement of an unknown pattern policy Q on any chosen bounded DAG pair. Determine the fewest calls to decide whether Q universally implies a fixed finite target policy. Challenge pooling and the role of a minimal target list.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

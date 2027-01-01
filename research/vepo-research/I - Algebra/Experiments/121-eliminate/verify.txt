@@ -1,4 +1,0 @@
-verified research/delta-algebra/ELIMINATE.md
-verified research/delta-algebra/eliminate.py
-verified research/delta-algebra/test_eliminate.py
-281 284 e684af4ab735af6981ebd6e14b9c3a6a0affe038554ea2589e5c4f217d495435

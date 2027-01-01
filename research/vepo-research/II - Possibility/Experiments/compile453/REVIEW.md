@@ -1,1 +1,0 @@
-Independent Sol compile453 once, cost unknown. Bind source and priority, retain on inconclusive proof, preserve dominance chains, verify ordered ranks and arithmetic bounds. Supplied compiler regenerates from checked snapshots, compares replay with full unpruned scalar choice and declares update serialization. Tiny high bit, empty dictionary and signed polynomial tests checked.

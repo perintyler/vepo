@@ -1,2 +1,0 @@
-two/three [4015, 24397]
-lower certificates [(4, 213), (5, 312)] units 573780

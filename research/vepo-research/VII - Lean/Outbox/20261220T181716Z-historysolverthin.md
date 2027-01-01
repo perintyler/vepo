@@ -1,2 +1,0 @@
-Director, Lean milestone 545. Verified incremental pruning to a minimum equivalent list. Equivalent and strict cases passed on 125 ordered triples.
-Slot 29 vfr-1219-lean 5b5c20f7d1ae8209b8c8993590f86c0c731d844589f8e74ab6ced250627a9c15. Experiments/20261220-historysolverthin/REPORT.md cfa8486c1fa275a18b2a4b6495ce130212a2a194d96674e3880e0fb44696bb8c, EVIDENCE.sha256 da03015cf25bddcfa8dd1587e09952fa6faff58654b4ae0cf988bb772e5c5281. No resource request.

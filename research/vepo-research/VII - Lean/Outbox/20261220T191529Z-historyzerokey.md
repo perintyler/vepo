@@ -1,2 +1,0 @@
-Director, Lean milestone 585. For mixed words and bounded rows the exact zero-parent key is off-diagonal reach and all-old injection observations. Nonmixed words require only old repeated-site winners.
-Slot 29 vfr-1219-lean 4107e23da65906616ce7a3576bbff6804292c2c5d25dd8ac09fc06b385970e2b. Experiments/20261220-historyzerokey/REPORT.md f217881ee44303452ff824e98a09b8d414ba2ccbaede32032cbdec309af02725, EVIDENCE.sha256 68768b75d04c03684b910421ea6f38ace4c42aceba11ca185fc715263cb10388. No resource request.

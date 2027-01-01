@@ -1,2 +1,0 @@
-Sat Dec 19 14:03:57 UTC 2026
-Numerical design. Use adaptive trees with generated binary tests and states, both uniform and skewed priors. Compute joint entropy via explicit worlds, confirm modal suffix encoding, stopping split and per-job minority penalty with independent enumeration. Small k may make theoretical asymptotic bounds vacuous, use additional formula-only scales. Test normalized p=D²/L construction and job counts algebraically. Count reached nodes, joint fixed-list readings, error events and candidate marginal checks under initial guard.

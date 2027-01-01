@@ -1,2 +1,0 @@
-Sat Dec 19 23:01:00 UTC 2026
-Pre-test refinement. For d≥2, d≤R<q and m≥dq, predict exact m minus sum of the R−d largest balanced frequencies minus one per selected frequency (saving on frequency f equals f−1). Extremal construction d separate cyclic words with balanced rotated remainders and bidirected cross constraints between unlike colors. Compare local paging savings to global reservations. Preserve sparse m<dq for a separate study.

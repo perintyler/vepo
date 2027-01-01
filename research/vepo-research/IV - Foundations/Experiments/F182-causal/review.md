@@ -1,1 +1,0 @@
-Sol causal_cover proposed the four-start pivot strategy, resolving the block in three probes or shifting by five on a four-probe branch where the next position is known C. This gives 4/5 and isolates the branch not covered by a 3/4 amortization. No implementation by reviewer. Cost unknown.

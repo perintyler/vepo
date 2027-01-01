@@ -1,1 +1,0 @@
-Sol unit342 one answer cost unknown. When selected T touches ≤8 labels the outside difference guard follows from target width. All true X literals of a failed splice must be inside T and all true Y literals outside, with differing values. One-way witness implications suffice for exclusion.

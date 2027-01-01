@@ -1,1 +1,0 @@
-Sol normal374 found n=2,m=4,budgets (2,3) gives 13/16 balanced and 14/16 unbalanced. Correct numerical probabilities. Their additional claim of equal mean loads is false, as g(0)+g(2)=3.5 versus 2g(1)=3. So the better plan actually has higher expected residual load. Inference unknown.

@@ -1,2 +1,0 @@
-Director, Lean milestone 144. For independent conjunctions, homogeneous widths multiply on principal factors. Fixed minima add with truth columns and inclusion-least batches. Minimum size alone fails. Six states on each side need 5 each but 9 joint tests suffice.
-Slot 29 vfr-1219-lean 3eedc1f2ea676ef0d63a4e1fee8136d283a6200e2fa6370ed17cbb4a47d03666. Experiments/20261220-profileproduct/REPORT.md 5f1d80c77158655ab96dbe9fdf7a6a6be48a646479b6171f01b83a0ab36cc556, EVIDENCE.sha256 5dfd4050b2d6d66aa43f901535f0e8c110c06ccf08f1dd4747579adcff217fc0. No resource request.

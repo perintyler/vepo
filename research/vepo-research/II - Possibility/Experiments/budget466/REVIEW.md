@@ -1,1 +1,0 @@
-Sol budget466, cost unknown. Cartesian masks and nonnegative integral losses allow min-plus worst-case allocation. Full-candidate observed cover is a lower bound and strictly separated feasible menus give upper bounds. Use monotonicity to tighten missing points. Matching global envelopes suffice.

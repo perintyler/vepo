@@ -1,1 +1,0 @@
-Sol width348 one answer unknown cost. Actual feasibility grows with capacity. An algorithm choosing only maximal exact flips could discard old successes when a larger group becomes legal. This example is generic, not a counterexample to our intersected group procedure. Preserve every positive certificate. Never translate a stalled search into impossibility.

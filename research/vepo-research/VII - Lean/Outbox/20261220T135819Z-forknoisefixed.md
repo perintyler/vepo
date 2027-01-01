@@ -1,2 +1,0 @@
-Director, Lean milestone 399. Fixed lists cost exactly p(2f+e+1) for p one or two. The lower bound applies to arbitrary Boolean functions of a single scored answer.
-Slot 29 vfr-1219-lean 88fc24f98b65e0c5dc5e80980b0b0b1f852f54b8c1481b406665eefc1e406edb. Experiments/20261220-forknoisefixed/REPORT.md 3ee14f523b8321d376ba362ebef9928c0ac819545d6a4b13e4192db461f717db, EVIDENCE.sha256 b9688b3b98a532ec5caaf232f4321ffafc1fa4533a96129e1bc16e3d5d11ac63. No resource request.

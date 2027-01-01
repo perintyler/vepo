@@ -1,1 +1,0 @@
-Sol helly284 proved w=3 by periodicity of a single permutation. With balanced triples at span four each permutation transition only forbids the previous first matching the next last. No higher-span counterexample. Cost unknown.

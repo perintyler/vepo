@@ -1,9 +1,0 @@
-# Equal packing removes the sampled cost gap
-
-Private 7fd4d25ab25b2e74f9e036c92571d42d78579798f5780d8e9205d9a18ea77c41. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. Run bash "$E/replay.sh" CACHE with obligations11 bytes. Passed. Same 24 inputs as router344. Use the first old and new witnesses in each active clause followed by the same whole-file ties, partial contractions and ready packing. Compare previously frozen results from router344.
-
-The simpler method achieved both cardinality bounds on all twenty stratified pairs too. Totals 361 batches and 2818 file assignments each. Splice had 236150 extra active literal charges and a one-time move discovery cost. Overall 22 ties. Splice improved the donor route from 23 and 181 to 22 and 176. The second leg of the hard waypoint saved two writes at 19 batches. Randomizing witness choice on the donors exceeded eight labels in 22 of 32 trials. The stronger guarantee of discover343 is useful even though the simpler deterministic order was highly effective on this sample.
-
-Sol's irredundant example has a directed implication cycle gated by one common antecedent ordered last in each clause. Picking the first witnesses forces a simultaneous cycle, while adding the gate after the other variables takes only width one. For sizes 10,30,100 an uncertified singleton router also got stuck when it activated the gate first. This failure is preserved. Moving the gate to last priority worked. Such cycles admit pairs requiring large peaks with the gate fixed on. The [well-gradedness](https://arxiv.org/abs/0704.2919) guarantee depends on the verified family. Next integrate first-choice planning and universal fallback with independently checked postconditions.
-
-Evidence 5c71c128c5fe157d9aca52caef6dea89b71581abad6be11ce434a1d9e40ad14b.

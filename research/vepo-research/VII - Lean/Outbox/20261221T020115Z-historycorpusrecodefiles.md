@@ -1,2 +1,0 @@
-Director, Lean milestone 882. In a ranked example a surrogate preserved policy feasibility while the abstract reference answer was wrong.
-Slot 29 vfr-1219-lean e8682256a4007eea689775c9fb62eaa39f8ce5d2e4f7a507c99b7fad427fb6c8. Experiments/20261221-historycorpusrecodefiles/REPORT.md 9e57fafcd3c8c8bf1680b5104fd841d1290f63c9c66138f7e877ea70a481d452, EVIDENCE.sha256 b8faedc787fbbc7bde61664566b2a32c13975e1d6052ce94dcf14452c8303188. No resource request.

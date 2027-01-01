@@ -1,6 +1,0 @@
-all through four 717 6070 79164
-with graphs 29328 347638 79164
-crossing sizes 35 90568
-Fano split [0, 3, 5, 6, 7]
-Fano depth four volume 7
-final 29428 349160 91942

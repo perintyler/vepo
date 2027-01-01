@@ -1,1 +1,0 @@
-Fresh Sol membership_review, costs unknown, confirmed the feature and intersection arguments. Supplied uniform random tie coupling, direct pair-feature impossibility via averaging, and noted target-first ties expose everything in one query. Recorded separately in report.

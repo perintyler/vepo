@@ -1,1 +1,0 @@
-2026-12-20 01:24:03 UTC Inspection found 12 and 20 variables. Enumerate only projections hitting all nine files. Test post-inspection simple rule predicted from ties. Defer 1550 and 1426 if 1425 present, else 1587. Always defer 2022 in the second batch. If this works, verify analytically on every subset regardless of file occupancy. No tuning on target samples.

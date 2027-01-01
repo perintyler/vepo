@@ -1,1 +1,0 @@
-Counter({'cells': 364714, 'full': 44872, 'candidates': 23642, 'width_sum': 18584, 'queries': 14678, 'columns': 13900, 'cases': 5749, 'feasible': 2799, 'needed': 1795, 'max_width': 11})

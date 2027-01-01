@@ -1,8 +1,0 @@
-research/possibility/route_components.py
-research/possibility/route_address.py
-research/possibility/route_audit.py
-research/possibility/source_route.py
-research/possibility/test_source_route.py
-research/possibility/SOURCE_ROUTE.md
-research/possibility/attached_inverse.py
-research/possibility/source_laws.py

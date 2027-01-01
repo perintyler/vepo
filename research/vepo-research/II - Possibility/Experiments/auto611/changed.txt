@@ -1,9 +1,0 @@
-research/possibility/caller_diagrams.py
-research/possibility/call_inventory.py
-research/possibility/all_rewards.py
-research/possibility/payment_search.py
-research/possibility/caller_resolution.py
-research/possibility/demand_learning.py
-research/possibility/discover_callers.py
-research/possibility/test_discover_callers.py
-research/possibility/DISCOVER_CALLERS.md

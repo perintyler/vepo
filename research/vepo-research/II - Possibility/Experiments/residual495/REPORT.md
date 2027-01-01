@@ -1,9 +1,0 @@
-# Residual scopes nearly fit but dense summation does not
-
-Private 83e3d2f93718d64551a565424410cc55036c15ad7d7f86b82b4da80aa4203873. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" "$cache" with obligations11 SHA-addressed source cache. Verified replay.
-
-On bool493 polarity predicates extend persist494 reduction. For each bit form the high-minus-low objective restricted on both branches and cancel identical roots. Certify nonnegativity on subcubes by charging every negative term plus the constant, or nonpositivity by negation. Otherwise split that signed objective on a remaining bit, requiring both branches to certify the same sign. A failure to prove at depth limit keeps the variable. Sol emphasizes that only a universal direction is valid and reverse-order reconstruction must restore the coordinate system. This is signed branch bounding before [bucket elimination](https://ics.uci.edu/~csp/R48a.pdf).
-
-The 35-bit remainder had a greedy maximum bag of 21, 2449310 cumulative table rows and over 1.36 billion summation charges. At depth two nine more orientations became fixed, leaving **26 bits**, floor 26975 and maximum bag 18. Depth four gave no further change. 1695 residual roots including constant, 1357 grouped scopes. Dense projection would use 487124 rows and 151002594 summation charges, exceeding both prospective caps. No real table elimination run. Proof work after basis492 score discovery and bool493 setup included 152154 DD and memo charges total, 2614751 restrictions, 442092 signed bounds, 2186975 order profiling charges. Tiny elimination matched all 200 complete cases, with additional sign checks. Interval remains 26975..34476. Next combine all incident costs as multilinear coefficients, eliminate via one subset transform at a time.
-
-Evidence 36063d87766e1af9d7cba8c32075ca6b5c481bea0d904c03f4bef4c9c820c9bc.

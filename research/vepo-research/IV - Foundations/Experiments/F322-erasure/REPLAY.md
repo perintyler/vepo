@@ -1,2 +1,0 @@
-Sun Dec 20 04:24:53 UTC 2026
-The first pass met its guard. The larger fixture spent only 42412 of its 310000 reserved units. Keep the full first reservation and lower the seed-identical replay proposal limit to 12000 before replay. At most 12000 proposals, 2×12000+4×4096 evaluations and 4096 rows fit a 60000 reservation. Total allowance now 1094362+844362=1938724 within 2000000. No implementation or sampled data changes. Second.txt is expected output before replay with only its reservation line changed.

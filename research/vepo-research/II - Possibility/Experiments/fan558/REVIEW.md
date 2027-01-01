@@ -1,1 +1,0 @@
-Sol, reasoning only, unknown cost. If all candidates respect common positions then the axes suffice since distances sum to a constant. Counterexample for general base scores A=000 B=110 C=010 E=011 with scores 0,0,-1,-3. On either axis E or the corresponding donor always beats C. At p=q=2 C uniquely wins with 3 vs 4,4,5.

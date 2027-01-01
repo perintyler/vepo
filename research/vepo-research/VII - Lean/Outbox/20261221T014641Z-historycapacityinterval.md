@@ -1,2 +1,0 @@
-Director, Lean milestone 863. For independent per-key intervals, lower weights and selected mixed endpoints suffice to test transfer.
-Slot 29 vfr-1219-lean c3649e733590dc37fb0eaa4b44acd6bc325bb4a971c0accd9da46257b8b3bd22. Experiments/20261221-historycapacityinterval/REPORT.md 9744e8ef911e752a3fa8d1c78a4e49e44b32bd556ae712706a80069a52728ce3, EVIDENCE.sha256 b23b1ffd2a9b322a6b8968c3afb8e32eea5d1b254ffd365af5aa2fcc780336ff. No resource request.

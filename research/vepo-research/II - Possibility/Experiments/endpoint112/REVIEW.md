@@ -1,7 +1,0 @@
-Fresh Sol endpoint112. Single proof final, unknown cost. Asked whether cardinality multiplier and static touched supports can represent the cost.
-
-A directed cut can minimize the trace-mismatch cost plus a cardinality multiplier, but some cardinalities are unattainable by any multiplier, even allowing ties. For a nonconstant root with endpoint masks A and B the cost is 1[S intersects A]+1[B outside S nonempty]-1. Each indicator uses one auxiliary cut vertex. Put selected files on the source side. For the first indicator, add infinite-capacity arcs from files in A to the auxiliary vertex and a unit arc from that vertex to the sink. For the second, add a unit arc from the source to its auxiliary vertex and infinite-capacity arcs from that vertex to files in B.
-
-The smallest multiplier obstruction has two files and one root that reads both. The optimal costs at cardinalities 0,1,2 are 0,1,0. After adding λ|S|, the size-one cost 1+λ exceeds the average of the two endpoint costs for every λ. More generally, one such root per undirected edge realizes the graph’s cut size, so exact half-cardinality already contains minimum bisection.
-
-Two files also suffice to disprove static touched-support costs. Read x, read y only if x=0, and stop otherwise. The root charges (x,y)=(0,1) and accepts (1,0) as its all-one trace. A static support has the same mixedness on both assignments. With one file, every assignment is an endpoint.

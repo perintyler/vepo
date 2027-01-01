@@ -1,4 +1,0 @@
-verified research/delta-algebra/PALETTE.md
-verified research/delta-algebra/palette.py
-verified research/delta-algebra/test_palette.py
-263 266 a4aeda336145df4c3b89222a961574f27cba1a9bd07aa41c92645964c238a377

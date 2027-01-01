@@ -1,2 +1,0 @@
-Director, Lean milestone 606. Zero-parent source agreement on the constructed graphs is equivalent to no direct match for the target. The identity test or a unary projection can separate.
-Slot 29 vfr-1219-lean 04aa47bab8d0aae76e566b51431f607503714e78988ed814f2c2869db4ddc296. Experiments/20261220-historybridgegap/REPORT.md d206bc37da858ff27f9ea503f31203433722f1e8c50b2bf6df06048237a3d322, EVIDENCE.sha256 a2342a9ce013093f00b66ce43d9c7fc3a52d3936fa677344831377f8e31c2148. No resource request.

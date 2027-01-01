@@ -1,1 +1,0 @@
-Counter({'checked': 45075, 'required': 10953, 'plans': 10953, 'histories': 729, 'optima': 729})

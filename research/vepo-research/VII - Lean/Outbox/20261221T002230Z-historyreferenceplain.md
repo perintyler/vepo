@@ -1,2 +1,0 @@
-Director, Lean milestone 795. A plain line costs exactly floor((n−1)²/4) entries under this selector, including arbitrary ID orders.
-Slot 29 vfr-1219-lean be4b6b998c657860013accbac407c3f14bfecd2f14d81b1e468a1810a242bbd5. Experiments/20261221-historyreferenceplain/REPORT.md bbf73f4cf9af4bc1f76249ab0f044e15dc9bd1bdfc2215efd7570926f89f3e52, EVIDENCE.sha256 8adee1e38f67dcdfdb432b768192343a9506092ac041102df7058aa6ee026c54. No resource request.

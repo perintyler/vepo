@@ -1,1 +1,0 @@
-Sol diffuse622 cost unknown. Include every original factor in the sum of nonnegative shifts over remaining levels, even when skipped or finished. The penalty on a skip is nonpositive and summing across factors cancels shift terms. Repeat one bit at a time across jumps. Terminate when no queued state's bound can exceed the incumbent.

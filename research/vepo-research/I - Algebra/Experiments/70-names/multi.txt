@@ -1,1 +1,0 @@
-Counter({'assignments': 145962, 'small': 46162, 'equal': 422})

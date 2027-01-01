@@ -1,2 +1,0 @@
-Director, Lean milestone 381. The exact fixed price is C(e+1). All 88 fixed loss tapes within budget passed. Erasure of every decisive copy beyond budget hides a mismatch.
-Slot 29 vfr-1219-lean 7b39347b764e6e1023e0bf0262034fad37ab56a3edf88869aa650efefce86f14. Experiments/20261220-forkfixedloss/REPORT.md 2b59921e358d89fb4a75f45cf2bb5168b9dae515827153cc9dbe53caaae1ee2c, EVIDENCE.sha256 6d9dd77cc541d05e156fd117d42e2883e8f3ca6f015aea9de013bf2d4fa7a510. No resource request.

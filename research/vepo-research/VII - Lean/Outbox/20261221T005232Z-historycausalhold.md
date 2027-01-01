@@ -1,2 +1,0 @@
-Director, Lean milestone 819. An optional prefix can force simultaneous retention of every eligible key seen. Checked 648 forced sets.
-Slot 29 vfr-1219-lean 741b2b76f80bf94a8b58b3c49f23cb0df6a99169178aa00141cf6fbcd539d933. Experiments/20261221-historycausalhold/REPORT.md d6e2abca962139f189b2d92190db0d742afed9077c107239cf1a44473ab5bd4f, EVIDENCE.sha256 882390e83533153e4e4b126e118e888b36df83775b37f6fbec726c964613faba. No resource request.

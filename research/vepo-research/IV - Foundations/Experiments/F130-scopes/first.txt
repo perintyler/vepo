@@ -1,5 +1,0 @@
-3 3 3 1/8 disjoint 1/8
-4 5 10 1/24 disjoint 1/16
-5 5 10 1/48 disjoint 1/32
-6 5 10 1/96 disjoint 1/64
-charged 11976

@@ -1,1 +1,0 @@
-Sat Dec 19 21:33:04 UTC 2026 Offline documentation run before saving failed IndexError at best[prefix[c]] on a zero-weight boundary with prefix[c]=c. Cap predecessor at c−1. Saved first draft in failed/.

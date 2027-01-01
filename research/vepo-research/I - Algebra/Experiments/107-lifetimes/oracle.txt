@@ -1,5 +1,0 @@
-Counter({'reference': 18, 'rows': 14, 'forced': 14, 'opt': 14, 'greedy': 14, 'online': 14, 'certificates': 14, 'states': 6, 'cases': 6, 'reduced': 0})
-Counter({'reference': 1356, 'rows': 1349, 'forced': 1316, 'opt': 1316, 'greedy': 1316, 'online': 1316, 'certificates': 1316, 'states': 438, 'cases': 438, 'reduced': 0})
-Counter({'rows': 159853, 'online': 132084, 'opt': 131916, 'greedy': 131916, 'certificates': 131628, 'forced': 130988, 'reference': 113868, 'states': 37806, 'cases': 36726, 'branches': 1472, 'reduced': 1264})
-first [2, 1, 1, 1, 0, 1, 0] [(4, 5), (0, 2), (2, 6), (1, 4), (1, 2), (1, 6), (0, 4), (0,), (1,), (2,), (3,), (4,), (5,), (6,)] [None, None, True, False, False, None, False] [(2,), (2, 6), (5,), (4,), (1, 6), (2, 6)] 9 [(1, 0), (5,), (2,), (5,), (4, 6), (6,), (6, 1)]
-Counter({'rows': 187648, 'online': 151987, 'greedy': 150959, 'opt': 150958, 'certificates': 149265, 'reference': 149018, 'forced': 147405, 'states': 46064, 'cases': 39126, 'branches': 12484, 'reduced': 5169, 'errors': 1})

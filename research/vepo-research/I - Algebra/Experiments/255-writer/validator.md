@@ -1,1 +1,0 @@
-Sol writer255_review, cost unknown. Reader-specific channels include all writers of each original channel for that reader. Monotonic updates and minima preserve pointwise domination. Repeated two-arm diamonds of two unit jobs toggling and restoring either x or y give minimal true height 2 ceil(n/2) versus abstract 2. All co-occurring cross-file jobs are incomparable.

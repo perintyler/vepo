@@ -1,2 +1,0 @@
-2026-12-19T10:54:17Z
-Hunk 90 threshold-specific pass got past the graph (29 remaining core laws) then exhausted the grouped polynomial ceiling. Apply equal-dimension dominance once more including all isolated switches. Process candidates in descending dimension then descending center, stop at complete-cube bound, retain all caps. Before expanding isolated prefixes, count the potential rows and inspect up to 50 candidate group sizes. Scalar search and grouped recurrence remain bounded. New graph instances within the remaining solver count.

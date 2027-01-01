@@ -1,4 +1,0 @@
-verified research/delta-algebra/NOTICES.md
-verified research/delta-algebra/notices.py
-verified research/delta-algebra/test_notices.py
-544 547 fa20e2a935145aa14e3d5bfeca0016e0b5850ba1cdf8f574db25d0830fb04831

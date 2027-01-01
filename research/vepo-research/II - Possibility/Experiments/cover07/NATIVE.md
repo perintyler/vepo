@@ -1,2 +1,0 @@
-Sat Dec 19 08:12:09 UTC 2026
-Native check added after finding a feasible 8-mask plan for r=4. In a fresh private Git fixture under TMPDIR from pinned Git base store all 20 projected text files in one guarded batch. Verify all 60 line outcomes via Vepo. Cap at 150 CLI calls, one scratch repository, <1MiB added bytes. Compare with gold bytes without projecting external labels. Only pure per-line identity oracle is being simulated.

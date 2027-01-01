@@ -1,6 +1,0 @@
-3 2 8 max ambiguity / thinning 0.2786540985107422
-4 2 64 max ambiguity / thinning 0.5780984610319138
-5 2 256 max ambiguity / thinning 0.7813944965600967
-4 3 16 max ambiguity / thinning 0.22977526485919952
-5 4 32 max ambiguity / thinning 0.20020727126393467
-units 326464

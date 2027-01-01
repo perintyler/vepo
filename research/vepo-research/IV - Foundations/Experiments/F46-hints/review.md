@@ -1,1 +1,0 @@
-Sol hints independently finds t=2,n=3,D=1, four even-weight first probes on one axis reveal its count with ≤1 overhead. Thus any pair of count vectors can share a message, even ones far outside a radius-one ball. Probe antipodes elsewhere and tailor their last ≤2 probes to the inferred counts. No strict finite message saving proven. Costs unknown.

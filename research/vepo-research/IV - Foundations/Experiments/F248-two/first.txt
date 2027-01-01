@@ -1,6 +1,0 @@
-['bat', 'cdt', 'dau', 'cbu'] [('cbdatu', 2), ('cdtabu', 1), ('tdacbu', 2), ('tdaubc', 1), ('tuabdc', 2)]
-['bat', 'cdt', 'cbu', 'adu'] [('cbadtu', 1), ('tadcbu', 1), ('tadubc', 1), ('tudabc', 1)]
-review count 4
-cycle [(1, 2), (2, 23), (3, 32), (4, 12), (5, 12)]
-packing [1, 1, 2, 3, 5, 6, 10, 15, 25, 30, 50, 75, 125, 150, 250, 375, 625, 750, 1250, 1875, 3125]
-checks 248326

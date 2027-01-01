@@ -1,2 +1,0 @@
-2026-12-19T16:54:06Z First setup assumption about separate full CAS objects failed before evaluation. Keep original pin control, check unit0 Git absence on the original. For two remaining trials give each row a Git root with its private path omitted and make one guarded addition. Retain 11 other synthetic commit-independent bindings per path family where present, check all six outputs on 12 rows.
-2026-12-19T16:54:11Z Correction to inheritance count above. Ten rows inherit each path and two have distinct private additions.

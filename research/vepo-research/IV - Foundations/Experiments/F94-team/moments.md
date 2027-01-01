@@ -1,3 +1,0 @@
-Sat Dec 19 14:39:07 UTC 2026
-# Additional targets
-Third spectral moment of Gram minus identity implies average sign correlation ≤(1/(kD)+1/D²)^(1/3) times explicit constants. At three panels, seek asymptotic pair optimum via simultaneously permuted 8-cell tables with moments of t=(common pair sign correlation), w=(triple sign product mean). Match E t²=1/D, E t³=1/D², E w²=(D−1)/D² via rare negative equicorrelated rows and t near positive RMS. Predict only these power sums needed for double inputs. Other counts by convergence and marginal tails. For arbitrary fixed k consider truncating triple risk or dependent extension. Tests anchor law and exact finite three-panel moment matching.

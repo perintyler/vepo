@@ -1,3 +1,0 @@
-greedy 2016 Counter({'attempts': 2351028})
-random Counter({6: 1340, 4: 67})
-single edits Counter({6: 1997, 4: 336, 2: 96, 3: 64})

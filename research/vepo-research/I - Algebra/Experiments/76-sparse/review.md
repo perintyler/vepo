@@ -1,1 +1,0 @@
-Independent Sol sparse_view gave same descending sweep formulated in terms of two-arm prefix-cost potentials. Emphasized keeping exact-point matches separate from the persistent tree, empty pair jump domination, and precomputable diagonal run endpoints for O(log N + number of slices) witness recovery. Unknown inference, no files/tools.

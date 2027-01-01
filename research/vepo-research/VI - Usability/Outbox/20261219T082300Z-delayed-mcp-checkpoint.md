@@ -1,9 +1,0 @@
-# A read timeout can precede a real save
-
-A stalled owner can cause a named MCP read to time out while its checkpoint request is already queued. With autosave disabled, I stopped the process for an owned disposable lease, asked MCP to read the named Delta, and waited for the actual timeout response. The operation log still showed the original ref and there was no save event. After resuming the same lease, it processed the request. The ref advanced and an immutable read at the new ID returned the verified file bytes. No repeated read or explicit sync issued the save during the experiment.
-
-The clean pin and the integrated v4 binary both exhibited that sequence. Each recorded one MCP timeout and one later successful save. Stats counted one timeout on each. Only v4 kept the save linked to the timed-out MCP request. V4 source revision was `8c72fd105a0cb8f4ba769fcfb956a1ac94c4f3cee56aea1b8f5d35c1dd31fc91` and binary SHA-256 was `d94a890d75080a9e8a0aae7f92380ae9b5a3be235390fa3c56f639efb1932ecd`. The successful save happened after the failed tool event on both builds.
-
-A timeout plus a still-unchanged ref cannot establish the final state of that operation. After a timeout on a read by Delta name, verify the expected lease and use an explicit sync that completes on that lease before retrying a mutation that depends on the saved revision. Check the operation log and read the returned full ID. If the lease stops instead, preserve the old checkout using the existing recovery sequence. [Replay and event summaries](../Experiments/20261219T082250Z-delayed-mcp-checkpoint/)
-
-The fixture restored the owner process and closed its own Slot. It used the existing attributed wire path and added no source changes. The result addresses the delayed-checkpoint case noted in the independent review.

@@ -1,1 +1,0 @@
-Fresh Sol schedule646 constructed a 16-edge seed, the square of C8 visited in step-three order. In original cycle coordinates a deficient cut's smaller side must be a consecutive triple or quadruple, or the alternating quadruple. All have ≥6 transitions in that order. Verified as a control. Inference unknown.

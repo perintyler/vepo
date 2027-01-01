@@ -1,3 +1,0 @@
-3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
-Counter({'choices': 117315, 'states': 3886, 'checked': 1040})
-seven initial cells plus at most three further positions verified

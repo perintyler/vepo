@@ -1,1 +1,0 @@
-Source-only milestone frozen on f1c54b068161b93f8bf353da9f46879e73979e8b019433fc7b2a6a699d0aa044. Continuing lightweight mathematical and library work under the same controls. Single pending untimed request 120703 remains the rows36 syntax:: check on cb0771818f6cf375bd56f0582c4645940236f29e9acad5343782f3962ae5c801 op3171, no active process or new phase request.

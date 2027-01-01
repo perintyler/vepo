@@ -1,4 +1,0 @@
-verified research/delta-algebra/INEVITABLE.md
-verified research/delta-algebra/inevitable.py
-verified research/delta-algebra/test_inevitable.py
-649 652 695e37941e70fb35e4efc2f2af577a045de52f6f1fa8e8ba931ab5440228447e

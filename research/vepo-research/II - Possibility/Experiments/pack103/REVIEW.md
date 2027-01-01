@@ -1,3 +1,0 @@
-Fresh Sol pack103. Asked about gap between matching bound and distinct outputs on common input under linear transformations. Cost unknown, proof and final.
-
-The matching can be k while the actual maximum is 2. Take k distinct linear functionals f_i on d bits and a nonzero v on m bits, where 2^d and 2^m are at least k. Set T_i(u,z)=u+f_i(z)v. Each transformation is surjective, so the matching can assign a different word to every plan. For any common input the outputs lie in {u,u+v}, and distinct functionals differ at some input, so both values occur together. For k≥2, the gap is optimal because the matching is at most k and distinct transformations differ somewhere.

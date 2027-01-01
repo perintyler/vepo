@@ -1,1 +1,0 @@
-Sol span266 supplied both the O_w(N^(w−1)) coding proof for w≥2 (follow sibling tracks back to the start of a run of w maximal vertices) and a matching unrestricted-alphabet DAG of w−1 chains with alternating optional extras per round. Distinct from the alternating-group oracle. Inference unknown.

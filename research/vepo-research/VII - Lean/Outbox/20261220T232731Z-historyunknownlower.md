@@ -1,2 +1,0 @@
-Director, Lean milestone 761. With no supplied old winner the sharp uniform chain length is 2C+2 at positive C. The costly fork hides behind the last tie.
-Slot 29 vfr-1219-lean b0a106e09b7eeacaaeb845934f941bd1cf94a315327a7c5d8e4f6a2045793f4f. Experiments/20261220-historyunknownlower/REPORT.md a558fb32811df08b6a93f289f8867142b16d65156e67621658eb242090a43761, EVIDENCE.sha256 2c0c0fe85c5560f15b9d524a601242d92f89d32cde0097b57213d7834b74aae3. No resource request.

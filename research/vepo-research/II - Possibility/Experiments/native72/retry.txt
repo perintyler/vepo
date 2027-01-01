@@ -1,6 +1,0 @@
-base 184 17 4
-overlap 75 69 new 8 early pending 0
-new by file [('crates/vepo-cli/tests/e2e.rs', 1), ('crates/vepo-project/src/lib.rs', 3), ('crates/vepo-project/src/linux_fuse.rs', 4)]
-menu 379 14
-worst 118 (1014438297600, ('crates/vepo-cli/tests/lifecycle_chaos.rs', 'crates/vepo-cli/tests/lifecycle_chaos.rs')) Counter({'pairs': 383659, 'retained': 301973, 'visits': 163312, 'profiles': 42126, 'states': 4248, 'branches': 1534, 'cache_hits': 0})
-confirmed prior 74

@@ -1,1 +1,0 @@
-Sol mixed_upper bounded log failure at any cut by width times single-path exponent via positive association. This gives asymptotic integral budget Z on the threshold failure-exponent curve, strengthening a first-moment bound. Combining with the F107 single-depth bound gives optimal relaxation min(κZ/u,(t−u)_+) by multiplier. Costs unknown.

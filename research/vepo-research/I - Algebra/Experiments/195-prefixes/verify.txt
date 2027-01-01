@@ -1,4 +1,0 @@
-verified research/delta-algebra/PREFIXES.md
-verified research/delta-algebra/prefixes.py
-verified research/delta-algebra/test_prefixes.py
-508 511 590af97c84e2fc91b2d7e1b2b21b6ce6d37f00a254a965e31182ea1b2c467a08

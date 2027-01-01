@@ -1,2 +1,0 @@
-Counter({'flat': 1303})
-Counter({'nested': 4830, 'flat': 1303, 'exception': 8})

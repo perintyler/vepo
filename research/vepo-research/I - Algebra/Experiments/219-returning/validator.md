@@ -1,1 +1,0 @@
-Sol returning_review proved the structural iff via two groups of ordering constraints, confirmed omitting a returned parent in isolation, and pointed out other receiver jobs can still force the same edge. Cost unknown.

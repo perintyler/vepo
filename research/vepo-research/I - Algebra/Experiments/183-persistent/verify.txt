@@ -1,4 +1,0 @@
-verified research/delta-algebra/PERSISTENT.md
-verified research/delta-algebra/persistent.py
-verified research/delta-algebra/test_persistent.py
-472 475 d7d75f6735c8eb02b4589033218a0b6cd7998b21ba9f93cc02db36d23d81076b

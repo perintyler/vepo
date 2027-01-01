@@ -1,1 +1,0 @@
-Independent Sol guard435, one answer, cost unknown. Residual cap for each endpoint is the smaller of its two local-adjusted caps. The weighted combination must cover minimum outside at that count. Adjacent edges can pass with incompatible witnesses. E.g. choices (0,1),(1,0), caps (0,1),(1,1),(1,0), each edge passes but no choice serves all three.

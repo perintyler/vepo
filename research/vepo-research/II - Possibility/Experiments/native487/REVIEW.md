@@ -1,1 +1,0 @@
-Sol native487, unknown cost. An equal count of root entries can reference very different numbers of distinct retained DAG nodes. Rebuilding ancestors would affect a rebuilding updater. This index instead maintains raw digits and resident scores on an immutable graph, so incidence counts matter directly.

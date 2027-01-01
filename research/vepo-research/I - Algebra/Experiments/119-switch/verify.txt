@@ -1,4 +1,0 @@
-verified research/delta-algebra/SWITCH.md
-verified research/delta-algebra/switch.py
-verified research/delta-algebra/test_switch.py
-275 278 affb2a39bb46fd165b6fa046e0f6a15481336acd5beccfe48059d920da3d7631

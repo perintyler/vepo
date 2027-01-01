@@ -1,2 +1,0 @@
-Counter({'programs': 364}) 168
-Counter({'steps': 111620, 'pairs': 58948, 'cases': 32767, 'products': 31608, 'scans': 25009, 'yes': 168})

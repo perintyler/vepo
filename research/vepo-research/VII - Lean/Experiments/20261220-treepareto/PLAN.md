@@ -1,3 +1,0 @@
-Sun Dec 20 07:13:37 UTC 2026
-Abstract a tree simulation for any cost with the preceding properties. Predict simultaneous downward transfer of depth and leaf budgets by retaining one smaller branch of each guard query and spending saved depth and leaf slack on unresolved labels. Rival asymmetric branches break the simulation. Include repeated queries.
-R16 Possibility follow-up on ordered binary sites, all assignments and Ready leaves. Local deterministic controls up to one million truth tables per experiment, cache identical restrictions, no timing. Fresh Sol challenge and type review. Costs unknown.

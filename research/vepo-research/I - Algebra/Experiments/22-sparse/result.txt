@@ -1,5 +1,0 @@
-r k m vertices arcs minimum_arity_bits
-2 4 16 265 289 12
-4 16 22 1089 1245 63
-8 64 30 4437 5169 297
-upper bound BFS edge visits 703784

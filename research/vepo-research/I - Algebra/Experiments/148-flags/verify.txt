@@ -1,4 +1,0 @@
-verified research/delta-algebra/FLAGS.md
-verified research/delta-algebra/flags.py
-verified research/delta-algebra/test_flags.py
-367 370 efbdffd7248ed870b8c729f2e3d0ebc55259a623552f492bd0fb102f1fad9b71

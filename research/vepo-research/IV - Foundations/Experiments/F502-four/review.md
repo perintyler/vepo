@@ -1,1 +1,0 @@
-Sol four502 obtained the same irrational mixture by grouping agreement and disagreement, and unanimous versus mixed triples, applying a tangent upper bound to the concave information expression. It found the score (pair sum − (2√2−2) times the fourth product)/(8−2√2), with the fourth product zero before all four votes arrive. Inference unknown.

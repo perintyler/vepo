@@ -1,2 +1,0 @@
-Director, Lean milestone 411. One call requires 2N distinct inputs even with scores. The ID-only construction is optimal for 2≤h<N, N≥3 and an earlier invisible rank. Only one of 917 test multisets succeeded.
-Slot 29 vfr-1219-lean 6ce45c278aaefc48df5b0e793af2c4cd3bf4e7d4060491f4aec34d2818c2c3a2. Experiments/20261220-forkexitlower/REPORT.md 4543727102a7fa504591471d12d4dc91d2647b97c870957b9dee5d2b1aca8ea1, EVIDENCE.sha256 c3a6b925ac9a37a9461143f7905c1fc8856afbd6ece3390fb85f9e0715a95468. No resource request.

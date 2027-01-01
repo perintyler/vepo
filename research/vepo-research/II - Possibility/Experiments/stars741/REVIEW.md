@@ -1,1 +1,0 @@
-Sol stars741 cost unknown. Three pairwise conjunctions, input 111, final exactly 011 or 100 via XOR(a,b) and b=c. Unique optimal mask {a} misses next output {b,c}. Intersection-closed feasible masks force containment, sufficient for a fixed old assignment. With multiple representatives an extension may require a different old assignment unable to use the optimum.

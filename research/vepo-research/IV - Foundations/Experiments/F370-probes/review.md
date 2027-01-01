@@ -1,1 +1,0 @@
-Sol curve370 confirmed the coefficient argument by partitioning previously solved coordinates by their hit position or the leader after all earlier misses, and noted that the coordinate newly correct at the marked probe is precisely the next leader. Inference unknown.

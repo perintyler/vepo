@@ -1,2 +1,0 @@
-2026-12-19T17:14:29Z
-Third setting after observing separate bounds. For a fixed edge, independently minimize residual, heavy activation and reverse suffix costs. Use independent heavy minima conditioned on prefix membership to prune exact transitions from a topological prefix recurrence. A still-open prefix ends at any step activating all large terms, then charge independent unrestricted solved tail. Compare against a checked feasible insertion order. Same caps.

@@ -1,3 +1,0 @@
-4 ('vertex', (18, 18, 12, 0), 0.8286465868537809) CacheInfo(hits=553, misses=378, maxsize=None, currsize=378) 80217
-3 None CacheInfo(hits=78, misses=62, maxsize=None, currsize=62) 91542
-Counter({'pair': 56930, 'coarse': 10830, 'aligned': 7420, 'weight_permutation': 6500, 'reserve': 5000, 'coefficient': 2694, 'profile': 785, 'elevate': 779, 'late': 202, 'early': 202, 'simplex': 152, 'relabel': 48}) 91542

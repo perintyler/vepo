@@ -1,1 +1,0 @@
-2026-12-20T16:35:35Z. For positive ground, after partial 40 replace selector twins by their OR, solve remaining resolution then generalize component counter to multiplicities and expand conflict counts only by size. Recheck base. If exhaustion, try cutoff 100. Use same bounds. Retain 8 branch cap on exact partition.

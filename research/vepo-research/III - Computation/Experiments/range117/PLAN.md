@@ -1,4 +1,0 @@
-2026-12-19T16:36:30Z
-# Faster joint acquisition policy
-
-Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Under joint116 contract test whether the two endpoint losses alone suffice for an action or an optimal policy. Hidden jumps in residual costs may make an interior failure decisive. Regardless, predict a range maximum over child states removes the per-action failure scan, and monotone crossing in unknown count reduces fixed-length optimization to logarithmic comparisons. Seek tighter all-state algorithm and classify complexity. Compare brute-force values and actions with the fast recurrence, track finite/infinite, unknown and certified, charged preprocessing and peak cells. Falsify on wrong value, infeasible choice, hidden costs or missing interior witness. Two Python passes and one repair ≤8M direct candidate/branch operations plus ≤8M fast candidate tests and ≤3M states per pass. No native work.

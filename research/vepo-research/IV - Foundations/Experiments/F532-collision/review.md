@@ -1,1 +1,0 @@
-Sol collision532 proved the 2D−1 bound by retaining the root of a zero path and supplied the nested-neighborhood graph on two sides of size four. Query costs 5 versus 6 by direct strategies and restrictions. The sweep independently found a smaller witness. Inference unknown.

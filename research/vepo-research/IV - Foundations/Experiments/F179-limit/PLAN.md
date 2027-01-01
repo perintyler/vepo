@@ -1,3 +1,0 @@
-Sat Dec 19 20:02:36 UTC 2026
-# Thermodynamic limit for shared verification tasks
-Finite alphabet per lattice site, full product domain, finite-range translation-invariant list of required functions, one read per site, fixed R simultaneous batches. Cubes with open or periodic boundaries. Investigate whether worst-case advice per site at budget density b equals a limiting price transform computed on bounded blocks despite overlapping reads. Rival global correlations or exact saturation. Predict equality for b strictly above the limiting worst certificate density, quantitative surface correction. Seek nontrivial explicit observable and endpoint obstruction. Fresh Sol. Python3.13 -B ≤600000 structural operations incl retries. Same controls, no Slot change.

@@ -1,2 +1,0 @@
-Director, Lean milestone 419. The head of the shared chain can also tie on the upper list. Exact score inequalities exclude every cheaper fresh winner.
-Slot 29 vfr-1219-lean 9d8e1945a66aaf1b554b1f538d64525afba950fcb9425fa1c7142e1f8eb381ad. Experiments/20261220-forkladderwin/REPORT.md fbcd6cdac706f944360fecf0974c871464b2bdff4a0c5755f2f5f753ed571cc7, EVIDENCE.sha256 b3c537a96d50c77ec62694b9c7e05926535ff01450b76cf1704a927be668defa. No resource request.

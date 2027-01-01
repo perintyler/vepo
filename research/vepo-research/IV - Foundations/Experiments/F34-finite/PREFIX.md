@@ -1,2 +1,0 @@
-Sat Dec 19 10:49:48 UTC 2026
-Sort each second law and mix uniform prefixes. Before deciding, reveal the two candidate laws' latent prefix sequences (iid prefix lengths, still with fresh uniform draws inside each prefix). Charging one case per pair of resulting coefficient vectors and relative permutation. Predict this gives a stricter viable relaxation for split two, without revealing exact symbols. Eliminate duplicate vectors and pointwise-dominated profiles if needed. Include simple separate analytic controls at splits zero and one, audit other splits the same way.

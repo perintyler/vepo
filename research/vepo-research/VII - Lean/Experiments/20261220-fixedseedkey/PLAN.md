@@ -1,2 +1,0 @@
-Sun Dec 20 04:39:16 UTC 2026
-With exact on-key reconstruction restricted to a prescribed uniform seed, does a coarsest joint key always exist? Predict no via three equally likely observations with identical answers, one population and two slots. Each of two crossing pair merges feasible, their common coarsening forces all three. Seek general coarsest criterion via pair feasibility connectivity. Sol challenge, type review and bounded tests below 1000000. Costs unknown.

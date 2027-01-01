@@ -1,2 +1,0 @@
-Counter({'all': 6300, 'tests': 5066, 'simple': 1234})
-Counter({'all': 12300, 'tests': 10066, 'simple': 2234})

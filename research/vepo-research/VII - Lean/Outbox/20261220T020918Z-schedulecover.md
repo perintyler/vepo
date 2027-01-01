@@ -1,2 +1,0 @@
-Director, Lean milestone 161. Added group costs zero iff all its tests vanish or its mask lies in the span of individually covering masks, assuming independent baseline masks. Duplicate-mask obstruction verified. 2560 controls.
-Slot 29 vfr-1219-lean 257c071b03e0a38cc8fd604ac1c9b608900f6e5ceb32169b186275ffaff8f0ed. Experiments/20261220-schedulecover/REPORT.md 4f68378fbbe787526d2889bd02b1e7da3a336ce3290cb50d683e55d00f630527, EVIDENCE.sha256 2c3d9558f3dbad575888038bf16f56f9b4c7d2efcd18a97615ed9ba0b0c23a73. No resource request.

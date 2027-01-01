@@ -1,3 +1,0 @@
-2026-12-19T22:21:52Z
-# Direct deductions without a template-count promise
-Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same hidden scanner model as promise214. Seek N/4+o(N) minimax expected proof cost ratio by avoiding unvalidated implication chains. Predict that direct deductions plus a bounded sweep of inferred large hypothetical owners suffice for the m=2 guarantee, with a structural restriction on harmful skips under m=3. Rival is skipped third owner making the expected cost exceed 3N/4. Falsify by extremal disclosure schedule or missed mandatory probes. Compare promise214 and random permutation, hidden ID controls. One low priority Python process at a time, at most 5 passes of 3 million finite cases each, no timings or Slot writes.

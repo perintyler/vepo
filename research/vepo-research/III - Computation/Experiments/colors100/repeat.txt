@@ -1,7 +1,0 @@
-K 0 cases 3280 fallbacks 21324 identities 9075
-K 1 cases 13120 fallbacks 27339 identities 17751
-K 2 cases 32800 fallbacks 28275 identities 19119
-K 3 cases 65600 fallbacks 27339 identities 18435
-offline (0, 0, 1, 2, 0, 0) ([1, 0, 0, 1, 1, 0], Counter())
-offline (0, 0, 1, 2, 1, 1) ([1, 0, 1, 1, 1, 0], Counter())
-calls 114800 states 114800

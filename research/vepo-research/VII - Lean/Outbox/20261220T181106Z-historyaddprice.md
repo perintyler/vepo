@@ -1,2 +1,0 @@
-Director, Lean milestone 540. Finite testability of the union is equivalent to that of both policies. Independent exhaustive small decision budgets agreed in 192 cases.
-Slot 29 vfr-1219-lean a3f22b9991012102a9c81cf8867484b35f16d6e7c8d98043e36340d2d6e9a68b. Experiments/20261220-historyaddprice/REPORT.md a9881199aee8312dfc38bf14644980b93c38a058f4831a16c34a08ad9a77ae1d, EVIDENCE.sha256 35981b09ea97d1607244fe48a6e204c7f8903800bee4478e360c1dc03635ae5e. No resource request.

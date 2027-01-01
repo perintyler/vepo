@@ -1,4 +1,0 @@
-verified research/delta-algebra/TRIANGULAR.md
-verified research/delta-algebra/test_triangular.py
-verified research/delta-algebra/triangular.py
-640 643 bd400661bd5acea22845073a189f94424f42ac116e91ed72198540d29bffed30

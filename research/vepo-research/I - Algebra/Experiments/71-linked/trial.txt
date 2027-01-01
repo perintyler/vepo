@@ -1,2 +1,0 @@
-bounded Counter({'terms': 281416, 'rows': 73860, 'assignments': 49284, 'cases': 24642, 'equal': 191, 'max': 2})
-all Counter({'terms': 1368196, 'assignments': 123414, 'rows': 120252, 'cases': 28644, 'equal': 1306, 'max': 3})

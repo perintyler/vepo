@@ -1,1 +1,0 @@
-(((1, 2), (2, 4)), [[4, 4, 0], [4, 0], [4, 4]]) Counter({'retained': 92, 'pairs': 42, 'nodes': 24, 'probes': 21, 'profiles': 15, 'visits': 10, 'states': 4, 'hits': 4, 'merged': 4, 'branches': 1})

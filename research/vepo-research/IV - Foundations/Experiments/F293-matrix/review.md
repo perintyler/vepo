@@ -1,1 +1,0 @@
-Sol rank293 derived the zeta factorization and an initial antichain estimate, then sharpened it via intersection closure. Positive projections are injective and negative projections are injective when nonempty. Empty negative projections give only singleton positive traces or the empty trace. Thus c≤min(2^p,2^q+p). Inference unknown.

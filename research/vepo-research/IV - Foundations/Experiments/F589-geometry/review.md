@@ -1,1 +1,0 @@
-Sol geometry589 independently derived the tag construction with a tag per nonempty subset, plus degree reduction by a missing pattern and the alternating trace and contained cube for runs. Inference unknown.

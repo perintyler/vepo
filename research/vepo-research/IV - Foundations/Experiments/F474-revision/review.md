@@ -1,1 +1,0 @@
-Sol revision474 proposed a permuted four-row check distinguishing physical IDs from local peer order and reversing the third arm. The saved test uses actual five-event block order (0,4,3,1) and checks A0 B0, B1 C1, A1 C0 in packed positions. Plan ports at C reverse those two local indices. Inference unknown.

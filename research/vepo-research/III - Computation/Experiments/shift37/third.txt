@@ -1,3 +1,0 @@
-source checks 1425 140
-mixed extra alias (1, 1, 1) (1, 0, 1) [(0, (0, 0), False), (0, (1, 0), False), (1, (0, 1), False), (1, (1, 1), False), (2, (0, 2), False), (3, 'initial', False), (2, 'initial', False), (3, 'initial', True)]
-arithmetic cases 3

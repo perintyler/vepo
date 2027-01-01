@@ -1,1 +1,0 @@
-The first configured run executed formatting, Clippy and the native test. Its own terminal log records exit zero and a passing `vepo check`. The outer zsh wrapper then tried to assign to its readonly `status` variable and exited 1. The follow-up uses `gate_exit` for the shell receipt. The original configured log remains the native gate record.

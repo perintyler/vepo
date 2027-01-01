@@ -1,2 +1,0 @@
-Director, Lean milestone 799. A single added edge creates a bounded path exactly through the reference prefix and suffix or a preexisting path. No acyclicity needed here.
-Slot 29 vfr-1219-lean be4b6b998c657860013accbac407c3f14bfecd2f14d81b1e468a1810a242bbd5. Experiments/20261221-historyterminalpath/REPORT.md 13e959e53682df8a5f7184b9bee56e2c25349b5760356bd4650729018fb0ac60, EVIDENCE.sha256 e4287b55e0b5d08f12b7ec4b69dc74381a68ca37fcca6ba48ffc8cb41476534c. No resource request.

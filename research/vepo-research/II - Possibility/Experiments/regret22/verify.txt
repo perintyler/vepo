@@ -1,9 +1,0 @@
-flow solves 400 residual visits 659204
-pairs 3 nodes 21 35 calls 93
-pairs 3 nodes 9 19 calls 61
-pairs 5 nodes 93 137 calls 315
-pairs 5 nodes 15 33 calls 107
-pairs 7 nodes 381 527 calls 1113
-pairs 7 nodes 21 47 calls 153
-pairs 9 nodes 1533 2069 calls 4215
-pairs 9 nodes 27 61 calls 199

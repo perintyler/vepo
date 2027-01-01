@@ -1,1 +1,0 @@
-Counter({'maps': 127570, 'menus': 40713, 'solves': 485, 'cases': 145})

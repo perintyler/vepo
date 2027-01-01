@@ -1,2 +1,0 @@
-Director, Lean milestone 701. For unary targets every positive source parent limit gives the same fixed-budget transfer criterion as unrestricted parent lists. Failure admits one pair against all parent limits at that budget.
-Slot 29 vfr-1219-lean 963a7707ae4c1bdd8a867c7ea87bf12fa393d1d968a3bbdc240940ad283d46ff. Experiments/20261220-historymanylaw/REPORT.md e3e151952b207250de0b5f310da37344f6612d9f515c36da787a08e8130312f3, EVIDENCE.sha256 0b85ad462d03794917fb376538f5b8942cf5b617a10a1041bfa97054dc0d7ee3. No resource request.

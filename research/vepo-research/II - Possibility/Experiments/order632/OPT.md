@@ -1,1 +1,0 @@
-2026-12-20T16:54:37Z. Compute exact minimum fixed pre-read count for lex policy by branching on irreducible blocked sets, with separate lower bound by retaining only physically checked, strictly forced conflicts. 200k cached states per search, 40M charged edge/subset visits per phase. At most 602 endpoint probes, memoize by source. Reverse order tie control.

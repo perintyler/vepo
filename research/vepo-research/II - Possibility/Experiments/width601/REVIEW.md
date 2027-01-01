@@ -1,1 +1,0 @@
-Sol width601 independent unknown cost. Count only canonical nodes of reachable prefix cofactors, ever interned once. These are reached in any reduced diagram up to scalar offsets, including skipped variables. Intermediate calculations like x while computing x minus x would invalidate the bound.

@@ -1,2 +1,0 @@
-Initialized vepo store at /private/var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T/computation.9pkGI1/bind61test/.vepo
-Created delta `sample` (dc0867834dc1) anchored at UNBORN

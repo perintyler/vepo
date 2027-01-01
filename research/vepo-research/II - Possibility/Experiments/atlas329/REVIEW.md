@@ -1,1 +1,0 @@
-Sol atlas329. One response cost unknown. Reordered leaves or heuristic ties may preserve totals but change addresses. Bind persistent ranks to a version covering input, ordered leaf ranges, elimination and branch order.

@@ -1,2 +1,0 @@
-Sun Dec 20 06:11:15 UTC 2026
-Sharpen to O(log t/t) by choosing the root outside rare light sets. Charge each common light event inversely to its probability, then average over roots. Finite check for t=16,32,64 on paths, stars with tails, binary and clustered trees with three weight profiles. Test every possible root. Precharge 3+3 times number of dyadic scales per vertex-root pair, additional portfolio fixed below guard. No timing.

@@ -1,2 +1,0 @@
-Sat Dec 19 21:53:50 UTC 2026
-Given minimum k quotient vertices to delete to balance signs, expect exactly 2^k switched-cut regions to cover all masks by subcubes, including nonuniform or overlapping regions. Rival adaptive pin savings and irrelevant variables. Prove tightness with a common k-set. Distinguish optimum-only and arbitrary shapes, compare triangle products with current fixed equal edge policy. Aim for direct small input comparison through four bits. Shared cutpins resources, Sol challenge and review. No performance claim.

@@ -1,4 +1,0 @@
-verified research/delta-algebra/MINIBUCKET.md
-verified research/delta-algebra/minibucket.py
-verified research/delta-algebra/test_minibucket.py
-287 290 f01e66dd09cf64219a17f940f0497b12896a1c1e438fd917b808aa7e50fab2b2

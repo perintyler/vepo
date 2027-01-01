@@ -1,1 +1,0 @@
-{"command_shared_launcher_group": true, "signal": "SIGINT", "command_observed_signal": true, "launcher_exited_on_signal": true, "lease_shared_launcher_group": true, "lease_active_after_signal": false, "ref_unchanged_before_sync": true, "pending_bytes_preserved": true, "immutable_readback_after_sync": false}

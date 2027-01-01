@@ -1,4 +1,0 @@
-verified research/delta-algebra/GUARDPLAN.md
-verified research/delta-algebra/guardplan.py
-verified research/delta-algebra/test_guardplan.py
-772 775 46f0c4cd99cb5494c28eca3191b7e3c988b46d8bbcdcf67fa35c60d0ad20b6e2

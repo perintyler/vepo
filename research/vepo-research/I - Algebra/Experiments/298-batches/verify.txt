@@ -1,4 +1,0 @@
-verified research/delta-algebra/BATCHES.md
-verified research/delta-algebra/batches.py
-verified research/delta-algebra/test_batches.py
-817 820 44a596164969b0ed220718a17b384113cba918fcd552c19f61dbbb09eba53ad6

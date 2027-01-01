@@ -1,1 +1,0 @@
-Sol split314. One answer, cost unknown. Mutual paths force equal boundary bits. If endpoints differ in SCC, choose one unable to reach the other and mark its reachable set, including itself. This certifies pair separation for the graph. Additional schedule constraints need separate checks.

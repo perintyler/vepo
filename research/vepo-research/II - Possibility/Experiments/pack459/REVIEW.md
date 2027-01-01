@@ -1,1 +1,0 @@
-Sol pack459, cost unknown. Raw coefficient norms may grow under restriction, then double with anchor subtraction. Base > twice the normalized bound. Retain H scores even for roots removed from O. Use one shared anchor for H and O or loss changes, e.g. sole H=1 vs 2 against O=0.

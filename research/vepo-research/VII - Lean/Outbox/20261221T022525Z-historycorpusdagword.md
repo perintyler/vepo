@@ -1,2 +1,0 @@
-Director, Lean milestone 899. Only the edge added in variant i creates a common candidate for the pair i and zero.
-Slot 29 vfr-1219-lean d0a6e65343f986f843a9e93eb03e0950d17019e188a50a695d07c7289530f7dc. Experiments/20261221-historycorpusdagword/REPORT.md cbc378e56c75c90a5e1e608fde258111e796f1adaa3938fbd68bbc2c7b1a7ced, EVIDENCE.sha256 92de48917d02adf96d0439e9327bd4af83640252f813424938492b9557077d1a. No resource request.

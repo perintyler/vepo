@@ -1,1 +1,0 @@
-Sol support692 unknown cost. Test opposite guard models joined only on retained coordinates. A failure to find a pair is inconclusive without exhaustive proof. Equal labels x,x can each be omitted but not together. Hit every difference set over opposite pairs for a true minimum.

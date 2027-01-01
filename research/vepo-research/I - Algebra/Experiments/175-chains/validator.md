@@ -1,1 +1,0 @@
-Fresh Sol chains_review found no counterexample. Confirmed complement prefix transition, necessity via two-chain partition and maximal index gap for single-comparability interpolation. Enforce opposite colors at ties. One bounded proof check, cost unknown.

@@ -1,9 +1,0 @@
-# At most twenty temporary switches for every pair
-
-Private eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" CACHE for obligations11. Passed.
-
-Start from the cover360 list and apply anchor358 on the remaining clauses. The first 35 groups cover 210 original switches. Try deleting whole groups backwards, then members individually. Sol's equality example shows why both are useful. Every retained sequence is checked from scratch using the earliest touched clause test for [autarkies](https://arxiv.org/abs/1505.02371). The 118 trimming checks used 3055921 polarity inspections and 551300 replay literals.
-
-The final 13 groups in main.log contain 20 single-switch representatives, and each group spans at most two paths. The independent direct proof on the full residual 2116 representatives and 1695 clauses stalled after 1259229 unit reads. However splitting the remaining candidates by cuts340 yields two regions on just two files and one file. Thus there is no two-model agreement face wider than two. Induction as in face338 proves direct connectivity of the residual. This second proof does not depend on the 49-representative hint. Lift by setting the 13 groups at each end and walking between the two normalized models. Every differing switch moves once. Agreeing switches outside the 20 never move, and those inside move at most twice. This is a uniform bound independent of endpoint selection, stronger than a [reconfiguration](https://arxiv.org/abs/1404.3801) connectivity statement. No optimality claim on 20. Next construct an executable small group library and route arbitrary indexed endpoints.
-
-Evidence e03f1d6ffcc31fee21347ba871e8d4d0ca77b77807658b1dcc1e682cb4aa3e29.

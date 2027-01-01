@@ -1,1 +1,0 @@
-Fresh Sol cycles368, pure proof, cost unknown. Universal list has to hit every necessary guard set, overlap may share a hit. To exclude a common guard, prove under an explicit superset of all remaining allowed changes that the guard cannot provide an escape. Conclusions are conditional on the superset used.

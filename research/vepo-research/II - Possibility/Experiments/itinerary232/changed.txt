@@ -1,3 +1,0 @@
-research/possibility/itinerary.py
-research/possibility/test_itinerary.py
-research/possibility/ITINERARY.md

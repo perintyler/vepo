@@ -1,7 +1,0 @@
-research/possibility/guarded_reach.py
-research/possibility/dictionary_proof.py
-research/possibility/dictionaries.py
-research/possibility/test_dictionaries.py
-research/possibility/dictionaries.json
-research/possibility/dictionary_counts.json
-research/possibility/DICTIONARIES.md

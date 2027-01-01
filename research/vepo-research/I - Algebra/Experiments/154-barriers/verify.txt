@@ -1,4 +1,0 @@
-verified research/delta-algebra/BARRIERS.md
-verified research/delta-algebra/barriers.py
-verified research/delta-algebra/test_barriers.py
-385 388 7abc13db303bcaa4b64c81dfcef15a8d741a62c6a5239a9b0edc54ec837bca7a

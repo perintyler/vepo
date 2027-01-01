@@ -1,1 +1,0 @@
-Sol orient69 proof, inference unknown. Local disjunction ownership is necessary by independent falsifying witnesses, sufficient by construction. Cost prefixes are enough. Cross-file universal equalities must be pinned for a product or retain equality clauses. A variable-level matching can induce an arbitrary file interaction graph via one pair of fresh variables per file edge.

@@ -1,4 +1,0 @@
-Sat Dec 19 13:35:08 UTC 2026
-# A pre-dispatch selector for measurements across environments
-
-Implement the F76 group planner with cached reading reuse and returned contrast certificates. Readings are exact rationals with known target rows and one unknown additive offset per environment. Select at most k fresh jobs maximizing target dimension incremental to cached readings. Rival fixing all reference jobs up front or ignoring unknown groups. Predict same bounds with cached groups free, plus an instance-specific upper bound from submodular marginal sums. Failure if contrast depends on uncanceled offset, returned contrast rows are dependent modulo cache, budget or bounds fail or inputs are silently misinterpreted. Guarded private Vepo prototype. Local deterministic Python3.13 -B ≤185000 structural cases including reserve. No timing. Fresh audit.

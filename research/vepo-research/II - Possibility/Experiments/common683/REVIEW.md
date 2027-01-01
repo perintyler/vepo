@@ -1,1 +1,0 @@
-Sol common683 cost unknown. Fixed choice only raises distances. Every excluded image retains a dominator if all efficient priced images survive. Necessity by equality. Two bits g,h with equal price paths on g∧h, g∧¬h and required g have no common witness at the empty input. Each old h can attain only the corresponding final at one flip.

@@ -1,9 +1,0 @@
-# Native check telemetry isolation
-
-Run `python3 replay.py /absolute/path/to/clean-vepo /absolute/path/to/dirty-fixture-vepo` with Python 3.9 or newer, Git, Bash and both previously built Vepo executables. The runner uses three temporary Git repositories without remotes. It calls `vepo check HEAD` for each repository and gives the real check script a Cargo stand-in. The stand-in emits real Vepo telemetry by invoking `vepo status --json` in the disposable owner checkout. Its output checks the inherited data directory before the test process exits. The runner reads native event logs and `vepo stats --all --json` afterward, then removes its temporary repositories.
-
-The outer binary was the installed clean CLI at Git `2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c`, SHA-256 `b617c102c754cc0fbef32deb6acfd5fa5ad96a3eb0ccc7239f01d3f78b4c66a6`. The inner binary was the dirty build from integrated v5, SHA-256 `8b2ed6cc2402d892360c2467bcaac2f2d134ba5c25878084412bca998fd453c4`. Both executables were identical across all arms. The control script came from clean upstream Git. The candidate script came from saved Delta `2c56af6a153bd32933a8c4bfef3c7542bed54a618df86b1987339b2b7ddc454e`.
-
-The macOS control emitted one fixture event into the caller stream and showed the dirty build in caller stats. The candidate emitted one fixture event in each test process and zero into the caller stream. Candidate check exit codes were 0 and 23. The caller recorded exactly one run event in each arm, with the expected success or failure outcome. Both candidate arms removed the temporary test telemetry directory.
-
-The stand-in tests the real subprocess boundary, native event writer and stats reader. The separate integrated v5 package and configured checks cover Cargo compilation and tests. Older mixed telemetry is still present in its original store.

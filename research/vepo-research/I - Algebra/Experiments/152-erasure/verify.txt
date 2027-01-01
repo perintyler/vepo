@@ -1,4 +1,0 @@
-verified research/delta-algebra/CUTNET.md
-verified research/delta-algebra/cutnet.py
-verified research/delta-algebra/test_cutnet.py
-379 382 c4974f60a99510dc732b99814520b4a65d1fdafcb2eb203c3b54bab0030bb155

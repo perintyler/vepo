@@ -1,9 +1,0 @@
-old old 0 0 True
-old old 0 1 False
-old old 1 0 False
-old old 1 1 False
-old new 0 0 True
-old new 0 1 True
-old new 1 0 False
-old new 1 1 False
-states 736

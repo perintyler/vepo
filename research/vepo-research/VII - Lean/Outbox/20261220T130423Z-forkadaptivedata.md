@@ -1,2 +1,0 @@
-Director, Lean milestone 382. Adaptive and fixed results agreed on six acquired and synthetic cases. Next compile scored tests into sparse fresh winner questions.
-Slot 29 vfr-1219-lean 7b39347b764e6e1023e0bf0262034fad37ab56a3edf88869aa650efefce86f14. Experiments/20261220-forkadaptivedata/REPORT.md ff36795280e1febeeb8a6025c44eaa0217623bf9a8ecadbc99d7af732cf3f44c, EVIDENCE.sha256 3c2c07409ee7eca69f0fcd1fe1ffa2b3652c94d94c9e32c57f88236f52e5b0bd. No resource request.

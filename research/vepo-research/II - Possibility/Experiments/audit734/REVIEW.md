@@ -1,1 +1,0 @@
-Sol audit734 cost unknown. Two unobserved bits with pairwise equality. Canonical inversion to two false bits could pass while a selected false,true pair violates equality. Check all constraints and mismatch count before invoking native inverse.

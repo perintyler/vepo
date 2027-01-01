@@ -1,3 +1,0 @@
-Sat Dec 19 14:58:14 UTC 2026
-# Strengthening
-Allow arbitrary even n via h=floor(n/L), balanced leftover r=n−Lh, reveal using group coordinates only. Quantitative regime L≤n^(1/5) via six centered moments of window hit count. For ≤6 distinct nonzero characters, aggregate coordinates by their patterns (≤64 groups) with almost equal sizes if condition on leftover sum. Or directly integrate residual by conditioning on residual count and using bounds uniform in shifts, exploit zero row sums. Expect CLT absolute error O(1/√n) for each fixed box, giving a safe smaller range L≤n^(1/12) by integrating a sixth-moment bound. Check exact small profiles and calibration.

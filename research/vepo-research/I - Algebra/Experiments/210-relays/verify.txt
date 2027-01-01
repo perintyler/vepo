@@ -1,4 +1,0 @@
-verified research/delta-algebra/RELAYS.md
-verified research/delta-algebra/relays.py
-verified research/delta-algebra/test_relays.py
-553 556 24bbd2fdc112d94f42db7fd21bb8e5282282dbf462efae461602ee4629c688db

@@ -1,7 +1,0 @@
-grid 4 3/8 2
-grid 8 3/8 2
-grid 12 3/8 2
-bases Counter({(Fraction(24, 49), Fraction(21, 64)): 30})
-orthogonal 315/1024
-orthogonal 225/1024
-79115

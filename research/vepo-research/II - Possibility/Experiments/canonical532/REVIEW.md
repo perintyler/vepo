@@ -1,1 +1,0 @@
-Sol canonical532 unknown cost. A nonforced preferred flip preserves a completion when the opposing clauses are known satisfied. Prefix feasibility follows by induction. Cyclic x=y can admit two stable choices with preferences 0,1.

@@ -1,4 +1,0 @@
-verified research/delta-algebra/CERTIFY.md
-verified research/delta-algebra/certify.py
-verified research/delta-algebra/test_certify.py
-152 155 df69e260438f1a0bbdcef6dbffa618e0485e6dac9aafbaf685f2bccf9a591eef

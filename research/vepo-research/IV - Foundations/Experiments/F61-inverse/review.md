@@ -1,1 +1,0 @@
-Sol partial_inverse independently supplied the isolation barrier for support rank 2, pointed out the small bit-size certificate for support, left the general inverse question open, and suggested a log-domain rank-one alternative. The lead uses an exact partial equivalence test for the inverse itself, forcing absence of false positives by multiplication by f. Costs unknown.

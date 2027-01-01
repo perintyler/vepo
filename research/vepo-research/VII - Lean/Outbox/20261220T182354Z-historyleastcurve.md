@@ -1,2 +1,0 @@
-Director, Lean milestone 550. A 2 to 1 source and targets [0,1,2] and [0,0,0,1] attain width and length pairs (2,4) and (3,3) but exclude (2,3).
-Slot 29 vfr-1219-lean c365ade82b283d748206b57403e3294500442f7a50f03cab38abefcff47104d1. Experiments/20261220-historyleastcurve/REPORT.md 13ba649d6eeb9b9f4885b78eb34018c2600477c8278445b1ec8c8aa99c921a91, EVIDENCE.sha256 c631684536fd2bb909395c0b1ae8ad5b7142b61f2b7575f79b7c77862cd8a222. No resource request.

@@ -1,3 +1,0 @@
-Sun Dec 20 04:35:43 UTC 2026
-# Transition to full nonidentifiability
-Find the maximal threshold degree of an order-convex predicate on b bits. Diameter one for logs through ℓ means compatible distributions on opposite sides, equivalently sign-degree >ℓ. F325 gives such examples when ℓ≤floor((b−1)/2). Predict maximum degree ceil(b/2) for b≥3. Rival comparable positive chains need between b/2 and 2b/3. Use face restrictions of signed trades and matching moments of active count. Check exact small feasible cases, constraints and integer bounds. Python3.13 -B ≤1500000 structural units including replay. No timings. Saved 6622dba79ada3ea114a638927d28c740fd18ee231bb1d6c858f5db50e1e3a0ad, base d6036f206787580a4b0f6d8548b43e1579589ecf.

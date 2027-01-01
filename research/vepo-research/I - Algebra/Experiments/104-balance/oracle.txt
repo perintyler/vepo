@@ -1,2 +1,0 @@
-Counter({'codes': 123402})
-Counter({'update_bits': 191747, 'codes': 123402, 'decisions': 16479, 'messages': 16079, 'answers': 8400, 'queries': 8079, 'dispatch_bits': 8079, 'summary_bits': 4764, 'key_bits': 3140})

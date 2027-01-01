@@ -1,5 +1,0 @@
-Sun Dec 20 00:40:35 UTC 2026
-Round 2 F05 comparator. Predict exact adaptive deterministic query depth b*n for n axes of size 2^b, including degenerate cases, even with a restriction to the forced fixed probes. Prove that all such probes have to occur on some paths. Expect e adversarial erasures add exactly e if there are at least two states, by transfer from RetryTree. A fixed plan should require e+1 copies of every forced probe. Rival savings via information sharing or changed cost at a zero-size boundary. Test b≤4 and dimension≤4 under one million deterministic reply traces, empty hidden bit strings and adversarial erasures. Sol challenge and fresh type audit, costs unknown.
-Dated extension follows.
-Sun Dec 20 00:50:06 UTC 2026
-Unify legality (any allowed subfamily, including a Hamming cap) with arbitrary flagged erasures. Require legality even on unreachable query tree branches. Compare legal fixed batches with the same erased threshold multiplicities. Check the width maximum criterion across unequal bit sizes. Preserve bounded controls.

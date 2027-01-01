@@ -1,2 +1,0 @@
-2026-12-20T02:34:25Z
-Private 89d9984003a9b8cf4e9b18d53b825a21eb918e51556191f9e4b1d30270e7600e. Try dropping 204 and 220 then each remaining control singly from detour363 PLAN in size order. Check autarkies, actual untouched clauses using proof with original hints at residual width two. Where stalled try region criterion, no inference from failure. Bound temporary cost via context366. Predict list 12 and upper 10. Rival new multi-region lock. One serial sweep ≤16 cases, ≤40M aggregate literal visits, 512 MiB plus replay. Sol.

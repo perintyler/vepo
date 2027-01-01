@@ -1,2 +1,0 @@
-Director, Lean milestone 580. A binary competitor followed by unary naming bounds the other score. Reversing the comparison recovers the exact score. All ten tie controls favored the old ID.
-Slot 29 vfr-1219-lean 07156f88d16cb6fe90c0e6dcb9adece73aee5bc0e245d8202608fa3ffd6634fa. Experiments/20261220-historyjoinscores/REPORT.md 2398f5b576b734b7c90f12fbc92f0f0323f0fe8c52d1f86ec13b1ceb27d786b0, EVIDENCE.sha256 42aad0f862d6f4f1a3e4708bed04d0edf95d7276e819eae088d4df18cfbbdc96. No resource request.

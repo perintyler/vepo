@@ -1,9 +1,0 @@
-# A two-file endpoint route with one staged implementation
-
-Private eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" CACHE for obligations11. Passed. Main.log times are indexed in switch order from one with zero-based batches.
-
-Admit the staged BaseMerkleCache implementation in method353 using boundary 13. All other chunks remain governed by the same switches. Peak two is exact in this state space using the implication bound there. For each mixed clause commit to one old and one new witness. Under insertion of a→b, the newly tied component when b reaches a is the intersection of descendants of b and ancestors of a. Update reachability by their Cartesian factors in the opposite orientation, all predecessors of a reaching all successors of b. Prefer satisfied constraints then edges creating no cycle. Sol's example shows failure would not prove infeasibility. The first deterministic order succeeded in 2936 candidate offers and 27211 closure charges. Apply convex336 with two-label capacity and verify original witness times. This constructs a [reconfiguration](https://arxiv.org/abs/1404.3801) path rather than changing the observation.
-
-All 93 states were independently rechecked against the outer endpoint observations of mid349a351. Cached scan read 9204783 unique bytes, with 394482613 cumulative projected bytes. The route has 92 batches, 184 file writes, 5398103 payload bytes and maximum 350715 payload bytes per batch. These costs beyond peak files are not certified optimal. The original granularity required eight files but achieved 21 batches. Next check native parsing of novel images and whether some other single staging could reduce the minimum to one.
-
-Evidence 14a5a5927becdbb4768251abf34e8111433f582ae611ca301c66c7a5e89b67cd.

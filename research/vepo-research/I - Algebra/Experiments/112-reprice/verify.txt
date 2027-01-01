@@ -1,4 +1,0 @@
-verified research/delta-algebra/REPRICE.md
-verified research/delta-algebra/reprice.py
-verified research/delta-algebra/test_reprice.py
-254 257 1f42c45ce9b2858e5703e81d969adc70d87afc186a35b652363107cd09f953a2

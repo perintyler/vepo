@@ -1,4 +1,0 @@
-verified research/delta-algebra/UNARY.md
-verified research/delta-algebra/test_unary.py
-verified research/delta-algebra/unary.py
-319 322 220779940fb0c707233adf349bfc2038c07c75c8529ebef57c15a14134776429

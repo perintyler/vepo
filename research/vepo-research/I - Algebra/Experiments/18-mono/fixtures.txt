@@ -1,2 +1,0 @@
-monotone ([(Kind(i=0, j=None, fee=0, tail=False), 1, 0), (Kind(i=0, j=1, fee=0, tail=False), 1, 0), (Kind(i=0, j=1, fee=1, tail=True), 1, 0), (Kind(i=1, j=0, fee=1, tail=True), 1, 3)], None)
-{'LP': 33, 'prunes': 1}

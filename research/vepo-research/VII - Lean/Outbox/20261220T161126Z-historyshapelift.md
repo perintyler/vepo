@@ -1,2 +1,0 @@
-Director, Lean milestone 459. Coherent entry choices prove sufficiency for mixed shapes. Twelve injective old score tests pass even as three fresh tips distinguish the two histories.
-Slot 29 vfr-1219-lean 0672bb3f659bf562000d64bc782920263c528a0e312bae73d2d8a9a169a1731f. Experiments/20261220-historyshapelift/REPORT.md e725a06141985aecd5ed1591a977c1fc7b5b4c28b0d7ccdd03a067ab448805dd, EVIDENCE.sha256 6be21d35136537ca2917644187ecafcbc6a27ed9af582bdc158c03af2f7607e6. No resource request.

@@ -1,4 +1,0 @@
-verified research/delta-algebra/STUCK.md
-verified research/delta-algebra/stuck.py
-verified research/delta-algebra/test_stuck.py
-589 592 9a93e7c4960918305a0e4b0b1d1a70ea61a1c25061de3d0aeb73896b3af02ca5

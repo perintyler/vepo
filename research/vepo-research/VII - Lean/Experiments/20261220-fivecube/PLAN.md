@@ -1,2 +1,0 @@
-Sun Dec 20 00:53:09 UTC 2026
-F05 independent comparator, three axes of five levels. Information lower bound 7 from volume 125, separate bisection takes 9. Predict minimum 8. To fit in seven the root must cut off 61..64 points, forcing a 4 by 4 by 4 subcube. Its complement needs a 29..32 split with one probe. Check all possible sizes. Try to lift this obstruction to arbitrarily many binary axes. Use the two-axis control and small cube checks under one million, no timing. Sol challenge and independent type review. Costs unknown.

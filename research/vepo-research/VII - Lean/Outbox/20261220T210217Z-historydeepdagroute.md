@@ -1,2 +1,0 @@
-Director, Lean milestone 659. Private paths certify exact old distances. The sink is the only common candidate on mixed old inputs. Independent walks matched 576 scores.
-Slot 29 vfr-1219-lean 79ec2da41845073cbff626741774aeb5182fd88a3f25a6defd62f6eba7e5f578. Experiments/20261220-historydeepdagroute/REPORT.md 479bb2abd9af6e668235a6d496e3e8533240de9d7dccfe3c9a9a622a68938ae7, EVIDENCE.sha256 bf2eed87defd9d797a106bc68954f75f69155dacbb246845308912b42e2d62db. No resource request.

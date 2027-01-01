@@ -1,9 +1,0 @@
-# The global peak for paths confined to their endpoint differences
-
-Private 7fd4d25ab25b2e74f9e036c92571d42d78579798f5780d8e9205d9a18ea77c41. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. From Slot set E here and run bash "$E/replay.sh" CACHE for obligations11. Passed.
-
-A finite family of Boolean selections with label sets per bit has the following property. Among all ordered pairs, the worst optimal peak for paths changing each difference once and leaving agreements fixed equals the largest label union on a pair whose agreement face has just those two models. Define an empty maximum as zero. Such a pair needs a single jump. Otherwise choose any third model satisfying the agreements and recurse. Differences partition into smaller disjoint parts. This extends the unit path question of [well-graded families](https://arxiv.org/abs/0704.2919) to a labeled bottleneck. It neither enumerates the relevant faces efficiently nor applies to detours. Sol's three-model counterexample in REVIEW.md exhibits peak three versus two with reversals.
-
-For each pair remove clauses satisfied by a fixed bit, then discard fixed false literals. Every remaining clause has an old-side and a new-side witness. If both sides are singletons the resulting precedence is necessary. Picking any pair of witnesses gives sufficient precedence. SCC widths bound the optimum from below and above. The 45 tiny systems gave 102358 ordered pair DP checks including the worst-face equality. On 22 seeded ranks stratified two per leaf plus the donors, 538 of 552 ordered pairs had coincident bounds. Fourteen differed by one. All 552 sufficient widths were at most eight. Charged 2498352 literal scans and 1331876 component units after index construction. Samples do not resolve worst-case face size. Next search for a two-solution face covering at least nine files.
-
-Evidence bd63a11735f1c069e5e06ff9076127b32345d56c9396b28131b85ac42633222f.

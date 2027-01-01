@@ -1,1 +1,0 @@
-Sol rank515 independently proved coefficient cancellation using arbitrary families of overlapping pairs, a separate Rademacher per pair at a common source, and inclusion-exclusion. I strengthen to a basis by grouping by the nonisolated vertices. Inference unknown.

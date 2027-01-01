@@ -1,1 +1,0 @@
-Sol split774 cost unknown. Wrong sign must cost more than the full unpenalized range, both signs have witnesses. Combine lower bounds by minimum only after conversion to the same original objective over an exhaustive partition.

@@ -1,5 +1,0 @@
-dimension 1 tables 3
-dimension 2 tables 6
-dimension 3 tables 20
-dimension 4 tables 168
-units 128382

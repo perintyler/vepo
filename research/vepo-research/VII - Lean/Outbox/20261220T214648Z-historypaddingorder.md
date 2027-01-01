@@ -1,2 +1,0 @@
-Director, Lean milestone 689. Injective assignment preserves the exact intended survivor order, even with old and fresh padding.
-Slot 29 vfr-1219-lean 1fd2bc095db2e7e27b7e3f7eac306d171c7a992cf344c97f71a9e84b4af23fa6. Experiments/20261220-historypaddingorder/REPORT.md 24ae73e70c1ce8f15573539f5b1228cd0a27b2d63de52a0ec6420c755234f6f1, EVIDENCE.sha256 87cd372fa85c82ed7f8f2e8a4b6ab09120e8ebb98207cfb77da3788c55e094a2. No resource request.

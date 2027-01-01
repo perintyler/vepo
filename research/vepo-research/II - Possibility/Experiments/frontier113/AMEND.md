@@ -1,2 +1,0 @@
-2026-12-19T15:26:55Z
-021 hit the memo guard. Test Sol-reviewed overlap scheme on wide terms chosen at width 10 (endpoint112), common core shared by both colors. Keep full unrestricted baseline even when its least witness lies in the overlap because whenever baseline wins or ties such a witness stays optimal by nonnegativity. Subtract counts, keep lex-min mask by numeric value. Compare with 4 dynamic successes and two fixed successes. Prospective prediction resolves 021 with existing budgets. Test all modes against exhaustive small controls including low-benefit cases.

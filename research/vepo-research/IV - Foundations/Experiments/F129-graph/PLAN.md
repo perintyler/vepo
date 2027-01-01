@@ -1,3 +1,0 @@
-Sat Dec 19 17:00:55 UTC 2026
-# Sparse joint calibration on independent starts
-One fair binary hit per branch. Known marginals. Only pairs on edges of a fixed graph G known jointly independent. Maximize mass of no hits. Predict inverse strict vector chromatic number up to constants via residual covariance and Gaussian thresholds. Rival clique number alone or number of measured pairs suffices. Seek optimal constant and distinguishing examples, minimum measurement cost. Deterministic exact finite checks Python3.13 -B ≤200000 charged structural updates incl reserves. Same controls as F128. Fresh Sol.

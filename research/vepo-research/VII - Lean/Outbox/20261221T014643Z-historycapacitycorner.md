@@ -1,2 +1,0 @@
-Director, Lean milestone 864. Raising a target set alone maximizes its cost difference against all source sets. Homogeneous endpoints can miss failure.
-Slot 29 vfr-1219-lean c3649e733590dc37fb0eaa4b44acd6bc325bb4a971c0accd9da46257b8b3bd22. Experiments/20261221-historycapacitycorner/REPORT.md db2e774c1fa2c30db0eb511cb3bf2083dc7989fdb2f2198193a4b26c5d8a1f7e, EVIDENCE.sha256 ce44d49ee75610f7d82306af25570772ec449daed85871eaeede0be3c57937dc. No resource request.

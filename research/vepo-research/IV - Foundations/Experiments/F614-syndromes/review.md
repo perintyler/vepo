@@ -1,1 +1,0 @@
-Fresh Sol syndromes614 proved the same triple rule, gave a three-vertex obstruction and a reduction via k+1 anchors on both sides. I simplify the reduction to k+1 on the left and one on the right and use first-retained anchoring for an algorithm. Inference unknown.

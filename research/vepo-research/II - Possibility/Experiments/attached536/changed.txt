@@ -1,6 +1,0 @@
-research/possibility/attached_inverse.py
-research/possibility/attached_rules.py
-research/possibility/attached_ordinal.py
-research/possibility/attached_sizes.json
-research/possibility/test_attached_ordinal.py
-research/possibility/ATTACHED_ORDINAL.md

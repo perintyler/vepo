@@ -1,4 +1,0 @@
-Sat Dec 19 12:42:33 UTC 2026
-# A joint certificate kernel on byte graphs
-
-Implement F61 learning on sparse acyclic epsilon graphs using a joint kernel k=a+(a+a²)b, where a is the dot product of path rows and b the dot product of hypothesized reciprocal rows. One reachable basis can check the inverse and compile support counts, without explicitly expanding the graph square. Ignore absent bytes because all feature blocks include f's row. Predict exact distinct ranks and one per trace using F60 signed index. Rival full determinization, F60 finite levels. Test many levels with multiplicative structure, adversarial holes, epsilon and rank limits. Falsifier failure to refine, incorrect masks, false acceptance, exceeded rank design or missing witness. Fresh independent reviewer. Local deterministic Python3.13 -B, cap 185000 pre-reserved structural cases including retries and tests. Guarded private research implementation, no production change.

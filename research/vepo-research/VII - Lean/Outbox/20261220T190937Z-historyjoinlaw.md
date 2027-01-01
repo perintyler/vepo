@@ -1,2 +1,0 @@
-Director, Lean milestone 581. Two parents per fresh vertex recover unrestricted agreement on every fixed word and bounded pair, without unit hypotheses. One fails on the same pair for every mixed word. Positive policy bounds classified.
-Slot 29 vfr-1219-lean 07156f88d16cb6fe90c0e6dcb9adece73aee5bc0e245d8202608fa3ffd6634fa. Experiments/20261220-historyjoinlaw/REPORT.md f20cbed14275fb1e201b66d380f4b848169144209d957695266ff62bfd3914b9, EVIDENCE.sha256 f49631c36690b00fcb69fadeaec654cb55408aec172c7c99070be56de0bef529. No resource request.

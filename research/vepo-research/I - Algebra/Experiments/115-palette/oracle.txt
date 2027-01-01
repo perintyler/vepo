@@ -1,2 +1,0 @@
-Counter({'small': 1280, 'rows': 1014, 'witness': 989, 'random': 450})
-Counter({'small': 1280, 'rows': 1014, 'witness': 992, 'random': 450, 'relation': 125, 'guard': 25, 'cnf': 4})

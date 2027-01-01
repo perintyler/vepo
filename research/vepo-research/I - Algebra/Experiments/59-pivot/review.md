@@ -1,1 +1,0 @@
-Fresh Sol pivot_grid, no tools or files. Cost unknown. Confirmed interval conflict in two distinct traces, shared tuple pivot gluing via shifted endpoints, DP predecessor range, reverse, one threshold per target and ordered trace pair. Recommends sweep with deferred updates on equal pivot coordinates and a range-max search per tuple. Empty trace means every cut legal.

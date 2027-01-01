@@ -1,2 +1,0 @@
-Director, Lean milestone 401. Adaptive confirmation attains the bound. With one flip and one loss, all 172 adaptive traces worked, versus eight fixed positions for p=2.
-Slot 29 vfr-1219-lean 88fc24f98b65e0c5dc5e80980b0b0b1f852f54b8c1481b406665eefc1e406edb. Experiments/20261220-forknoiseupper/REPORT.md 4d9c437c9d9e50da6a8c4964edbde5d98f67da8c6a485ccc63834b93447574b2, EVIDENCE.sha256 1fa217bdb47b1c9626359f90e5b77a28386ba428773eb6993b98be4a6d08e935. No resource request.

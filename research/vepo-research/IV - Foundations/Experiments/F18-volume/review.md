@@ -1,3 +1,0 @@
-Fresh gpt-6.2-sol volume_bound derived a closely related terminal construction where the final paths are always readable, and an exact recurrence for unit effects. In a separate follow-up it checked the star recurrence and supplied tight order estimates. Unknown inference costs. No experiment files or commands.
-
-Count correction. The oracle capped unique memo states at 200000 and recorded 145552. A separate loop reported 79433 complete simulated traces. Their sum is 224985, over the prospective 200000 if counting both kinds together. The harness should have enforced an aggregate counter. Preserve the run and do not repeat the overrun. No timing or remote workloads. Future runs use a single counter with a pre-dispatch bound.

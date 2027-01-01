@@ -1,1 +1,0 @@
-Sol gate932, fresh challenge, unknown cost. Minimize across all gate pairs and endpoint choices to obtain a uniform bound. Sum of ceiling distances per leg plus one gives a batch bound. We sum plain Hamming distances plus the block size for total flips. Feasible states 000,100,110,011 at cap one allow a first-bit edge yet donor 011 cannot reach 110.

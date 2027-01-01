@@ -1,4 +1,0 @@
-2026-12-19T19:40:25Z
-# Does the advantage survive on a shared prefix?
-
-Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb, independent finite product model sync168. Conjecture dichotomy for total expected savings against the best fixed global word. Order √M precisely when two fixed optimal words admit a common optimal prefix strategy with unequal conditional continuation values somewhere before forced divergence, and at most constant otherwise. Strict initial word separation (conditioning on the first symbol) may force exponential decay. Rival cross-group feedback gets a different intermediate scale or bounded savings remain exactly zero. Test theory with exact tied prefix search on front167 two-path square cap 3 to 6, examples at alternative rates and independent challenge. ≤6 serial passes each ≤5 million transitions and ≤400000 resident states. No heavy work or timing.

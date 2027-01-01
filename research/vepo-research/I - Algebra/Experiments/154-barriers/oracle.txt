@@ -1,5 +1,0 @@
-Counter({'orders': 98697, 'graphs': 4165, 'extra': 645, 'scripts': 180})
-bfs 1 [] 2 9
-bfs 2 [] 4 360
-bfs 2 [(0, 1)] 5 12272
-Counter({'bfs_edges': 241541, 'orders': 98697, 'graphs': 4165, 'extra': 645, 'scripts': 180})

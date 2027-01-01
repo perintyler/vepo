@@ -1,2 +1,0 @@
-capped work
-{'cells': 1902, 'ops': 9999553, 'leaf': 37, 'cases': 23, 'sign': 17, 'terminal': 3, 'width': 12, 'rows': 12964, 'hit': 1}

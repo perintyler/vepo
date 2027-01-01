@@ -1,1 +1,0 @@
-Fresh Sol unit814, independent proof only, cost unknown. Pinned feasible cardinality slice contains all winners and coincides iff both extrema of minimum physical distance equal the target. If exactly one endpoint equals the target its multiplicity is the winner count. Interior targets require more analysis. Maximizing the cost of arbitrary physical witnesses is unsound.

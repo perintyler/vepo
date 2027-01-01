@@ -1,3 +1,0 @@
-Sat Dec 19 19:27:22 UTC 2026
-# Partial disclosure at two-wave joins
-Binary DAG queries, all outputs needed, no sharing of entries across distinct vertices. Compare best fixed wave assignment charging exact joint maxima with unrestricted deterministic adaptive two-wave optimum. F163 proves equality for trees. Prediction joins enable first-wave probes of proper slices of a table to beat every assignment. Rival randomized rounding extends to every input relation. Seek small finite example or a structural proof. Python3.13 -B ≤650000 structural operations incl retries. Fresh Sol. Controls unchanged, no Slot edit.

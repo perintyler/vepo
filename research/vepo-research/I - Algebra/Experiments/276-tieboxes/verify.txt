@@ -1,4 +1,0 @@
-verified research/delta-algebra/TIEBOXES.md
-verified research/delta-algebra/test_tieboxes.py
-verified research/delta-algebra/tieboxes.py
-751 754 a3381058b3aba2030a63cf8719933fe87fb1eac97f08b124c7c64d6933c3e5eb

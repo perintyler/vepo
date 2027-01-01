@@ -1,2 +1,0 @@
-Director, Lean milestone 461. Exact history criterion for any shape policy. A seven-position pattern agrees on all raw and full first-occurrence scores but a proper survivor pair changes the decision.
-Slot 29 vfr-1219-lean 0672bb3f659bf562000d64bc782920263c528a0e312bae73d2d8a9a169a1731f. Experiments/20261220-historyshapelaw/REPORT.md 168272e89e429076c3b6d2c605766fcec156fbc718c5fe086a2a426785746152, EVIDENCE.sha256 3ee9ed7b0d5c3c5b34f59b875a0e862773e2f33f8774cd5ae4b20d01cf779f91. No resource request.

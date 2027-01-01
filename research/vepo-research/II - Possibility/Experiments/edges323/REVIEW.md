@@ -1,1 +1,0 @@
-Sol edges323. One answer, cost unknown. Multiplication can factor both scalar weights, addition must retain their relative values, and a marginalized skipped variable contributes a factor two. These are explicit in apply and remove.

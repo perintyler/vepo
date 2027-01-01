@@ -1,1 +1,0 @@
-Sol support390 independently found the same soft group labels with noisy basis in the other channel and a single uniform row. Assign the effect on each retained basis constraint one, and sufficiently negative on the removed constraint. Inference unknown.

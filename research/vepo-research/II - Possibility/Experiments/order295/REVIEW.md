@@ -1,1 +1,0 @@
-Sol order295. One answer, cost unknown. Equivalence of distinct writes on one path forbids any schedule with intervening boundary. Must enforce constraints at all boundaries. Applies only to these fixed write versions.

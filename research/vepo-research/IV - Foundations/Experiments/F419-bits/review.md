@@ -1,1 +1,0 @@
-Sol bit419 supplied a shorter empty-transcript proof. Discard edges whose outside record is inspected on the all-negative branch, then all within-group pairs of retained sites must give a positive answer. Discard groups of retained size one. No remaining outside record can be shared. Inference unknown.

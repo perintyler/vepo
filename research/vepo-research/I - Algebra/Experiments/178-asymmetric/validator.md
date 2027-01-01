@@ -1,1 +1,0 @@
-Fresh Sol asymmetric_review independently found the same four-vertex obstruction, proved minimal via cases on two middle masks and verified its code. Use isolated b in mutual-edge graph, with c,d lacking a mutual edge, to see failure of two groups. Cost unknown.

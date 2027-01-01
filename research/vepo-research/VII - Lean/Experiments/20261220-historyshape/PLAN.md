@@ -1,3 +1,0 @@
-Sun Dec 20 15:58:24 UTC 2026
-Replace numeric caps by a single prescribed equality pattern of query positions and arbitrary injective naming. Test whether exact agreement is needed on all relabelings of the raw pattern plus those of every filtered first-occurrence list. Handle the one-label case separately.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

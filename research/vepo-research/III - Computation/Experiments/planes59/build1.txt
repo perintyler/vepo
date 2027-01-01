@@ -1,8 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/planes59/build.py", line 8, in <module>
-    exec((old/'build.py').read_text().split('subprocess.run(')[0])
-    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "<string>", line 8
-    exec((prior/'build.py').read_text().split('
-                                              ^
-SyntaxError: unterminated string literal (detected at line 8)

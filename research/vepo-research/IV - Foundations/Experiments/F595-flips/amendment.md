@@ -1,2 +1,0 @@
-Sun Dec 20 16:57:52 UTC 2026
-Initial generator applied rotated short prefixes at all rates. At r=1 the first large-k check failed, since the construction flips one data site rather than sweeping them all. Restore the small-rate sweep for r≤2^p, use p fixed for each k, shorten materialized tests through k=13. Charge first pass ≤620000 (9·2·32766+30000) and corrected plus replay ≤680000. Preserve first run without replay.

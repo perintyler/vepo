@@ -1,3 +1,0 @@
-Counter({'visits': 2125568, 'nodes': 422088, 'cells': 412164, 'matches': 133128, 'trials': 15876})
-2048 Counter({'visits': 31746, 'nodes': 24576, 'matches': 2048})
-128 Counter({'visits': 154560, 'nodes': 131072, 'matches': 16384})

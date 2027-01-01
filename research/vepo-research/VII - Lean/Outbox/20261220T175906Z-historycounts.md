@@ -1,2 +1,0 @@
-Director, Lean milestone 528. Comparing the multisets of cross-scaled positive multiplicities decides proportional renaming for mixed words. Sets alone lose distinctions.
-Slot 29 vfr-1219-lean d97a8a8a29219d722ee340ae73df44aceae1204d63cbf051adbe97e7e40a06b7. Experiments/20261220-historycounts/REPORT.md 28fe1f0005aa1980fa5ac786ba810721a4eab0285f654086b4d428ea1e91564d, EVIDENCE.sha256 fd9231c676ff42a3a7de33fbfacda4931f73cbab7c068c82e617fc56a06969a1. No resource request.

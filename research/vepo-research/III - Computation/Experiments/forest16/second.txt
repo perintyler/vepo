@@ -1,9 +1,0 @@
-t 2/13 q 195/766 loss cap 2880/690233687 slack 1/42130
-deep 64 95 127 65 65 65 {'power_bits': 45, 'linear': 427, 'cross_omitted': 29, 'events': 275, 'max_bits': 47}
-deep 128 191 255 129 129 129 {'power_bits': 45, 'linear': 875, 'cross_omitted': 61, 'events': 563, 'max_bits': 47}
-deep 256 383 511 257 257 257 {'power_bits': 45, 'linear': 1771, 'cross_omitted': 125, 'events': 1139, 'max_bits': 47}
-deep 512 767 1023 513 513 513 {'power_bits': 45, 'linear': 3563, 'cross_omitted': 253, 'events': 2291, 'max_bits': 47}
-branches 12 23 30 25 25 25 {'power_bits': 45, 'linear': 51, 'events': 67, 'max_bits': 48}
-branches 20 39 56 39 39 37 {'power_bits': 45, 'linear': 104, 'cross_omitted': 3, 'events': 116, 'max_bits': 49}
-branches 28 55 77 50 50 49 {'power_bits': 45, 'linear': 160, 'cross_omitted': 16, 'events': 177, 'max_bits': 49}
-{'coeff_checks': 7614, 'different': 0, 'worse_truncated': 0, 'better_truncated': 0, 'n': 8382, 'm': 13498, 'cases': 914, 'schedules': 12788, 'events': 35693, 'better_than_base': 119, 'worse_than_base': 36, 'cross_omitted': 2018, 'truncated': 2480}

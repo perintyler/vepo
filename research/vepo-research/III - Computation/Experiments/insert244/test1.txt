@@ -1,3 +1,0 @@
-3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
-Counter({'visits': 895388, 'pairs': 553728, 'cases': 79104, 'suffix': 52736, 'touch': 43328, 'prefix': 29120, 'prefix_empty': 19280, 'oldcap': 1280})
-Counter({'pairs': 1919885, 'visits': 1541542, 'cases': 88079, 'prefix_empty': 63949, 'suffix': 58954, 'touch': 46284, 'prefix': 30253, 'oldcap': 21617})

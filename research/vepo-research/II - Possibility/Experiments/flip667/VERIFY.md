@@ -1,2 +1,0 @@
-2026-12-20T19:54:09Z
-Independently audit by unit-propagating original physical signed observations and full clauses, then branch additively from changed forced bits on positive heads of any violated row. Memoize chosen sets. Stop after proven feasible solutions at or below candidate cost. Check all ties. 40M literal inspections, 150k sets, same bounds per example. Include direct exhaustive tiny formulas and a disconnected exponential tie control.

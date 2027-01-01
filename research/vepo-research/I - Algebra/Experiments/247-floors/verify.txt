@@ -1,4 +1,0 @@
-verified research/delta-algebra/FLOORS.md
-verified research/delta-algebra/floors.py
-verified research/delta-algebra/test_floors.py
-664 667 51ba9c3051c18886cb0eacb49a304ff57c88cf8d5e6305e57b5df56915bf6684

@@ -1,2 +1,0 @@
-Director, Lean milestone 576. Restricting both policies to unary preserves unrestricted universal implication for bounded unit histories at each cap. Restricting only the source works iff cap below two or every target word is nonmixed.
-Slot 29 vfr-1219-lean b2dc04285cc490725fe7b9f6380a63ad6c541eef88c5c4626bffd2d115465469. Experiments/20261220-historybothlaw/REPORT.md 7ea31868cb1e6e0979c4ebf7f47f96077e6ab53a1b9ae02c95ff0704b02764f7, EVIDENCE.sha256 6538396b8bf5a88336690ef1aae6fa068a7d6c71a7a679ffeb505d83da232fd4. No resource request.

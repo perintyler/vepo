@@ -1,3 +1,0 @@
-(41, 297) Counter({'term': 32949, 'candidate': 19118, 'masks': 13390, 'out': 11268, 'act': 4382, 'sets': 3876, 'opts': 2046, 'local': 1248, 'canon': 642, 'branches': 450})
-?????? (5298, 21128) (3, (16, 0), (16, 0)) Counter({'try': 39758, 'combine': 38577, 'term': 32949, 'candidate': 19118, 'masks': 13390, 'out': 11268, 'act': 4382, 'sets': 3876, 'pair': 3457, 'opts': 2046, 'local': 1248, 'canon': 642, 'branches': 450})
-Counter({'try': 39758, 'combine': 38577, 'term': 32949, 'candidate': 19118, 'masks': 13390, 'out': 11268, 'act': 4382, 'sets': 3876, 'pair': 3457, 'opts': 2046, 'local': 1248, 'canon': 642, 'branches': 450})

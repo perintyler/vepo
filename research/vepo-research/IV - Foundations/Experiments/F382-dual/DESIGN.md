@@ -1,2 +1,0 @@
-Sun Dec 20 07:21:04 UTC 2026
-Numerical diagnostic and service test. Bernoulli laws (.05,.35,.85), affine rates with slopes 1,.8,1.2. Probe loads constrained by unit sum on hyperedges covering all indices. Compare primal histogram grid and dual weight grid for common pool, chain and shared-service designs. Predict gap under .01. Floating estimates only, guarded by one unit per grid point and bisection step.

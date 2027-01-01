@@ -1,5 +1,0 @@
---- a/prefetch.py
-+++ b/prefetch.py
-@@ -1 +1 @@
--value = 1
-+value = 2

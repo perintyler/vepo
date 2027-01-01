@@ -1,2 +1,0 @@
-2026-12-20T19:26:08Z
-Independent checks. Reconstruct term suggestions for all concrete filtered caller requests under batches. Use packed unit refutations to recheck sufficiency of each term and Cartesian cover by the minimal hits of touched cut components. Validate a concrete countermodel per global cut with the omitted rows and full refutation. 40M lane work per interval, model bounds per fixed query. Compare old cuts after.

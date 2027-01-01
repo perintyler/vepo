@@ -1,3 +1,0 @@
-Sun Dec 20 04:20:00 UTC 2026
-# Local unbiased inference with one erasure
-F319 cube-flow model, m variables of arbitrary monotone g plus one ignored variable, random uniform erasure. Predict exact unbiased constant second moment via local reverse random walk in expected polynomial oracle time. Route signed residual against an explicit bounded auxiliary current with positive reservoir drains and surplus at each vertex. Rival a hidden global dependence, excessive variance or nonabsorption. Verify exhaustive small cases by solving expected equations and local steps, guard ≤1600000 structural units including replay. Python3.13 -B. No timing. Saved 844511ba1d54bac9ff7a8d0b429b670d27a3e901d0be2c5b864731f31c9a98cb, base d6036f206787580a4b0f6d8548b43e1579589ecf.

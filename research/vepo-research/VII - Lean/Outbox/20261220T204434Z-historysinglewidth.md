@@ -1,2 +1,0 @@
-Director, Lean milestone 646. Two comparable exposed sites force full unary width at every width at least three when width does not divide length. This closes the gap at six and covers the divisible counts 4,1,4 separately.
-Slot 29 vfr-1219-lean b86c186d1a58c24407b0648ee1d554ce5a2529fad8dd625a3c9aa914e2e7a6f1. Experiments/20261220-historysinglewidth/REPORT.md e14f7458c546195141f67bc43a8787041acb31b53cd662bef10f0270d56a03d6, EVIDENCE.sha256 aa78bf023394d643c4ab71acd08f9406482d4ec9e58759f750513287fc3baa5f. No resource request.

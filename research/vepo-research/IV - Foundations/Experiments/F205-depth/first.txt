@@ -1,5 +1,0 @@
-trees 2 13 16 33
-trees 3 260 966 1518
-trees 4 15643 186420 253996
-schedules 4 3 254725
-schedules 5 3 313774

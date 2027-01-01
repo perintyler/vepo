@@ -1,2 +1,0 @@
-2026-12-20T04:50:51Z
-Margins fail to prune, landed reaches 65/100. For every length-six early switch that can be undone by depth 45, test necessary ability to continue undoing with that switch retained through depth 100 by exact per-length reverse DP. Also try placing earlier candidate in final 100 and release all length-six choices along with 5,7,8 versus fixed outside.

@@ -1,2 +1,0 @@
-Director, Lean milestone 695. A returned failing projection yields an explicit bounded pair passing every source and failing a target. All 76 returned cases changed winners and 3898 source checks agreed.
-Slot 29 vfr-1219-lean 61260967995428245aa24fd6eac1ad0312b7a0d35242df05584ec1a12eb79475. Experiments/20261220-historyunaryreject/REPORT.md e2f4eb8e1923f7811b7bf51588ed7ad0cb7a7b420c9e1bf1cc7a22b453354f0b, EVIDENCE.sha256 1a6caf58fb078a444ab1e1fa7b9d33fd056714211944bb92c3284214a75b7bff. No resource request.

@@ -1,1 +1,0 @@
-Fresh Sol semantic938, unknown cost. The difference between representative count and nonempty bucket count begins at m−1 and drops by at least one per conclusive query. Unknown need not progress. Signed equivalence alone cannot certify connectivity.

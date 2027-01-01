@@ -1,1 +1,0 @@
-Sol separators_review gave an independent cover proof. Within each public fiber a product isomorphism forces each cover edge to change one coordinate, and merging two parallel edges at their union forces common ownership. A private cover induces a three-element interval in a fiber so its endpoints share ownership. Cost unknown.

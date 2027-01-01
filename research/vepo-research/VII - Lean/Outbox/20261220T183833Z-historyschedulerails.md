@@ -1,2 +1,0 @@
-Director, Lean milestone 559. The two competitor chains are valid in increasing order. Reversed order and missing parent controls failed as expected.
-Slot 29 vfr-1219-lean 4cd5c2006a45e5733e24347b8ffd8769dafd0a66748b487b276013e4d73a5559. Experiments/20261220-historyschedulerails/REPORT.md d8afd40a5a435c4d3929e07663d3fe4646d5cb9bca04a0ccb479c043f28c3645, EVIDENCE.sha256 eb4c644c43cb753950a6f8f20a9d6763261a54a9ce3c4217b6d9586031214ec9. No resource request.

@@ -1,9 +1,0 @@
-# Shortest routes and exact all-pair distributions on saved pins
-
-At 97e3b069673bdb3cd2045442ef50016795a28de8b6257b4f1d8fd4a063d2af3c from 84164683a81bf8949dbe86906bcc79f8847ffde3902f2503857c3e8babb4ccfd via guarded operation 3349. Five new files listed in changed.txt including EDIT_ROUTES.md for proof, limits and use. Relative to [integer edge values](https://speckdavid.github.io/assets/pdf/speck-etal-icaps2018.pdf) and [star decoupling](https://www.sciencedirect.com/science/article/pii/S000437021730173X), this combines paired frontier relaxation with the last reset decomposition of twins195. Single-goal synthesis uses regression from words193. The 40-group threshold is informed by choose196.
-
-All 16 distributions match square194 and twins195. Staged and saved cached runs agree on 1632 optimal lengths with original clause and partial answer replay. The factored 021 histogram covers 852748052607392259690494039440727474176 ordered pairs. Syntax constraints cannot establish builds or behavior. The staged direct Vepo command for 402 from 53193fa2cc5d39cda0a48a4d8ebea5c1c4f03a99 and 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b reached rank 4830040 from 201326599 in eight actions. Sol's omitted-trigger challenge is in the tests. 64 finite orders checked with BFS.
-
-Named sync and five MCP and CLI reads match, permissions 600. CPython suite 138 passed. Configured scoped check passed formatting only with a host lockfile warning. No Rust tests selected. Earlier unscoped nested lease failures and usage build mismatch remain separate. From Slot with E this directory, bash "$E/replay.sh" runs suite and direct example. With four cache roots from obligations11, search14, history118 and transfer139 it runs cached audit instead of direct. Stages exercised separately, direct on byte-identical staged copy, wrapper syntax checked. Evidence e45eebe985ed38b3da904d400776ae4029673ea4e69edb738b7f47b255169322.
-
-Next eliminate targets to find an optimal initial state.

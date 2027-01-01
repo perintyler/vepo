@@ -1,8 +1,0 @@
-(8, 8, 3, 8) 88 965667225600 30666 275994 1633506 11617
-root 86 (1137731567616, 20)
-previous (1185137049600, 20) 87 3 84
-stuck 2 Counter({'crates/vepo-lift/src/hunk_lift.rs': 2})
-prev peel False
-stuck 2 Counter({'crates/vepo-lift/src/hunk_lift.rs': 2})
-unresolved 3 ('crates/vepo-git/src/lib.rs', 1) Counter({'prices': 1016309, 'pairs': 236603, 'asks': 380, 'dp': 317, 'reuse': 64, 'second': 1})
-summary 88 97 Counter({'prices': 1016309, 'pairs': 236603, 'asks': 380, 'dp': 317, 'reuse': 64, 'second': 1, 'missing': 1})

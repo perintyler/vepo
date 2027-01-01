@@ -1,1 +1,0 @@
-Sol dual753 cost unknown. An assignment admitted at both fees belongs only to zero. A free visible bit under a doubly feasible constant gives (2,0). Convert before summation. Implementation removes dominated one at each hidden step and retains exact grades throughout.

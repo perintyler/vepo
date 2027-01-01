@@ -1,1 +1,0 @@
-Sol flip667 cost unknown. Clearing variables outside the closure preserves any model because rows with any outside negative literal become true and every other row stays unchanged. Strictly positive cost then rules out every outside flip at optimum. With zero-cost x and positive-cost y in ¬x∨¬y the empty closure loses optimum x=true.

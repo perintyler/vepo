@@ -1,1 +1,0 @@
-Fresh Sol general611 verified the lower by an odd component, the matching path construction by absence of alternating path components with both ends on the smaller side, and the exact integer interval constraints. Inference unknown.

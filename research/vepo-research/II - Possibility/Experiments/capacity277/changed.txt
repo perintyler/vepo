@@ -1,3 +1,0 @@
-research/possibility/transaction_spectrum.py
-research/possibility/test_transaction_spectrum.py
-research/possibility/TRANSACTION_SPECTRUM.md

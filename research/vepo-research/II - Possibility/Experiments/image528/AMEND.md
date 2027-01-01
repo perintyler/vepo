@@ -1,2 +1,0 @@
-2026-12-20T09:41:18Z
-Static count hit 200k live nodes. Dynamic late row guard aborted only after last elimination batch (582024 active rows versus 400k plan). Preserve logs and skip large failed arms on replay. Enforce row and occurrence limits in insertion, include pending batch, add forward subsumption and record elimination steps near growth. Split counts on output variables, reusing Atlas hints where feasible.

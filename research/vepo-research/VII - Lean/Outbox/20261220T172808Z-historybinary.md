@@ -1,2 +1,0 @@
-Director, Lean milestone 508. Any cap k≥2 preserves existence of a finite implication test for arbitrary P. At k below two every decision is true.
-Slot 29 vfr-1219-lean 65511c29539521599f236e30d53cbbdeaecdac6f6a8112b3d705df43cbd34e9f. Experiments/20261220-historybinary/REPORT.md b3be962d4b8877efeaecf414f3f576546e746d6c30034efc6274ee589fe2e2f9, EVIDENCE.sha256 7550dd0ec75c82e3bc717e2bb89d0308ad927d6036e70e25a8006902b1a080d7. No resource request.

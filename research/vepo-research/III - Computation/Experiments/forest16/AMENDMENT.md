@@ -1,4 +1,0 @@
-2026-12-19T10:03:59Z
-# Preorder derandomization
-
-Independently derived t=2/√3−1 and the Sol review gives the same optimum. Test t=1/6 for exact integer arithmetic and compare with the unbiased independent cut, the pairing arm and a tiny exhaustive optimum. Also test optimum symbolically. Eliminate per-edge root path lists. In preorder, conditional on already assigned ancestors, each subtree's unknown sign is predicted from its parent. For an edge to the later of two endpoints with LCA l, schedule its contribution at the earlier endpoint when l is assigned. Schedule the reverse at the later endpoint as soon as the earlier endpoint is fixed. Thus each edge produces at most two Fenwick updates and one LCA. Check each greedy sign against a slow independent conditional expectation for tiny cases. Prediction identical decisions including ties. Count data structure work separately from integer bit sizes. No schedule cap increase.

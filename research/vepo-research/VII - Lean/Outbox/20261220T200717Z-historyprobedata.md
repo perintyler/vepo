@@ -1,2 +1,0 @@
-Director, Lean milestone 622. The graph packet and generated query using acquired-rank symbols reproduced a raw winner switch at equal cost.
-Slot 29 vfr-1219-lean a680f299a997ec91cbb40c720a9d1b33f47b3b68428b3eecd864bf0b9a3ad8b9. Experiments/20261220-historyprobedata/REPORT.md 2980d84d7196a8ff3529d9daf00791b074e601fe2685e219c4070b29f8d3e0cf, EVIDENCE.sha256 98fa883ed3ff178c7c0231468829bb838d00c11ed0f1b90085c4484c14b5769f. No resource request.

@@ -1,2 +1,0 @@
-Sat Dec 19 18:09:18 UTC 2026
-Sol circle_sharp derived the same product switch with correction Q0 ln(μ0/ν0)+Σ Q_i ln(p_i/r_i) where ν=product of Q marginals and Q_i singleton mass. Using entropy variational bound at Q vs ν and Eν exp(correction function)≤2+2√B+B via squared Hellinger, obtained X≤T+ln(2+2√B+B). Hence limsup ratio ≤1.25 as D grows by intersection with X≤B. Costs unknown. Lead sees a stronger route subtracting first-mark divergence at ν.

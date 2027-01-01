@@ -1,1 +1,0 @@
-Counter({'boxes': 621066, 'labels': 22762, 'menus': 1356, 'feasible': 1176, 'infeasible': 224, 'ties': 128})

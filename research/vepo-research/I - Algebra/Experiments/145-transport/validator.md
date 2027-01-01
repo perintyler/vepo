@@ -1,1 +1,0 @@
-Fresh Sol transport_audit confirmed finite-only parity, split-view and wrong revision risk. Require separate coverage and exact manifest binding, no symlink traversal, content and mode from same descriptor. Only verified exact-key historical CLI witnesses can be reused under immutability. Simultaneous fresh parity still needs all direct reads. Cost unknown.

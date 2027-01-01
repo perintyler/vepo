@@ -1,3 +1,0 @@
-Sat Dec 19 19:36:48 UTC 2026
-# Join trees without reuse
-Directed forest with outputs passed to at most one later gate, arbitrary independent q-state function at each node, roots unknown constants. All realized outputs required. Compare exact deterministic adaptive R-wave query price to fixed labels with worst cost q^{number of still-unresolved incoming branches}. Prediction fixed is optimal in two waves, rival equality for all R. Seek proof via survival of entire sets at active gates or counterexample via three-wave partial revelation, weighted costs. Test bounded cases and adversarial fixtures. Fresh Sol. Python3.13 -B ≤600000 structural operations including reserves, controls unchanged, no Slot edits.

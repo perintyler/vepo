@@ -1,3 +1,0 @@
-Sat Dec 19 12:52:58 UTC 2026
-# Structural charges
-All signed interactions on 1..4 edges, length 9 and 18 cancellation patterns plus sparse and dense controls. ≤160 vectors. Six nested trials each. Each trial ≤3 classes*6 levels*(1+5 bit tests) + 18 candidate evaluations for two-wave variant and ≤3*(6+5+1) for three waves. Reserve 160*6*162 potential observations. Structural certificate check n≤4 on batches with ≤2 extra words and all edge positions, charge per batch cut, ≤1800. Exact isolation formula through k=512 reserve 1000. Total 158320 under 170000 including unused duplications, free initial data. No timing.

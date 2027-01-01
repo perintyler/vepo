@@ -1,2 +1,0 @@
-2026-12-20T01:21:57Z
-Private 477844cc0b52709fc751147f72e3415e33577d230b54ea94af7924b5cc16b9d9. Exact minimum peak for static star orders on reduced corridor330. Reverse plan and solve union-closed one-positive-seed growth (if any b in B processed then some a in A). Greedy small feasible additions with complete bounded branching. Compare DP tiny, raw and reduced, test peak 8 then 9, grow to 16 if required. Predict 9 on reduced, 8 suffices in dual. Measure residual forced knots. 1M branch expansions, 40M scans per case, depth ≤120, 512MiB. One pass and replay. Sol.

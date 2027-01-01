@@ -1,3 +1,0 @@
-Sat Dec 19 12:03:35 UTC 2026
-# Second term
-For any path to a leaf of mass ≥1/m at most log₂m edges have child probability ≤1/2. Conditional tilt at 3 of all remaining Bernoulli off-path events has individual probabilities ≤3/4. At targeted height 2 log₃m−(1/2)log₃ln m+O(1) either the tilted mean is low or variance Ω(ln m). Fourier inversion bounds atom probabilities O(1/sqrt(ln m)). Sum critical moments for upper. Lower exact same term via binomial smoothing of independently tilted comb tails. Target worst expected waves within O(1), not only leading coefficient. Test exact small moments, comb recurrence, and analytic tilted control. Shared cap unchanged.

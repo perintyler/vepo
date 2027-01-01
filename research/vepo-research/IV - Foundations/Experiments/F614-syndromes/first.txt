@@ -1,4 +1,0 @@
-3 8 patterns 3
-4 64 patterns 16
-5 1024 patterns 308
-units 543376

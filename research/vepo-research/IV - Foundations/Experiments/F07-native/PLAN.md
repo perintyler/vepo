@@ -1,4 +1,0 @@
-Sat Dec 19 08:10:01 UTC 2026
-# Native falsification of the F05 transfer
-
-Using the pinned clean CLI only, create a disposable isolated test repository under TMPDIR with read access to the existing Slot Git base objects (alternates), no Git checkout or new commit. No changes to the owner, active Slot, historical fixtures, or other programs. Guard all edits. Use the same top-level file and append a valid comment. Build equal independent A,B edits and C a revert of A. Predict skip and join-C scalar file observations [[1,0],[1,1]], clean regrouping 0 and 1, with all bytes and modes stable on immutable reads. Refute if any clean value differs under these preconditions. Control identical observer without a join. Compare threshold/literal and independent linear file read. Observe only CLI results. Python 3.13 -B, no timings, no remote, <100 commands per attempt. Capture generated revision IDs and preserve failed receipts. No artificial fault injected into shared stores.

@@ -1,3 +1,0 @@
-Sat Dec 19 16:31:16 UTC 2026
-# Sharp second-moment subproblem
-For leaf weights w and covariance scaled by p=exp(−T), consider max 2Σ w−Σ w²−Σ 2xy exp(−h)+p(total weight)² over nonnegative choices, x,y subtree weights at forks of remaining height h. This gives squared signal/noise divided by p. Conjecture limiting best per cost λ=a(1−a) where 2a−a²=λ[1+ln(8a²/λ)], a>1/2, so approximately 0.245. Candidate φ(x)=2x−x² until a, then λ[1+ln(8x²/λ)]. Test φ(x)+φ(y)−φ(x+y)≤min_{h≥0}(λh+2xy exp(−h)). Upper deal with p total² using partition by leaf blocks at caps or tangent including bounded h≤T. Construct complete binary with fork heights ln(2a²/λ)+i ln4. Also check adversarial random cut law and exchangeable extremal count formula.

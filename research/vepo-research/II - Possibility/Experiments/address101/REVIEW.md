@@ -1,3 +1,0 @@
-Fresh Sol address101. Asked about uniqueness and order. Cost unknown, proof and final. The formula selects exactly one source per trace. Every input that agrees on the bits read along a trace replays that trace, by induction on the adaptive reads. Within that fiber, the formula forces every unread bit to zero. This gives the unique lexicographically least source in the fiber.
-
-Canonical rank can disagree with the lexicographic order of arbitrary representatives. If the procedure reads only x2, the two canonical labels are 00 < 01, but choosing 10 for the first trace and 01 for the second reverses the order.

@@ -1,4 +1,0 @@
-verified research/delta-algebra/CHUNKS.md
-verified research/delta-algebra/chunks.py
-verified research/delta-algebra/test_chunks.py
-523 526 1432bddbaafa66e931042d9a832980e2aba355d65dcfc58d69a1bb86e8309896

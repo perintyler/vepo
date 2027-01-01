@@ -1,1 +1,0 @@
-Sol sat376 independently proved necessity by the last round and sufficiency by coupling the probes at a common uniform relative position in adjacent intervals. Sufficient even for unordered positive weights if every interval length is at least one. Inference unknown.

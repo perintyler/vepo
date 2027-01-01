@@ -1,5 +1,0 @@
-3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
-1 Counter({'certificate': 642, 'native_positions': 642, 'generic_budget': 252, 'schedules': 126, 'actual': 126, 'native_calls': 126, 'layouts': 6, 'games': 3}) 31
-2 Counter({'native_positions': 31374, 'certificate': 21617, 'generic_budget': 9190, 'actual': 6085, 'native_calls': 5754, 'schedules': 2940, 'layouts': 89, 'games': 22}) 615
-3 Counter({'native_positions': 300216, 'certificate': 179761, 'generic_budget': 88710, 'actual': 63260, 'native_calls': 62580, 'schedules': 21882, 'layouts': 880, 'games': 57}) 1763
-4 Counter({'native_positions': 1152816, 'certificate': 651764, 'generic_budget': 368796, 'native_calls': 282220, 'actual': 273641, 'schedules': 76792, 'layouts': 4755, 'games': 57}) 1763

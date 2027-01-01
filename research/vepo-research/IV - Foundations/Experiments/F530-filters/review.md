@@ -1,1 +1,0 @@
-Fresh Sol filters530. Eigenvalue for r centered axes divided by the number of trials is (−1)^r/L times the sum of binom(d−r,k) 2^k u_k. Kernel entries at distance h can use coefficients of (1+z)^h(z−3)^(d−h). Sum of squared eigenvalues with multiplicities matches normalized squared shell entries. Inference unknown.

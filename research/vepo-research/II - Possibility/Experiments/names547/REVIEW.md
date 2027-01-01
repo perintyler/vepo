@@ -1,1 +1,0 @@
-Sol names547 unknown cost. Alternative cfg(unix) and cfg(not(unix)) functions f can trigger a false alarm. A macro invocation producing f can hide an actual collision. Restrict the result to explicit declaration observations, leave configuration and expansion unknown.

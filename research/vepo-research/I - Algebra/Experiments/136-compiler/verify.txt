@@ -1,4 +1,0 @@
-verified research/delta-algebra/COMPILER.md
-verified research/delta-algebra/compiler.py
-verified research/delta-algebra/test_compiler.py
-331 334 cc93d6f18f17b31b23b43a1abbaeb3dce6b7e1d58c22f313fb58e59bfa4f4b10

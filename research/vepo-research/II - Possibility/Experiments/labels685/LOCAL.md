@@ -1,2 +1,0 @@
-2026-12-20T21:02:43Z
-Ties and slow incumbent search. Restrict the hard theory to rows contained in the old learned physical proof scopes (81 and 198 plus mandatory observed footprints). Keep only invariant observations in scope. This further relaxation can certify sufficiency or guide necessary cuts on the original problem if full witnesses exist. Probe both sizes and a full all-label positive benchmark. No change to limits.

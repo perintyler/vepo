@@ -1,4 +1,0 @@
-verified research/delta-algebra/CHAIN.md
-verified research/delta-algebra/chain.py
-verified research/delta-algebra/test_chain.py
-337 340 3bf24262eae1927bf23697ba5a362dc7d87c1bf18345f3c908c22c91d701298e

@@ -1,1 +1,0 @@
-2026-12-20T16:05:01Z. Blocks cut charged median storage and move signed failure to pushes. Compare raw trace against blocks and add necessary literal lookahead by intersecting feasible children at each node. Try 8 blocks, 128-bit 14 pack. Report contradicted states and attempts. Pruning must preserve full solution. No change to caps.

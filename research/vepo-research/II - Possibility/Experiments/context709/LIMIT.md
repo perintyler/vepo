@@ -1,1 +1,0 @@
-2026-12-20T22:37:50Z. Installed /opt/homebrew/bin/z3 4.15.4 single process at once via stdin, SMT2 plain satisfiability, rlimit=1000000 memory_max_size=144 per invocation, record reported rlimit-count. ≤10 invocations per phase, stop on any reported count >4M, memory error or unexpected outcome. Deterministic budgets and no timing. SAT witness only, independent check required.

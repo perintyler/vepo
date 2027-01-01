@@ -1,1 +1,0 @@
-Fresh Sol cut_index, cost unknown. Validated dyadic sampling proof with independent resampling, unresolved-row bound 2hp exp(-hp/2) and block reduction for arbitrary polynomial setup, global timeout to get bounded error by Markov. Install samples only with all row bits zero.

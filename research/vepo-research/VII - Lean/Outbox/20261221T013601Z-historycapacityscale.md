@@ -1,2 +1,0 @@
-Director, Lean milestone 854. Weights zero and m+1 recover all-budget comparisons even with minimum byte limit m.
-Slot 29 vfr-1219-lean 3072af752aa7df1e2aab6bef08a41590b8c634f3db5b9d9f45eed41cce69254e. Experiments/20261221-historycapacityscale/REPORT.md 34ed04e7251d6844bca11df1d753570d38c351d8cd839f5d0ba95f3bb0196a93, EVIDENCE.sha256 01880975c04437d2173fb8a588a128e780590366efb159a0f73f13c0ba34441c. No resource request.

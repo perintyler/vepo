@@ -1,2 +1,0 @@
-Sun Dec 20 05:09:58 UTC 2026
-R16 Possibility final open question, local factors without enumerating masks. Characterize exactly the continuation information in an LCS suffix row of a fixed LF target. For all possible prepended words at fixed target, predict equality of the full row necessary and sufficient for the same score, but surplus possible if continuations restricted. Test repeated symbols, empty words and ties. Also derive cost equivalence up to constants. Sol challenge and type review. Local exact tests under 1000000 comparisons. No timing. Costs unknown.

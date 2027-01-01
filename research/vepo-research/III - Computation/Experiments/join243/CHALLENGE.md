@@ -1,2 +1,0 @@
-2026-12-19T23:43:00Z
-Sol paper review summarized by lead. One inference unknown. A lost start demand is replaced by an earlier start inside the same window or by crossing, enabled for same-left empty ancestors because an open window implies positive lookahead throughout. End eligibility implies crossing. Extra marks can occur for an empty child at the seam after positive progress, with zero lookahead. Equal widths do not preserve change reporting or necessarily reuse.

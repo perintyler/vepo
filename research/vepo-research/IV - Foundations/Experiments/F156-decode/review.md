@@ -1,2 +1,0 @@
-Sat Dec 19 18:42:07 UTC 2026
-Sol decode_audit independently computed an entropy upper bound log₂(w/r)+1+log₂ e+o(1) via truncated geometric rank and mean distance. Compatibility p=(r/w)binom(w−1−Z,r−1)/binom(w−1,r−1) when Z zeros above cut gives E[−log₂ p]≥log₂(w/r)+log₂ e−o(1), supporting the unit bit rate. Confirmed backward independence of rival table entries, repair after main probes and safe continuation after erasures. Sol noted additive slack requirement if all repair starts are deferred. The lead releases repairs immediately. Inference costs unknown.

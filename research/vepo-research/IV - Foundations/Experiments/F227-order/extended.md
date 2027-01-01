@@ -1,2 +1,0 @@
-Sat Dec 19 22:45:44 UTC 2026
-Extension before testing. For any t=T/b with ln(b/k)≥1000(t+1) cut the first observations at ceil(32t) by deleting the initially overscheduled indices at small loss, keeping U defined by the full y=ℓ_{R−1}. Seek the same lower law Ω(b k ln(eb/k) ln(y/t)) on t≤y/4096. Compute the rare large jump bound using an even moment d near a small multiple of k for unrestricted depth. Keep total guarded allowance unchanged.

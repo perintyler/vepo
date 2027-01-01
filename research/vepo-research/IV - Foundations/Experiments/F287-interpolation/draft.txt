@@ -1,6 +1,0 @@
-bound 839921
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F287-interpolation/offline.py", line 11, in <module>
-    assert bound+20000<=750000
-           ^^^^^^^^^^^^^^^^^^^
-AssertionError

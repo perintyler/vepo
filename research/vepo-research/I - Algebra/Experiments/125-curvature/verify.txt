@@ -1,4 +1,0 @@
-verified research/delta-algebra/CURVATURE.md
-verified research/delta-algebra/curvature.py
-verified research/delta-algebra/test_curvature.py
-293 296 3d7a1ecd780ad589e81b328e6531e07569fff1876f3c61500606de431d4ecd33

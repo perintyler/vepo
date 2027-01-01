@@ -1,2 +1,0 @@
-Sat Dec 19 23:42:32 UTC 2026
-Structural tests plan n=4,5,6 z=3 complete triples of distinct full orders modulo first, compare identity and minima criterion; all ordered subsets n≤6 versus stack under every input; lex and sparse singleton families at larger n. Aggregate families or stack+input or hidden sets. Next isolate batch complexity by repeated monotone extraction, possible ceil(z/2) threshold.

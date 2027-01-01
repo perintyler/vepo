@@ -1,1 +1,0 @@
-2026-12-20T16:54:02Z. To avoid 2^49 search, compute minimal distinguishing sets for each output by prefix and suffix difference antichains in the synchronized pair DAG at 129 scheduled bits. Prove against fresh pair products for 20 partial subsets. Up to 1M antichain entries/doc, 2M total insertions, 40M subsumption tests and 200k pairs. Same earlier limits.

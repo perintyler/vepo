@@ -1,2 +1,0 @@
-Sun Dec 20 06:41:50 UTC 2026
-Sharper predictions. With unit prices a favorite-child preorder destination forces all threats of a disjoint interior packing at any D. With nonuniform prices and D≥3 unbounded gap via branching. Check direct optimal time assignments against that preorder through four modules and the two-arm D=3 schedule against every destination. Per direct assignment count all rounds with subsets. Prospective guard.

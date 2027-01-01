@@ -1,1 +1,0 @@
-Sol exchange786 cost unknown. Cheapest s12,s34,s14 and dearest t13,t24,t14 have same residual marginals and matching representatives but substitution fails. Inclusion plus equal counts suffices if the exchange is injective.

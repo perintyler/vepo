@@ -1,2 +1,0 @@
-Sat Dec 19 19:01:53 UTC 2026
-For m=4 some unfinished switches may be unreachable, so do not prune b<len(state). Use only mandatory completely untouched layers and symmetry on batch one (start table at fixed known input only, other tables arbitrary query sets by size). Cap additional 280000. m=3 prune valid since each consecutive pair of unresolved wire sets intersects; induction yields a full trajectory through every unresolved switch.

@@ -1,3 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
-Counter({'compared': 478363040, 'suite_bytes': 47248485, 'slots': 47248485, 'spans': 1804, 'alignment_masks': 1078, 'legal': 1078, 'negative_probes': 962, 'events': 902, 'probes': 352, 'transport': 176, 'files': 176, 'negative': 118, 'negative_fixed': 118, 'caught': 118, 'unrestricted': 58})
-Counter({'possible': 1994616, 'spans': 1804, 'alignment_masks': 962, 'tests': 962, 'probes': 60, 'transport': 30, 'products': 30})

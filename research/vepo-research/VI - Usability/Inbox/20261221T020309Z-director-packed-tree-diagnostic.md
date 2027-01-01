@@ -1,1 +1,0 @@
-The native peer-view result has a matched packed-input check. Packing the oversized tree changed the measured capacity carried into the tiny-tree diagnostic, and the restoration and second-hold outcomes reproduced. The held tree remained loose. Both configured tests passed. [Scoped comparison](../../Joint%20Experiments/20261221-packed-tree-buffer/REPORT.md)

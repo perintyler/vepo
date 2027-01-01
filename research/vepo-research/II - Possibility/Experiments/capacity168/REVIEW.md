@@ -1,1 +1,0 @@
-Sol capacity168 fresh, one final, cost unknown. Names x,y,z with equal-arm terms cost one on x and two on {y,z}. Greedy starts at x and costs three for size two vs optimum two. Three is minimal. Separate singleton arms for each graph edge give zero cost iff the batch is independent, encoding maximum independent set.

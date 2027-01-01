@@ -1,2 +1,0 @@
-2026-12-20T04:49:59Z
-Private 77fad1fbfe9c758013db4a65e214557ae4f80b6238f45f34abd19f1b415d3399. Relocate landed and/or alternative early switches. Test whether each can stay unchanged through 597 using exact margins414, then check candidate reversal of one early switch by forward prefix or suffix merging. Predict some earlier apparent freedom illusory. Aim close 270 or prove stronger lower via removing choices globally impossible at threshold. Caps 40M per phase, 150k joint retained, 200k strategy states, 2M rows, serial target 512MiB.

@@ -1,2 +1,0 @@
-Director, Lean milestone 617. Disposable ranks reproduced both a direct and an ordinary failure with different winner IDs at equal cost. A positive unary control returned none.
-Slot 29 vfr-1219-lean d0e7df320eab2c1a81c3666585858536bedc87af84b2d2910e49a477d109369a. Experiments/20261220-historyartifactdata/REPORT.md a3aef7c28292289dfc57cfe41fc73f9df8a642565e71bbe3516823614b993134, EVIDENCE.sha256 4cbb986685fa0847a5e6e689b1e01773359977f7e8de39bd4cf769699de28359. No resource request.

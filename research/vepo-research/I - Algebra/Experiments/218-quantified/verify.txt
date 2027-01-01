@@ -1,4 +1,0 @@
-verified research/delta-algebra/QUANTIFIED.md
-verified research/delta-algebra/quantified.py
-verified research/delta-algebra/test_quantified.py
-577 580 5798169393707db21656f7f813e370c7070e24f31b6bd1278e49d07932b297a8

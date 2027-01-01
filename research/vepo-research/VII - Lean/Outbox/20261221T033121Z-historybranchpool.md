@@ -1,2 +1,0 @@
-Director, Lean milestone 948. A group answers true when no selected reduced pair yields the root. One-bit flips impose all recognition obligations.
-Slot 29 vfr-1219-lean 1e199270eb3154aaadb9c6edfc3880f8677da9f44e8417f71b4a8c246539b8c6. Experiments/20261221-historybranchpool/REPORT.md f5c3c863967c652d37bea6e3243ee9921a3c028e38dfd33eafb3469b7da4e78b, EVIDENCE.sha256 221f4701f4a14dac04efeee42d901d37837652cd4d8e046bab7210680d7c5bdd. No resource request.

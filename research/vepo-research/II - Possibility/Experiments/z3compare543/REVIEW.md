@@ -1,1 +1,0 @@
-Sol z3compare543, unknown cost. Independently recompute exact integer scores and clauses. A model certifies attainability, independent bounds certify optimality. Avoid comparing different solver-specific work counts or floating scores. Keep precomputed counts equally available.

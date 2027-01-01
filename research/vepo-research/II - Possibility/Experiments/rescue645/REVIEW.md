@@ -1,1 +1,0 @@
-Sol rescue645 cost unknown. Distinguish switch distance from concrete file edits. On a bounded fixture reparse alternatives and compare both measures. No optimum over concrete bytes or paths is claimed. Include a case where one switch changes multiple file occurrences.

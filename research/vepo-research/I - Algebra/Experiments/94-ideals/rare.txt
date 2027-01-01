@@ -1,2 +1,0 @@
-False Counter({'cells': 16815, 'all': 4675, 'alignment_masks': 3132, 'before': 951, 'queries': 896, 'enumerated': 812, 'cases': 139})
-True Counter({'cells': 16815, 'all': 4675, 'alignment_masks': 3132, 'before': 951, 'queries': 896, 'enumerated': 812, 'cases': 139})

@@ -1,1 +1,0 @@
-Fresh Sol mixture157, one final, cost unknown. Directed arcs i→j realized by A={i},B={i,j}. In ab ac ba bc ca cb order give weights [5,5,10,5,1,6] and [5,5,6,5,1,10]. Both uniquely prefer abc at 10, placing b first or last costs at least 11 and cba costs 11. At midpoint cba reaches 9 whereas abc stays at 10. An aligned prefix in the incumbent need not be a universal lower bound.

@@ -1,1 +1,0 @@
-Sol quotient672 unknown cost. Existential projection to representatives of all observation bits and any further proved functions of those bits is bijective on observation tuples. Record polarities. A spare independent bit doubles counts. Even keeping one input of observed x∧y overcounts with three retained assignments for two results.

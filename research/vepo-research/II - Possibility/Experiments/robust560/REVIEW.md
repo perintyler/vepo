@@ -1,1 +1,0 @@
-Sol robust560 unknown cost. With r=d-D the robust residual is g+2t0 max(-r,0)+(t−t0)|r| where g is reduced excess. Compare against balanced excess, keep equality. L=8, t0=1, (d,U)=(6,8),(2,12),(3,11),(4,16). At t=4 the below-half point d=3 uniquely wins.

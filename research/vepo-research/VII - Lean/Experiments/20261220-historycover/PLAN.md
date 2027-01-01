@@ -1,3 +1,0 @@
-Sun Dec 20 16:09:19 UTC 2026
-For arbitrary allowed repetition patterns, characterize which substitutions imply which others across all bounded histories. Sufficiency candidate for mixed targets requires every raw or filtered pattern be obtainable by proportional counts after merging classes of a tested face. Challenge necessity at invisible costs and tied winners.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

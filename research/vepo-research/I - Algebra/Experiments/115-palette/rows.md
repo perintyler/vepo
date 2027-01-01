@@ -1,1 +1,0 @@
-Fresh Sol rows, cost unknown. Verified all signs and packing of residue chains exactly, 2-cycle and 3-cycle, fixed path per row suffices. On q=3 the target has just one directed edge. On q=2 any arc prevents a witness.

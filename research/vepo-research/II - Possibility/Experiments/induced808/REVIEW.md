@@ -1,1 +1,0 @@
-Sol induced808, fresh reasoning only, cost unknown. With a fixed binary formula and fixed columns, exhaustive propagation makes each crossing constraint vacuous. Offset fixed charges separately. Without propagation, forbidding 11 and charging y gives residual {y} after either x value, but x=1 would disallow y=1.

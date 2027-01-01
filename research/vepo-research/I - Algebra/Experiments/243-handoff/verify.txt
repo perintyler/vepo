@@ -1,4 +1,0 @@
-verified research/delta-algebra/HANDOFF.md
-verified research/delta-algebra/handoff.py
-verified research/delta-algebra/test_handoff.py
-652 655 378ea0635c2d63c9ead2376b70277faa7b0c1a61a493dc353b110186b48fbd71

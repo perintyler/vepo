@@ -1,9 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf
-1 Counter({'full': 515, 'guard': 515, 'lists': 83, 'q': 1, 'v': 0}) Counter({'examined': 1598, 'insert': 506})
-2 Counter({'full': 649, 'guard': 612, 'visits': 127, 'lists': 110, 'v': 70, 'side': 31, 'q': 26}) Counter({'examined': 1598, 'insert': 506})
-3 Counter({'full': 807, 'guard': 703, 'visits': 257, 'lists': 137, 'v': 134, 'side': 72, 'q': 53}) Counter({'examined': 1598, 'insert': 506})
-4 Counter({'full': 981, 'guard': 791, 'visits': 402, 'v': 199, 'lists': 160, 'side': 130, 'q': 87}) Counter({'examined': 1626, 'insert': 514, 'remove': 8})
-8 Counter({'full': 1585, 'guard': 1008, 'visits': 803, 'v': 333, 'side': 324, 'lists': 243, 'q': 139}) Counter({'examined': 1626, 'insert': 514, 'remove': 8})
-249 Counter({'full': 40728, 'guard': 3616, 'visits': 3156, 'side': 2137, 'v': 1324, 'lists': 847, 'q': 310}) Counter({'examined': 1626, 'insert': 514, 'remove': 8})
-3 Counter({'full': 807, 'guard': 703, 'visits': 257, 'lists': 137, 'v': 134, 'side': 72, 'q': 53}) Counter({'examined': 1598, 'insert': 506})
-4 Counter({'full': 1160, 'guard': 600, 'visits': 115, 'lists': 112, 'v': 55, 'side': 35, 'q': 25}) Counter({'examined': 1598, 'insert': 506})

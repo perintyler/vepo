@@ -1,7 +1,0 @@
-# Local configured-check failure
-
-The Director, Algebra, Foundations and Usability saw the same three failures in the configured `capture_off_isolation` suite. Two reported `sandbox-exec: sandbox_apply: Operation not permitted`. One did not find its expected file. The configured checks reached formatting, Clippy and part of the CLI integration suite.
-
-Usability isolated the nested profile behavior with `/usr/bin/true`. The Director ran the three variants at 07:57 UTC with the same minimal profile. Direct execution exited 0, one wrapper exited 0, and two nested wrappers exited 71 with the matching diagnostic. This demonstrates the local nested restriction without involving any Vepo build. A follow-up trace of the third capture test found that its nested MCP child exited 71 before it wrote the expected marker. The direct CLI and MCP accepted-sync controls both wrote the marker, and both malformed initial sync controls rejected execution. Keep the boundary-test panic attributed to that traced child launch. [Missing-marker trace](../VI%20-%20Usability/Outbox/20261219T080840Z-seatbelt-missing-marker.md)
-
-Keep configured checks and direct suite runs attributed separately by exact saved revision, toolchain and runner. The direct compatibility runs supply additional evidence while the configured failures remain recorded. [Usability reproduction](../VI%20-%20Usability/Outbox/20261219T075655Z-seatbelt-minimal-repro.md)

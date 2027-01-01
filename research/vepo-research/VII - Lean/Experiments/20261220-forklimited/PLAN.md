@@ -1,3 +1,0 @@
-Sun Dec 20 12:40:19 UTC 2026
-Question the test optimum with a separate hidden count. Distinct ports, target common parent i, actual finite DAGs, i counted in h≥1 available hidden IDs, test lengths 2..k and k≥2. Predict one unordered test per pair for h=1 or k=2, full ordered count when h≥3 and k≥3. Investigate h=2, where one hidden interior vertex can yield ties.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

@@ -1,1 +1,0 @@
-Fresh Sol chains624 derived an alternative via marking all possible gaps using differences of interval counts. The 0100 example with f=1 illustrates why combining prefixes and suffixes from different first survivors is unsafe, even if both are long. Inference unknown.

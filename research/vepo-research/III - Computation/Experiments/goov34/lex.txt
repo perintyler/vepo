@@ -1,7 +1,0 @@
-111 (424, 62) (149, 220) [(149, 220, 667, 463), (424, 62, 526, 63, 483), (424, 62, 526, 475), (509,)]
-220 (667, 55) (134, 215) [(134, 215, 653, 409), (419,), (667, 55, 520, 58, 428), (667, 55, 520, 435)]
-215 (653, 55) (134, 215) [(134, 215, 653, 409), (419,), (653, 55, 520, 58, 428), (653, 55, 520, 435)]
-55 (520, 55) (134, 215) [(134, 215, 653, 409), (419,), (520, 55, 520, 58, 428), (520, 55, 520, 435)]
-62 (526, 55) (134, 215) [(134, 215, 653, 409), (419,), (526, 55, 520, 58, 428), (526, 55, 520, 435)]
-5 20 {'lookups': 547, 'safe': 89, 'conflict': 33}
-35 [(1, 'anon_sym_package'), (55, 'anon_sym_PLUS'), (55, 'sym_int_literal'), (58, 'anon_sym_RPAREN'), (62, 'anon_sym_PLUS'), (62, 'sym_int_literal'), (63, 'anon_sym_RPAREN'), (111, 'anon_sym_PLUS'), (111, 'sym_int_literal'), (134, 'anon_sym_LPAREN'), (149, 'anon_sym_LPAREN'), (215, 'anon_sym_PLUS'), (215, 'sym_int_literal'), (220, 'anon_sym_PLUS'), (220, 'sym_int_literal'), (246, 'anon_sym_var'), (246, 'ts_builtin_sym_end'), (409, 'anon_sym_COMMA'), (409, 'anon_sym_RPAREN'), (419, 'anon_sym_COMMA'), (419, 'anon_sym_LPAREN'), (419, 'anon_sym_RPAREN'), (428, 'anon_sym_COMMA'), (428, 'anon_sym_RPAREN'), (435, 'anon_sym_COMMA'), (435, 'anon_sym_RPAREN'), (463, 'anon_sym_SEMI'), (475, 'anon_sym_SEMI'), (483, 'anon_sym_SEMI'), (509, 'anon_sym_LPAREN'), (509, 'anon_sym_SEMI'), (593, 'anon_sym_EQ'), (1117, 'anon_sym_SEMI'), (1138, 'sym_identifier'), (1336, 'sym_identifier')] {'visits': 248, 'checks': 92}

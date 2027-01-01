@@ -1,4 +1,0 @@
-research/possibility/attachment_check.py
-research/possibility/attached.json
-research/possibility/ATTACHMENT.md
-research/possibility/test_attachment_check.py

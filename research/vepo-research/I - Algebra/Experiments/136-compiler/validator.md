@@ -1,1 +1,0 @@
-Fresh Sol compiler_review verified spin, coherence and offset. Called out cost semantics, pseudo-polynomial explicit expansion, topological tie convention, guard sequencing, disclosure of path identities and the need to assume specific tie selection. Also identified exact twice-split count for net writes in this construction.

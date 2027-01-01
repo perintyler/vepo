@@ -1,1 +1,0 @@
-Fresh Sol postpone156, one final, cost unknown. Confirmed prefix pairing proof independently. Diminishing returns on H minus i handles prefixes after the first displaced i. Compare that first prefix to the new j. Last in core survives because the mandatory part includes every other core digit. The core alone does not imply the upper bound H. It must hold separately.

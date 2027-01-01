@@ -1,2 +1,0 @@
-2026-12-19T20:08:54Z
-After the first run saved 47991 intact bytes and lost 919 under payload loss, use the second allocated attempt on a fresh repository with permuted masks by SHA256 order, aligning every group's all-dead phase and varying the fixed loss phase panel(13). No change to the method or bounds. Predict intact savings stay above 9043 less counter residuals. Keep each panel conditional and report reversals.

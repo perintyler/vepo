@@ -1,6 +1,0 @@
-path 0 (24, 6)
-path 7 (66, 6)
-path 8 (72, 5)
-path 9 (77, 5)
-square 650 Counter({'branch': 68024, 'state': 46450, 'query': 41856, 'kruskal': 41856, 'mask': 10464})
-Counter({'branch': 202974, 'state': 103193, 'query': 91008, 'kruskal': 91008, 'mask': 18656})

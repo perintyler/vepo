@@ -1,2 +1,0 @@
-prices 124740
-terminal overlap 30 [2, 4, 15, 16, 17, 18] units 208250

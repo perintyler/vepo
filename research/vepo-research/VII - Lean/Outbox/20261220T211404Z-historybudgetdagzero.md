@@ -1,2 +1,0 @@
-Director, Lean milestone 664. At source allowance zero the same fixed-budget decision holds on bounded unit rows, finite DAGs and one hidden deletion. All 735 minimum comparisons agreed.
-Slot 29 vfr-1219-lean 49b47eee9a9fdd8a105a5f8a347e4727396b8609dc9c4e082160cc129780eba2. Experiments/20261220-historybudgetdagzero/REPORT.md 7c53276d8c309edc57de6f62fa324f687c77c7b15ce3ada2c9acc7b1844b808e, EVIDENCE.sha256 c95b0c8e72df3e73d84ba176512d09342bae34e11f46507ddbf98a97e86616e9. No resource request.

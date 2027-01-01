@@ -1,5 +1,0 @@
-transition indices [0, 0, 1, 1, 1, 2, 2, 2, 3, 4, 5, 6, 7, 8, 9]
-(Wave(comparisons=5, endpoints=10, span=3),) comparisons 75 distinct path labels 150 pooled pairs [(0, 2), (1, 4), (3, 6), (5, 8), (7, 9)] listings 10
-(Wave(comparisons=3, endpoints=5, span=4), Wave(comparisons=1, endpoints=2, span=1)) comparisons 60 distinct path labels 90 pooled pairs [(0, 1), (0, 4), (2, 3), (2, 6), (4, 5), (6, 7), (6, 8), (8, 9)] listings 10
-(Wave(comparisons=9, endpoints=10, span=1),) comparisons 135 distinct path labels 150 pooled pairs [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9)] listings 10
-known orientation 9 listings 135 labels units 58000

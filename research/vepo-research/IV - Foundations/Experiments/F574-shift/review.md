@@ -1,1 +1,0 @@
-Sol shift574 showed replacing A7 by A4,A5 or A6 cannot change any of the 18 held-out costs with singleton new A, since the higher observed mark dominates. Verified the corresponding aggregate totals of 216. Training actually selected a B omission with an exact tie. Inference unknown.

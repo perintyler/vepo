@@ -1,1 +1,0 @@
-Sol bytes303. One response, cost unknown. Span provenance and record checks alone cannot prove membership of a specified chunk family. Check exact permitted boundaries, switch coverage, transition monotonicity and endpoints separately.

@@ -1,3 +1,0 @@
-Sat Dec 19 16:54:52 UTC 2026
-# Finite verification with dependence
-Given a fixed tree as in ancestry.py and certified joint laws of all hit subsets through k, compute a rational upper certificate for worst failure. Predict aggregate count alone is sharp on stars, strictly loses for some nonexchangeable trees. Alternative: topology only matters through count moments. Test tiny exact witnesses and gaps, invalid inputs, nominal controls, costs and saved-ID integration. Fresh Sol, Python3.13 -B deterministic, ≤3 million charged structural updates for new fixtures and retries, existing repo checks separately, same controls as F122. Code only if bounded and independently checkable.

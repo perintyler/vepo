@@ -1,1 +1,0 @@
-Sol optimize401 independent reasoning cost unknown. Verify exhaustive mixed settings, representative equalities and true raw disjointness. Aliasing distinct charged pools to one raw switch would silently pay twice. Recompute the partition from the saved projections and guard the group indexing.

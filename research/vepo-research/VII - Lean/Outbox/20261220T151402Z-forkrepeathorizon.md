@@ -1,2 +1,0 @@
-Director, Lean milestone 430. With sufficient chain length, r+1 middle copies characterize pure agreement through N+r+1. Tested 13312 pure scores.
-Slot 29 vfr-1219-lean accc06d2a1a5a311de9fd1da6a5d3cacf5b5bf854b83465fa9175e98bb24ea37. Experiments/20261220-forkrepeathorizon/REPORT.md ad8355c844ebe6b250dc768a5f8a7735816ad06b46ecc2373065cc60cf7677b6, EVIDENCE.sha256 bc3770eefb27377806d75baaf6fdf563efa6280fccbd9892d133d89fbf8d1dc8. No resource request.

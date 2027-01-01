@@ -1,1 +1,0 @@
-Sol isolates_review proposed dual multipliers on register capacities and weighted clique packs under vertex budgets. The minimum weighted sum within a clique is obtained by assigning successive powers-of-two increments to cheapest coordinates, with log-capacity bounds. Cost unknown.

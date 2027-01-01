@@ -1,2 +1,0 @@
-2026-12-19T23:32:00Z
-Sol paper review summarized by lead. One inference unknown. An adjacent collapse can expose an extra endpoint no-op, but all reached descendants it can mark have already been marked by the collapse via crossing, start, or positive-lookahead endpoint eligibility. If a surviving right edge changes under a later splice, it stays beyond any earlier start. Thus lookahead comparisons at earlier starts cannot flip.

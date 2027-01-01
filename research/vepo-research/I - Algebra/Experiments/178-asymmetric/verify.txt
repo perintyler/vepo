@@ -1,4 +1,0 @@
-verified research/delta-algebra/ASYMMETRIC.md
-verified research/delta-algebra/asymmetric.py
-verified research/delta-algebra/test_asymmetric.py
-457 460 ebdab9518de360e5540c64cb216001f70e99a9534b4fdf0b808c809784d420b5

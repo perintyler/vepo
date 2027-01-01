@@ -1,2 +1,0 @@
-Sun Dec 20 00:27:45 UTC 2026
-Predict sharp exchangeable window m(m−1)2^(−r)→λ>0, maximum success exp(−λ), using factorial moments conditional on weights. For fair 4-wise independence within each row, pair collision indicators are pairwise independent so birthday scale compulsory. For fair 3-wise, iid random affine parity cuts over public d-bit action identifiers attain success ∏_{j=0}^{d−1}(1−2^(j−r+1)) at m=2^d, r≥d+1. Test direct and rank formulas, compare collision frequencies under exchangeable shuffling of each row while preserving row weights. 

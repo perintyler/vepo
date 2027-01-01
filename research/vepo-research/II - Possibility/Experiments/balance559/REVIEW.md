@@ -1,1 +1,0 @@
-Sol balance559, reasoning only, unknown cost. Conditional bound pays imposed losses then only additional cost per disjoint conflict. Discard strictly above incumbent. With weights 1,3,1 costs 2,2,1 and a or b required, target 2, multiplier zero costs 2 at weights 1 and 3. Raw loss 2 exceeds gap 1 while choice a plus c is required. The conflict already paid for a.

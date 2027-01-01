@@ -1,2 +1,0 @@
-Sat Dec 19 22:30:52 UTC 2026
-Transfer the selector cutoff to LF prices of linebasis. Predict arbitrary per-assignment scaling preserves optima, sign balance after every deletion, and visible continuation traces. Try proving sharpness among concrete two-site prices and the factor-two parity obstruction without introducing hidden auxiliary variables. Control on the small selector with explicit target records. Same scope, checks and review as linebasis.

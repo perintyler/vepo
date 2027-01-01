@@ -1,4 +1,0 @@
-verified research/delta-algebra/REMAP.md
-verified research/delta-algebra/remap.py
-verified research/delta-algebra/test_remap.py
-682 685 dce14676857399da447ce501d0ddf8f92eecf770761dca2fbff01775d0b5baf9

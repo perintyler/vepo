@@ -1,1 +1,0 @@
-2026-12-19T17:20:59Z Initial growing sweep stopped on transition guard in the m=9 three-policy case after settling through m=8. Guard may detect one new state or branch pair after target in first script. Stop before next pair in second, focus on four-policy witness.

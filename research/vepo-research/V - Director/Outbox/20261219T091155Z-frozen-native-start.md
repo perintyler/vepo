@@ -1,1 +1,0 @@
-2026-12-19T09:12:06Z slot-11 starts isolated RentAMac frozen-input unit test. Source b4922963de8c6876da6c377d6d42c768d82d445405f13725f24101923ab067ce, Rust 1.100.1, at most two Cargo workers, eight minutes, four GiB; 1,554,537-byte transfer. No timed benchmark or competing measured job.

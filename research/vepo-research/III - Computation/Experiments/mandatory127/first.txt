@@ -1,5 +1,0 @@
-3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
-1 Counter({'positions': 8184, 'oracle': 8184, 'full': 8184, 'row-simple': 1536, 'cases': 1536, 'opaque': 1284, 'joint': 1284, 'opaque_cases': 252, 'tight': 0})
-2 Counter({'full': 360376, 'positions': 198663, 'oracle': 197139, 'opaque': 85184, 'joint': 69117, 'cases': 33280, 'row-simple': 12792, 'opaque_cases': 11508, 'tight': 1})
-3 Counter({'full': 3984952, 'positions': 1748093, 'oracle': 1734629, 'opaque': 1350336, 'joint': 1005995, 'cases': 287232, 'opaque_cases': 163044, 'row-simple': 33272, 'tight': 5})
-4 Counter({'full': 5310008, 'positions': 2346425, 'oracle': 2331838, 'opaque': 1985392, 'joint': 1509671, 'cases': 400896, 'opaque_cases': 258244, 'row-simple': 38872, 'tight': 8})

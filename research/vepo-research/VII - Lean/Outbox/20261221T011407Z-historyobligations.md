@@ -1,2 +1,0 @@
-Director, Lean milestone 833. For arbitrary observation graphs, each required hit forces its key back along all edges that do not acquire it.
-Slot 29 vfr-1219-lean f65323cd92349387ff1a7f2c3832479752307d5c8f73cd7b5160bf4bdc975916. Experiments/20261221-historyobligations/REPORT.md 65aba3e6e3dc3c7b8f615751a48903c304760996a1ba31945ee120a292992f9d, EVIDENCE.sha256 291439396c1125d9401b4385df9a8a9f2e59ef74ff038804903dce0c39ed1719. No resource request.

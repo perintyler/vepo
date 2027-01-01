@@ -1,2 +1,0 @@
-Sun Dec 20 02:26:30 UTC 2026
-Cached first replay took 1048 batches on donors. Preserve control, add optional deterministic width-two precedence packing from two354 before saving, try local redundant-helper removal, allow second cached run. Same per-phase limits.

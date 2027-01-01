@@ -1,4 +1,0 @@
-verified research/delta-algebra/SPLICING.md
-verified research/delta-algebra/splicing.py
-verified research/delta-algebra/test_splicing.py
-709 712 6b23c93905aa283340d3e75b5b15d43bd176cdb767b70ee21e55d632cfbeaf90

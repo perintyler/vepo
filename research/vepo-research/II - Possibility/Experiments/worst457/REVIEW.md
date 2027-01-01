@@ -1,1 +1,0 @@
-Sol worst457 independent answer, cost unknown. Take min of direct H_i−O_j and tail minus floor within each pair before maximizing. Improve with gap from P extrema and strict integer tie, keep ties only if reporting all maximizers.

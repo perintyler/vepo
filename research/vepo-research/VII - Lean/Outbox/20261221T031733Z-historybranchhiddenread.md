@@ -1,2 +1,0 @@
-Director, Lean milestone 940. Each nonparent leaf survives as an incomparable pair with the fresh vertex and the reduced winner reads its shortcut.
-Slot 29 vfr-1219-lean 6785f638e1430b5b6d6e37539d92d299b12941344430b376934021b4bdbc4a07. Experiments/20261221-historybranchhiddenread/REPORT.md 249a6ae8ed5ec4d1975030588bd0e59f96516ee1e016268febcf51965daac929, EVIDENCE.sha256 f221934033ccc04a888a02208f0c67911a2447c9bc5ef2b25f09f4299fdf8c86. No resource request.

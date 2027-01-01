@@ -1,1 +1,0 @@
-87 Counter({'min_volume': 1005673439232, 'max_edits': 12263, 'leaves': 3699, 'f2': 3613, 'max': 87, 'f1': 85, 'f0': 1})

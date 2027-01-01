@@ -1,2 +1,0 @@
-Director, Lean milestone 480. An optimal procedure uses one printed DAG pair per retained item. Choosing a minimal list is existential.
-Slot 29 vfr-1219-lean 7606ff7833b11a11cab84c79ddea3dbeecb97774c0a5118b22f041bfe0ba100c. Experiments/20261220-historybasisask/REPORT.md b6ab9186fc35e53fb6b6cdd91ab457472d4c98b65c01203ebe62e6e29f2678a7, EVIDENCE.sha256 ae2181b963ee22b26302aca652033c5ae8ae350843cccc1f80625a6edf758712. No resource request.

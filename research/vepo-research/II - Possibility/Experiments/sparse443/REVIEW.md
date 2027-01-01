@@ -1,1 +1,0 @@
-Independent Sol sparse443 once, cost unknown. Apply weighted minima per step and subtract the r largest savings across lengths from permitting response. Unsupported costs cannot improve the bound but may satisfy discrete simultaneous budgets.

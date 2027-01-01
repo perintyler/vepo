@@ -1,4 +1,0 @@
-verified research/delta-algebra/CAUSAL.md
-verified research/delta-algebra/causal.py
-verified research/delta-algebra/test_causal.py
-571 574 561ee99d43516449818facebab55d698d2e61ed1f8acb8b8fd253b974ebbd8ed

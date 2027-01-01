@@ -1,5 +1,0 @@
-verified research/delta-algebra/LINE_ORDER.md
-verified research/delta-algebra/git_line_order.py
-verified research/delta-algebra/line_order.py
-verified research/delta-algebra/test_line_order.py
-87 91 b9ef6cf7d8d498fe94fbd989735dfe4d4e57e935388a580602786e8a487c824d

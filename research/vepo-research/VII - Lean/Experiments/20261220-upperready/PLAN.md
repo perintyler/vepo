@@ -1,3 +1,0 @@
-Sun Dec 20 10:26:41 UTC 2026
-Allow arbitrary masking and failures. Predict the exact readiness condition for recognizing the upper class is coverage of departure witnesses, test whether it suffices to check only nearest failing deletions. Try independent single-edge tests on a diamond and nonconstant schedules.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

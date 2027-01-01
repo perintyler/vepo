@@ -1,2 +1,0 @@
-2026-12-20T05:33:31Z
-Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Independent scalar verifier integration, separating one external bit from zero. Predict 758 adaptive and 9:7 excludes 758 by depth 97. Rival hidden tie break or projection defect. Require native and cached scalar checks identical, explicit BFS, all selected lookup probes and direct small cases, guarded save, full Python suite and scoped configured checks. 40M per work category per scalar phase, 200k policies, 2M rows, serial target 512MiB for verifier. No timing.

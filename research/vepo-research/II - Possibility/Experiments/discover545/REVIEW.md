@@ -1,1 +1,0 @@
-Sol discover545 unknown cost. Weights 2,3,2 on three preferred units with adjacent pairs mutually exclusive. Either first edge has unique cheapest leaf, but paying 2 leaves the other edge. Optimum 3 drops the shared center.

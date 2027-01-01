@@ -1,6 +1,0 @@
-Sat Dec 19 07:40:41 UTC 2026
-# Cycle 1. Derive interactions from source scans
-
-First independently check the reported Wave 9 OR counts 8190 and 46 by counting distinct prefix records and traversing both graphs for all 4096 masks. Use the audited compiler.py only, predicate failure iff empty vs benefit one iff nonempty. Singleton control 24 edges. Hard limits 8190 edges per graph, 4096 table entries, 4096 assignments, 1 objective, under 32 MiB data by fixed records.
-
-For a single pinned UTF-8 ASCII-line literal query with optional original or replacement fragments, can we discover sufficient interactions from bytes without probing masks? Predict a small deterministic automaton over fragments suffices in source order, even when every bit is essential, and a family of separated adjacent pairs gives exponential residuals in another order. Rival hypotheses include a cheap pairwise detector and a gain explained entirely by redundant bits. Compare a reduced ordered decision diagram from direct enumeration and Wave 9 explicit rule, plus signed single-bit charges/benefits. Observe P absent, F hit, U incomplete evidence unless definite hit. Falsifier is any verdict, essential-support, frontier, tie or chosen projection mismatch. Treat ordering, unknown and low-benefit independent controls explicitly. Bound further runs before execution. No timing. No remote work.

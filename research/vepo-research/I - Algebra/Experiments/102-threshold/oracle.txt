@@ -1,2 +1,0 @@
-Counter({'intersections': 732948, 'positions': 560640, 'rows_checked': 224256, 'nonfixed': 107117, 'configs': 62208, 'plain': 60264, 'rows': 35448, 'moves': 28384, 'states': 13608, 'systems': 1944})
-Counter({'intersections': 784075, 'positions': 606477, 'rows_checked': 238236, 'nonfixed': 113689, 'configs': 65208, 'plain': 65051, 'rows': 41795, 'moves': 35394, 'states': 15324, 'systems': 2094})

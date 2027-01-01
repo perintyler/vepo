@@ -1,1 +1,0 @@
-Sol prune425 independent reasoning once cost unknown. Requiring continuation to any mask at depth 100 preserves every true solution. Restricting to a specific terminal mask only supports the constrained upper search. Unrestricted lower must not use an incumbent.

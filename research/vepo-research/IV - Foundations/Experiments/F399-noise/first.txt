@@ -1,7 +1,0 @@
-all local planes 2
-all local planes 4
-all local planes 8
-resolution cases tests scaled separation 64 11 24 1/80
-resolution cases tests scaled separation 128 22 28 1/80
-resolution cases tests scaled separation 256 43 32 3/160
-with replay 584016

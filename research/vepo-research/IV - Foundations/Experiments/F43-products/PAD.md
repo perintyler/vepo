@@ -1,3 +1,0 @@
-Sat Dec 19 11:30:11 UTC 2026
-# Padding extension
-Predict exact product formula sum C(h_i,r)+max(1,number of h_i≥r) when each axis is padded with private final labels as in F42. Lower by charging erasures in first r−1 waves, expected number of delivered private receipts in final wave under uniform retained leaves, and one compulsory success for any nonempty product. Upper uses large axes for concurrent receipt collection, appending all known small-axis receipts to one such axis, else one last call. Thus antichains can beat direct addition, and the sign depends on feedback. Check tiny exact dynamic programs with mixed probes. Shared bound unchanged.

@@ -1,1 +1,0 @@
-Independent gpt-6.2-sol erasure_review gave the same proof and a singleton contrast. Four singleton labels need four fixed queries but three adaptive via querying {a,b} then c,d on success. On erasure, try {a,c,d} then {b,c,d} if needed. All bounds require static worlds. Tokens unmeasured.

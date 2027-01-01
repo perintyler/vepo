@@ -1,4 +1,0 @@
-2026-12-19T23:11:27Z
-# Binding failure precedes a lexical exclusion
-
-Parent header38 d0db79047e3fd8c2435bf7e04c7e5a3af532b4cb164e5ea1b8285a152932e17e failed assertion 149 on one negative fixture. Prediction from the document contract is that the fifth fixture NUL is unavailable before the parser, while the four others bind successfully and are unsupported by the certificate. Preserve the failed run unchanged. Change only the test. Require exact ordinary serialized saved outcome and unavailable identity with a NUL error and zero calls on that fixture, ordinary status and one call on the rest. Tag all assertions and retain delete/repair test. Any discrepancy fails. One recheck of the same syntax:: panel including the original negative and resource controls, plus five independent ordinary base queries, only under fresh Director grant. No timing. Report full cumulative cost separately.

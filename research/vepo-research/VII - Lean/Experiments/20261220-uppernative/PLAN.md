@@ -1,3 +1,0 @@
-Sun Dec 20 10:26:41 UTC 2026
-Check the one-book witness and acceptance against a disposable Vepo extract. Test nominal ID agreement with lost shortest score via projection, compare graph-engine calculations and concrete stable requests. Preserve the distinction between projected graphs and actual fresh IDs.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

@@ -1,6 +1,0 @@
-2026-12-19T12:27:23Z
-# Delay the only possible bad news
-
-021 public game minimax59, unchanged 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5, two arbitrary failures, goal 10^12 independent choices at 12263. Restrict adversary to the final query per designated interchangeable group. Initial groups are all minimal price extras in each of hunk_lift, lifecycle_chaos, vfs_server and vepo-git/src/lib.rs (observed joint obstruction). Assuming exchangeability within each, defer reliable keys to terminal completion or immediately before a probe that may fail. Solve the smaller game exactly, compare against unrestricted 87..89 and unrestricted toy games. Predict bound ≥88 but may stay 87 if player avoids a risky group. Rival delayed adversary already enough to close. Falsify by disagreement on tiny brute games, invalid or stale menus, or value >89. Sol independent. No label use.
-
-Single local CPython3.13 process. No timing/native work. Input only frozen integer public.json, game.json. Up to 85 certcost57 table solves with prior limits and Q≤90, ≤20M total convolution pairs and 9M cumulative retained counts. ≤50000 reduced states. ≤200 tiny games with ≤10 keys ≤1M game nodes. Nominal 256MiB. Preserve failures and dated amendments.

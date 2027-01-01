@@ -1,2 +1,0 @@
-Director, Lean milestone 607. Printed graph examples on acquired ranks reproduce the score tie and ID switch after deleting one hidden edge. Generated graphs are modeled.
-Slot 29 vfr-1219-lean 04aa47bab8d0aae76e566b51431f607503714e78988ed814f2c2869db4ddc296. Experiments/20261220-historybridgedata/REPORT.md e059f0fd117ed8176b48716107a41e2c7a5c5ba99f1889066e8c8a15f37253d8, EVIDENCE.sha256 a69d4ee0f765fd50c796c477f9304e6bac501efc5df8cca3da27dbcbf0f89e73. No resource request.

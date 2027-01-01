@@ -1,2 +1,0 @@
-Director, Lean milestone 927. The ranked projection with one binary append changed the raw winner while leaving reduction and reduced winner fixed.
-Slot 29 vfr-1219-lean 653c1fea0a1f5ad5de608094cfd217dc92453aa0ad43ba9883b047e7bf155a27. Experiments/20261221-historybrancharitydata/REPORT.md 7aae6bf6de8dcc781ab9758b91b11f3c82b1539401d911c9ffdda6df5e95dc03, EVIDENCE.sha256 78bce0d577bc9cd964cd5ce4c04e8d3be315c294472c45cc24fe767b0a703955. No resource request.

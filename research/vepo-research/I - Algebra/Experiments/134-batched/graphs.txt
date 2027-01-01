@@ -1,5 +1,0 @@
-Counter({'calls': 18770, 'graphs': 1916})
-2 empty 144 144 0 144 2
-32 empty 1 1 0 1 32
-32 matching 147 10 16 4 16
-32 complete 129 0 31 31 1

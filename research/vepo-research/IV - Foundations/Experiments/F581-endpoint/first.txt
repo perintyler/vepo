@@ -1,5 +1,0 @@
-(4, 3, 2) (Fraction(1, 6), Fraction(9, 50), Fraction(10, 9), Fraction(16, 15))
-(8, 4, 4) (Fraction(9, 98), Fraction(2401, 25538), Fraction(80, 49), Fraction(20736, 12769))
-(10, 9, 4) (Fraction(4, 33), Fraction(6561, 51842), Fraction(1235, 1188), Fraction(34280, 33327))
-strict 27 larger range 26 of 49
-units 75720

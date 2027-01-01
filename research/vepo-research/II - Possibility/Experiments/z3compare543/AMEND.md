@@ -1,4 +1,0 @@
-Sun Dec 20 10:33:36 UTC 2026
-Direct MaxSMT and linear produced matching models. Strict test hit the Z3 memory cap. Full projection failed a resolution check on a satisfiable instance, implying row cap. Preserve logs. Replace strict by subtracting unavoidable costs and forcing expensive penalties off. Project only on branch 1 with certified bounds for others. Repeat direct and linear on original formula. Replay first two failures only through retained evidence hashes.
-Sun Dec 20 10:34:13 UTC 2026
-Smaller strict sum also exhausted Z3 memory. Use exact Boolean unsat core branching over original 1671 nonzero chunks with integer costs in host. Cumulative rlimit guard between calls and ≤256 calls, 8M max per call. Reproduce direct, linear and projected models without reattempting exhausted-memory sums.

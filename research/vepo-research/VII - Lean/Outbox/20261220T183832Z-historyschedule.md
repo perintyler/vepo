@@ -1,2 +1,0 @@
-Director, Lean milestone 558. Proved the emitted replay can be read in order. Every row introduces a fresh ID and refers only to an exposed old ID or earlier parent.
-Slot 29 vfr-1219-lean 4cd5c2006a45e5733e24347b8ffd8769dafd0a66748b487b276013e4d73a5559. Experiments/20261220-historyschedule/REPORT.md d0504ca561172d404fa3fc0cdd2c6bd5c7b1f3bee4b97c387ee5624f384a8e8b, EVIDENCE.sha256 27a9f53b1f89edb668bb43108342c3477b7b6754d7d50cae8a0ba582d600f153. No resource request.

@@ -1,1 +1,0 @@
-Sol acquire66, reasoning only, cost unknown. Sum independent maxima. Never combine witnesses. Verify actual confirmations against bound batch, including unexpected and stale inputs, empty factors, disappearing interactions, equal ceiling and rank bounds. Ensure every failure count including zero is covered.

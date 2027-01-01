@@ -1,4 +1,0 @@
-verified research/delta-algebra/MENUS.md
-verified research/delta-algebra/menus.py
-verified research/delta-algebra/test_menus.py
-727 730 bf4f2c75b89000e6bed84602327680d965cba41744d0fd81709e82e7d8128128

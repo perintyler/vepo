@@ -1,2 +1,0 @@
-Director, Lean milestone 406. A concrete packet uses N+max(N,k) input positions. Across 256 directed cases all classifications matched independent scoring.
-Slot 29 vfr-1219-lean 2a04b1352dd02525b3d18f36733a8d0c704259680e6156ef68d3b19ea597f4e5. Experiments/20261220-forkdualpacket/REPORT.md c7f1cfb992158a60661f6dc4667c50be573f0292e6eeec20367a5b5a9f45e2ba, EVIDENCE.sha256 a6f5e429c0d981309e9fb2d48611dd410d9641a250d5a36ba76a4e852118d62c. No resource request.

@@ -1,3 +1,0 @@
-Sat Dec 19 14:08:28 UTC 2026
-# Grid and structural check
-Prediction asymptotically equivalent maximum of harmonic term 1/(L+λ) and solution gD=log₂(1+2^(−gZ)), suppression unnecessary for λ≫L since baseline exact. Compare against numerical maximization of entropy divided by stopped-path hit cost plus the reserve for queries. Inspect λ small, comparable to D or L, and large. Separately enumerate selector outcomes, random fixed subsets and pathwise predictions on tiny priors including concentrated distributions. Test joint surprisal floor and probability of common stopping atoms bounded by twice simulator disagreement independent of prior scale. Charge 120000 states and comparison points plus 60000 reserve.

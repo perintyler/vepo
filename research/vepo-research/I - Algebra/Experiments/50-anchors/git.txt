@@ -1,3 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
-25 57 (5, 5) 3 1 1 2 1
-Counter({'bytes': 1999775, 'cells': 399992, 'writes': 337556, 'reads': 139445, 'pairs': 28823, 'optimized': 189, 'initial': 187, 'patience': 148, 'cases': 71, 'unrestricted_up': 13, 'peak': 2, 'gains': 1, 'disagree': 1, 'balanced_up': 0, 'balanced_down': 0})

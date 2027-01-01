@@ -1,1 +1,0 @@
-Fresh Sol outside642 proved the sharp common-neighbor lower bound 2k−2 by replacing the endpoints of a tree edge with the common witness. Joining the tree to K_(k−1) gives equality, simpler than a large auxiliary construction. Inference unknown.

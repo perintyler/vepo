@@ -1,1 +1,0 @@
-Sol broadcast521 unknown cost. Three worlds with one common context and allowed pairs ab, bc, ac have pairwise consensus but require two labels. Proposed exact hypergraph coloring on minimal conflicts. Use tuple-cover dual and only accept a disjoint packing as sufficient alongside verified cover.

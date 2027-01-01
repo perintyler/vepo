@@ -1,4 +1,0 @@
-verified research/delta-algebra/TIERS.md
-verified research/delta-algebra/test_tiers.py
-verified research/delta-algebra/tiers.py
-418 421 2aad76c8999c4d6aa8ad217179b2df00a9edba97ad1bc0b69a1ba7422c6f6d5e

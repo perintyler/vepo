@@ -1,1 +1,0 @@
-Fresh Sol protect374, reasoning only, unknown cost. Invariant is the pointwise sum over all eliminated variables of the original factor product. Absent eliminated variables double. Free absent query variables yield equal counts in both bins with no doubling within a bin. Conditioned queries occupy one bin, empty products one and empty scopes contribute scalars.

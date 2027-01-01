@@ -1,1 +1,0 @@
-Fresh Sol trails449 supplied the two triangles meeting at a single vertex. Use equal endpoint bits per edge with patterns 010 and 101 starting at the shared vertex. Toggling both cycles maintains all sums, toggling either changes the shared vertex by two. Inference unknown. No tools.

@@ -1,8 +1,0 @@
-Counter({'beliefs': 3, 'cases': 3, 'universes': 1, 'rounds': 1, 'goals': 1})
-Counter({'cases': 108, 'beliefs': 18, 'rounds': 8, 'goals': 8, 'universes': 2})
-4 [(0, 0, 1, 2), (0, 0, 0, 0)] [] [(1, 2), (1, 3)] 1 2
-Counter({'cases': 8109, 'beliefs': 145, 'rounds': 103, (True, False): 84, 'goals': 71, 'universes': 3})
-5 [(0, 0, 0, 1, 1)] [(1, 3)] [(2, 4)] 1 2
-5 [(0, 1, 0, 0, 2), (0, 0, 0, 0, 1), (0, 0, 0, 0, 0)] [] [(0, 3), (1, 2), (1, 3), (2, 3), (2, 4), (3, 4)] 0 1
-5 [(0, 1, 0, 0, 2), (0, 0, 0, 0, 1), (0, 0, 0, 0, 0)] [(0, 2)] [(1, 3), (3, 4)] 1 2
-Counter({'cases': 210874, (True, True): 6707, (True, False): 4479, 'beliefs': 2040, 'rounds': 402, 'goals': 178, (False, False): 12, 'universes': 4})

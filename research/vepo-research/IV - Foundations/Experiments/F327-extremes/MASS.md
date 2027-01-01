@@ -1,2 +1,0 @@
-Sun Dec 20 04:43:52 UTC 2026
-Test the amplification factor (2t+1) binom(2t−1,t−1) between extremal layers. At t=2 one positive top y of largest extremal mass forces ≥15 positive triples in y, so the family E of negative four-sets within y must have triple shadow of size ≤20. Every vertex of y must occur in E via testing z_i(|z|−3) inside y. Enumerate E up to isomorphism by augmentation, only to the existing guard. If survivors remain seek a sharper witness in the next cycle.

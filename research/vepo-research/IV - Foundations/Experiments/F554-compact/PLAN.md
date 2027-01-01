@@ -1,4 +1,0 @@
-Sun Dec 20 15:11:34 UTC 2026
-# Is free storage slack essential?
-
-Three independent chains of five at capacity three, two waves. F553 predicts eight reads, storage ten pages minimum. Try to force nine reads on every compact layout. Use equality in the F553 Hall argument or residual ternary extreme demands. Seek counterexample if feasible. Python3.13.12 -B ≤1500000 presummed units inclusive guard. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved 70378de89d70d267a8677b21f20114e53df920a2ed4c8eaa97b4283b6ac1ff5a, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

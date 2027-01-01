@@ -1,1 +1,0 @@
-Fresh Sol paths947, unknown cost. Remove a step with a necessary visible change and verify against the same endpoint masks. Hidden-only movement might not affect the mask. A failed replay invalidates only that witness.

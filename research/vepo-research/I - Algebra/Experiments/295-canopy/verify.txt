@@ -1,4 +1,0 @@
-verified research/delta-algebra/CANOPY.md
-verified research/delta-algebra/canopy.py
-verified research/delta-algebra/test_canopy.py
-808 811 0f67ef787de4d3780405b6f8c11a1619ca9cb70e6ab02b26da8de6e75ad482ed

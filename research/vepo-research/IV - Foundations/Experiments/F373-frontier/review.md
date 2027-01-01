@@ -1,1 +1,0 @@
-Sol facet373 independently suggested sacrificing a constant number of zero-cost guesses for integer slack. Their Bernoulli demand with independent terminal guesses at the exact mean gives zero exponent but limiting success one half. Inference unknown.

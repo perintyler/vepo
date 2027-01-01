@@ -1,2 +1,0 @@
-Sun Dec 20 01:43:07 UTC 2026
-Finite test charge. For N=8 two chains and N=12 three, enumerate every layout of chosen public label counts with bounded gaps (and optional parity) against one canonical true order, test survival iff all queries share any possible oracle answer. Include larger sampled numeric proof tests with w=3,4,5,8 where grids attain enough spacing for the guaranteed rejection. Reserve all per-probe layout pairs and intervals up front. 

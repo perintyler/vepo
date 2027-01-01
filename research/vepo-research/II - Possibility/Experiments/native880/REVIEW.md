@@ -1,1 +1,0 @@
-Fresh Sol native880 unknown cost reasoning only. Keep schedule feasibility and occurrence rank fixed independently of a later capacity certificate. Distinguish minimum packets for the selected model from primary optima. Verify against exhaustive cases and check the selected physical cut in the rewritten path.

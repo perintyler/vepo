@@ -1,2 +1,0 @@
-2026-12-20 14:09:01 UTC
-30 independent pairs in a free order, nine in source. Extend witness to arbitrary groups of prefix choices with distinct vectors of suffix price increments. Use the actual interaction graph for separation. Search for higher counts by switching members of small blocks. 40M symbolic charges, 400k candidate cells and 200k nodes per phase. Predict a free-order bound above 10^12, and at least 2^14 source boundary states.

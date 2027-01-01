@@ -1,2 +1,0 @@
-exhaustive Counter({'vertices': 66560, 'pairs': 2048, 'attacks': 1152, 'cases': 512, 'unstable': 442, 'max_rows': 128, 'stable': 70})
-total Counter({'vertices': 83448, 'pairs': 11528, 'attacks': 1588, 'max_rows': 1024, 'cases': 554, 'unstable': 469, 'stable': 85})

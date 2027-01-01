@@ -1,1 +1,0 @@
-2026-12-20T15:45:56Z. All eight old witness controls violate direct rules. Optimize with each contract from scratch on base, mixed signed and all newer. Additionally lock exact old mixed pattern and attempt its full completion. Include a positive and negative mutation of fields and test physical witnesses. Preserve direct and spelling-only layers.

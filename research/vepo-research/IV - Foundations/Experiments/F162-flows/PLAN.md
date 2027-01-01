@@ -1,3 +1,0 @@
-Sat Dec 19 19:08:23 UTC 2026
-# Is tabulation optimal on widening and narrowing interfaces?
-Same independent opaque arbitrary maps as F161. Each wave removes stages evaluating every currently reachable input. Live stages joined by effective transitions which are partial functions plus arbitrary fresh choices. Seek a rank invariant by vertex-disjoint flows. Prediction a sound dynamic adversary maintains full rank through all intervals and prevents each unretired stage from losing its last free input. Rival coordinated probe rows collapse a future interval at a binding bottleneck. Compare interval price bound, possible counterexamples and deterministic adversary fixtures. Python3.13 -B ≤600000 structural operations incl reserves. Fresh Sol. Controls unchanged.

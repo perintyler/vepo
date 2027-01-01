@@ -1,6 +1,0 @@
-research/possibility/trace_reader.c
-research/possibility/trace_model.py
-research/possibility/reuse_curve.py
-research/possibility/test_reuse_curve.py
-research/possibility/curve021.json
-research/possibility/REUSE.md

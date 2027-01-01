@@ -1,1 +1,0 @@
-Sol stack241 independently gave same mixed-word bound and an alternative proof. Keep head as final 1 of nonempty trimmed stack and assign peer names so that all one holders and prefix ones open first, then zeros. Close prefix in reverse. For an empty stack with target holders of ones, take the final one by opening a zero, closing to put it on top and reopening. Inference unknown.

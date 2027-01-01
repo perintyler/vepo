@@ -1,1 +1,0 @@
-Independent blind Sol author300, no tools/files/agents, cost unknown. Six one-name DAGs in fixtures.py, exact opaque IDs and 18 edges. Includes newlines, tab, non-UTF8, backslash, leading hyphen, spaces, file/executable/symlink/gitlink, three diamonds and two erased targets.

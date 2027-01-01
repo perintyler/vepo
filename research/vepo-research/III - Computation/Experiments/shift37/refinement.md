@@ -1,2 +1,0 @@
-2026-12-19T12:10:29Z
-The first toy alias gives unrelated states across a putative additional extra, although a normal Go extra preserves state. Strengthen the toy model to keep state fixed across every extra edge, still without asserting grammar realizability. Repeat just mixed cases within remaining 414-system allowance. A delayed ordinary step after such an extra might still append a smaller depth.

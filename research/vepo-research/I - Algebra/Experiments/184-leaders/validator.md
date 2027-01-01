@@ -1,1 +1,0 @@
-Sol leaders_review derived the prefix matching lower bound via a transversal matroid and Hall obstructions. Parent strengthens compatibility by available room at the largest size. Failure to complete a matching is not a lower certificate against the full partition except for the proved relaxation. Cost unknown.

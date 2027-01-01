@@ -1,1 +1,0 @@
-Sol toggle475 cost unknown. Flip OR alias while rank stays constant, then flip the second file to expose stale input bits. Show first resident position partitions every active spelling, including keys without queries.

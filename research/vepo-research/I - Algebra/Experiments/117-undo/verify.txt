@@ -1,4 +1,0 @@
-verified research/delta-algebra/UNDO.md
-verified research/delta-algebra/test_undo.py
-verified research/delta-algebra/undo.py
-269 272 fbc766967d42c382e0fa59c121455980563ee875014a6138f3901a6e9ca67f29

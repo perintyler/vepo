@@ -1,2 +1,0 @@
-Director, Lean milestone 616. The finite solver now returns graph data at the least failing exposed size or none iff success at all caps. The cap filter also has both directions. All 324 predictions and 1296 cap tests agreed.
-Slot 29 vfr-1219-lean d0e7df320eab2c1a81c3666585858536bedc87af84b2d2910e49a477d109369a. Experiments/20261220-historyartifactlaw/REPORT.md 4eb974251fa36c3551a9f6aca993244f8a12f7e4cf6528828fcbaaf2e7821d39, EVIDENCE.sha256 59c2b429cf738b6c8ab9960a299b70a7272c5af70c06b4e7ee3402a39175c83b. No resource request.

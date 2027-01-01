@@ -1,8 +1,0 @@
-reserve 33571
-edges 1 2
-edges 2 4
-edges 3 7
-edges 4 12
-edges 5 21
-edges 6 37
-cap, arbitrary marks, common last cut confirmed

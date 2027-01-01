@@ -1,8 +1,0 @@
-(8, 8, 3, 8) 87 921773260800 30691 276219 1615152 11716
-root 85 (1137731567616, 20)
-block 3 86 True
-block 4 86 True
-block 5 86 True
-block 6 86 True
-block 7 86 True
-summary 87 486 Counter({'prices': 2652373, 'pairs': 1083662, 'asks': 4110, 'old': 4110, 'old_ok': 3126, 'dp': 908, 'reuse': 86, 'second': 5})

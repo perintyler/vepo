@@ -1,3 +1,0 @@
-Sun Dec 20 10:45:41 UTC 2026
-Remove externally supplied certificates from finite graph observations and paired history diagnostics. Predict no input rejection with auto-generated evidence, including missing common candidates. Compare against previous diagnostic under simultaneous target reorderings.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

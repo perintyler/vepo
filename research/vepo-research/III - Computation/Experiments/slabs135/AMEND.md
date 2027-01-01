@@ -1,1 +1,0 @@
-2026-12-19T17:42:02Z num.py checked its cap only after the sweep. It evaluated 4081440 scalar splits against planned 3500000, an overrun of 581440. Retain failed pass. Repair uses a pre-action guard and smaller grid, no change to the mathematical checks. Skip optional further sweep.

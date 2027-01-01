@@ -1,9 +1,0 @@
-Sun Dec 20 07:40:09 UTC 2026
-Explore whether a single count can isolate full span cliques in Round 16 Algebra. Predict unweighted short spans collide with the desired scale, test possible amplification by marker pairs or a periodic length gadget. Record failures. No priority or hardness claim without proof.
-Public Round 16 Algebra only. Local deterministic controls up to one million small patterns per experiment. Fresh independent challenge and type audit. Costs unknown.
-Sun Dec 20 08:02:04 UTC 2026
-Hypothesis before search. Add m and n guard runs immediately after each outer A and before the residual padding. Recover intersection weights as multilinear polynomials in the block sizes, ignoring collisions between distinct central shortening contours at first. Test if a linear functional can isolate full span after summing all admissible translations with fixed contour and relative offsets. Predict a solution using several flags. Retain failure even if the ideal model overstates the guard information.
-Sun Dec 20 08:03:11 UTC 2026
-Follow-up after search.py. Use A B^x A B^y A^(d−2) before the middle, A^d after. Project onto feasible left deficits exactly {0,d} by linear functional on 1,X,Y,XY with weights 1,2,−2,0 for X=2^x,Y=2^y. Predict closeness to released V via first short lemma with i=d and i=0 only, even if i=0 uses shortened markers. Test small literal counts and adversarial shortened 0-only case before claiming hardness.
-Sun Dec 20 08:03:38 UTC 2026
-Stronger prediction. Insert a third guard before the last right A, length z. For a fixed right guard word only the all-zero and long-only classes can admit left deficit d. Left projection then yields H(full)+(Z−1)H(right trimmed), constant term exactly U, since right trimming removes only (0,d). Seek exact reduction with no isolation or parity caveat for d≥4.

@@ -1,2 +1,0 @@
-Sat Dec 19 13:34:09 UTC 2026
-Initial test failed equality of the design formula and subset enumeration. Rank helper continued enumerating the pivot row's old tuple across elimination. For rows (1,1),(1,0) it incorrectly gives rank one. Preserve attempt. Use current row on each column and include that unit control. Reduce to six random cases per size and mode and integer p≤180 to fit the 60000 reserve. No change to design formula.

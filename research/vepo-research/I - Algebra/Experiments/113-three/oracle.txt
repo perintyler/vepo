@@ -1,1 +1,0 @@
-Counter({'priced': 116228, 'extra': 4384, 'subsets': 434, 'linearized': 256, 'opt': 220, 'contracts': 42, 'system': 14, 'matched': 4, 'greedy_gap': 0})

@@ -1,1 +1,0 @@
-Sol fill285 verified nesting of tight past sets and the record-low future argument. If no past is tight, use any coordinate with residual at least two at the first future nonzero phase, or use the binary residual sum to bound the first forbidden set. Checked exact multiples and necessity by embedding the tail in a full window. Inference unknown.

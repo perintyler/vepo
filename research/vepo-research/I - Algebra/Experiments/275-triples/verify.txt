@@ -1,4 +1,0 @@
-verified research/delta-algebra/TRIPLES.md
-verified research/delta-algebra/test_triples.py
-verified research/delta-algebra/triples.py
-748 751 6243f8f5cb7afaf42b6264e3dbb288fde9a2f19a909c7eaa9665f2830cca840b

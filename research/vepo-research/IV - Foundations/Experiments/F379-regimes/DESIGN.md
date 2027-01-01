@@ -1,2 +1,0 @@
-Sun Dec 20 07:15:44 UTC 2026
-Additional forecast. For the ternary rotated (8,1,1) family at first capacity n the limit is 0 below 1/5, 1/6 there, 1/3 up to 11/20, 2/3 up to 2/3 and then one. Bound optimal guessing using geometric loss of residual deficit. Enumerate all singleton allocations up through n=240 with stochastic dominance for nonsingleton allocations. Guard per distribution coefficient and per allocation/cap.

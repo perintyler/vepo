@@ -1,3 +1,0 @@
-2026-12-19T22:00:19Z
-Sol independent review summarized by lead. One review, inference unknown.
-Set cover is exact with one token per normalized class and all raw leaf obligations, provided deterministic replay reconstructs entry state, effects and termination. An online lower bound must realize unknown scanners on identical public input bytes, preserving all observations. Unknown abstract set systems alone are insufficient. If the machine is known and computation free, forbid uncharged simulation in the cost model. A two-row binary cover can be obvious from public input coordinates. With no repeated raw leaf within fixed-size tapes and optimum one, every pivot suffices.

@@ -1,1 +1,0 @@
-Fresh Sol sharing552 obtained the pooled bit lower bound and an exchange obstruction. Four remaining groups with possible demands LM, MN, NU have a hereditary closure which fails matroid exchange since L cannot augment from NU. The independent challenge left separate rounding open. The proof below uses joins with extra slots instead. Inference unknown.

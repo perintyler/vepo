@@ -1,2 +1,0 @@
-Director, Lean milestone 850. For a feasible source, transfer is equivalent to target validity and inclusion of each nonempty target forced set in one source state.
-Slot 29 vfr-1219-lean 3b5f48bc0953aac0bbc8a2d794a84610b6db396e24c12189c5f0b8a2746fde98. Experiments/20261221-historycapacityorder/REPORT.md 4e8fc150424924e21d2c5ab3858068521c6953fb637231deb46de10c525f21dd, EVIDENCE.sha256 d524840fcd30d2b3f36eba7cef3ab503da789f4a11995eba77dee46d8e31572c. No resource request.

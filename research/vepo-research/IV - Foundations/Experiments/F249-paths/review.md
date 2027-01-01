@@ -1,1 +1,0 @@
-Sol distance249 supplied xy tuv to uv txy with x,u forbidden both before t and y,v forbidden both after. Ordinary distance eight. Crossing cycle y before x before u before v before y prevents an eight-swap path. Explicit ten swaps via yxtuv, ytxuv, ytuxv, yutxv, uytxv, uytvx, uyvtx, uvytx, uvtyx, uv txy. Inference unknown.

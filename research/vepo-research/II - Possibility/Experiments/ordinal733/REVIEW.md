@@ -1,1 +1,0 @@
-Sol ordinal733 cost unknown. Condition on later variables in reverse elimination order. Other factors give common multiplier K on both branches. K times branch counts is integral. Include only winners for ties. Minimum changes by local difference. Arbitrary order unsupported.

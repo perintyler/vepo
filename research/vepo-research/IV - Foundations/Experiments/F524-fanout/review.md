@@ -1,1 +1,0 @@
-Sol fanout524 independently proved the analytic lower bound by a circle of radius 1/32, yielding 1/2000. I use the slightly stronger 1/24 and retain separate quadratic errors on the two semicircles, giving 1/1000. Inference unknown.

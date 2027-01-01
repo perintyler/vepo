@@ -1,4 +1,0 @@
-verified research/delta-algebra/SYNCLABEL.md
-verified research/delta-algebra/synclabel.py
-verified research/delta-algebra/test_synclabel.py
-679 682 ceacf8967307fd5d5f27a926790cd88a1038c1a5cc25b2a7840f583e608fb4d4

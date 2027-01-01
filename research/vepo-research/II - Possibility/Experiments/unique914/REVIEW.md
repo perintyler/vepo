@@ -1,1 +1,0 @@
-Fresh gpt-6.2-sol one proof challenge, cost unknown. A declares X and imports another X from B. R imports A. Supports {R,A} and {R,A,B} differ in origin. Global antichain deletes the second. Keep one antichain per slot and origin, least fixed point from declarations. Included as test.

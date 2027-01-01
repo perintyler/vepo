@@ -1,3 +1,0 @@
-research/possibility/menus.py
-research/possibility/test_menus.py
-research/possibility/MENUS.md

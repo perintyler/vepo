@@ -1,3 +1,0 @@
-Sun Dec 20 12:16:18 UTC 2026
-Seek an exact structural recognition test for a positive common-parent class on arbitrary finite old graphs. Predict no distinct visible-to-visible walks, a direct common edge to the model parent from every visible vertex, and no smaller common direct parent for any pair. Check necessity using repetition and test standalone pair queries.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

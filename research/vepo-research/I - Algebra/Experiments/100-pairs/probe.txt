@@ -1,8 +1,0 @@
-Counter({'cases': 3, 'graphs': 1})
-Counter({'cases': 21, 'graphs': 3})
-Counter({'cases': 237, 'graphs': 11})
-Counter({'cases': 5421, 'graphs': 75})
-Counter({'cases': 254253, 'graphs': 1099})
-4 [(0, 1), (0, 2)] [0, 1, 1, 1] (0, 1, 1, 2) False True
-Counter({'cases': 296625, 'graphs': 1647, 'errors': 178})
-Counter({'cases': 580611, 'graphs': 1977, 'errors': 1123})

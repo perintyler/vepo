@@ -1,4 +1,0 @@
-bucket 405 12 23 Budget(bags=3579, joins=3803, saved=5543, weights=8757, tests=2682, scans=6798, peak=2)
-abstain 02hunk weights Budget(bags=4168, joins=192227, saved=103457, weights=7999901, tests=528046, scans=26985691, peak=44)
-relative 26 25 22 Budget(bags=5268, joins=49549, saved=42776, weights=295614, tests=57634, scans=453221, peak=5)
-frozen 17 16 21 Budget(bags=183, joins=737, saved=729, weights=2872, tests=599, scans=3033, peak=1)

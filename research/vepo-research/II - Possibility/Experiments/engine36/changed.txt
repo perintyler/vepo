@@ -1,4 +1,0 @@
-research/possibility/bands.py
-research/possibility/balanced.py
-research/possibility/test_balanced.py
-research/possibility/BALANCED.md

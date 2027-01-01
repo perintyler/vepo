@@ -1,1 +1,0 @@
-Sol wire_flow supplied a counterexample to maintaining only maximum rank of each adjacent map. Use widths 4,2,4,2, any initial surjection, inclusion into the first two places, and a final map with equal fibers {1,2} and {3,4}. Composite rank one. Sol did not settle the full cost formula. Independent review, inference cost unknown.

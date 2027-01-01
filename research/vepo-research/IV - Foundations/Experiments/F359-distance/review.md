@@ -1,1 +1,0 @@
-Sol detours359 suggested modules pointing ahead by one or two and switching via a pointer back to the first. Their first visits can force repeated motion at that first module. Only a linear lower bound established there. Independent of the forward transient construction. Inference unknown.

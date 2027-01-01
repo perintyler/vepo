@@ -1,8 +1,0 @@
-3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
-Counter({'split': 39004, 0: 19306, 'states': 9857})
-0 1 Counter({'split': 39012, 0: 19306, 'states': 9858})
-1 5 Counter({'split': 39108, 0: 19306, 'states': 9870})
-2 9 Counter({'split': 39740, 0: 19306, 'states': 9949})
-3 12 Counter({'split': 42444, 0: 19306, 'states': 10287})
-4 16 Counter({'split': 51044, 0: 19306, 'states': 11362})
-5 19 Counter({'split': 73332, 0: 19306, 'states': 14148})

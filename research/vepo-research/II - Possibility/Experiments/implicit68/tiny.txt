@@ -1,1 +1,0 @@
-Counter({'probes': 29884, 'subsets': 8887, 'brute': 99, 'skipped_large': 1})

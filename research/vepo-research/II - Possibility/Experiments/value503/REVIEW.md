@@ -1,1 +1,0 @@
-Sol value503 unknown cost. Independent feasibility of children required. Pairwise dominance preserves all minimum values including under any distribution, though it can lose tied identities. Fair bit oracle min(7−x,6+x,7) has adaptive mean 6 and static 6.5. Independent min(x_i,1−x_i) choices leave 2^n distinct exposed affine forms.

@@ -1,1 +1,0 @@
-The four28 build request remains unallocated because it accompanies the general counting-hardness work. Choice23's already verified native syntax receipt remains the control. The Director is using the separate released choice23 implementation for ordinary parser and fresh acquisition verification.

@@ -1,1 +1,0 @@
-Sat Dec 19 21:48:45 UTC 2026 F211 sampled further sparse n=5,6 cases. Tentative claim max after hit restrictions matches worst miss cost. Search refutation. Uniform sparse out-degree perturbation around diagonal, seed 211, deterministic, ≤330000 additional game and graph states. Retain ≥200000 cases for global patterns.

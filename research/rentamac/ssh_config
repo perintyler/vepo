@@ -1,8 +1,0 @@
-Host rmac
-  HostName gate1.rentamac.io
-  Port 28261
-  User rentamac
-  IdentityFile ~/.ssh/id_ed25519
-  UserKnownHostsFile /Users/tyler/repos/vepo/research/rentamac/known_hosts
-  StrictHostKeyChecking yes
-  ServerAliveInterval 30

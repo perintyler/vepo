@@ -1,4 +1,0 @@
-verified research/delta-algebra/DISCLOSE.md
-verified research/delta-algebra/disclose.py
-verified research/delta-algebra/test_disclose.py
-424 427 177a2f65db0bbe502ec1e6c16cdc4b388931f731b57b3c1d28b6d87fd03fda2a

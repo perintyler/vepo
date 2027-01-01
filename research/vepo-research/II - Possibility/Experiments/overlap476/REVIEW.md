@@ -1,1 +1,0 @@
-Sol overlap476 cost unknown. Common extensions are exactly matching projected assignments because file masks themselves are independent. A maximum weight independent set in conflict graph gives only a fixed-menu optimum.

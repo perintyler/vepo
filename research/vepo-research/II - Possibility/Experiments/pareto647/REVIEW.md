@@ -1,1 +1,0 @@
-Sol pareto647 cost unknown. One extra bit of correction can still beat the fallback in bytes. If the alternate is infeasible alone, prove every multi-bit completion is ≥1081 bytes as well as having ≥2 toggles and ≥1 path. Check all one-toggle options.

@@ -1,6 +1,0 @@
-research/possibility/lift_constraints.py
-research/possibility/lift_front.py
-research/possibility/source_lift.py
-research/possibility/lift_example.json
-research/possibility/test_source_lift.py
-research/possibility/SOURCE_LIFT.md

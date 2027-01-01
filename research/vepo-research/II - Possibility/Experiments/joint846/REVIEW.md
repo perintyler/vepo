@@ -1,1 +1,0 @@
-Independent fresh Sol joint846 reasoning only, cost unknown. For each feasible endpoint each side must extend independently to a start with legal payment auxiliaries. Componentwise addition distributes over coordinate minima. Requiring a simultaneous winner, taking lexicographic minimum or counting witnesses changes semantics.

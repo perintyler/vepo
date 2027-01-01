@@ -1,1 +1,0 @@
-Luna depth_limit224 identified the M=1 boundary counterexample to a uniform dimension-free bound. Explicitly restrict to M≥2 throughout as in F222. No claim of verification of the remaining recurrence. Inference unknown.

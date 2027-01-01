@@ -1,9 +1,0 @@
-Apple clang version 16.0.0 (clang-1600.0.26.3)
-Target: arm64-apple-darwin24.6.0
-Thread model: posix
-InstalledDir: /Applications/Xcode-16.0.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin
-Python 3.13.12
-9ee190fd1b600754bd9c08ef180bac3fab259c59f0980033d863ddb384443141  /var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T//computation.9pkGI1/rename82-2/probe
-9f7507f89feab8231dce9b3d145fed211a0e56eb3b29b6812f4e200556aaeb71  /var/folders/cq/441hvfwj2c54ww_jhmhysrs40000gn/T//computation.9pkGI1/serial54
-8c79df3094e05028ed13a3f081c1598e120ae45b8d932efa4e2652331aaad23f  /Users/tyler/repos/vepo-research/III - Computation/Experiments/serial54/probe.c
-06bc67acd655b52b59c6469cd956479dd9b5baf63ac535812056d180fbab9b3f  /Users/tyler/repos/vepo-research/III - Computation/Experiments/serial54/build.sh

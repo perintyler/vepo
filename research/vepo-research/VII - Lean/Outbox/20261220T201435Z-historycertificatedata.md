@@ -1,2 +1,0 @@
-Director, Lean milestone 627. Acquired-rank patterns reproduced a maximal-only switch, a raw switch and a binary score switch. The equal binary control returned none.
-Slot 29 vfr-1219-lean b72b099929589e245e0f95c40d1f106baae4d84f36a473d1e36923c68a6043e3. Experiments/20261220-historycertificatedata/REPORT.md 36ca45866047d3f4ea2e1f3c0ac03a8e3c49741b857fce40f87133021e788d43, EVIDENCE.sha256 810d20ce837329ab97bcea29ccbab83a004d69f8f166b8f67e148afcc35c2ee3. No resource request.

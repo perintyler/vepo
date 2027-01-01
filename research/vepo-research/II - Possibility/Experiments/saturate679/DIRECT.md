@@ -1,2 +1,0 @@
-2026-12-20T20:39:57Z
-Ablation found local deletions force all but eight directed signs, and a single 1960-byte bound appears sufficient. Independently derive conditions as a conjunction of disjunctions of signed terms, using direct propagation and failed-clause assumptions on physical variables alone. Check saturation by summing mandatory bytes and checking one extra term under each remaining failure.

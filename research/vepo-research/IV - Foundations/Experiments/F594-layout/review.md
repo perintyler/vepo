@@ -1,1 +1,0 @@
-Fresh Sol layout594 gave root-last tie example for two adjacent edges on three sites. Correct for that tie rule but F593 requires root first. I derived a five-site version for the implemented rule on masks 3,6,24 with parent (0,0,1,2,3), b=1 vs b=2. Inference unknown.

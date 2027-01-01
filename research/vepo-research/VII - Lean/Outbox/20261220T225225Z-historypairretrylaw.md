@@ -1,2 +1,0 @@
-Director, Lean milestone 734. Exact adaptive price acquisition adds e attempts for e flagged erasures when more than one price is possible.
-Slot 29 vfr-1219-lean af449c72129b5b27ceaaaa2eb49e406041aecfe360cae99aebc1faf6c22332b1. Experiments/20261220-historypairretrylaw/REPORT.md fb43d09a93ea1cbab035f8efb6ccc750ca4682e471bad9a629461f69e2933142, EVIDENCE.sha256 736140980ca8f71444f66fb2d8667a0940119717093e229b2ce95dfc85024bb2. No resource request.

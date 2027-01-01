@@ -1,9 +1,0 @@
-truth 1 3 [(False, 44), (True, 12)]
-truth 2 59 [(False, 224), (True, 140)]
-seeded 3 3 [((False, True), 186), ((True, False), 69), ((True, True), 145)]
-seeded 4 2 [((False, True), 175), ((True, False), 97), ((True, True), 128)]
-seeded 4 3 [((False, True), 56), ((True, False), 57), ((True, True), 87)]
-4 3/8
-8 21/64
-16 16/33
-275744

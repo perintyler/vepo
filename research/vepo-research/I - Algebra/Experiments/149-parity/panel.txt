@@ -1,9 +1,0 @@
-3 0 12 1852 Stats(attempts=1753, peak=9, eliminated=217, xors=741) 3712
-3 1 12 1852 Stats(attempts=1753, peak=9, eliminated=213, xors=679) 4989
-3 2 9 1111 Stats(attempts=1077, peak=9, eliminated=67, xors=379) 6501
-4 0 60 10088 Stats(attempts=7402, peak=29, eliminated=1329, xors=6411) 5568
-4 1 60 10088 Stats(attempts=7402, peak=29, eliminated=1545, xors=7071) 5857
-4 2 37 3680 Stats(attempts=3164, peak=28, eliminated=345, xors=2739) 8891
-5 0 358 55455 Stats(attempts=26399, peak=101, eliminated=7667, xors=45290) 7424
-5 1 358 55455 Stats(attempts=26399, peak=101, eliminated=7148, xors=47439) 6719
-5 2 217 12709 Stats(attempts=8930, peak=94, eliminated=1507, xors=17139) 11780

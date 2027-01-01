@@ -1,4 +1,0 @@
-verified research/delta-algebra/PROBES.md
-verified research/delta-algebra/probes.py
-verified research/delta-algebra/test_probes.py
-322 325 035b936a17371672325387aebae47ad27cf994c2d24835f5d0b0a0f502e0e095

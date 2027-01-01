@@ -1,1 +1,0 @@
-Sol sum481, cost unknown. Global menu variables must be shared across all branches, as loss [x != m] for file x and fixed menu bit m precludes zero. Threshold splits may vary by assignment, as x and 1-x sum to one without a single allocation. Merge incident factors before eliminating a bit. This does not bound size.

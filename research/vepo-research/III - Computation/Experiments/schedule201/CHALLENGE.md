@@ -1,9 +1,0 @@
-2026-12-19T21:31:21Z
-Inline Sol paper review transcribed by lead
-Falsify the partition assumption directly. Within each snapshot, probe every eligible member of each proposed class independently from a cold cache and compare the exact coverage sets. Successful coverage sets should coincide or be disjoint. A refusal should leave only the probed row for fallback, with no effect on later eligibility. Compare the full projected report against the native result, especially when both files have parser issues. A first-issue match alone cannot establish report equivalence. Use malformed sources, the recipe exception, and the unanchored put-blob row as explicit negative controls.
-
-Run cold native oracles at every snapshot and compare them with warm-cache runs across withdrawal and restoration. Check that fresh original-file success on the target pin and the identity of the two-file tree and anchored dependency still justify every reuse. Include an order permutation where an unsupported row appears before a supported member of a proposed class. Eleven snapshots of the same edits measure state transitions and should be treated as repeated observations.
-
-For cost, report probe attempts, refusals, prerequisite reads and parses, per-pin validation, fallback cache hits, and native parses separately. Charge shared preparation consistently across methods, and show both the modeled B-weighted total and measured runtime. Run each method from matching cache states with paired orders, use multiple predeclared seeds for randomized marking, and report variation by seed and snapshot. Freeze the cutoff before evaluation or fit it on separate edits. A synthetic partition with known class sizes and refusal patterns would independently check scheduler implementation and the minimax claim.
-
-Cost of this review was one paper-review inference. Inference cost is unknown.

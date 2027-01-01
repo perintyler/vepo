@@ -1,3 +1,0 @@
-Sat Dec 19 20:04:45 UTC 2026
-# Critical density of a local check
-Independent ternary letters. Require all reports for A,B,C at offsets 0,1,3. A certificate selects sites whose values suffice to force all reported bits. On an interval or cycle of length n maximize the minimum certificate size. Prediction limiting density 3/4 from repeated occurrences, rival near occurrences can constrain simultaneous omissions more. Test by finite frontier accounting, normalized dynamic programming and cycle means. Seek general finite-state theorem, analytic or verifiable exact upper and tight lower. Python3.13 -B ≤1400000 structural operations including retries. Fresh challenger. Controls unchanged, no Slot changes.

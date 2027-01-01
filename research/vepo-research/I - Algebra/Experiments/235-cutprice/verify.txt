@@ -1,4 +1,0 @@
-verified research/delta-algebra/CUTPRICE.md
-verified research/delta-algebra/cutprice.py
-verified research/delta-algebra/test_cutprice.py
-628 631 fe0cba2ab65ace9dc2c4b0c0b67cc466784189eb23eaa728f3328594619e17b6

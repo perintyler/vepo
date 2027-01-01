@@ -1,8 +1,0 @@
-size 1 Counter({(1, 0): 12}) Counter({'regions': 12, 'probe': 12, 'states': 6})
-size 2 Counter({(2, 0): 84, (1, 0): 12}) Counter({'probe': 180, 'regions': 160, 'subsets': 66, 'states': 27})
-size 3 Counter({(3, 0): 448, (2, 0): 84, (1, 0): 12}) Counter({'probe': 1524, 'regions': 1208, 'subsets': 370, 'states': 83})
-size 4 Counter({(4, 0): 2016, (3, 0): 448, (2, 0): 84, (1, 0): 12}) Counter({'probe': 9588, 'regions': 6770, 'subsets': 1234, 'states': 209})
-size 5 Counter({(5, 0): 8064, (4, 0): 2016, (3, 0): 448, (2, 0): 84, (1, 0): 12}) Counter({'probe': 49908, 'regions': 30838, 'subsets': 3190, 'states': 461})
-size 6 Counter({(6, 0): 28606, (5, 0): 8064, (4, 0): 2016, (6, 1): 962, (3, 0): 448, (2, 0): 84, (1, 0): 12}) Counter({'probe': 227316, 'regions': 117496, 'subsets': 7050, 'states': 923})
-size 7 Counter({(7, 0): 95186, (6, 0): 28606, (5, 0): 8064, (7, 1): 6190, (4, 0): 2016, (6, 1): 962, (3, 0): 448, (2, 0): 84, (1, 0): 12}) Counter({'probe': 936948, 'regions': 406274, 'subsets': 13986, 'states': 1715})
-final Counter({'probe': 936948, 'regions': 406274, 'subsets': 366790, 'states': 19447, 'trap': 24}) Counter({(7, 0): 95186, (6, 0): 28606, (5, 0): 8064, (7, 1): 6190, (4, 0): 2016, (6, 1): 962, (3, 0): 448, (2, 0): 84, (1, 0): 12})

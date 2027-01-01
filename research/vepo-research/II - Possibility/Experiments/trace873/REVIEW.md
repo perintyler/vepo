@@ -1,1 +1,0 @@
-Fresh Sol trace873 reasoning only, unknown cost. Charge deleted true target bits. Identical exterior is mandatory. Skipped bits can match for free. First membership at t implies any affordable predecessor from layer t−1 first occurs exactly there.

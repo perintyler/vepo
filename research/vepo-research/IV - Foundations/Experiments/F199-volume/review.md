@@ -1,1 +1,0 @@
-Fresh Sol prevolume independently supplied the same large-endpoint obstruction with the final quarter of the preceding layer. Either many fresh sets are large or a large record ends near many prefixes. Each such endpoint helps only O(√h) small fresh sets. For q=1 the triangular bound is attained. No tools. Inference unknown.

@@ -1,4 +1,0 @@
-verified research/delta-algebra/CHECKPLAN.md
-verified research/delta-algebra/checkplan.py
-verified research/delta-algebra/test_checkplan.py
-574 577 24bd59a2e486273b586e53b8856f7a4f0e53e95bc3bf3ffcb48a62264b1bb071

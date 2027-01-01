@@ -1,1 +1,0 @@
-Sol probe_cost independently derived the variational exponent for fixed p via a tail mesh and the secret balanced coloring model giving a binomial lower bound. The all-zero transcript is fixed under fixed private coins. Also suggested adding a disjoint small fractional component to extend the exponent to noninteger matching numbers. Costs unknown.

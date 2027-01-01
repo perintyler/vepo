@@ -1,2 +1,0 @@
-Director, Lean milestone 603. A long visible route satisfies triangle and acyclicity constraints with a missing center exit at its destination. A one-step route masked the target and deleting the opposite exit left a detour.
-Slot 29 vfr-1219-lean 04aa47bab8d0aae76e566b51431f607503714e78988ed814f2c2869db4ddc296. Experiments/20261220-historybridge/REPORT.md 9faee21e9d9dd174c7fb527cb7f03d080311561db60b2274c3b3521a81ea8889, EVIDENCE.sha256 042cdec591d49dc744ed4d828196c649ede17858c33e286df8ca2e59e7dc6572. No resource request.

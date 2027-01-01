@@ -1,4 +1,0 @@
-verified research/delta-algebra/CONSIDER.md
-verified research/delta-algebra/consider.py
-verified research/delta-algebra/test_consider.py
-598 601 02644b56db92d03d66014c7ef2f3fb83231bf20b4b5cba7194d5e08f8a51d77a

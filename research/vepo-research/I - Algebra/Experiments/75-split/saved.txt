@@ -1,4 +1,0 @@
-both Counter({'cells': 195242, 'initial_bound_twice': 83938, 'cost': 43908, 'reached': 29725, 'expanded': 11692, 'cases': 3255, 'tight': 2405})
-zero Counter({'reached': 46743, 'cost': 43908, 'expanded': 36757, 'cases': 3255, 'tight': 1, 'cells': 0, 'initial_bound_twice': 0})
-edges Counter({'cells': 139659, 'initial_bound_twice': 80956, 'cost': 43908, 'reached': 31882, 'expanded': 12519, 'cases': 3255, 'tight': 1541})
-complement Counter({'initial_bound_twice': 66630, 'cells': 55583, 'cost': 43908, 'reached': 35670, 'expanded': 19452, 'cases': 3255, 'tight': 1022})

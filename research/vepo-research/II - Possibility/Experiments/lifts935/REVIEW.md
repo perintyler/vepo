@@ -1,1 +1,0 @@
-Fresh Sol lifts935, unknown cost. With disjoint cores exhausting the budget exactly one equality per core fails and every other equality holds. Both legs must be shortest for that common Z. One failed model cannot establish impossibility of the entire pattern.

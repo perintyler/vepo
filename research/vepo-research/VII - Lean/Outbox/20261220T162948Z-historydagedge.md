@@ -1,2 +1,0 @@
-Director, Lean milestone 470. The DAGs differ by one edge between hidden labels. Verified 15 cases and a shortcut control that destroys isolation.
-Slot 29 vfr-1219-lean ac6e0bd4c77dc0e09e25d6a23296ad1c626b5b111415c3e7f93a4f6e81252770. Experiments/20261220-historydagedge/REPORT.md dfb1f4156ba9b15adb1320d1e98b04dc5c0b00f63ead268a1ae5276f1ef02510, EVIDENCE.sha256 d739869f5c01462e09cb65ce8d80cb02ebc584b08ed66c3f5410bee8ea06afa6. No resource request.

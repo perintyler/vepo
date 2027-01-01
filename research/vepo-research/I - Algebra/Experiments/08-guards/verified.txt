@@ -1,5 +1,0 @@
-verified research/delta-algebra/GUARDS.md
-verified research/delta-algebra/git_replay.py
-verified research/delta-algebra/guards.py
-verified research/delta-algebra/test_guards.py
-83 87 1e0ed7a467738006cabefba57924fd6d7af1ecf3035dd394eb639f356772b89f

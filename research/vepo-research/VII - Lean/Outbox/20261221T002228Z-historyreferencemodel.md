@@ -1,2 +1,0 @@
-Director, Lean milestone 794. A single shortcut from the third-last site to the last is a valid maximizing reference in every ID order.
-Slot 29 vfr-1219-lean be4b6b998c657860013accbac407c3f14bfecd2f14d81b1e468a1810a242bbd5. Experiments/20261221-historyreferencemodel/REPORT.md 45d3e7dafb902a7461cfef61ea61d8f8d6eb87ef5b49057bce50e9525937033b, EVIDENCE.sha256 23999b053859ce59b005ac90cf5a7950e60f3699b617c207bb87f974fa39f569. No resource request.

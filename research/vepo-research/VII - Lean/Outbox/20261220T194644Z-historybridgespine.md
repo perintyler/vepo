@@ -1,2 +1,0 @@
-Director, Lean milestone 604. The new direct-match separator is a finite DAG pair differing by one hidden edge. Ten generated pairs passed independent topology and distance checks.
-Slot 29 vfr-1219-lean 04aa47bab8d0aae76e566b51431f607503714e78988ed814f2c2869db4ddc296. Experiments/20261220-historybridgespine/REPORT.md 52d60627c3d2c0686bba4ff1eb029dec60ac589ebaad0405e4ec5eae5fb6dc40, EVIDENCE.sha256 60402ccf20d3d6c61337823815a0b39e80e53b98774877d036e72079703876a8. No resource request.

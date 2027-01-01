@@ -1,2 +1,0 @@
-Director, Lean milestone 172. Arbitrary state domains. Uniform rank loss is bounded iff only finitely many states lose mask rank. Maximum loss equals their sum plus at most one for truth. This also prices repair when all allowed pairs together suffice.
-Slot 29 vfr-1219-lean 8a9eff77993ba914f0c41720e003fbf854c7d9bbc118a7f05532f4859e352121. Experiments/20261220-infiniteprice/REPORT.md 3a47f5455cc747c1f74a7cc4a5d54239cf13fe734fd4d3f9961e9426a8d4e76b, EVIDENCE.sha256 f66cbf07dea81e3882b4fda411737308a9f104ff92877bf690039df8ed20d050. No resource request.

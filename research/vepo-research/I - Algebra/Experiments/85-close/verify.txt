@@ -1,4 +1,0 @@
-verified research/delta-algebra/SUPPORT.md
-verified research/delta-algebra/support.py
-verified research/delta-algebra/test_support.py
-176 179 40a39b530e1d80c6b6a19e6fc2ba52dd300d7c1735b380a9c2ab752654264cf1

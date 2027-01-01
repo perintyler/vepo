@@ -1,2 +1,0 @@
-2026-12-20T06:42:04Z
-Private 8c6dbf61bb3cd21ffcffc7c5aefe7182faad5efc5613627f55314cdcc2ebd8ee. Use private budget466 menu for 99 excess. Compile C with compile465 table generator, verify on scalar states, construct joint worst mask. Independently bound and witness per-length maximum with range trees, compare encoded scores vs unpruned. Expect 99 exact and arrays <400k bytes, rival shared pools limit gains or verification runs out. Tiny brute force. 40M per work key per phase, 200k range search nodes per phase, 2M entries. Serial 512MiB target. No timing.

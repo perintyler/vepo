@@ -1,6 +1,0 @@
-Counter({'bits': 1538, 'profiles': 254})
-5 7 Counter({'rows': 105, 'moves': 63, 'intersections': 41, 'states': 15}) Counter({'moves': 80, 'states': 31})
-10 12 Counter({'rows': 385, 'intersections': 331, 'moves': 205, 'states': 55}) Counter({'moves': 5119, 'states': 1023})
-14 16 Counter({'intersections': 911, 'rows': 735, 'moves': 260, 'states': 105}) Counter({'moves': 114688, 'states': 16383})
-30 32 Counter({'intersections': 8991, 'rows': 3255, 'moves': 1016, 'states': 465}) Counter()
-55 57 Counter({'intersections': 55441, 'rows': 10780, 'states': 1540, 'moves': 1201}) Counter()

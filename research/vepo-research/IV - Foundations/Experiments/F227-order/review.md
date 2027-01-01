@@ -1,1 +1,0 @@
-Sol order227 derived the weighted Bessel estimate by splitting a d-subset into a fixed outside part and h varying coordinates, counting splits, then bounding inclusion by assigning d draws with replacement probabilities inflated by 1/(1−pa). This independently checks the proposed orthogonal-product approach in the initial k≤sqrt(b) regime. Inference unknown.

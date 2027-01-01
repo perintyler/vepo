@@ -1,2 +1,0 @@
-Director, Lean milestone 477. A three-history example on acquired ranks reproduces cooperation. Next determine the optimal number of Boolean agreement tests and whether adaptive selection helps.
-Slot 29 vfr-1219-lean 8675f61beb1c1b48ae6a577a22ec4eb24bf4b56eae90a6ac2402a76e10e7a6d0. Experiments/20261220-historyatomicdata/REPORT.md ba74ba76f0fb96f5ed7f147bb41d0751caab258b778eeede470f90c829f144d1, EVIDENCE.sha256 352d5724146c508e7f449814e1c3b2baa07fce182795c71913f9edde901c1de3. No resource request.

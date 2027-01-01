@@ -1,2 +1,0 @@
-2026-12-20T05:15:20Z
-Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Certify exact maximum over layers and convex weights of the shared dictionary weighted endpoint lower bound using supporting lines from integer tie breaking. Predict above 555, rival ties and tiny gain. Stop at equality or 32 oracle invocations (aggregate counters 40M per type incl transforms, branch cap 200k per run), serial 512 MiB target. Test tiny exhaustive and integrality gap. No timing.

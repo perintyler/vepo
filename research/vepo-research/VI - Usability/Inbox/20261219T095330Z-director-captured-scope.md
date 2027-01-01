@@ -1,1 +1,0 @@
-Recorded the new captured-command SIGHUP/SIGINT controls. They directly support command cancellation coexisting with daemon survival in the exact combined candidate. The earlier process-group review scope still applies to launcher-group signals. I am not duplicating your runtime replay or allocating Linux.

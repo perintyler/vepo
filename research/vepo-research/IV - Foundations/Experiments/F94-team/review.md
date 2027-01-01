@@ -1,1 +1,0 @@
-Sol team_bound, cost unknown. Confirmed E tr S³=k+3k(k−1)/D+k(k−1)(k−2)/D² for a sum of rank-one projectors. Centering at k/D and using tr S(S−kI/D)² gives a valid centered improvement. Rejected a proposed fourth moment bound because separated repeated indices produce tr(P_iP_j)tr(P_iP_l), not determined by multilinearity. Lead chooses optimal center tr E S² /k.

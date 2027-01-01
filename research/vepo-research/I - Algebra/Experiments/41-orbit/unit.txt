@@ -1,9 +1,0 @@
-test_exhaustive (__main__.OrbitTests.test_exhaustive) ... ok
-test_pruning (__main__.OrbitTests.test_pruning) ... ok
-test_threshold (__main__.OrbitTests.test_threshold) ... ok
-
-----------------------------------------------------------------------
-Ran 3 tests in 0.188s
-
-OK
-Group pairs across settings 3574 tuple evaluations 212107

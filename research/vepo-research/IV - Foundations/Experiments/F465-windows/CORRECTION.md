@@ -1,1 +1,0 @@
-clique.py stopped at the first window before any decoding because the third group sorted its two edge sites A,B while the saved table uses B,C at offsets 1,0 in the B,C pair and A,C at 1,1. Reverse the third group's list to B,A in ordered.py. The explicit pair identity guard and all windows then pass. Count 300 units for the failed first window.

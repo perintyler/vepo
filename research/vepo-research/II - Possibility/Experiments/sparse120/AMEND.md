@@ -1,2 +1,0 @@
-2026-12-19T15:47:12Z
-First invocation missed import dependency, no analysis. Second completed. Forecast of tenfold failed against full scans. Compare stronger all-score baseline using a single root-pair loop per remaining set and bit-sliced addition. Record count of term visits, bitplane additions and extractions. Separate each counter from wall time. Differential sequences against sparse method and independent scalar control.

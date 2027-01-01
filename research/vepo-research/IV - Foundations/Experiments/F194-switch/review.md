@@ -1,3 +1,0 @@
-Sat Dec 19 20:46:10 UTC 2026
-# Correction to the three-wave recipe
-In the branch v differs from m with a=0, read c,d,g and **e when m=0 or h when m=1**. When a=1 the fourth probe is b in either case. The frozen schedule.txt and opposite.txt already use these actions. My compressed wording dropped the h alternative. Sol switch_guard found that a=b=c=d=f=0, e=g=1 has honest m=1 and the second answer equals h, which the faulty recipe never reads. Other formulas, exact solver actions and alphabet results stand. See F194-switch for the corrected implementation and exhaustive comparison. Keep this erratum with the frozen original.

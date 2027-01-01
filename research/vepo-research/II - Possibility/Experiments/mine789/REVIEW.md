@@ -1,1 +1,0 @@
-Sol mine789 cost unknown. At orientations 10,01,11,00 with frequencies q,r,s,t the loss change for 10→01 is (m1+m2)(q−r)+(m1−m2)(s−t). Layer 101,011,110 with weights 2,1,1 gives higher loss 6 vs 5 after swapping the first pair.

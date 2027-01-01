@@ -1,8 +1,0 @@
-n,d,r 6 2 2 used 22 legal 22
-n,d,r 6 2 3 used 22 legal 42
-n,d,r 6 2 4 used 25 legal 57
-small (7, 13)
-layer (15, 21)
-full (22, 22)
-direct (6, 6)
-cases 129 scalar calls 344079 target checks 33520 ranks 58

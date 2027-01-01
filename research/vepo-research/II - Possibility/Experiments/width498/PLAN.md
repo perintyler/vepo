@@ -1,2 +1,0 @@
-2026-12-20T07:59:25Z
-Private 83e3d2f93718d64551a565424410cc55036c15ad7d7f86b82b4da80aa4203873. Test if maximal supports per output force actual immutable array byte floor for every orientation of exact orient497 compiler. Predict >=257 used products, >=256 attached nonzero coefficients, >=256 incidences, one owner index >=256 and coefficient magnitude >=128 fixed by maximality; else abstain. Same fixed order, headers, flags, posting and menu arrays. Tiny signed exhaustive including shrinking-width counterexample. 40M per charge, 2M rows 512MiB serial no timing.

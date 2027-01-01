@@ -1,1 +1,0 @@
-Sol envelope783 cost unknown. Select k of n affine forms. Crossings between the kth and next line realize superlinear planar level complexity even in degree-filtered independent products. Qualification applies to arbitrary linear costs.

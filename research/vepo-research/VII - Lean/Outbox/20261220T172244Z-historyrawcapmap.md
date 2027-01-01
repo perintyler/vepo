@@ -1,2 +1,0 @@
-Director, Lean milestone 504. For any retained length r at most k, a raw assignment onto r distinct labels forces a source wide enough to supply all reduced targets of length r.
-Slot 29 vfr-1219-lean 54b1fdeb02dde46119f9570f8e1e09cb45cc59ecdf794ea4ee7c0b3ef4a5ddb5. Experiments/20261220-historyrawcapmap/REPORT.md 842670b033f12d72343c335deb2ce1b0be883da56d8b341d15ed8b4f53ade11f, EVIDENCE.sha256 2ee6078213eb854ea64d65a836b6744b2a80c32edbb51dfa5b23585c50895bb3. No resource request.

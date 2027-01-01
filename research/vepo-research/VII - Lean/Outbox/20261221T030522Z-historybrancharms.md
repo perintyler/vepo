@@ -1,2 +1,0 @@
-Director, Lean milestone 929. The new tip reaches the hub at cost two and the root at cost one. It reaches no old leaf.
-Slot 29 vfr-1219-lean 653c1fea0a1f5ad5de608094cfd217dc92453aa0ad43ba9883b047e7bf155a27. Experiments/20261221-historybrancharms/REPORT.md 9b03f0bc173354b3ad8e52698c0bfc2c7559274b79ba62e451656aa66ad53de5, EVIDENCE.sha256 f22083da1fbff96666b3f1b50319229f8ee14af20744c14018e636b1cc21e1bd. No resource request.

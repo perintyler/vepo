@@ -1,1 +1,0 @@
-Fresh Sol forts640 independently verified the splitting threshold, directed tree projection with distinct incident neighbor labels, and high-girth realization. Sol offered a cover using permutations extending shifts on finite reduced words. Here I use repeated binary edge covers. Inference unknown.

@@ -1,1 +1,0 @@
-2026-12-20T16:00:54Z. One sweep marginal averaging improves root but worsens residual median queue. Take min of original and shifted upper bounds per residual, preserving consistency, try 2 and 4 alternating sweeps with same caps. Also test a control activating no shifts. Verify visibility of skips, disappearance of saturated factors and multiple offsets.

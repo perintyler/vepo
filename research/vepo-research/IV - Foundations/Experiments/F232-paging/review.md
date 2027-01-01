@@ -1,1 +1,0 @@
-Sol cache232 derived the matching cyclic lower formula via farthest-future eviction and a repeated hit/miss pattern, leaving the universal bound to be proven. I use interval duality for both directions. Inference unknown.

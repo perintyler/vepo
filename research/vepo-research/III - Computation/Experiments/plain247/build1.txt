@@ -1,6 +1,0 @@
-3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
-Apple clang version 16.0.0 (clang-1600.0.26.3)
-Target: arm64-apple-darwin24.6.0
-Thread model: posix
-InstalledDir: /Applications/Xcode-16.0.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin
-ab5b9bc6c25ffef4efd65b5a875af1a2045caaeef6370cf7cad64e1e641f4ee6

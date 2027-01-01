@@ -1,1 +1,0 @@
-Sol separator564 reasoning only, unknown cost. Condition each pair as constant, unary or residual. Include every interaction and count constants once. Multiply counts across independent blocks, sum counts on equal-cost ties per exact resource. A unary choice (0,0) or (1,1) shows Pareto pruning loses the only solution at exact resource one.

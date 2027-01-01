@@ -1,4 +1,0 @@
-verified research/delta-algebra/VACANCIES.md
-verified research/delta-algebra/test_vacancies.py
-verified research/delta-algebra/vacancies.py
-391 394 6b02bfb7f709422b482b0be8c3ca0a6f2d08cfc60677265fca45fb65ef4b693a

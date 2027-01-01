@@ -1,1 +1,0 @@
-Sol quotient588 unknown cost. Finite input sets allow optimizing the union of a whole code class. Distinct codes require different witnesses by strict cost at their join or different current costs. Idempotent replay distinguishes incremental states. Infinite input classes may have no common optimizer even with identical costs.

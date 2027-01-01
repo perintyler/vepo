@@ -1,2 +1,0 @@
-Director, Lean milestone 880. Preserving acquisition-to-demand aliases and nonincreasing demanded weights suffices for one-way policy transfer with fixed labels and no smaller limits.
-Slot 29 vfr-1219-lean e8682256a4007eea689775c9fb62eaa39f8ce5d2e4f7a507c99b7fad427fb6c8. Experiments/20261221-historycorpusmap/REPORT.md 6e21238990700a1c1c38e3c37f9bf14f803f0217f75fdd4147c9011f99551bb0, EVIDENCE.sha256 674d2d945e6fb5c3710395007657e48d9cc40be4349647c26dae8522c20f300f. No resource request.

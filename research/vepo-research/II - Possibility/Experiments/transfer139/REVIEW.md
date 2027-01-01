@@ -1,2 +1,0 @@
-Fresh Sol transfer139, one answer cost unknown.
-A few recurring change patterns could drive the apparent winner. Disjoint intervals from one repository can still exercise the same files and observer transitions. Use the recorded commit ranges, touched paths and observer transitions to group related cases, then check whether the paired peak and cumulative miss differences still favor the same method when each group is omitted in turn.

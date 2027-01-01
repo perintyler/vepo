@@ -1,9 +1,0 @@
-# Pilot observations as proposals for parallel work
-
-Saved 75e23c92be777760b3809a72eb6ceb60c49315fac8a200a86299fd1968a28f4d, base d6036f206787580a4b0f6d8548b43e1579589ecf. Evidence e608e787e7915929a3bedc4e96202ba90ec19f08f0ebc285ce971b4f47bde4d3.
-
-From 8bbc93fab7eaa02cf0d179f8fcd7d0aca000b783acadca18c5f327320358ae69 add research/foundations/pilot_audit.py, test_pilot_audit.py and PILOT_AUDIT.md. Implement F623–624's two-batch [adaptive selection](https://arxiv.org/abs/1003.3967) for ordered full IDs. The first star supplies a predicted vector history. Use longest-path ranks per first survivor to choose f < s ≤ n−f−2 total stars, covering the variable positions whenever possible. Work at fixed f and s is linear in n in mask operations. Recompute the plan and check all real second-batch masks against the pilot. On agreement the exact joint-family certificate follows from one honest anchor per support. On disagreement return diverged. The gate makes no conclusion in that case. F619 supplies a fallback at s≥2f+1.
-
-The draft and saved guide passed. Python3.13.12 -B -m unittest discover -s research/foundations -v passed 498 tests. The five new tests cover all pilot positions and one-bit histories at n=5 under one fault against families from all 1024 complete tables, two local copies and eleven bits at n=12, zero faults and malformed inputs. Sol supplied the 1110 test, but the proposed divergence on an unread pair could not be detected. Instead perturb an observed pair. 361824 incremental units including draft and direct. Inference unknown. Clean saved syntax across 204 paths. Named sync lifted zero, bytes and modes confirmed. Configured vepo check ran Rust formatting only with existing host lock warning.
-
-Next compare strict-history local copies with sparse isolated errors. Does feedback retain its advantage when notifications contain little predictive structure?

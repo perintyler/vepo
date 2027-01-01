@@ -1,4 +1,0 @@
-Sat Dec 19 12:21:38 UTC 2026
-# Single conditioning and latent dimension
-
-Use d+1 blocks of n identical binary menus {a,aa} and d separator bytes, condition on exactly n long choices over all blocks. Texts correspond to compositions x of n. In F56's fixed-law frontier setting test whether for fixed d the optimum worst expected waves of r-component positive product mixtures is Θ_d(log(n+1)+n/r^(2/d)). Rival each univariate projection can be approximated cheaply and r near sqrt n suffices in every dimension. Lower via nested cubes missing all modes in cumulative coordinates, trimming all faces. Upper via a sphere net with binomial masses. Test geometry, orders, mixture, low benefit and angular denominator on small d by local deterministic Python3.13 -B. Aggregate 185000 structural cases or transitions including reserve. Falsifier a shell bound violated or geometric inequality false. Fresh challenger. No timings.

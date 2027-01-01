@@ -1,7 +1,0 @@
-research/possibility/call_inventory.c
-research/possibility/call_inventory.py
-research/possibility/retention_proof.json
-research/possibility/retention_proof.py
-research/possibility/caller_retention.py
-research/possibility/test_caller_retention.py
-research/possibility/CALLER_RETENTION.md

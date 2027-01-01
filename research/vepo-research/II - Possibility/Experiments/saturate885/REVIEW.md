@@ -1,1 +1,0 @@
-Sol saturate885 fresh reasoning only, cost unknown. Monotonicity gives at most one crossing. Ignoring an irrelevant bit would fail for bit-guarded moves. Here only endpoint legality and independent positive additive capacity per packet apply. There is no cumulative cost budget to propagate.

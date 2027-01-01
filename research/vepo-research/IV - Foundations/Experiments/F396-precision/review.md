@@ -1,1 +1,0 @@
-Sol bits396 first noted that using the same matrix of ties for each action would make the hypotheses inconsistent. After clarifying that each j has a distinct matrix, confirmed the perturbation argument and supplied a weighted range comparison to absorb mismatched scales. Inference unknown.

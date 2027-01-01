@@ -1,2 +1,0 @@
-3.13.12 (main, Feb  3 2026, 17:53:27) [Clang 17.0.0 (clang-1700.6.3.2)]
-Counter({'pairs': 1192097, 'trees': 15645, 'rejected': 14901})

@@ -1,1 +1,0 @@
-Sol address766 cost unknown. Keep structural edges separate even when numeric polynomials coincide. Each coefficient partitions disjoint assignments by cost. For (1+z²)^2, degree 2 has two assignments and degree 1 none. Skip zero blocks.

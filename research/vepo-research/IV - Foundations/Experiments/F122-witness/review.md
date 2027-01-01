@@ -1,1 +1,0 @@
-Sol certificate_audit interpreted failure as upper-tail success and suggested disallowing x<1. The illustrative deterministic progress 2 at target 1 has failure probability 0, so the counterexample does not apply. Indeed for progress below target one needs 0<x≤1. Keep all tilt indices nonnegative, q=19/20 and explicit zero-boundary control. Costs unknown.

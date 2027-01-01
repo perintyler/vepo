@@ -1,4 +1,0 @@
-verified research/delta-algebra/FRAME.md
-verified research/delta-algebra/frame.py
-verified research/delta-algebra/test_frame.py
-134 137 1da6923eb1d101038e8e05bab188e9b770059c0b2ee7457f85763548062f2ee1

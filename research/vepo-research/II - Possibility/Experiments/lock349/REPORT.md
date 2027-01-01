@@ -1,9 +1,0 @@
-# Two conditional file-width lower bounds
-
-Private eba20b00256cee42f482ccb39ea3e30a695a01482838902ed8cdf57e0b6d793a, Git IDs in width348/inputs.log with offsets to d6036f206787580a4b0f6d8548b43e1579589ecf. Replay bash "$E/replay.sh" from Slot with E here. Passed. Pinned Z3 c6a2d7cf5387b5c8352699952a3d9527351aeddc8df30284ab7fad0afde62a70 supplied candidates only. Run python3.13 -B "$E/verifylock349.py" after sourcing env to check stored witnesses without a solver.
-
-On each unresolved window at the next smaller capacity, take the surviving representatives and groups at discovery stall, solve the necessary endpoint and hybrid constraints, and lift. Remove clauses already true on fixed literals and drop fixed false literals. Every residual binary clause implies an arrow from its initial to final witness in the coordinates indicating final status. Thus SCCs move together even allowing reversals inside this face. Sol notes the restriction to fixed agreements matters, as a detour via an outside bit can relax the lock. This localizes the [reconfiguration](https://arxiv.org/abs/1404.3801) obstruction.
-
-At 32→24 the original four-coordinate difference is locked across paths 6 and 13, proving exact worst peak two. At 8→0 seven coordinates are locked across paths 139,145,146,154,191, proving exact worst peak five. These exceed global SCC label lower bounds of one and two. At 16→8 the candidate has 35 original differences but the largest forced binary group spans only two labels and even an all-witness reduced graph suffices with four. Its unresolved interval stays [2,5]. Solver resource statistics were 4533, 80224 and 27856 respectively in descending offset order. Next analyze the residual 28 representatives spanning five labels in this last window.
-
-Evidence fa91a8ef70c1af7b38e54a544608b88270c4edbdf69ad2e8738f535db82e051f.

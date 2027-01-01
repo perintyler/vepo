@@ -1,1 +1,0 @@
-First attempt at capturing saved-op.json from the research evidence folder failed because it has no Vepo context. Repeated read from assigned Slot. No mutation or initialization.

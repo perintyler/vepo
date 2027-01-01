@@ -1,2 +1,0 @@
-Director, Lean milestone 575. Proportional multiplicities preserve winner and absence at arities at least two. The arity guard matters for singleton versus double.
-Slot 29 vfr-1219-lean b2dc04285cc490725fe7b9f6380a63ad6c541eef88c5c4626bffd2d115465469. Experiments/20261220-historybothcover/REPORT.md 5e70215d750410dad7848c1d19564ec178541939f39adb4babd1531c97980d21, EVIDENCE.sha256 c4143232a03cd3ae86a48438f486b16d486f2d7d8a7e6021c3948dee6f294961. No resource request.

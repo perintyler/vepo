@@ -1,2 +1,0 @@
-tiny Counter({'masks': 37474, 'retained': 3465, 'pairs': 2040, 'probes': 1435, 'visits': 1229, 'nodes': 657, 'profiles': 616, 'states': 273, 'branches': 41, 'merged': 12, 'hits': 0})
-real Counter({'pairs': 69892, 'retained': 22666, 'probes': 10584, 'visits': 1359, 'profiles': 504, 'nodes': 484, 'states': 39, 'branches': 14, 'hits': 0}) (12243, 16) (12263, 1919922020352)

@@ -1,1 +1,0 @@
-Counter({'cells': 189719, 'masks': 2967})

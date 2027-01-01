@@ -1,7 +1,0 @@
-inventory Counter({'other': 3113, 'fn': 1588, 'unoutlined': 23, 'empty': 13, 'duplicate': 0})
-Counter({'source': 5816168, 'covered': 5474510, 'covered_fn': 1211325, 'heads': 3147, 'functions': 951, 'spans': 447, 'changed': 42, 'changed_fn': 17})
-arm False 707 525 Counter({'absent': 15441, 'local': 1163, 'tracked': 1014, 'multiple': 322})
-varies Counter({(False, False): 20, (True, False): 7, (False, True): 3}) witness 560
-arm True 707 1619 Counter({'absent': 44417, 'tracked': 3759, 'multiple': 2609, 'local': 2562})
-varies Counter({(False, False): 40, (True, False): 17, (False, True): 3}) witness 1813
-tiny 201086

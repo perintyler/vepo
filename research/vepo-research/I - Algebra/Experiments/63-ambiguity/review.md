@@ -1,1 +1,0 @@
-Fresh Sol mask_tableau, no tools or files, inference unknown. Confirmed c-checker reduction and suggested dummy zero row for exact ambiguity. Supplied first-failure sign argument for c+1 upper exponent, formal signed tail automaton, synchronized products and clearing tail loop with 1−t², then modular random evaluation. Later c+1 lower strengthening by parent after review.

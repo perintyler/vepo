@@ -1,3 +1,0 @@
-Sat Dec 19 15:19:25 UTC 2026
-# Finite certificate target
-Partition a depth-h forest into preorder chunks of B charged vertices with at most h extra ancestors each. Independent copies can only improve failure exponent. Thus finite trees of cost ≤B+h approximate η_h with relative overhead h/B. Assemble a best chunk into repeated packs of cost ≍B, add a geometric prefix with cumulative multiplicity 2^floor(log₂(p^(−t/2))). Bound extra cost by O(1/(B(1−√p))) and nonlinear hazard loss by O(p^h B) at fixed p. Predict exponential certificate for lim η_h/p^h. Check dyadic DP and log bounds. Local DP through h≤16, B≤120, charge every convolution transition before execution, reserve ≤100000 initial experiment.

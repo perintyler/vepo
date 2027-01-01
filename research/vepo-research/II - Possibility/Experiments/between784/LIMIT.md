@@ -1,1 +1,0 @@
-2026-12-21 02:13:29 UTC Same high-water issue in double envelope, run preplanned narrower band in fresh process. Greedy has an identical scalar state allocation before any interval pruning and was stopped in that allocation.

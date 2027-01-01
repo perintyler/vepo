@@ -1,2 +1,0 @@
-4 5 False CacheInfo(hits=763, misses=144, maxsize=None, currsize=144) 3804
-5 7 False CacheInfo(hits=32117, misses=671, maxsize=None, currsize=671) 106604

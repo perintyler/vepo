@@ -1,7 +1,0 @@
-degree 1 18 calls 100
-degree ≤2 four-variable tables 222
-radius 2 embeddings 888 calls [32856, 32856, 32856] max [37, 37, 37]
-radius 4 embeddings 888 calls [32856, 30976, 25224] max [37, 43, 34]
-radius 6 embeddings 888 calls [32856, 33900, 24578] max [37, 42, 36]
-total design calls 279058
-first batches 190 class entries 16620 second lower [(3, 190)]

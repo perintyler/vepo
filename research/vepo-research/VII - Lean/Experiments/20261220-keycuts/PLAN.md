@@ -1,2 +1,0 @@
-Sun Dec 20 04:52:48 UTC 2026
-Build the finest common coarsening via cuts of pooled support. Predict two reports remain together in every common coarsening iff no binary cut respecting each feasible merged block separates them, even if testing the coarsening itself at seed size D fails. Enumerate subsets twice, once as trial blocks and once as cuts. Seek witness if possible, including empty support. Rival a path of merges requires more than individual pair tests. Exact controls under 1000000, fresh Sol review, unknown cost.

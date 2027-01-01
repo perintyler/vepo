@@ -1,2 +1,0 @@
-Sat Dec 19 11:12:24 UTC 2026
-First mask and word controls passed but the four-mark test expected fallback. That expectation misapplied the fixed-k example. Public dispatcher chooses a new dimension k=4 with modulus 2 and has 16 points in a full grid. Require inclusion in that layer instead, and assert fallback for six marks when the full grid will not fit. No code change. Reserve 58000 for the initial attempt (16000 reserve plus <8000 combinations plus <26000 words). Test harness under the same aggregate ceiling.

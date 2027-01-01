@@ -1,4 +1,0 @@
-research/possibility/scalar_costs.py
-research/possibility/all_rewards.py
-research/possibility/test_all_rewards.py
-research/possibility/ALL_REWARDS.md

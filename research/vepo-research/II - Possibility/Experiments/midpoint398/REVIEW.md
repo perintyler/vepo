@@ -1,1 +1,0 @@
-Sol midpoint398 fresh independent reasoning cost unknown. Seven models 00000 10000 11100 11110 00001 01111 11101. The first four form a direct path. The last three supply two wide isolated pairs preventing any single safe midpoint. Verified in counter398.

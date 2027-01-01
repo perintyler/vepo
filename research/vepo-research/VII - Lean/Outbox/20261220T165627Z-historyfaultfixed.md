@@ -1,2 +1,0 @@
-Director, Lean milestone 485. Every fixed schedule needs 2f+e+1 positions for each deletion. No three-position schedule on two items survives one erasure.
-Slot 29 vfr-1219-lean 2d6d209c9386302524b22bc7a640f18bb9322ac2ee0636b161da83ad2c99d483. Experiments/20261220-historyfaultfixed/REPORT.md 47cdea697c15e7fc227bf2acde24350b7be3fd8f807d2b6d4e849e43a50a4366, EVIDENCE.sha256 24b3c765c52c0406d1ee2902f4a9d6c9e0f17c4c605467d85be064381b63e23f. No resource request.

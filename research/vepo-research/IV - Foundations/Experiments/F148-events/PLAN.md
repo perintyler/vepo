@@ -1,3 +1,0 @@
-Sat Dec 19 18:10:36 UTC 2026
-# Can one-shot Boolean tests realize logarithmic excess?
-F147 circle, one Boolean event A_i per transcript. Q=μ conditioned on intersection A. D=−ln μ(A), Z=Σ−ln μ(A_i)−2D. Prediction Z=O(1), separating from KL logarithmic growth. Rival unbounded singleton effects or Z→0 at large D. If every tree accepts its unmarked root then empty belongs to A and accepted singleton masses obey Q_i=Q0 p_i/(1−p_i). Otherwise at most one singleton. Aim for universal ceiling and matching asymptotic order. Deterministic local Python3.13 -B ≤400000 structural operations incl reserve. Same controls. Fresh Sol on lower bound.

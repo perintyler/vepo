@@ -1,1 +1,0 @@
-Sol polar889 reasoning only, unknown cost. Acyclic hidden implication is insufficient for unary price replacement. For s⇒h and t⇒h with h price 1, minimum h equals s OR t, violating additive rectangle identity. All visible inputs feasible.

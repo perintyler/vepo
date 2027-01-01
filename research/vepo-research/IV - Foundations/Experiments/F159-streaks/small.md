@@ -1,2 +1,0 @@
-Sat Dec 19 18:54:06 UTC 2026
-Additional holdout stopped at 4800000 work guard before finishing n=7 (first.txt). Allocation for the full grid would exceed the reserve. Retain failure. Smaller independently replayable grid n≤4 and two pairs per larger n costs 545200. Charge first 4800000, second 545200, tests and native 1000000. No further runs in this cycle. Native assertion and eight grouped adapter calls passed.

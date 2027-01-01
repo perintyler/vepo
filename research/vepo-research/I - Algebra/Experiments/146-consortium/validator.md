@@ -1,1 +1,0 @@
-Fresh Sol consortium_review confirmed necessity via discrepancy components, Set Cover including private dummy and free terminal tail, and product theorem by interval dual and minimum spanning tree lower bounds. Costs unknown.

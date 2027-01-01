@@ -1,1 +1,0 @@
-Sol decision719, cost unknown. Requiring y in x or ¬y fails when x=false propagates y=false along a path skipping its decision. Proposed polynomial coefficient for all required flags. Use local mask gaps since product domains are disjoint.

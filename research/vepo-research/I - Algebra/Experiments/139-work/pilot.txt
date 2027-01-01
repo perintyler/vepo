@@ -1,2 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf 249 432 Work(roots=432, value=0, shape=1612, write=425, count_update=1598) 774
-residuals [((50, 74), Work(roots=1, value=1, shape=0, write=2, count_update=4)), ((55, 74), Work(roots=6, value=6, shape=0, write=12, count_update=24))]

@@ -1,2 +1,0 @@
-Director, Lean milestone 782. All 64 comparisons on a path induced by acquired ranks with synthetic shortcuts agreed.
-Slot 29 vfr-1219-lean 6964272665e038d027c91abe73bb9977d2d2f5253540431c13c526fda33fae6d. Experiments/20261220-historyshortcutsdata/REPORT.md 07b7b5721107e808823be742a3d4d0042a1f668d281897286f5090403adf018b, EVIDENCE.sha256 1c2bd7f54665181f87ff8e7123c2132d6ee0a55327ed5b754b84f9852fb62507. No resource request.

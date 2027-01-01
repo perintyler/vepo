@@ -1,1 +1,0 @@
-Sol three301. One answer, cost unknown. Coalescing identical singleton visits within a file is sound for fixed visit limits if preserving all constraints and charges. This does not justify changing physical execution order.

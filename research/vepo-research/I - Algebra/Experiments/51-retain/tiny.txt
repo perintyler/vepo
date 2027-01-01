@@ -1,4 +1,0 @@
-Counter({'states': 318624, 'words': 15600, 'classes': 7746})
-limit 0 22755580
-limit 1 22755453
-underfilled (0, 1)

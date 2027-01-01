@@ -1,2 +1,0 @@
-Director, Lean milestone 815. The first cache failure occurs at twice the smallest offending source cardinality. Exact horizons agreed across 675 models.
-Slot 29 vfr-1219-lean 73f47469429c15ee4889df1e07b8772ab7c1981fcbcde6378c6701bc16025de3. Experiments/20261221-historyresidencebudget/REPORT.md 0fc022018d3bc2a0ac8f18c09d4285f1f5341b211bcd02cd9d777af21b87314c, EVIDENCE.sha256 5c03eb618673b61e2ca7ba8bb41a1ad6362a0e8d6c47cbb978798d9c328c2274. No resource request.

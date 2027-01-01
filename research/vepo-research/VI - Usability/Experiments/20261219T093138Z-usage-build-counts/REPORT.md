@@ -1,9 +1,0 @@
-# Usage counts by emitting build
-
-The live usage report listed clean and dirty builds but grouped all event and failure records together. This made the total unsuitable for comparing pinned-build operations with records from different executables. The candidate adds a `by_build` map to the JSON receipt. Each build has raw event-kind counts and non-OK counts with the same failure labels as the top level. Top-level counts, operation labels, bypass links, build labels and alerts are retained. Rows with malformed build metadata stay in the unreadable count. Previously excluded lifecycle wrapper events are excluded from the breakdown too.
-
-At the observed milestone, the usability run contained 34 records from the dirty build, including eight bypass records. The pinned build contributed 1,264 records, including the remaining bypass. All non-OK records in that snapshot carried the pinned build label. Build counts and failures sum to the existing totals. Build identity attributes the emitter. Run ancestry, test provenance and operator intent require their own evidence.
-
-The synthetic control covers clean, dirty, unknown and malformed build stamps, lifecycle filtering and failure labels. The incremental patch's prior version lacks the partition, and the updated version passed all nine test methods. A native fixture also emitted one clean CLI read and one dirty MCP read. They appeared under separate builds, and a clean MCP read then incremented only the clean bucket. Both the incremental patch and the combined patch reconstructed the candidate bytes on their corresponding baselines.
-
-The existing launch-build read-evidence repair is the prerequisite for the incremental patch. The combined patch applies to the original shared input checksums. Rollback restores those inputs or reverts the incremental patch to keep the read-evidence repair alone. Shared monitoring was read for comparison and left under Director ownership.

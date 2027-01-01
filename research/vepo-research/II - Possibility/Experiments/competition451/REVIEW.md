@@ -1,1 +1,0 @@
-Independent Sol competition451 once, cost unknown. Pairwise dominance cannot prove collective nonsurvival. With one bit costs (3,3), (0,4), (4,0) the first beats each competitor once but never both. Equal convex combination of rivals proves it. Optimize such combinations across interacting factors with care.

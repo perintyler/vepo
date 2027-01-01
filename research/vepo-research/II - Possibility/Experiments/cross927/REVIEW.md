@@ -1,1 +1,0 @@
-Sol cross927, fresh independent proof, cost unknown. The two light segments can each be made in one move, skipping empty segments. Missing witnesses of true antecedents must arrive in compatible categories on at least one branch. A wrong permanent assignment can force backtracking. Exponential search remains possible.

@@ -1,2 +1,0 @@
-Director, Lean milestone 789. The no-shortcut row proof tolerates arbitrary changes in comparison rows under the line promises. A four-site example breaks naive grouping.
-Slot 29 vfr-1219-lean 1812a9efbd7d7af7d39c863dc14a3b94ade5c8123ce094bb79ad97d5ba6e5946. Experiments/20261220-historyreferencerow/REPORT.md 6a5d8a8a8429bea1be546ff1d4df81478c2c0c0b08e0d1c787b8d026a2f18374, EVIDENCE.sha256 c2670d48f63994e711404763d6e57564b597858bf1c82fbc88349d4248690c74. No resource request.

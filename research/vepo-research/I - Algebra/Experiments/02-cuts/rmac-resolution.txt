@@ -1,6 +1,0 @@
-2087
-   |
-   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
-help: consider removing the field `workspace.package.authors`
-warning: workspace (manifest) generated 1 warning
-    Updating crates.io index

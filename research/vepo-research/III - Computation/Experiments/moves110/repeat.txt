@@ -1,9 +1,0 @@
-triple 2 Counter({'all': 90, 'same': 6})
-triple 4 Counter({'all': 34650, 'same': 54})
-rectangle paths 4706
-three 3 (18, 8)
-three 24 (144, 92)
-four 5 (180, 32) 18
-four 10 (940, 486) 47
-four 20 (2720, 2240) 68
-four 32 (3840, 3518) 60

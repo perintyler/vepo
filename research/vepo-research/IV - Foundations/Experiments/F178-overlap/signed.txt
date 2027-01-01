@@ -1,5 +1,0 @@
-3 active counts [2, 0, 6, 0]
-4 active counts [24, 16, 24, 0, 0]
-5 active counts [544, 320, 160, 0, 0, 0]
-6 active counts [22400, 8448, 1920, 0, 0, 0, 0]
-vertex checks 202008

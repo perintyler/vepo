@@ -1,5 +1,0 @@
-research/possibility/paired_costs.py
-research/possibility/reset_cut.py
-research/possibility/edit_routes.py
-research/possibility/test_routes.py
-research/possibility/EDIT_ROUTES.md

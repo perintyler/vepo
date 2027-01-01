@@ -1,2 +1,0 @@
-Counter({'replies': 119094, 'queries': 47393, 'states': 42375, 'steps': 16470, 'graphs': 549})
-Counter({'replies': 399813, 'queries': 135682, 'states': 93783, 'steps': 19170, 'graphs': 639})

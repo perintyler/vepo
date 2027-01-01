@@ -1,4 +1,0 @@
-1 516
-2 688
-3 1032
-d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'rows_compared': 129768, 'pairs': 1032, 'calls': 172})

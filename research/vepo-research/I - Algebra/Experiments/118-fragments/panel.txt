@@ -1,5 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf 419 13 Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
-True Counter({'atoms': 246840, 'steps': 214858, 'transitions': 902, 'jobs': 902, 'files': 419, 'mutable': 176})
-full Counter({'data': 8530250, 'bytes': 8530250, 'atom_checks': 607017, 'steps': 319996, 'stored': 246840, 'touches': 214858, 'old': 214858, 'checks': 189293, 'runs': 64849, 'fragments': 64849, 'dynamic': 56381, 'masks': 713, 'files': 419, 'omit': 0, 'wins': 0})
-recent Counter({'bytes': 8530250, 'data': 7500723, 'atom_checks': 1345038, 'steps': 1210143, 'checks': 290075, 'old': 214858, 'stored': 206215, 'touches': 109940, 'runs': 43596, 'fragments': 43596, 'omit': 40625, 'dynamic': 31922, 'masks': 1167, 'files': 419, 'wins': 0})
-sparse Counter({'bytes': 8530250, 'data': 7412518, 'atom_checks': 569930, 'steps': 475438, 'old': 214858, 'stored': 199473, 'checks': 91875, 'touches': 74080, 'omit': 47367, 'runs': 33991, 'fragments': 33959, 'dynamic': 23233, 'masks': 662, 'files': 419, 'wins': 10})

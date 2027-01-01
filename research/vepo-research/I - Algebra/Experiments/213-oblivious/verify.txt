@@ -1,4 +1,0 @@
-verified research/delta-algebra/OBLIVIOUS.md
-verified research/delta-algebra/oblivious.py
-verified research/delta-algebra/test_oblivious.py
-562 565 0c99da73489d1a3c0cda086ba87d904f7c5a7220852fd548379b43c77e49512e

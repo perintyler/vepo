@@ -1,1 +1,0 @@
-Independent Sol total294, no tools/files/agents, cost unknown. Reviewed preliminary disjoint parity blocks and unshared address tree. Confirmed K−1 surcharge, density of fallback degree, late key timing under round-bounded residuals, and need for a separate designated coordinate. Final polynomial construction changes both the selector and pointer structure, with separate checks.

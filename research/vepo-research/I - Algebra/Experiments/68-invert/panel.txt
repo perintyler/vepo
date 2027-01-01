@@ -1,6 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
-Counter({'mass': 4588932, 'peak': 4194304, 'bytes': 1999775, 'cells': 399992, 'row_labels': 150450, 'pull_rows': 68865, 'pull_edges': 68000, 'end_edges': 42235, 'repeat_edges': 41385, 'hist_edges': 39799, 'edges': 26435, 'states': 26180, 'steps': 23168, 'products': 19567, 'pairs': 11275, 'removed': 4375, 'hist_subtractions': 1619, 'optional_probes': 242, 'cases': 71})
-32 Counter({'pull_rows': 1120, 'pull_edges': 1056, 'hist_subtractions': 1024, 'row_labels': 1024, 'repeat_edges': 1024, 'products': 561, 'end_edges': 528, 'steps': 128, 'pairs': 66, 'hist_edges': 64, 'optional_probes': 32, 'removed': 32})
-64 Counter({'pull_rows': 4288, 'pull_edges': 4160, 'hist_subtractions': 4096, 'row_labels': 4096, 'repeat_edges': 4096, 'products': 2145, 'end_edges': 2080, 'steps': 256, 'pairs': 130, 'hist_edges': 128, 'optional_probes': 64, 'removed': 64})
-128 Counter({'pull_rows': 16768, 'pull_edges': 16512, 'hist_subtractions': 16384, 'row_labels': 16384, 'repeat_edges': 16384, 'products': 8385, 'end_edges': 8256, 'steps': 512, 'pairs': 258, 'hist_edges': 256, 'optional_probes': 128, 'removed': 128})
-sum 586803

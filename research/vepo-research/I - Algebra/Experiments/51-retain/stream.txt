@@ -1,1 +1,0 @@
-Counter({'touches': 299959, 'kept': 34221, 'words': 2000, 'dynamic': 1953})

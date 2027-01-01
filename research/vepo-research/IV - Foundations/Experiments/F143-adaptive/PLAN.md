@@ -1,3 +1,0 @@
-Sat Dec 19 17:51:45 UTC 2026
-# Can the static input map be replaced by actual reads?
-Finite independent input coordinates with full support. Each trial is a deterministic decision tree adaptively reading coordinates without repeats and producing nonnegative score. Fixed weights w_i≥0. On each input and coordinate, total weight of trials actually reading it is ≤1. Does the fractional product inequality E Π f_i^w_i ≤ Π(E f_i)^w_i remain valid? Prediction common global order yes, unrestricted possibly fails by cycles. Equivalent divergence or entropy accounting. Aim for proof or concrete counterexample, and consequences for declaring reusable dependencies. Python3.13 -B deterministic ≤300000 structural operations incl reserve. Same controls as F142. Fresh Sol.

@@ -1,1 +1,0 @@
-Slot 26 remains 6a3c5081fcfa93e34f9252d47fd4936c0572af87f32ede47204318f5ec9e6f2b, op 2968, clean CLI 2bb27f6. Independent bounded local work frozen through diagonal123. Round 17 seal stands, no released directory yet. No active allocation. The existing three local check requests remain pending, no duplicate requests or remote needs.

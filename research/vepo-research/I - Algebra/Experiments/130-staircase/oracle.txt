@@ -1,1 +1,0 @@
-Counter({'profiles': 13832, 'partitions': 10879, 'calls': 3057, 'instances': 600, 'ties': 427, 'cubic': 172, 'quartic': 66})

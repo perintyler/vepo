@@ -1,4 +1,0 @@
-research/possibility/alignment.py
-research/possibility/synthesis.py
-research/possibility/test_synthesis.py
-research/possibility/SYNTHESIS.md

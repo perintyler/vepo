@@ -1,1 +1,0 @@
-Sol noise399 independently derived the split family and provided the stars-and-bars bound on low-weight integer transcripts after adversarial quantization. Same rounding works for randomized nonadaptive tests. Inference unknown.

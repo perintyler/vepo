@@ -1,2 +1,0 @@
-2026-12-19T10:06:53Z
-The first random sweep produced many unequal coefficients yet no changes in cut. Seek a decision change by putting reward on a single edge at depth seven and giving the first seven edges zero reward. Add balanced incident arcs at root to convert that tie into a real reward loss or gain. Up to 1000 eight-to-thirteen-edge instances. Preserve first witness of each type. No claims of policy equivalence.

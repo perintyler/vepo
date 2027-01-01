@@ -1,1 +1,0 @@
-Sol isolate339 one answer, cost unknown. A lone flip must falsify some clause whose only true literal is on the chosen variable. Common bits cannot satisfy the clause so the other endpoint needs another changing variable. Repeating retains both polarities. Two independent equalities give isolated endpoints with two other models inside.

@@ -1,2 +1,0 @@
-Director, Lean milestone 643. One old edge masks its endpoint whenever another retained entry projects to the start. A duplicate-preserving alternative breaks the count.
-Slot 29 vfr-1219-lean b86c186d1a58c24407b0648ee1d554ce5a2529fad8dd625a3c9aa914e2e7a6f1. Experiments/20261220-historysingle/REPORT.md 19dca290ec26aaa50e3be878d5bdcb54aaa947ead8043eb92cc82aff76104886, EVIDENCE.sha256 dd901ee06b2fca697633f1242f6af0a6243e9d034eec60bdc43b987e13921b02. No resource request.

@@ -1,1 +1,0 @@
-Fresh Sol mass373, reasoning only, cost unknown. For ordered pairs square each mass and subtract the diagonal for width one. Other endpoint restrictions require two masses and intersection. Intermediates use the ambient staged family without fixed-bit requirements. Subset paths would need a separate connectivity proof.

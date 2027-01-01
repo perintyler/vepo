@@ -1,1 +1,0 @@
-Sol reward589 unknown cost. Every chosen minimum decoder attains optimum since selecting the actual set is feasible, and extra retained rewards can only improve. Extras at optimum have zero reward. Failure with reward −3 on a and zero on b, actual sets a, empty, ab costing 0,1,2. Cover picks empty with decoder a, objective 3, true optimum 1.

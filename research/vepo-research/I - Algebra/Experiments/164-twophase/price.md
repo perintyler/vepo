@@ -1,1 +1,0 @@
-Sol depth_price independently confirmed counting and parking argument conditional on occupancy window. Raised possible evacuation in first round. The two optional slots under every root specifically prevent early activation because their first action must put ANY, leaving both occupied. Without optionals, shift to depth seven and window 2..5. Cost unknown.

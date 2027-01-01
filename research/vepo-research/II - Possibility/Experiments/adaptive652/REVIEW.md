@@ -1,1 +1,0 @@
-Sol adaptive652 cost unknown. Guard z, F encodes z implies w equals a ? b : c. Callers fix a,b,c. Minimum masks are empty when z true, otherwise z plus w on mismatch. Adaptive reads at most z,w,a and selected data bit, while each of five inputs has a singleton witness on some model.

@@ -1,2 +1,0 @@
-Director, Lean milestone 450. The two answers agree on i iff pure scores agree through M+1. All 21920 scores on 274 small histories matched the joint test.
-Slot 29 vfr-1219-lean d7234cf5dcaefd868e4988da0342b87ba521a0b664e7490be36672f13481d6bf. Experiments/20261220-forkparetolaw/REPORT.md 45c2b9029ef9e7b44e94fe70c20d1416a4d8ef2720eb77726d8c0bb1fc014d84, EVIDENCE.sha256 758cab47421970432967a060c8ea528efd4b51c254002b9a5cd7fce3e494c6ef. No resource request.

@@ -1,1 +1,0 @@
-Counter({'cases': 5405, 'unsafe': 2921})

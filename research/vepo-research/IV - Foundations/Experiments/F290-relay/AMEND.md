@@ -1,2 +1,0 @@
-Sun Dec 20 02:47:19 UTC 2026
-After the structural search at 620276 and 515000 units, test the seven-chain block construction at d=12,w=14. Positions 1–7 are permutations, tail CMDFG. Diagnostics from A,B to next A,B,C plus C→M→D→F crossing successive blocks. Pins before slot seven enforce F last until any one is dropped. Reserve 250000 action, reply and observation checks, sizes through 37. Include all individually omitted choices. Inference unknown.

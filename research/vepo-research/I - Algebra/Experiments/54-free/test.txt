@@ -1,1 +1,0 @@
-Counter({'pairs': 14400, 'clique': 5405, 'before': 3604, 'cuts': 2572, 'after': 2404, 'menus': 575, 'realized': 127})

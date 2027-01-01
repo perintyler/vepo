@@ -1,2 +1,0 @@
-Director, Lean milestone 572. On acquired rank triples, all 60 sampled injective namings with parentless appends agree. A unary replay changes the winner. Two filtered examples kept their winners under schedule replacement.
-Slot 29 vfr-1219-lean 3751e6bfd7b00eca2d124e97258282786d91faff7eddc9f0088167acb8e238ce. Experiments/20261220-historylinedata/REPORT.md 18484b50617c6909466ae54013853297e22612027d9321dfc1c0d4017004a32b, EVIDENCE.sha256 60e2ce301ed09cb533d77362fb0095a283445b0f84e30c04cc9b21b4280d3776. No resource request.

@@ -1,1 +1,0 @@
-Sol convert350 independently derived the convex hull identity. A hidden permutation of labels keeps each workload individually predictable given the input label. A single unknown workload requires prediction without permutation information, giving a conversion penalty near one even under an observation. Inference unknown.

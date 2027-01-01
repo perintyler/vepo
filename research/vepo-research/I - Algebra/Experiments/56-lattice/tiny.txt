@@ -1,2 +1,0 @@
-Counter({'searches_sparse': 22676, 'updates': 17052, 'cuts': 16641, 'triggers': 9604, 'propagations': 9550, 'queries': 8232, 'legal': 6891, 'matches': 4802, 'positions': 4644, 'menus': 961})
-Counter({'cuts': 134290, 'searches_sparse': 89492, 'legal': 59986, 'updates': 53024, 'triggers': 39082, 'propagations': 30488, 'positions': 15648, 'queries': 15032, 'matches': 14628, 'menus': 4336})

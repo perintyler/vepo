@@ -1,1 +1,0 @@
-Sol locality_review independently confirmed increasing release argument. Caught the source-root equality in the timing shorthand for 164 and 165. First move may coincide with selected activation A+2 if it enters its own root, already exceptional for both previous estimates. Treat this separately and add a concrete example. Cost unknown.

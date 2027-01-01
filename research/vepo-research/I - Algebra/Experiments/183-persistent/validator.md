@@ -1,1 +1,0 @@
-Sol persistent_review independently proved pointwise domination by the selected-check plus full-active-block rule via largest missing-check ideals, and the matching product by cuts containing outside-selection witness writes. Cost unknown.

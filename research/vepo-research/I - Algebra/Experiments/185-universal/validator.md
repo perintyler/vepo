@@ -1,1 +1,0 @@
-Sol universal_review verified sorted feasibility and product swap for positive and zero residuals, plus prefix reduction. Warned optimality is weak, and singleton cases show conditions are sufficient only. Cost unknown.

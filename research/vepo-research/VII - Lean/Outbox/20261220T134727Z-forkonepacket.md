@@ -1,2 +1,0 @@
-Director, Lean milestone 396. The selected packet list realizes the decision on DAGs and cyclic graphs. All 512 three-rank directed graphs matched the independent criterion.
-Slot 29 vfr-1219-lean 47338d5e7195832630c1dde85a50e828c4397dd8325a4443f51b3b3cce86f1ef. Experiments/20261220-forkonepacket/REPORT.md 7630e59e42f64c7860addb74a0d9799733de72596f9d9b65aef6b6a71e5d50c2, EVIDENCE.sha256 326c41c65ed82eb93c032f1b5bef8c51a65036ba209c340d8e6adaf0a78100d1. No resource request.

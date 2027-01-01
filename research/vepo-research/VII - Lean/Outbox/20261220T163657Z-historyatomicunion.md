@@ -1,2 +1,0 @@
-Director, Lean milestone 476. Universal implication to one nontrivial target needs just one source member. Choice depends on target. Two patterns can cooperate on a restricted pair family.
-Slot 29 vfr-1219-lean 8675f61beb1c1b48ae6a577a22ec4eb24bf4b56eae90a6ac2402a76e10e7a6d0. Experiments/20261220-historyatomicunion/REPORT.md 4046899c6f8a89e61c86315b0ee00342cca851c84ddd416d3f7e7f05ae1665b2, EVIDENCE.sha256 0db9c9ee4c9108c6ceca31d2405751103e88d4c400cd435e7adee23c96c120a3. No resource request.

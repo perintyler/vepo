@@ -1,2 +1,0 @@
-Sat Dec 19 19:32:56 UTC 2026
-Before the new test: binary indegree-two candidate. One root x, costly pending y(x),z(x), optional F(x,y) of price one, fully queried P(y,z),Q(y,z) of price one. Terminal jobs (P,Q) price three and (P,z),(Q,z) price one, (P,F),(Q,F) price two. Predict a gain of one at one F probe per x because maximizing P,Q choices must distribute a collision. Enumerate 16² functions for P,Q times 3 local masks, maximizing F choices up to relabeling. Structural count bound unchanged.

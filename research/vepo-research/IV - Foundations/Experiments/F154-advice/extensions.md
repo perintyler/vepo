@@ -1,3 +1,0 @@
-Sat Dec 19 18:35:46 UTC 2026
-# Extensions
-Both static and adaptive need b∼n/t for 1−o(1) coverage conditional on feasibility whenever t→∞ and n/t→∞. Converse via predicting each missing predecessor zero on disclosure in scheduler order. Achievability extend window coding using monotone conditioning, catalog sizes without n factor. For full coverage, adaptive also needs one message per minimal hitting set (gaps ≤t and sums of adjacent gaps >t) via forcing of every edge from schedule. Expect log₂ count ∼2 (n/t) log₂ t using many near-half gaps. Explore deterministic polynomial encoding via slow-growing subwindows, greedy small catalogs, geometric code for sparse repairs. Enumerate small n and t, exact probability and worst templates vs recurrence.

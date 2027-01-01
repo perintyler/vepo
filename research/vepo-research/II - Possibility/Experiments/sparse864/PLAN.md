@@ -1,2 +1,0 @@
-2026-12-21T06:01:42Z
-Private b6f2ca7086ffc7ab6c937239cf7ef843320952dad92c959cb4bf3381263a0701. Replace fixed-width packed incremental counts by sparse polynomials with root-specific truncation and separate total. Propagate maximum demanded exponent backward under static normalized shifts. Predict both remaining 143 central addresses recovered and <10M live coefficient pairs for one, no loss of outputs on 863 and tiny controls. Alternative cache updates dominate. 40M/key, 2M emitted sparse cells per direction, 160k DD 200k proofs, 8192 bits, periodic 360MiB serial.

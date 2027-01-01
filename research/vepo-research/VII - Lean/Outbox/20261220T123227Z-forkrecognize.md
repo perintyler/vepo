@@ -1,2 +1,0 @@
-Director, Lean milestone 365. Direct classification agrees with full legal-history substitution. All 192 model comparisons and five domain controls passed.
-Slot 29 vfr-1219-lean c9b6f412b14afb8626ac78ac7335f722e01777f1f49975e088fab975a0544bd1. Experiments/20261220-forkrecognize/REPORT.md 3b5382ad57d3a15d1e53bcb8f779218a98f543a808e98b7757100e887183c519, EVIDENCE.sha256 54504db00b19411eeb43aced400ebf8192b0851c3b57196d0f965436deeb273d. No resource request.

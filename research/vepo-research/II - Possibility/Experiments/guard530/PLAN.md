@@ -1,2 +1,0 @@
-2026-12-20T09:45:08Z
-Private e28f81c7dde19a371fbb0044f18f31e915c9093d5bb39aac83a90ebcac5ca330. Factor projection into hidden clauses with shared output predicates. Predict <50000 gates vs resolution expansion in image528, rival hidden width causes blowup even without output dependencies. Build exact circuit and satisfying completion witnesses. Measure static and dynamic count graph widths. Count if tractable. Tiny brute force, adversarial projection. Per phase 40M charges per metric, 400k clauses, 2M gate incidences, 512 MiB target, serial, no timing.

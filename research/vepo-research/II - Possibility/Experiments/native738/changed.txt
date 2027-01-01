@@ -1,6 +1,0 @@
-research/possibility/nearest_budget.py
-research/possibility/nearest_reduce.py
-research/possibility/nearest_index.py
-research/possibility/source_nearest.py
-research/possibility/test_source_nearest.py
-research/possibility/SOURCE_NEAREST.md

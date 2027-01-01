@@ -1,2 +1,0 @@
-Sun Dec 20 00:57:17 UTC 2026
-Target exact deterministic alternating-chain adaptive n(n−1) via no-unless-forced, asymptotic randomized zero-error half. Check nonadaptive rank cover odd optimal by weighted path DP, indistinguishability condition via subset tests, negative charge for swap pairs through n=4. Full cut systems test all directed cross-group relations n≤2 and bounded sample n=3. Count each relation, candidate prefix or transposition edge as one structural unit. Preserve 480000 aggregate guard. 

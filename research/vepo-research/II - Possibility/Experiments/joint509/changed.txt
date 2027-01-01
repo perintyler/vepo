@@ -1,7 +1,0 @@
-research/possibility/spelling_source.py
-research/possibility/spelling_files.py
-research/possibility/joint_profile.py
-research/possibility/joint_plan.py
-research/possibility/joint_prices.json
-research/possibility/test_joint_plan.py
-research/possibility/JOINT_PLAN.md

@@ -1,1 +1,0 @@
-Counter({'profiles': 59809, 'queries': 11218, 'models': 761})

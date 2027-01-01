@@ -1,3 +1,0 @@
-Mon Dec 21 04:01:27 UTC 2026
-Compare query and total symbol budgets simultaneously for raw, reduced and joint answers. Fixed target among all subsets. Predict only the proper single-missing mixed target has a tradeoff for joint observations. Use a one-query budget and total at most n+2 as the falsification test.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

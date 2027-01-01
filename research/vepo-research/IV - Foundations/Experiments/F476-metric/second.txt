@@ -1,4 +1,0 @@
-12 282 [342, 342] gain 0
-24 1176 [1338, 1296] gain 42
-max gap over n 14.076923076923077
-charged incl replay 534690

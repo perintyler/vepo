@@ -1,4 +1,0 @@
-Sat Dec 19 10:24:20 UTC 2026
-# Exponential moment certificate before finite evaluation
-
-Write L=ln r, l=ln L, a0=γL, p0=exp(−a0), u0=L−a0−6l, D>1 solves D=ln(D u0), λ=p0 D, K=exp(L−a0)/L². For first load x, p=exp(−x), define u=u0+max(a0−x,0). If p≤λ take c=p and w=ln(λ u0/p), else c=0 and w=ln(1+λ u/p). Goal pw+c≥p0(1+D)−λ(x−a0) globally, and p(exp(w−K exp(−y))−1)≤λy−c+o(p0) uniformly in second load y≥0. First inequality by convexity near mean and explicit large-miss regime. Second by comparing y to u. Summed tilt should cancel any nonuniform allocation. Expect stronger: smooth the piecewise formula to a finite dual for all load regimes. Use deterministic large-L checks of inequalities and tightness, small exact codebook example and analytic proof. Count numeric test pairs, root iterations and codebook trials before execution.

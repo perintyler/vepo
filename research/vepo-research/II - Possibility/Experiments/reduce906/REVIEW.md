@@ -1,1 +1,0 @@
-Sol reduce906 reasoning only, unknown cost. For equivalent a,b one cannot drop both simultaneously from their conjunction. Test each redundancy sequentially, preserving old activity on the old legal model.

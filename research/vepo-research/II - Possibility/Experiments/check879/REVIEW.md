@@ -1,1 +1,0 @@
-Sol check879 fresh reasoning only, unknown cost. Recompute every transition on actual predecessor. Validate source identity and contextual dependencies. Modeled provider checks cannot resolve full Rust bindings, types, lifetimes or execution. These remain outside this experiment.

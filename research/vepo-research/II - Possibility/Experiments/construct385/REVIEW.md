@@ -1,1 +1,0 @@
-Sol construct385, independent reasoning, cost unknown. At capacity one take models 000 100 111. Requiring progress only for full differences allows the first bit then reaches a stuck child. It suffices for both children to stay covered or finish in one move. Our forbidden-support test is downward closed.

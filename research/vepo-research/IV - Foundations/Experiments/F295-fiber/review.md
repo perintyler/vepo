@@ -1,1 +1,0 @@
-Sol fiber295 validated the Schur rank argument. After eliminating the restricted block, compress vertices identical within the induced profile. Off-profile differences live in the image of the restricted kernel. Each dimension consumes two remaining rank units by symmetry. Separate the all-zero row. Inference unknown.

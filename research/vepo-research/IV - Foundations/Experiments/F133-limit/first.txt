@@ -1,6 +1,0 @@
-10 1/32 B 36 exact scaled 1.125 poisson estimate 1.134051 Gaussian scale 1.05579
-9 1/128 B 273 exact scaled 2.1328125 poisson estimate 2.137012 Gaussian scale 1.19971
-8 1/128 B 696 exact scaled 5.4375 poisson estimate 5.488724 Gaussian scale 1.35938
-7 3/256 B 1161 exact scaled 13.60546875 poisson estimate 13.716738 Gaussian scale 1.51172
-7 5/512 B 4158 exact scaled 40.60546875 poisson estimate 40.822372 Gaussian scale 1.62422
-charged 30490

@@ -1,4 +1,0 @@
-verified research/delta-algebra/OVERLAPS.md
-verified research/delta-algebra/overlaps.py
-verified research/delta-algebra/test_overlaps.py
-535 538 f417e819b5369eb06256fa74f2e0f0c2daa8c78c56e15bc32759f072cdbde069

@@ -1,8 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/emit91/test.py", line 305, in <module>
-    trial('markers',s,size,Q)
-    ~~~~~^^^^^^^^^^^^^^^^^^^^
-  File "/Users/tyler/repos/vepo-research/III - Computation/Experiments/emit91/test.py", line 262, in trial
-    assert ks
-           ^^
-AssertionError

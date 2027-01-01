@@ -1,1 +1,0 @@
-Sol native712 cost unknown. Distinguish tied XORs from assignment counts and audit recovery under invisible bits. Original sketch varies the observed old vector. Adapt to a fixed observed 00 with a free third coordinate whose term is always false.

@@ -1,1 +1,0 @@
-Sol compact878 fresh reasoning only, unknown cost. Simultaneity allowed. Earliest/latest witness can itself lose an optimum even with exact scheduling. Four variable example reproduced. Free jobs taken before two tied pairs can strand capacity.

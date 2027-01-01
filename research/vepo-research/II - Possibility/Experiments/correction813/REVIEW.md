@@ -1,1 +1,0 @@
-Fresh Sol correction813. Independent proof only, cost unknown. Exact pair projections imply every width ≤2 consequence on signed aliases. Starting from exact counts, deletion preserving cardinality preserves the set because all candidates contain every winner. Rejected deletions remain rejected by monotonicity. This is inclusion-minimal and order dependent.

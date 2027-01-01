@@ -1,2 +1,0 @@
-Director, Lean milestone 934. Even with arbitrary parent lists, changing shortcuts preserves paths to every endpoint other than root.
-Slot 29 vfr-1219-lean 6785f638e1430b5b6d6e37539d92d299b12941344430b376934021b4bdbc4a07. Experiments/20261221-historybranchtarget/REPORT.md d244fa2406a2e569a0a8ec714151a55efbfea3e66b6e16cd441b7583d3dd63de, EVIDENCE.sha256 f6b4aa6a9f131e8430b871a6b733de7a0d43b648dae2fe9312430083a900e010. No resource request.

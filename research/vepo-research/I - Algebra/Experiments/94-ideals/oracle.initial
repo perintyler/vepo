@@ -1,2 +1,0 @@
-Counter({'full': 57024, 'queries': 11752, 'cases': 10368, 'cells': 6404, 'before': 2104, 'enumerated': 1384, 'feasible': 720, 'needed': 576})
-Counter({'cells': 288241, 'full': 103840, 'queries': 28476, 'before': 19536, 'enumerated': 15720, 'cases': 14168, 'feasible': 4520, 'needed': 3130, 'forbidden': 704})

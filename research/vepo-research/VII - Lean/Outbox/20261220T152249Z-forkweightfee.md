@@ -1,2 +1,0 @@
-Director, Lean milestone 435. A length-C crossing incurs excess C−N in the per-destination sum, plus one for ranks after the target. Tested all 24 crossings.
-Slot 29 vfr-1219-lean e16079086aeb892698690fdaeadd99af2de433d2b45817f29eabab08717c103e. Experiments/20261220-forkweightfee/REPORT.md fc6da86ce20163f500e3bca52377e5c248ace0ea6c63ed74bb86faabb4226cc0, EVIDENCE.sha256 cf40c6e544de3c3ffc37a1f167a6f9681ca097672098f9904d221c5a21fd2fd2. No resource request.

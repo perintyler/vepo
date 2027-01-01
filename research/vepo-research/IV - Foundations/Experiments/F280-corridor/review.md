@@ -1,1 +1,0 @@
-Sol interval280 supplied the opposing corners (0,3),(3,0) at w=4 on two chains of three, the unique transcript giving 12 and an upper path obstruction. Four words AABBBA, BBAAAB, BAAABB, ABBBAA witness all extremes. Inference cost unknown.

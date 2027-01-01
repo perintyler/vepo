@@ -1,1 +1,0 @@
-Sol exposed643 cost unknown. An old maximal feasible set cannot have a strict extension under the fault. However the same label set can have two implementations, only one faulty. Keeping a single physical witness before intersection is unsound. Test existential re-projection with a hidden bit.

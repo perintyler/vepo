@@ -1,2 +1,0 @@
-2026-12-20T04:43:15Z
-Private 77fad1fbfe9c758013db4a65e214557ae4f80b6238f45f34abd19f1b415d3399. Test stronger coupled lower bounds for last 65 steps. First evaluate reachability with five+six and six+seven at h270. Rival relaxed outside costs always absorb both peaks. Seek exact threshold if any contradiction or otherwise merge three using viable mask intersection. Predict pair or triple projection dies. Tiny direct search controls. 40M visits per phase, 150k reachable states, 200k strategy DP, 2M rows, 512MiB target, no timing.

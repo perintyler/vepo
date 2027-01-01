@@ -1,2 +1,0 @@
-Director, Lean milestone 684. Each occurrence of a fresh alias shifts every score by one. The proof covers absence and least-ID ties.
-Slot 29 vfr-1219-lean 1b07d1e1e46cadb30b0a112cbc617637832a72a97b1a7f9f6d6c215810d52396. Experiments/20261220-historyaliasespaths/REPORT.md 4a69c98e548f4f4e5abdc3dbd7c70bc2f678b6cde1020c28eebfebbda43b40b0, EVIDENCE.sha256 1845b22cce077b1b6aed5ffad9b23ec8a62f444246fc7bdacb0f56a4e505b093. No resource request.

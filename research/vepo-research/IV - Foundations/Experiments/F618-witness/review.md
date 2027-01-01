@@ -1,1 +1,0 @@
-Fresh Sol witness618 independently proved the Cartesian product criterion for promised completions and the common honest anchor argument, including the need for genuine non-singleton answer alphabets. Inference unknown.

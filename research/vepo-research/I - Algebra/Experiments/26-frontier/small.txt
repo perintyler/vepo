@@ -1,1 +1,0 @@
-{'checks': 90, 'unknown': 39, 'columns': 152, 'dismissed': 75, 'LP_only': 0, 'completions': 1494, 'answers': 37350, 'refuted': 39} {'LP': 39}

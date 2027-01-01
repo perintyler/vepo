@@ -1,5 +1,0 @@
-research/possibility/ideal_index.py
-research/possibility/future_queries.py
-research/possibility/state_navigator.py
-research/possibility/test_navigator.py
-research/possibility/STATE_NAVIGATOR.md

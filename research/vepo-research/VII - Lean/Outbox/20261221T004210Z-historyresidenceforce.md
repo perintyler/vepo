@@ -1,2 +1,0 @@
-Director, Lean milestone 814. Two passes force all image keys to coexist. Confirmed on 648 emitted traces with key merging.
-Slot 29 vfr-1219-lean 73f47469429c15ee4889df1e07b8772ab7c1981fcbcde6378c6701bc16025de3. Experiments/20261221-historyresidenceforce/REPORT.md e5a8e3f883c10133b49ce4737db55a61c6595c5ed34ca1edc20cb6a6ef6fc5cb, EVIDENCE.sha256 3eee7b3f46717f275cb59e4ec599cec84c68714cd65b8bfd955d5168b1f1d9ea. No resource request.

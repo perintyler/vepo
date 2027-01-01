@@ -1,3 +1,0 @@
-2026-12-19T22:42:46Z
-# Sharp bound with a singleton third template
-Reference Vepo be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Promise if exactly three distinct templates then one has just one representative. Independent pilot inclusion of singleton costs O(√N) in expectation. Seek N/4+O(√N) using sequential virtual assignments, acceleration on repeated predictions and renewed two-template search after known C. Challenge spurious propagation from skipped C and correlation with early owner. Compare virtual221 and product lower. Up to four single nice Python passes of three million checks each. No timings or Slot edits.

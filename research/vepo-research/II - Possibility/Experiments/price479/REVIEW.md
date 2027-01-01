@@ -1,1 +1,0 @@
-Sol price479, unknown cost. Add exact minus dual value once per length, plus prices of all allowed selected vertices and a maximum price per remaining color. Take minimum of complete bounds only. Mixing terms across different price certificates can understate potential.

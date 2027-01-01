@@ -1,1 +1,0 @@
-Sol separator759 cost unknown. Width two, centroid with free visible padding, hidden h, left z=h AND x, right y=h, recursive middle child. Left counts survive modulo shifts independently. Powers of two fees suffice for exponential width at one level. Caveat applies to permitted child orders, not all.

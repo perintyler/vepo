@@ -1,2 +1,0 @@
-cover tests 120
-rotations 100 retained (0,)

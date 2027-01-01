@@ -1,1 +1,0 @@
-Sol mix375 independently obtained uniqueness by positive round prices w_1=1 and w_(j+1)=w_j t_(j−1)/(2t_j−t_(j+1)). The weighted quadratic objective is stationary at equal load t. Its Hessian on variations z_j=t_j u_j yields w_1 t_1 u_1² plus the sum w_(j+1)t_j t_(j+1)(u_j−u_(j+1))². Cost unknown.

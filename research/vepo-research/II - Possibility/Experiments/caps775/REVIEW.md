@@ -1,1 +1,0 @@
-Sol caps775 cost unknown. A shared feasible cutoff need not be feasible on each side. Keep equality throughout propagation and forbid only strictly higher loss. Empty is conclusive only after exhaustive search with sound context bounds.

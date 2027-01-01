@@ -1,1 +1,0 @@
-Sol skew_review checked conditional maximizing and simultaneous permutation symmetry. Uniform collision coupling gives additive gap at most binom(b,2)/n. For a=1 supplied an exact numerical gap by forcing the two indistinguishable first draws to either lack probability in the opposite history or to waste a draw with probability bounded below. Reasoning only, costs unknown.

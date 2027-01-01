@@ -1,5 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf 249 432 1756 774 1324 425 215
-zero 0 32614907904 Counter({1: 221, 2: 19, 3: 5, 4: 4}) Counter({4: 249}) 2820 7778 Counter({'writes': 10536, 'schedules': 6, 'reordered': 6})
-residence 0 256 Counter({1: 245, 4: 4}) Counter({4: 249}) 3429 8351 Counter({'writes': 10536, 'schedules': 6, 'reordered': 4})
-milestone 0 1 Counter({1: 249}) Counter({1: 249}) 3567 0 Counter({'writes': 10536, 'schedules': 6, 'reordered': 0})
-mixed 189 36 Counter({1: 245, 3: 2, 2: 2}) Counter({1: 234, 2: 13, 3: 2}) 3849 98 Counter({'writes': 10536, 'schedules': 6, 'reordered': 6})

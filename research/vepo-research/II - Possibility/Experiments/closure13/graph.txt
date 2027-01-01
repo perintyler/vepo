@@ -1,6 +1,0 @@
-02file initial 0 extra [] reach updates 4584 unresolved () equal True
-02hunk initial 0 extra [] reach updates 11653 unresolved () equal True
-12file initial 0 extra [] reach updates 396 unresolved () equal True
-12hunk initial 0 extra [] reach updates 459 unresolved () equal True
-23file initial 0 extra [] reach updates 6 unresolved () equal True
-23hunk initial 0 extra [] reach updates 11 unresolved () equal True

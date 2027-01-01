@@ -1,9 +1,0 @@
-tree 1 5
-tree 2 54
-tree 3 618
-tree 4 2882
-ready 0 0 core 41 42 premium 0
-ready 0 1 core 24 24 premium 18
-ready 1 0 core 24 24 premium 18
-ready 1 1 core 14 14 premium 36
-vertices 58 prices 118 119 units 49111

@@ -1,2 +1,0 @@
-2026-12-20T19:05:30Z
-Every newly lost representative has a unit proof using a small aggregate of grounding clauses. Test this union as a sufficient set for all requests by projecting it independently and comparing exact forbidden sets in a common refinement with full. One representative alone could miss alias splitting. If needed add missing proofs via separation. Verify all representative proof traces directly. Same bounds.

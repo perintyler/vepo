@@ -1,5 +1,0 @@
-research/possibility/diagonal_runs.py
-research/possibility/paired_radius.py
-research/possibility/source_bridge.py
-research/possibility/test_source_bridge.py
-research/possibility/SOURCE_BRIDGE.md

@@ -1,5 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F299-balance/check.py", line 40, in <module>
-    assert influence==Fraction(sum(f[x]!=f[x|t] for x in range(N) if not x&t),N)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError

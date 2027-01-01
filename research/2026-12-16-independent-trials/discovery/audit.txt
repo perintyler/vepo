@@ -1,8 +1,0 @@
-Lock, ranking and controls reproduced using historical prefix only.
-Integration cf0ae10e5fce4cdfac7a05fdec9fe483ba024f79 tree match False
-crates/vepo-cli/build.rs retained 65 of 65 exact blob False e9633f7f6afaed696721a4920bd4438c5c020c23
-crates/vepo-cli/src/main.rs retained 5 of 5 exact blob False 3d22758323cc247a71e137b3679ff1dc68a17dcc
-crates/vepo-core/src/build.rs retained 68 of 68 exact blob True afbd9b57fcb072d395608f744d3bdd5419305ad0
-crates/vepo-core/src/lib.rs retained 2 of 2 exact blob False 2cee70137d04ec05c3bfcf8b4f591133ac298eb1
-Consumer 2d6377d718b403710a1e8ab8dd6e08338efea48b reads the shared identity. Overrides absent at integration.
-MCP near miss c130e1a44d80e122a01118b7ef46372ea241265a landed with implicit initialization still present.

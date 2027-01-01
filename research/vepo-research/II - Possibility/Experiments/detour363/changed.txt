@@ -1,6 +1,0 @@
-research/possibility/DETOUR.md
-research/possibility/detour.py
-research/possibility/test_detour.py
-research/possibility/splice_proof.py
-research/possibility/direct_route.py
-research/possibility/splice_pack.py

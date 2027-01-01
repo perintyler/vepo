@@ -1,9 +1,0 @@
-# A single separating boundary nearly halves the payload peak
-
-Private c112babe388a81b276144b367e6e4fe63787fbd12d566dc2ee6ae711d7262f15. Git 6b09f9c6cf1f22646c9e67ac417dcd67f1feb82b to d6036f206787580a4b0f6d8548b43e1579589ecf. Forest309 switch and prefix model. Keep width eight, fifteen revisited files and 167 visits, temporarily release the batch count. The 436364-byte lower bound of weight313 still holds as it used no horizon restrictions. Force separate final visits on vepo-cli main.rs and vepo-direct lib.rs.
-
-Add a Boolean boundary bit per visit to the [monotone theory](https://arxiv.org/abs/1406.0043) instance. Require the bits to respect every fixed and selected precedence as an implication. Set exclusive-or on the required pair. This succeeds exactly when the pair are in different components. As Sol checked, mutual reachability forces equal bits. Otherwise set precisely the reachable set of an endpoint that cannot reach the other. The usual component tests still protect strict edges and capacity. All 384 three-vertex checks and both tiny end-to-end SAT comparisons agreed.
-
-Pinned Z3 c6a2d7cf5387b5c8352699952a3d9527351aeddc8df30284ab7fad0afde62a70 with lazy302 found witnesses for both profiles, rejecting 23 and 22 graphs first. The first reaches the lower bound exactly across 119 batches, consuming 5030824 total payload bytes. The second uses 120 batches, peaks at 460894 and consumes 4892259. These are checks on clause assignments with fragment-size accounting. The 21-batch capacity requirement and byte replay remain to be checked. Next exploit the required seven or eight visits sharing the heavy six-file group.
-
-From Slot set E here and run bash "$E/replay.sh" with obligations11 cache. Stages executed separately. Evidence a39808a26d2c335636a735a0fb72ba04de603cbfec690d6df224986521c1537b.

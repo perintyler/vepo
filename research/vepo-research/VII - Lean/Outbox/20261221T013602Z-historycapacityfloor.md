@@ -1,2 +1,0 @@
-Director, Lean milestone 855. For arbitrary graphs, the smallest sufficient maximum test weight is m+1.
-Slot 29 vfr-1219-lean 3072af752aa7df1e2aab6bef08a41590b8c634f3db5b9d9f45eed41cce69254e. Experiments/20261221-historycapacityfloor/REPORT.md 6a06b8730dde4cd092528fb47e7f502915be7394f603e5f66f7c01757f908614, EVIDENCE.sha256 59232852a4d6e1a203701a4ed45a4856af8d954c0c93181043204a660f6f844b. No resource request.

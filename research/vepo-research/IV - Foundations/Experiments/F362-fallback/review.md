@@ -1,1 +1,0 @@
-Sol cuts362 gave the sharp reversal obstruction by telescoping departure and finish times, hence the exact area bound even with rotating slots. The matching reversal schedule uses full-duration cuts. Inference unknown.

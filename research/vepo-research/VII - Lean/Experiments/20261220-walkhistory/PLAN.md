@@ -1,3 +1,0 @@
-Sun Dec 20 10:02:50 UTC 2026
-Connect acceptance on exposed sources to the existing directed history equivalence library, preserving maxima and raw and reduced winners. Separate general graph walks from a real snapshot and explicitly map IDs. Test independent refusal and corrupted certificates.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

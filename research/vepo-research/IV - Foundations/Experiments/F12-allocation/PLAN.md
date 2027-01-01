@@ -1,8 +1,0 @@
-Sat Dec 19 08:58:50 UTC 2026
-# When does the marginal value of another agent decrease?
-
-Let K be a loopless matroid of legal co-tests and M_b be the hereditary family of portfolios recoverable with at most b sequential OR probes under ≤1 independently faulty proposal. Predict matroid union of truncations with capacities 1,2,4,...,2^(b−1). Rival hypothesis the same exchange property persists for simultaneous probes, perhaps by enforcing rank constraints |S|≤P_b(r_K(S)) for every subset, where P_b(r) is the number of lightest distinct nonzero b-bit signatures fitting total weight br. Test with partition, small graphic and representable matroids. Find a minimal obstruction or stronger proof. Controls include unrestricted families and nonmatroid conflict graphs.
-
-For independent random outputs from recruited agents, with observable availability and deterministic weights, then verification deadline, predict expected optimal certifiable weight is monotone submodular for sequential matroid, hence greedy ex ante; seek loss or impossibility with complements, ambiguous verification, or dependencies. Include a finite counterexample to a competing valuation. Do not equate model assumptions with real cost or usefulness.
-
-Before results. Python 3.13 -B deterministic bounded correctness ≤3 million small instances or candidate families, no timing or native workloads. Seek fresh independent Sol challenge and primary sources. Implement most useful planner on the assigned Delta. Preserve negative attempts. Falsifiers include disagreement with decision enumeration, nonexchange, and failure of diminishing returns.

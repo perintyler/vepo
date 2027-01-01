@@ -1,2 +1,0 @@
-Director, Lean milestone 514. A binary word cannot witness another unbalanced split except by proportional counts up to reversing labels. Every mixed word supplies balance.
-Slot 29 vfr-1219-lean 2dba6329f31264fb8b0b6b226f2cf0746dd7f33f8dc5ed918269722df50b6bc1. Experiments/20261220-historysplitshape/REPORT.md 20ed4c3e628f2cf4618ec58dd57fa3755f36cf543992c9040e5c2c89c772e888, EVIDENCE.sha256 c6fdcf88d768e0d4200dd1d856d3ea64beade6955f98f0013b197fbc5e188d0c. No resource request.

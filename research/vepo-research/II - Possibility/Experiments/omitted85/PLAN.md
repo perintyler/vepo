@@ -1,3 +1,0 @@
-2026-12-19T13:58:10Z
-# Which cells are indispensable after the nominal 2334-root drop?
-Same 47650ffd9df5d5892f7174117123b3fcc514c5cfbd9752b462e9d043ec575ddb, broad observer and k of fiber84. Test conditional trace partitions of layer_attr under each vfs_engine variant, plus two gates already measured. Predict D(2334)=120960, D(2335)=60481, D(2336..2341)=2. Rival one branch requires extra anchors, or missing-cell queries can borrow layer_attr more widely. Establish minimum by exact small partitions and clamped reach, direct full-trace counterexamples and constructive lift. Check all earlier broad intervals for continuity. At most 20000 compressed states, ≤60M operations, ≤100 concrete query evaluations, 256 MiB nominal, no builds or timing. Use deterministic cases.

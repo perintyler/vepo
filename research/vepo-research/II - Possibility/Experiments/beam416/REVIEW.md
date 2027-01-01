@@ -1,1 +1,0 @@
-Sol beam416 independent reasoning once cost unknown. Only pointwise dominated histories safe for arbitrary interleavings. X empty 20, a 18, b 16, c 20, ab 8, ac 5, bc 8, full 0. Y 7 then 0. Initial arithmetic corrected by Sol, verified baseline 27 20 12 5 0. Lower local peak 2 history a c b yields global 5, higher local peak 3 b c a permits global 3.

@@ -1,1 +1,0 @@
-Counter({'rebuild': 15360, 'suffixes': 11520, 'obstruction': 4})

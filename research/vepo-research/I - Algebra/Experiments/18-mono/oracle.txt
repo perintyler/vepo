@@ -1,1 +1,0 @@
-{'appends_replayed': 5736, 'positive': 19, 'bounded_comparisons': 20076, 'bounded_discriminations': 19, 'equivalent': 9} {'LP': 142, 'prunes': 3}

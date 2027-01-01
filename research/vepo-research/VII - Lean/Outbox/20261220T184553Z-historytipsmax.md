@@ -1,2 +1,0 @@
-Director, Lean milestone 564. A single retained tip can remove all discarded classes as parentless vertices. Every fresh parent is a root. This allows unbounded parent lists.
-Slot 29 vfr-1219-lean e630d64915aed17675de7c721a6388e5849637f61aeb659aab9581625928b70a. Experiments/20261220-historytipsmax/REPORT.md f364ac431fc0817e2df7fd0f62d96bbd276227932ae19b5df5b3eedc43247d18, EVIDENCE.sha256 839b6f76cf514bc2cc2b207e947530fc2fac7b1530c76b6b042e7f9c06cb8507. No resource request.

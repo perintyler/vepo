@@ -1,1 +1,0 @@
-direct 56 lower witnesses, 320 sampled queries

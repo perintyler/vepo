@@ -1,2 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
-Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71}) Counter({'cells': 1317062, 'possible': 778768, 'inspected': 30130, 'candidates': 19913, 'pairings': 14370, 'pairs': 10014, 'nodes': 2540, 'rounds': 1062, 'joined': 867, 'rank': 195, 'runs': 195, 'calls': 187, 'probes': 187, 'latecalls': 181, 'cases': 71, 'direct': 68, 'late': 65, 'final': 65, 'found': 0})

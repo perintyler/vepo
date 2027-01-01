@@ -1,2 +1,0 @@
-Sat Dec 19 21:38:25 UTC 2026
-Test an unrestricted three-wave repair at n=8. First cut at four. For k≤2 hits use cuts 2 and 6−k simultaneously. For k=3 query all but the excluded entry in the lower-left 3 by 3 submatrix of the remaining 5 by 5 using prior credit for simultaneous hits. For k=4 use the two-wave complete side-four algorithm. Last query one lower adjacent band when possible. Predict all recover within 28. Also generalize to nonpower sizes ≤8 by padding on the diagonal, charging exactly the excess padded pairs on the no-hit branch only if sound. Same bound.

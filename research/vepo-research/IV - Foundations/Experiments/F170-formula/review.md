@@ -1,1 +1,0 @@
-Sol join_tree independently proved two-wave equality using shifted coordinatewise permutations. Sol flagged the problem with iteration when a subtree becomes known after several waves and offsets are already fixed. The full argument assigns requested outputs through still-live holes or through a newly completed child of a previously tabulated gate. Inference cost unknown.

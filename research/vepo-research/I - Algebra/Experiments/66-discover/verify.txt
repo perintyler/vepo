@@ -1,4 +1,0 @@
-verified research/delta-algebra/DISCOVER.md
-verified research/delta-algebra/discover.py
-verified research/delta-algebra/test_discover.py
-125 128 369673f13e520642ae93f0b4a9a65c579eb5e401caaf72a01680b8601fb5add8

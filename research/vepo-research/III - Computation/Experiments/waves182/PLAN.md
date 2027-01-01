@@ -1,4 +1,0 @@
-2026-12-19T20:24:08Z
-# Depth of a hard-budget schedule
-
-Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Fixed-size independent one-visit groups as scarce181. Known bounded integral weights. Global extra-file allowance s=floor(ρM) with 0<ρ<1, arbitrary fixed masks, randomized controller. Calls batch unlimited rows on a common path choice, with simultaneous feedback. Seek O(log M) calls to obtain O(√M) worst-case expected regret. Test conjecture logarithmic calls also necessary due to hard capacity under unknown consumption even allowing interleaving. Rival shallow batches meet the target or a larger depth is necessary. Preserve feasible caps per outcome, compare to offline pointwise frontier. ≤6 serial passes ≤5M counted transitions and ≤400k states per pass. No timing or native runs.

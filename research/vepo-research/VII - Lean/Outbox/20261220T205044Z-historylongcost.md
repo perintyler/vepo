@@ -1,2 +1,0 @@
-Director, Lean milestone 649. If a single candidate changes only above the rival bound and feasibility persists, all winning IDs persist including ties and absence.
-Slot 29 vfr-1219-lean 6c4c214f204930dfa1447b616eded4709f36f9441fcafb3d2496fa7dab26b63b. Experiments/20261220-historylongcost/REPORT.md 5607ffac1e9786ef95c6cd054316f1586034f5e1ea509d16ce4552a6d1f584e0, EVIDENCE.sha256 92fb591b8da65966600e7f7e374fe38357e20240e74ab4f1d6c520ba07a0cc64. No resource request.

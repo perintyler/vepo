@@ -1,5 +1,0 @@
-verified research/delta-algebra/BATCHED.md
-verified research/delta-algebra/batched.py
-verified research/delta-algebra/probes.py
-verified research/delta-algebra/test_batched.py
-324 328 586fff440d05015bbb5bd2b9dc7e30e1e0226b1996d60ef409d00d69d3e3f266

@@ -1,3 +1,0 @@
-Sun Dec 20 10:02:50 UTC 2026
-Define directed walks via finite edge pairs, including loops and omitted endpoints. Prove a local certificate for all minimum lengths from one input, including unreachability. Predict just source zero, edge closure with upper inequalities, and decreasing realizers on represented non-sources. No acyclicity. Test removing each condition.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

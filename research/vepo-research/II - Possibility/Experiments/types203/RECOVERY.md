@@ -1,2 +1,0 @@
-Sat Dec 19 20:12:44 UTC 2026
-Real comparisons completed. First synthetic baseline failed on fixture lacking universe attribute. Add universe and ids, preserve first.err, repeat. Anticipate narrow bridge benefit since the middle has only a single predecessor. Add a two-layer 225-top exchangeable case with 6 bottoms (full goal, bottoms only) to directly measure late dominance scanning against saved baseline.

@@ -1,4 +1,0 @@
-active [(48, 88, 8, 8), (56, 92, 4, 12), (56, 92, 4, 12), (64, 96, 0, 16)]
-deterministic information 5/3 relative product 9/10
-randomized information 1.6715728752538097 relative product 0.8973584234383091
-charged incl replay 26372

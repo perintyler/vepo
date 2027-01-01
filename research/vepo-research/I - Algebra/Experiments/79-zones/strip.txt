@@ -1,2 +1,0 @@
-[(0, 'aab', ''), (1, '', 'aba'), (0, 'bba', 'a')] ['aabbba', 'a', 'aabababba', 'abaa'] 1 a abbba baa abababba 5
-Counter({'tested': 15})

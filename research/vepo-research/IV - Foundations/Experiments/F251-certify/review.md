@@ -1,1 +1,0 @@
-Sol cert251 derives m(h−1−r)≤(h−1)2^r by considering untouched pairs per internal gap. Absent any splitting observation, requiring equal status throughout that gap yields a compatible disconnection. End gaps do not give that argument. Inference unknown.

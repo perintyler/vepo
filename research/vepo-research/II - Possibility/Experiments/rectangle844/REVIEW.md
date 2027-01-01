@@ -1,1 +1,0 @@
-Fresh independent Sol rectangle844. Reasoning only, cost unknown. Common support and normalized fees give a Cartesian block with additive fees. Sum all row contributions shifted by their minima and all columns by their normalized fees. Do not deduplicate labels. Even complete rows can all have distinct normalized vectors.

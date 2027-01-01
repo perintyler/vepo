@@ -1,1 +1,0 @@
-Fresh Sol count430 gave a six-site failure of greedy pairing at d=3. IDs 0,2,3 and 4,6,7 carry masks 4,5,5 and 4,5,5. Each side has a singleton and a pair. Jointly pairing the singletons blocks completion. Matching each singleton to the other pair succeeds. Verified directly in offline.py. Inference unknown. No tools.

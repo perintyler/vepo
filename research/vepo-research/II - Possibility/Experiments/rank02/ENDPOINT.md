@@ -1,2 +1,0 @@
-Sat Dec 19 07:50:28 UTC 2026
-The predefined real rank 231 depends on only bit 1. To force the effects of preceding insertions to accumulate test the physical base and head end ranks 408 and 482, predicate equals the corresponding endpoint final line, retaining blanks and whitespace. Use the same 12 choices and scores, same budgets. Compare all masks, native span output at endpoints and selected mixed winner. Count this as exploratory. Fix prior plan typo, scores have nonnegative costs and signed gains.

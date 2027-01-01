@@ -1,2 +1,0 @@
-Counter({'calls': 8997, 'promised': 301, 0: 292, 2: 275, 1: 245})
-tight 8828 schedules 248

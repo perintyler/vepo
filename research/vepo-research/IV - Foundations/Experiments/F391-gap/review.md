@@ -1,1 +1,0 @@
-Sol cert391 gave TRIANGLE versus SILENT. With sorted prior a≥b≥c, classification under A earns a+b/2 versus a under B. Hence ≤1/4 drop, while selecting a pair containing the true regime at uniform prior loses 1/3. Uniform simulation matches that upper bound. Incorporated as test and guide. Inference unknown.

@@ -1,3 +1,0 @@
-Sat Dec 19 13:10:38 UTC 2026
-# Margin design
-For m changes define D from full lower bound less sum singleton uppers plus (m−1) times baseline lower. Signed reverse analogous. Future proper prefix measurements have widths at most W_j. If D>ΣW_j, split discrepancy across batch endpoints subtracting each new internal width once. At least one subinterval retains positive slack. Tight at constant W with D=(m−2)W via exact zero baseline/singletons, proper set size s≥2 band [(s−2)W,(s−1)W], exact full (m−2)W. Every disjoint pair still permits zero. If margin unavailable try the schedule by best slack but never extrapolate. Also compile one-wave random verification for free teams.

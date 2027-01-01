@@ -1,1 +1,0 @@
-Sol split_closure independently supplied the two chains example, a seven-defect signed identity and a proof of minimality at m=6 for ordinary two-known-implies-third closure. Lead also found a sliding window of triples as an alternative and extends to positive widths. Costs unknown.

@@ -1,2 +1,0 @@
-Sat Dec 19 18:22:29 UTC 2026
-Additional deterministic perfect matching variant on 4^d bits. Direct top decision by parities of four blocks via dimension-four perfect matching, recurse inside selected block. Predict upper bound ρ_{d+1}≤ρ_d−ρ_d^4/4 using potential sum minus product of optimal block conditional success probabilities. Check involution for first 2048 16-bit words including flips and demonstrate decrease. ≤100000 extra structural units. No claim optimal at d=2.

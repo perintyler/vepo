@@ -1,5 +1,0 @@
-# Trial log
-
-Plan before implementation — construct one tiny program with two output changes and a shared dependency. Rewrite both into one expression, rename the helpers and add a misleading duplicate. Use old before/after observations and an explicit output contract to identify a projection in the rewrite. Exercise the candidate on the destination's full finite domain, checking the other output against the destination. Retain and replay the other goal. Break the example by dropping a shared dependency and by introducing an ambiguous match. Compare copying the complete change.
-
-Observed — the initial projection ran successfully. The same-name fee function failed only at quantity 9. Binding to the destination helper instead of carrying the donor's helper first failed at 3. A second exact match caused refusal. I then changed destination points independently. Fee extraction still passed and replay correctly refused to overwrite those points. Both CLI projections ran. Output from the final verification is in evidence.txt.

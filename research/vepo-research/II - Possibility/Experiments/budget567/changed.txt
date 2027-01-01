@@ -1,6 +1,0 @@
-research/possibility/budget_window.py
-research/possibility/resource_blocks.py
-research/possibility/budget_frontier.py
-research/possibility/donor_budget.py
-research/possibility/test_donor_budget.py
-research/possibility/DONOR_BUDGET.md

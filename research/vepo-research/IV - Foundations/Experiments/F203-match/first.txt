@@ -1,3 +1,0 @@
-2 1 (0, 0) plans examined 1 states 3
-3 3 (0, 0, 1) plans examined 5 states 39
-4 6 (0, 0, 3, 3) plans examined 48 states 2138

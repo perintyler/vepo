@@ -1,2 +1,0 @@
-2026-12-19T22:56:32Z
-Two 240-parse passes on build 1 (second with added logging) found a shadow instrumentation asymmetry at first aligned boundary before byte 8. Tiny terminal hits in shadow mode could attempt span lookups that actual tiny replays bypass, adding 31 probes in first panel. No trace mismatch. Disable the span hook inside terminal-hit shadow executions for identical accounting, rebuild. Keep original failure.

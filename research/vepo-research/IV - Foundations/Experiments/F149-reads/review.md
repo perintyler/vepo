@@ -1,1 +1,0 @@
-Sol cover_check independently verified the strategy proof. At a prefix revealing j, an assigned prior cylinder is determined since an ambiguous prefix would admit a completion violating fit. Pairwise inconsistent paths can contribute at most once in a class. The chain rule and convexity under conditioning on joint misses give the claimed exponent. Cost unknown.

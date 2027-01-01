@@ -1,1 +1,0 @@
-Sol symbols411 one independent reasoning, cost unknown. Endpoint common first bytes in aa,ab and bb,ba vanish in a mixed dictionary aa,ba. First and last rejection advantage reverses. Verified over weighted uniform abc pairs. Count query frequency, do not infer breadth from endpoint behavior.

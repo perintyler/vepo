@@ -1,2 +1,0 @@
-Counter({'verified': 284, 'infeasible': 188, 'budget fallback': 92}) 203600
-Counter({'verified': 289, 'infeasible': 196, 'budget fallback': 95}) 545200

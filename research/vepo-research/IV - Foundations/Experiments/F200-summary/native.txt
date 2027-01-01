@@ -1,5 +1,0 @@
-interval 42 1806 84
-updates 6 6 169 4 14
-updates 84 84 1806 42 70
-rotate 30 1338 93
-updates 6 6 115 4 14

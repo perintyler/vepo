@@ -1,1 +1,0 @@
-Fresh Sol intervals653 derived conditional product under a globally optimal answer, additivity by wave induction including empty local batches, and cautioned against interpreting enumeration as hardness. Inference unknown.

@@ -1,1 +1,0 @@
-Sol resolve776 cost unknown. Strictly larger H lower bounds exclude all optima under the shared cutoff. Equality cannot exclude a tie by itself. Count across disjoint leaves only after identifying the global lexicographic optimum.

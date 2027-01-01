@@ -1,6 +1,0 @@
-research/possibility/order_blocks.py
-research/possibility/order_search.py
-research/possibility/order_total.py
-research/possibility/cumulative.py
-research/possibility/test_cumulative.py
-research/possibility/CUMULATIVE.md

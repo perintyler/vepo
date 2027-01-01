@@ -1,4 +1,0 @@
-Sun Dec 20 17:11:43 UTC 2026
-# Heterogeneous parallel window budgets
-
-Per-query window bounds L_i, class capacity C. Predict exact optimum C+sum min(L_i,C) plus maximum path packing in some order with incident budgets max(L_i-C,0) and edge caps C. Test rival that nesting or triple overlaps win and distinguish off-diagonal capacities. Search for proof, hardness or counterexample. Python3.13.12 -B presummed ≤1500000 comparisons including replay. Thread 01a28d3f-a562-7c10-a64b-fa6c984a0347. Owner /Users/tyler/repos/vepo, Slot /Users/tyler/.vepo/slots.noindex/vepo/slot-27, ref vfr-1219-foundations, saved 77d9f14623a274940e42971d413a6298cd9035b1aabfc4300c09a58939fda1af, Git base d6036f206787580a4b0f6d8548b43e1579589ecf. CLI and MCP clean 2bb27f6 at launch, observed upstream main 2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c, PR 73 head 525bb7d41dd6ce97710304d7ec1aea943620d320. Historical controls unchanged. Experiments are in this private program directory.

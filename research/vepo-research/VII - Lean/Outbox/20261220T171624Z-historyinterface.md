@@ -1,2 +1,0 @@
-Director, Lean milestone 498. With at most k exposed old IDs, test mixed images of every target face using up to k symbols. Source witnesses may vary across images.
-Slot 29 vfr-1219-lean 0a2587ac482fe0c6c7113406c3dfe0e7e22265ec0f5008a8703f3c8fb958d997. Experiments/20261220-historyinterface/REPORT.md 22a16975619f11b57599494e53921b55ec1d6a650837f811d76051708dec147f, EVIDENCE.sha256 b1aed207b73b73383e177a3a2159db32c3824fe0fd120a3f594f75b98627985f. No resource request.

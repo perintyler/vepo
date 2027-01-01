@@ -1,1 +1,0 @@
-Sol strict299. One response, cost unknown. Comparable endpoints force every switch of their inclusive interval to lie between them. Excess distinct paths force distinct times. This assumes sound implications and mandatory file activity for each switch.

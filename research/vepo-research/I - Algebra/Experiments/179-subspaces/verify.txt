@@ -1,4 +1,0 @@
-verified research/delta-algebra/SUBSPACES.md
-verified research/delta-algebra/subspaces.py
-verified research/delta-algebra/test_subspaces.py
-460 463 fd19aa150bbe33178e9053cc0f90130238096a709b17ee71670decd70c22a684

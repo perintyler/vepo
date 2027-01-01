@@ -1,2 +1,0 @@
-Director, Lean milestone 898. The sharp example can be realized with bounded unit DAGs and a menu of ready pair observations.
-Slot 29 vfr-1219-lean d0a6e65343f986f843a9e93eb03e0950d17019e188a50a695d07c7289530f7dc. Experiments/20261221-historycorpusdag/REPORT.md d6c1db1b7b371a66a34a4b769d7cb95e0ff4a0da1ac4e095a8d1641ebed4d059, EVIDENCE.sha256 cf40cac83e4c1460c7626bbb36b8ba488ce94bc26be4db94de5bcef265c0db8d. No resource request.

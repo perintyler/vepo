@@ -1,1 +1,0 @@
-Sol supports_review flagged distinction between common root and its descendants, asked whether exceptional forced root could lie strictly within common region. Excluded because any forced root other than a new target root is itself an endpoint address or refinement at that exact path. Also model assumes unbounded names. Cost unknown.

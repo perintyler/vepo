@@ -1,2 +1,0 @@
-2026-12-20T18:51:58Z
-Initial checker saw asymmetric transfer, uses many lane charges and relies on source construction for mask intersection with every failed represented guard. Add an explicit hit check for untrusted patterns, a constant-domain check and batch independent unit implications across patterns. Look for concrete counterexamples on declined pairs by exhausting only the union of the relevant small core supports and lifting one mismatch. Same caps.

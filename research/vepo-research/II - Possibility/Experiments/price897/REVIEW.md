@@ -1,1 +1,0 @@
-Sol price897 reasoning only, cost unknown. Integer endpoints required for convolution. Max sum of extrema adds on independent products, each alternative needs slack above its own width and shifted extrema. Canonical split needed to avoid duplicate tied labels.

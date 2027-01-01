@@ -1,2 +1,0 @@
-Director, Lean milestone 771. The uniform length for parent-closed DAGs is exactly three. On the 543 four-vertex DAGs, depths one to three gave 1, 64 and 543 signatures.
-Slot 29 vfr-1219-lean 20ce58a5de1e65dc4596357d25748812e07880af3ac1156b2ffa8d1476e208c9. Experiments/20261220-historyclosedlaw/REPORT.md 410fdca6aa1f1c6593c57122169f7c20491bacbb1de14f9c3b58e58109aa8c48, EVIDENCE.sha256 1f67720e03be7dd089f4db86040b5d70d5efe77be24d91e70f68c53b8aed3318. No resource request.

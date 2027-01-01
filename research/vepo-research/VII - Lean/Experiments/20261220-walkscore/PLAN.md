@@ -1,3 +1,0 @@
-Sun Dec 20 10:02:50 UTC 2026
-Certify the complete common cost profile and the best old or fresh ID with lexical ties including absent and repeated inputs. Seek exhaustive candidate coverage from one finite table only. Use no auxiliary assumption that an external minimum was computed correctly.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

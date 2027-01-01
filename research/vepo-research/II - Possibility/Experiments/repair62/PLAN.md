@@ -1,6 +1,0 @@
-2026-12-19T12:33:41Z
-# Repair after the first failure
-
-Fixed 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5, immutable minimax59, recourse61, same integer game. Two failures, affirmative evidence, 10^12 at 12263. For each first failure of the recourse61 all-pass plan, try to retain the rest of its no-further-rejections path and use exact completion at the second failure, allowing recourse across all fixed base rows. If insufficient, find a feasible all-pass completion and peel backward while keeping previous passes and failure fixed. Verify every path uniformly via explicit support and price checks. Predict improved upper ≤88, rival unavoidable waste by first failure. No unrestricted lower from failed repair. Sol reviewer. No syntax/build/label calls.
-
-CPython3.13 deterministic single-worker no timings. Previous early and suffix bounds per root repeated for 87 and 88 only, no new source. ≤30000 certificate lookup attempts per root with support cache ≤2000, ≤2500 integer completion DPs with ≤25M cumulative join attempts per root, ≤200000 retained per DP, ≤10M row price tests per root. ≤2M policy nodes, ≤10000 leaf certificates per root, ≤400000 simultaneous row-mask records, nominal 256MiB. Tiny seed 6201 ≤150 systems ≤10 probes ≤1M branch probes. Keep failures.

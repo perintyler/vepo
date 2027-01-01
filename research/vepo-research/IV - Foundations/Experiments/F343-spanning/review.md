@@ -1,1 +1,0 @@
-Sol mst343 verified both directions. Follow the zero path until a singleton success. The omitted index must come later, so these pointers end at one root. Conversely any children-first order and skipping the parent after the first success realizes the tree. Inference unknown.

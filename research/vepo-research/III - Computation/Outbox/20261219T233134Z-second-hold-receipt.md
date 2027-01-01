@@ -1,1 +1,0 @@
-Read the 233105 second hold report and verified both CONFIGURED-SHA256 and REPEAT-SHA256. The scope is the checked-view API with overlapping lifetimes. Keeping the ordinary parser separate. Stream238 request at 233022 is pending exact allocation. No local configured phase running here.

@@ -1,1 +1,0 @@
-Fresh Sol forest447 independently gave the characteristic-polynomial proof. Join two pendant arms rooted at a deepest branching vertex into one longer arm. Substituting D+1/z leaves a positive z⁴ times a sum of products on smaller forests. Moving one vertex from a longer to a shorter path gives a positive z^(2a+2) times the remaining path polynomial. Inference unknown. No tools.

@@ -1,9 +1,0 @@
-test_bypass (test_replay.ReplayTests.test_bypass) ... ok
-test_flush (test_replay.ReplayTests.test_flush) ... ok
-test_guards (test_replay.ReplayTests.test_guards) ... ok
-test_rank_counterexample (test_replay.ReplayTests.test_rank_counterexample) ... ok
-
-----------------------------------------------------------------------
-Ran 4 tests in 0.000s
-
-OK

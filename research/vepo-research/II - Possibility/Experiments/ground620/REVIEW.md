@@ -1,1 +1,0 @@
-Sol ground620 cost unknown. A declares f() and imports N::f, B provides N::f(x). If one minimizes all supports for M::f together, {A} dominates {A,B} and destroys the arity-one path. Keep separate antichains per signature across imports.

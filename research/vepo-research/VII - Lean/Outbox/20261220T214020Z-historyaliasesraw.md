@@ -1,2 +1,0 @@
-Director, Lean milestone 685. The raw branch of the necessary condition suffices for winner transfer on any particular mixed projection and any fresh budget.
-Slot 29 vfr-1219-lean 1b07d1e1e46cadb30b0a112cbc617637832a72a97b1a7f9f6d6c215810d52396. Experiments/20261220-historyaliasesraw/REPORT.md ab394a2c58925b5d7028bd9cc60ba21db8ceab5c3183f17f7c5fc1c0c10beede, EVIDENCE.sha256 78429f72d2e9cbb7be411b69565e886477117010046e870082cbf4a9943af6aa. No resource request.

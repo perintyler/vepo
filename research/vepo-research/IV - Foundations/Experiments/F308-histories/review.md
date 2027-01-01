@@ -1,1 +1,0 @@
-Sol cover308 verified asymmetry of confidence penalties, independent column permutations, smoothing substitutions, curvature and monotonicity of the relaxed KL. Requires a fixed feasible family before observing data and a valid deterministic optimization bound per realization. Counting only realized batches if batch definitions were data dependent would fail. Cost unknown.

@@ -1,8 +1,0 @@
---- a/meter.py
-+++ b/meter.py
-@@ -1,4 +1 @@
--from adjustment import adjust
--def seconds(ms):
--    whole, fraction = divmod(ms, 1000)
--    return whole + adjust(fraction)
-+from missing_clock_module_for_fixture import seconds

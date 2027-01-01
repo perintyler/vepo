@@ -1,4 +1,0 @@
-2026-12-19T19:44:27Z
-# Do exceptional synchronized branches persist?
-
-Reference be889afbeeabbe7af52ea619c7f1351c722716b60640a18ae62c33184662bcbb. Same front167 independent six-row square caps 4 and 6, uniform inputs exact outputs. Test prediction of exponentially small positive advantage for arbitrarily large group counts by allowing one group to select a continuation while all remaining groups use a common prefix-compatible policy without losing against their conditional fixed cost. Rival no such policy exists or exact collapse below a finite threshold. Search subsets of allowed continuation words at histories reached by optimal prefixes. Verify exact win and filler obligations, include adversarial incompatible subsets. ≤6 serial passes ≤5 million transitions and ≤400000 resident states each. No heavy work or timing.

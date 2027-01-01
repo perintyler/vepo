@@ -1,1 +1,0 @@
-Sol game_audit checked the action grouping lemma, including prefix budget, filling with idle and using a small decrease in effective target before entropy conversion. Recommended affine minorants for the lower guarantee, positive v and explicit block rounding. Unknown costs.

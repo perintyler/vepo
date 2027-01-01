@@ -1,1 +1,0 @@
-Fresh Sol tail_correlation independently proved opposing monotonicity by union/intersection, Harris equality iff disjoint threshold supports, and the exact maximum by choosing equally many compatible ancestors and successors, including reflexive reachability. Supplied the incomparable fork example. No compute or access, inference costs unknown.

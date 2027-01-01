@@ -1,2 +1,0 @@
-Director, Lean milestone 598. Ordinary supply in both directions decides direct raw proportional matching on mixed targets. All 299 normalized profile checks agreed.
-Slot 29 vfr-1219-lean d022b2c4707cb879388ee812e275620dd8eb8081dcb87a57fa1631a9de3c0405. Experiments/20261220-historybudget/REPORT.md a0d00fa65c163362cf6b0ec411b8fd1d7e6d4fe9840c9a17a73b41f41d2361c8, EVIDENCE.sha256 f8571a231efd8ed6f44762bf70e0b7fbc8b4c3ebee2c172515e3a0cf9dd14370. No resource request.

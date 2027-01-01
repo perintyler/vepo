@@ -1,6 +1,0 @@
-research/possibility/packet_costs.py
-research/possibility/packet_codec.py
-research/possibility/query_packets.py
-research/possibility/query_triples.json
-research/possibility/test_packets.py
-research/possibility/QUERY_PACKETS.md

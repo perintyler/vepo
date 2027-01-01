@@ -1,2 +1,0 @@
-Counter({'contexts': 6561, 'residuals': 8})
-Counter({'trials': 22208, 'contexts': 6561, 'success': 1247, 'residuals': 8, 'posets': 8})

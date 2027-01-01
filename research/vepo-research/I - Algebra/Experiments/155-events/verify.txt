@@ -1,4 +1,0 @@
-verified research/delta-algebra/EVENTS.md
-verified research/delta-algebra/events.py
-verified research/delta-algebra/test_events.py
-388 391 b6086d8b346c135b35d22fd73b7685547deebb928bd1647fcbdea9056156d160

@@ -1,3 +1,0 @@
-Counter({'rows': 61, 'turns': 41, 'forced': 29, 'base': 29, 'states': 4, 'reduced': 2, 'branches': 2, 'cases': 2, 'extra': 2})
-Counter({'rows': 1228, 'turns': 572, 'forced': 383, 'base': 383, 'branches': 36, 'states': 30, 'reduced': 22, 'extra': 14, 'cases': 12})
-Counter({'rows': 78657, 'turns': 28127, 'forced': 18099, 'base': 18099, 'branches': 2343, 'states': 898, 'reduced': 676, 'extra': 324, 'cases': 230})

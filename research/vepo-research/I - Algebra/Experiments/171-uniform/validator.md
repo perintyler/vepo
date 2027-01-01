@@ -1,1 +1,0 @@
-Sol uniform_review independent challenge argued ancestor case via uniform final occupancy and forced removal, and smaller occupied or vacant scratch contacts by selecting a common unchanged leaf. Cost unknown.

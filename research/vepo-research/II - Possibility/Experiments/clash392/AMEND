@@ -1,2 +1,0 @@
-2026-12-20T03:31:16Z
-Endpoint guard from original orientation reports a contradiction on 1550. sides391 starts from saturated facts and did not check opposite literals at seed time. Repeat with checked unit initialization. On remaining clashes try negating already handled alternative guards at endpoints and branch for necessary agreement in conflicting owner paths. Scope of 40M per phase stands.

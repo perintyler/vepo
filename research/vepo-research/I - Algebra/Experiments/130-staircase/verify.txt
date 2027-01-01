@@ -1,4 +1,0 @@
-verified research/delta-algebra/STAIRCASE.md
-verified research/delta-algebra/staircase.py
-verified research/delta-algebra/test_staircase.py
-313 316 03e96b60aa151a3aeac9d35a25a08af7c4519b6d64817def6746ec91a8404c38

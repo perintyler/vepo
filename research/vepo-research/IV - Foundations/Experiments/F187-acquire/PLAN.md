@@ -1,3 +1,0 @@
-Sat Dec 19 20:23:55 UTC 2026
-# Acquisition cost of advice
-In F184 repeated two-path task, let a deterministic worker have to discover the message by unit-cost reads of the same input, privately. The verifier must remain correct or reject even on fake messages. Arbitrary adaptive feedback. Study worst-case worker work A, verifier work B, alphabet M. Rival saving 4t−B bought with A=4t−B versus penalty for compressing cues. Predict a strictly larger acquisition price at sublinear advice than unrestricted advice. Seek exact frontier by adversary and achievable scheme. Test hard orientations and completions by deterministic Python3.13 -B with prospective ≤600000 guarded structural evaluations across trials. Fresh Sol. Same controls. No Slot edits.

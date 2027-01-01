@@ -1,7 +1,0 @@
-d6036f206787580a4b0f6d8548b43e1579589ecf Counter({'unique_bytes': 48886358, 'blob_reads': 1591, 'lifecycle': 7, 'records': 6})
-Counter({'bytes': 1999775, 'cells': 399992, 'cases': 71})
-1 Counter({'cells': 818730, 'initial_bound_twice': 593874, 'initial': 307688, 'fallback': 301901, 'cost': 296937, 'reached': 14410, 'expanded': 5222, 'reads_before': 187, 'reads_after': 120, 'cases': 71, 'tight': 71, 'better': 20, 'fewer': 19, 'improved_on_reject': 0, 'reduced_on_reject': 0})
-3 Counter({'cells': 3292617, 'initial_bound_twice': 595084, 'initial': 307688, 'fallback': 302034, 'cost': 299476, 'reached': 28971, 'expanded': 13642, 'reads_before': 187, 'reads_after': 187, 'cases': 71, 'tight': 52, 'better': 12, 'improved_on_reject': 12, 'fewer': 0, 'reduced_on_reject': 0})
-edges Counter({'cells': 2348013, 'initial_bound_twice': 582626, 'cost': 299476, 'reached': 44649, 'expanded': 28068, 'cases': 71, 'tight': 0})
-complement Counter({'cells': 944604, 'initial_bound_twice': 593874, 'cost': 299476, 'reached': 29590, 'expanded': 14447, 'cases': 71, 'tight': 52})
-zero Counter({'reached': 243294, 'expanded': 233515, 'cost': 101022, 'cases': 36, 'overflow': 35, 'cells': 0, 'initial_bound_twice': 0, 'tight': 0})

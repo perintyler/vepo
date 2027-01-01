@@ -1,2 +1,0 @@
-Sat Dec 19 19:42:22 UTC 2026
-Sol gave a Ramsey obstruction for codimension 2 with q=N/4 but resolving two arguments in that setting costs more than leaving all uncertain. Extend to codimension 3, q=3N/8. Replace full-image requirement by injectivity. Predict at most two typical words per color by a seven-block argument on a homogeneous set. Test constants, scheduling inequalities and a finite separation with explicit arm weights. 

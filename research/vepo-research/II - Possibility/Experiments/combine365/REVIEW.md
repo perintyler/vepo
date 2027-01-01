@@ -1,1 +1,0 @@
-Fresh Sol combine365, pure proof, cost unknown. All-false guards throughout force equality on each cycle. All cycle bits would have to flip at once, impossible when over width. Overlap of cycle vertices is fine with disjoint guard variables. Bound counts temporary bits, never steps. Endpoint complement only required on cycle vertices.

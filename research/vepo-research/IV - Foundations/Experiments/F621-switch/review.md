@@ -1,1 +1,0 @@
-Fresh Sol switch621 independently classified singleton sets by transition counts. Important error in offered proof at two transitions. Deleting a singleton middle run leaves a constant bit with both original extremes, which violates the demand for exactly one change. Discard that index. The corrected classification still proves cycle adjacency. Inference unknown.

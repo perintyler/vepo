@@ -1,1 +1,0 @@
-Counter({'partitions': 94822, 'profiles': 46701, 'old': 13161, 'total': 12993, 'calls': 9584, 'insertion': 2549, 'instances': 2100, 'ties': 1240, 'pair': 769, 'mixed': 191, 'affine': 117, 'prefix': 116, 'better': 59, 'worse': 21})

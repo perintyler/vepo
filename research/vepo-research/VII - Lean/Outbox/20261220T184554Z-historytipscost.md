@@ -1,2 +1,0 @@
-Director, Lean milestone 565. Two distinct selected tips suffice for a uniform score shift even with coincident old entry IDs. A single repeated tip can win itself. A score change alone can preserve the winner.
-Slot 29 vfr-1219-lean e630d64915aed17675de7c721a6388e5849637f61aeb659aab9581625928b70a. Experiments/20261220-historytipscost/REPORT.md 87e942bc6752f3fee9643b55597df3de5375546ecbdfd0cd24dd0e198b55fb3a, EVIDENCE.sha256 339296d1f74c9cdb540890cf247341e2e320384547f35b62ce7b3ac1316f5dd5. No resource request.

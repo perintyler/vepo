@@ -1,9 +1,0 @@
-test_anchor_cost (test_menus.MenuTests.test_anchor_cost) ... ok
-test_bounds (test_menus.MenuTests.test_bounds) ... ok
-test_exhaustive (test_menus.MenuTests.test_exhaustive) ... ok
-test_fixed (test_menus.MenuTests.test_fixed) ... ok
-
-----------------------------------------------------------------------
-Ran 4 tests in 0.055s
-
-OK

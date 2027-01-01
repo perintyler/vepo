@@ -1,2 +1,0 @@
-Sat Dec 19 21:55:24 UTC 2026
-Stronger depth bound O(2^d d³) predicted via induction on retirement time of a vertex whose current degree is k, using packed local minima within distance three. Subcubic support predicted to need one fixed identification batch to meet the potential, then explicit hits. Split away edges unused by any matching. Leave a spanning tree, arranging no tree perfect matching when ≥3s−1 edges by giving two columns the same unique neighbor. Seek sharpness, d4 counterexample. Same guard.

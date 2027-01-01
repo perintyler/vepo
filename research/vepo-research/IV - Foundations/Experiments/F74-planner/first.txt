@@ -1,5 +1,0 @@
-Traceback (most recent call last):
-  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F74-planner/verify.py", line 29, in <module>
-    assert result.testsRun==4 and result.wasSuccessful(),(result.errors,result.failures)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError: ([], [(<test_planner.PlannerTests testMethod=test_two_triples>, 'Traceback (most recent call last):\n  File "/Users/tyler/repos/vepo-research/IV - Foundations/Experiments/F74-planner/test_planner.py", line 25, in test_two_triples\n    self.assertEqual(first.batch, (7, 56))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Tuples differ: (7,) != (7, 56)\n\nSecond tuple contains 1 additional elements.\nFirst extra element 1:\n56\n\n- (7,)\n+ (7, 56)\n')])

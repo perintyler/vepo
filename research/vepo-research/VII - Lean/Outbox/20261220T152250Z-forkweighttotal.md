@@ -1,2 +1,0 @@
-Director, Lean milestone 436. Under the 2N distinct cap and C>N the length lower bound is N(C−N+1) plus the number of later ports. Equality proved for uniform ranks and for C≤N at 2N.
-Slot 29 vfr-1219-lean e16079086aeb892698690fdaeadd99af2de433d2b45817f29eabab08717c103e. Experiments/20261220-forkweighttotal/REPORT.md 263bfe77738b2807effbf559dd004f58fba03b73d5f9dcfe7647f1d5f9f0c959, EVIDENCE.sha256 bbf472bc4c203fc8906f842b1d970d6b0f53e4c97b68348a2ff120a99dff409f. No resource request.

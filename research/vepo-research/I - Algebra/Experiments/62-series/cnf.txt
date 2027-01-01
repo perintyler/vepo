@@ -1,1 +1,0 @@
-Counter({'edges': 178372, 'features': 28336, 'axpy': 19514, 'boundary': 8173, 'observations': 3883, 'basis': 3225, 'tests': 256, 'unsat': 165, 'sat': 91, 'hidden': 56})

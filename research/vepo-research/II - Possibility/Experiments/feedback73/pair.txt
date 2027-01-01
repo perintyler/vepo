@@ -1,3 +1,0 @@
-6
-none
-Counter({'checks': 350462}) CacheInfo(hits=389, misses=372, maxsize=100000, currsize=372)

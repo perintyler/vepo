@@ -1,2 +1,0 @@
-Sun Dec 20 17:16:07 UTC 2026
-Initial state counts support exact max-plus periodicity test. Use 140200 initial candidate transitions then ≤670000 each inclusive transitions/relaxations and vector component comparisons excluding index set equality for completion and replay. Preserve initial counts, replay the augmented pass only. Search for equality after even shifts, allowing a uniform additive reward, on all reachable states.

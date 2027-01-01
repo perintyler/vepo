@@ -1,1 +1,0 @@
-Sol covers_review confirmed formula independently. Trace each t_u through its first departure if also last arrival to b_uv, then similarly s_v and t_v. Failures charge distinct nonfinal operations. Successes acyclic by strict decreasing departures. Implement extraction. Cost unknown.

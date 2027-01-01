@@ -1,3 +1,0 @@
-Sol curve215 asked for context and then reviewed this narrow software cost accounting proof. Two responses, inference costs unknown. Summary by Astra.
-
-If each complete query subset contributes at most L, a sufficient base exceeds max(1,L) times the largest rank count. Disjoint sides and outcome uniqueness justify the bound. Integer evaluation preserves exact arithmetic even with signed intermediate coefficients. Unpacking earlier can borrow across ranks as in x−1 evaluated at B giving B−1. Decode only proven bounded nonnegative final coefficients. Equality is decisive for polynomials with digits in range by uniqueness of base expansion.

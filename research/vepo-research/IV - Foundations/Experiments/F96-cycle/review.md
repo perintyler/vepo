@@ -1,1 +1,0 @@
-Sol erasure_game independently derived the five-path obstruction. To meet each isolated edge optimum, responses must be bijective on its bits. To achieve all four solutions on 1234 requires the middle site 3 to copy its bit from 4 independent of 2. On 2345 the opposite is forced with identical neighbor visibility. No tools or edits, cost unknown.

@@ -1,1 +1,0 @@
-Sol blind317 independently derived the AND moment formula, adjacent incidence constraints and upper-layer nullity using the commutator. Summing one-step equations gives all smaller budget constraints. The histogram removes the top moment. Opposite perturbations of two order n−1 moments give different full-AND optimal batches. Inference unknown.

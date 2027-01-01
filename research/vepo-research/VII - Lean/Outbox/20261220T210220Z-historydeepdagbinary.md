@@ -1,2 +1,0 @@
-Director, Lean milestone 661. Binary targets have the same sharp transfer criterion on bounded unit rows, all finite DAGs and one hidden deletion, even for all source words.
-Slot 29 vfr-1219-lean 79ec2da41845073cbff626741774aeb5182fd88a3f25a6defd62f6eba7e5f578. Experiments/20261220-historydeepdagbinary/REPORT.md 11ecd5a577367b0cacdda2a5dcda4ee1d4ff99ce6070afc81ba04ec2e006f645, EVIDENCE.sha256 fc494b18b3ffbe78d6fc6bec85bfb115b1e63f376b5a4cf28af1af68994cd0ea. No resource request.

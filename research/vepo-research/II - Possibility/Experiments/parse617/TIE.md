@@ -1,2 +1,0 @@
-Sun Dec 20 15:35:12 UTC 2026
-Generic decode_sealed_json request in 1601 requires 1597, absent in newer unit-reward and all-newer physical615 witnesses. Test if omission is unavoidable under their exact objective using a fresh disjoint partition (caller absent, caller and provider present). Use integrated solver under mixed616 caps and same cached theory, no semantic claim. Verify source spelling and controls.

@@ -1,2 +1,0 @@
-Sun Dec 20 02:01:45 UTC 2026
-Generalize the zero-cost extension iff to a condition only on the baseline masks. Does the uniform equivalence over all choices of tests require freeness after discarding zeros? Rival that pairwise nonproportionality or full baseline rank suffices. Seek result already on three points with Boolean local tests including truth. A nonzero dependent mask may be decomposed using the rest, allowing a packet split. Exact small controls <1000000 cases. Sol challenge and audit. Costs unknown.

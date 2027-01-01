@@ -1,2 +1,0 @@
-Sat Dec 19 18:18:55 UTC 2026
-After successful Slot replay improved malformed JSON diagnostic and clarified usage in docs. Added negative test. Recheck configured and direct suite, repeat native at new head. Charge +500000 suite reserve within original 6 million. Local evidence command parse failure (closing parenthesis on heredoc delimiter) left first copies unchanged. Guarded source edit succeeded independently. Synced and inspected log and saved paths before copying. Prior files and logs saved as *.before.

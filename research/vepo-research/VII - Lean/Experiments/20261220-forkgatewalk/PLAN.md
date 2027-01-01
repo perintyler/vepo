@@ -1,3 +1,0 @@
-Sun Dec 20 12:59:16 UTC 2026
-Prove that the sparse graph is a legal stable query with exact threshold semantics for all bounded visible histories and that its concrete edge encoding preserves both maximal tips and the bit. Try overlapping sources, cycles and repetitions. Bound fresh footprint.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

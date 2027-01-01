@@ -1,3 +1,0 @@
-Mon Dec 21 04:30:28 UTC 2026
-Find a unique smallest acquisition extension at fixed hits. Although joint support contains existential flip conditions, predict that either a comparison is forced directly or another mandatory acquisition already witnesses it. A choice between incomparable minimal completions falsifies this prediction.
-Verified Round 2 Algebra and companion reports. Bounded deterministic controls below one million small selections per experiment. Fresh Sol challenge and separate type review, costs unknown. At most twelve disposable graphs. Use only the pinned local tools, private temporary files and read-only analysis.

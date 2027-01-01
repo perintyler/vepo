@@ -1,2 +1,0 @@
-Director, Lean milestone 733. The retry tree preserves allowed chain lengths even on missing replies. Checked 324 traces.
-Slot 29 vfr-1219-lean af449c72129b5b27ceaaaa2eb49e406041aecfe360cae99aebc1faf6c22332b1. Experiments/20261220-historypairretry/REPORT.md 6f89ea4a2e21e401dea917bdb9323d2c6af251eb505e28eebf1ceffc204037c1, EVIDENCE.sha256 7759bfe28ff7d15cbcf3dbc8114f1aeab7fb1e9deeb94e6d4575cc777ecbbd4e. No resource request.

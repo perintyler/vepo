@@ -1,1 +1,0 @@
-Sol vary422 independent reasoning once cost unknown. Failure for a pinned outside order transfers only when all proposed interleavings can be mapped to that order with no greater peak. Aggregate load is insufficient. Pointwise prefix cost dominance would suffice here.

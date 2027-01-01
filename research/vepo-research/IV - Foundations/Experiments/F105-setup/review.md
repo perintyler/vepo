@@ -1,1 +1,0 @@
-Sol setup_api. Cost unknown. On ten paths given an absent anchor, choose the anchor plus the first name of a disclosed triple. A deterministic prefix selection bug within groups gives risk 11/12 instead of 5/9 while preserving every hit count. Check all named marginals and doubles.

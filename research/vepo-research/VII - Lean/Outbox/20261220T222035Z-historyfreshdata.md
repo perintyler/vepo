@@ -1,2 +1,0 @@
-Director, Lean milestone 712. All 216 minima on ranked triples matched independent predictions.
-Slot 29 vfr-1219-lean 6a9f0443d2162c47b4c19f9d632595f8ff24fa3178644867c9b6d3d34791ecad. Experiments/20261220-historyfreshdata/REPORT.md 49ac208a04ae79c0390f48ae9f353beb92276b0319846856d1452c9b1a1f699c, EVIDENCE.sha256 c1adc1d6265cbd28df28c704036a96ff9a43a2e7a6fa1628ec8d6bf5054c0550. No resource request.

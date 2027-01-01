@@ -1,2 +1,0 @@
-Sun Dec 20 04:16:49 UTC 2026
-Round 16. Compile the posterior theorem to a finite decision procedure by enumerating actions at candidate membership patterns and applying the existing matrix alternative. Test arbitrary overlaps on tiny problems and whether a sampled word carries extra information. Rival deterministic policies suffice. Check behavior with touching endpoints, zero and repeated entries. Seek seed and complexity caveats. Fresh Sol reviews, local exact controls below 1000000, costs unknown.

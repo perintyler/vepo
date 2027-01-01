@@ -1,2 +1,0 @@
-2026-12-20T05:06:29Z
-Private 1c393920946eb716d5039173fb21feab305dac1d94382dc491449bf7f47c5108. Bound worst regret of a single migration path at two endpoint workloads assuming trees adapt independently. Predict a shared count per length at k with mixed weights beats 287, rival all conflict within lengths. Compare equal blend vs best among i/16. Then Lagrangian bit prices or exact root pairs to recover hidden conflict. Falsify by exact scalar tables and tiny exhaustive test. Cap per phase 40M combinations, 2M conditional rows, 200k states, serial target 512MiB. No timing.

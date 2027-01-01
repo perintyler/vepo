@@ -1,7 +1,0 @@
-research/possibility/reverse_counts.py
-research/possibility/occurrence_counts.py
-research/possibility/preference_cores.py
-research/possibility/byte_median.py
-research/possibility/median_format.py
-research/possibility/test_byte_median.py
-research/possibility/BYTE_MEDIAN.md

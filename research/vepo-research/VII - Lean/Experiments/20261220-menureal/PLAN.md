@@ -1,4 +1,0 @@
-Sun Dec 20 05:27:09 UTC 2026
-Seek scale-one characterization. Predict any finite-supported integer function exactly realizable up to an additive constant by a binary-record file iff parity is affine modulo two, equivalent to all mixed differences even. Necessity should hold for arbitrary single-bit menus and target. Rival odd higher interactions or additional modular constraints. Sol challenge and audit. Include AND, XOR, triple interaction, exact tiny comparisons below 1000000, costs unknown.
-Sun Dec 20 05:34:16 UTC 2026
-Decision controls cover all 256 Boolean tables on three indices. Expect 16 accepted affine functions. Independently check all pair differences on all contexts, not baseline alone. For explicit witnesses test a small signed sample at scale one to stay within the bounded DP budget.

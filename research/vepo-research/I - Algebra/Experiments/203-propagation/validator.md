@@ -1,1 +1,0 @@
-Sol propagation_review confirmed minimum message changes, eager lookup count excluding initialization and leaf work, and the first and last trigger union. A trusted topological trace needs no lookups if validation is not required. Batch generalization needs union of child events. Cost unknown.

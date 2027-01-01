@@ -1,9 +1,0 @@
-1 {'lookups': 103, 'forks': 2, 'max_stacks': 2, 'actions': 104, 'yes': 3, 'dead': 1, 'no': 1}
-2 {'lookups': 684, 'forks': 22, 'max_stacks': 4, 'actions': 696, 'yes': 12, 'dead': 10, 'no': 8}
-3 {'lookups': 4043, 'forks': 174, 'max_stacks': 8, 'actions': 4144, 'yes': 39, 'dead': 73, 'no': 45}
-4 {'lookups': 23752, 'forks': 1214, 'max_stacks': 16, 'actions': 24488, 'yes': 120, 'dead': 478, 'no': 220}
-random {'post_tests': 21470, 'bit_tests': 17599, 'intersections': 8819, 'packed_pairs': 38493, 'clean_pairs': 8095, 'rows': 2995, 'instances': 300}
-disjoint {'post_tests': 768, 'bit_tests': 768, 'intersections': 192, 'packed_pairs': 4096, 'clean_pairs': 4096, 'rows': 64, 'instances': 1}
-last {'post_tests': 832, 'bit_tests': 832, 'intersections': 256, 'packed_pairs': 4096, 'clean_pairs': 0, 'rows': 64, 'instances': 1}
-first {'post_tests': 832, 'bit_tests': 64, 'intersections': 64, 'packed_pairs': 4096, 'clean_pairs': 0, 'rows': 64, 'instances': 1}
-tiny {'post_tests': 10, 'bit_tests': 10, 'intersections': 1, 'packed_pairs': 1, 'clean_pairs': 1, 'rows': 1, 'instances': 1}

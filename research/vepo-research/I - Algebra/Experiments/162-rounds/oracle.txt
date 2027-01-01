@@ -1,2 +1,0 @@
-2 Counter({'nodes': 199217, 'frontiers': 1400, 'two': 760})
-3 Counter({'nodes': 499097, 'frontiers': 11300, 'two': 5827})

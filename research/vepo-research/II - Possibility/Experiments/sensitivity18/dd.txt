@@ -1,3 +1,0 @@
-fill capped lexical nodes (100000, 128928, 258290)
-reversefill capped lexical memo (46760, 200000, 400441)
-file capped lexical nodes (100000, 154645, 309729)

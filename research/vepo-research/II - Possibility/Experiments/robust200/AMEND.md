@@ -1,2 +1,0 @@
-2026-12-19 20:04:20 UTC
-021's previously measured uniform range is smaller than half its eight isolated groups. Thus all minimax values and ties depend just on the endpoint pair, even with uniform included. Add one 021 contraction through direct feasibility DD (same budgets) and compare all pair totals with known legal size. One optimal witness via shortest words to each endpoint. Do not infer joint uniform optimality if unresolved.

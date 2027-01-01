@@ -1,6 +1,0 @@
-2 1 3 6 Counter({'regular idem': 4, 'regular zero': 1, 'regular nil': 1})
-2 2 5 20 Counter({'regular idem': 10, 'regular nil': 7, 'irregular nil': 2, 'regular zero': 1})
-2 3 9 72 Counter({'regular nil': 37, 'regular idem': 28, 'irregular nil': 6, 'regular zero': 1})
-3 1 6 30 Counter({'regular idem': 19, 'regular nil': 10, 'regular zero': 1})
-3 2 20 386 Counter({'regular nil': 226, 'regular idem': 139, 'irregular nil': 20, 'regular zero': 1})
-Counter({'actions': 167440, 'pairs': 155516})

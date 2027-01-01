@@ -1,6 +1,0 @@
-2026-12-19T12:23:17Z
-# Minimax acquisition under two arbitrary failures
-
-Fixed 021 blind 170 candidates, 296 free, independent product ≥10^12 at 12263 as interdict58, 64fa4b651045adefa999f468403527c931f3f2b807fb38b441e239f18ae0edc5. Every used extra needs explicit positive query. No inference of unobserved keys even at two failures. Promise ≤2 arbitrary failures, feasible for any such trace. Test whether 76 calls suffice and are necessary (adversary fails first two, 74 known all-pass lower bound). Rival delayed failure at a late key wastes many earlier successes. Predict 76 insufficient but ≤86 suffice. Seek machine-checkable adaptive strategy tree via price and hit symmetry, threshold witnesses or certified bounds. Falsifier any uncovered reply path or missed tighter bound. Independent Sol. Include adversarial small systems. No new native work.
-
-Single bounded CPython 3.13 worker no timing, nominal 256MiB. Interdict58 input guards, ≤4 data preparation passes. ≤32 full charge solves, ≤6 million cumulative pairs, ≤3M total retained across solves, ≤200k retained each, Q≤90. Additional smaller constrained dynamic tables or local swaps ≤8M candidates ≤300k retained simultaneously, ≤50000 states, ≤3M validation constraints and ≤12 source maps. Tiny ≤200 seeds ≤10 keys, ≤1000000 game states total. Preserve failed attempts and dated extensions.

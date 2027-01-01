@@ -1,2 +1,0 @@
-Sat Dec 19 23:20:44 UTC 2026
-Before testing. For n=3m leave two free rows then one anchor repeatedly. Probe anchor i at j≥2m+i at offsets divisible by 3. Add sparse full anchor rows. Predict 49/54 upper via potential floor((j−2m−i)/3) and charging excess to skipped gaps. For lower compare mandatory row-height excess on paired input against backward high-threshold construction on first 0.82n rows to prove a strict separation above .75. Same total cap.

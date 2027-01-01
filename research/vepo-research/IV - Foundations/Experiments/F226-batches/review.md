@@ -1,1 +1,0 @@
-Sol tiltmoment226 verified conditional on arbitrary retrospective weights by telescoping the log cost through tuple positions. With K previous hits, Bessel and Cauchy give a bound sqrt(aq) 3^K/2 using the minimum product 0.5^K. Binomial averaging controls repeats. I telescope the product and upper bound log by the positive product deviation, reducing 3 to 1.5. Inference unknown.
