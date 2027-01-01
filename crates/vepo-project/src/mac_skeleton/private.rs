@@ -712,13 +712,23 @@ impl Job<'_> {
         opts: &MountOpts,
     ) -> Result<BTreeMap<String, Entry>> {
         let oid = &self.delta.base.git_oid;
+        // A lease root snapshotted from a btrfs seed already holds the base tree and a
+        // settled index for it. It still gets the Slot's own Git directory, and every path
+        // is still listed, compared with the base and verified by the caller.
+        let seed_tree = self.seed_tree(root)?;
         crate::git_lower::init_detached_git(
             &root.join(".git"),
             &repo.common_dir().join("objects"),
             oid,
         )?;
         self.configure_lease_git_author(root)?;
-        git(root, &["read-tree", "HEAD"])?;
+        match &seed_tree {
+            Some(tree_oid) => self.adopt_seed_index(root, tree_oid)?,
+            None => {
+                git(root, &["read-tree", "HEAD"])?;
+            }
+        }
+        let seeded = seed_tree.is_some();
         // Enumerate the commit, independent of index stat or sparse-checkout state.
         let listed = git(root, &["ls-tree", "-r", "-z", oid])?;
         let mut paths = BTreeMap::<String, Vec<_>>::new();
@@ -742,7 +752,11 @@ impl Job<'_> {
                         "PRIVATE_EXECUTION_UNAVAILABLE: unresolved submodule {name}"
                     )));
                 }
-                fs::create_dir(destination(root, name)?)?;
+                let dir = destination(root, name)?;
+                // Git already made this empty directory when it checked out the seed.
+                if !(seeded && dir.symlink_metadata().is_ok_and(|m| m.is_dir())) {
+                    fs::create_dir(dir)?;
+                }
                 continue;
             }
             paths.insert(name.to_owned(), Vec::new());
@@ -753,6 +767,22 @@ impl Job<'_> {
                 added.insert(op.path.clone());
             }
             paths.entry(op.path.clone()).or_default().push(op.clone());
+        }
+        if seeded {
+            // Clear every base path the Delta rewrites before creating anything, so a
+            // file can become a directory (or the reverse) as it can in an empty root.
+            for (path, ops) in &paths {
+                if ops.is_empty() || added.contains(path) {
+                    continue;
+                }
+                let dst = destination(root, path)?;
+                match fs::remove_file(&dst) {
+                    Ok(()) => (),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                    Err(e) => return Err(e.into()),
+                }
+                prune_empty_parents(root, &dst);
+            }
         }
         let mut expected = BTreeMap::new();
         let progress = crate::StartupProgress::new(opts.startup_progress_path.clone());
@@ -765,7 +795,9 @@ impl Job<'_> {
             }
             progress.tick("project-source", i as u64, total);
             let leaf = base.project(&path, &ops)?;
-            if !matches!(leaf, Leaf::Absent) {
+            if seeded && ops.is_empty() {
+                // Unchanged base path: the snapshot holds it. The caller verifies it.
+            } else if !matches!(leaf, Leaf::Absent) {
                 crate::reconcile::native::create(&leaf, &destination(root, &path)?, false)?;
             } else {
                 added.remove(&path);
@@ -774,6 +806,36 @@ impl Job<'_> {
         }
         self.record_intent_added(root, added)?;
         Ok(expected)
+    }
+
+    /// The tree OID of the btrfs seed that `mount_fresh_lease` snapshotted into this vacant
+    /// lease root, if it did. Only such a snapshot holds the seed's index file.
+    fn seed_tree(&self, root: &Path) -> Result<Option<String>> {
+        use crate::btrfs_snapshot::{SEED_INDEX_FILE, SEED_READY_MARKER};
+        if self.purpose != Use::Lease
+            || !root
+                .join(SEED_INDEX_FILE)
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file())
+        {
+            return Ok(None);
+        }
+        let tree_oid = fs::read_to_string(root.join(SEED_READY_MARKER))?;
+        Ok(Some(tree_oid.trim().to_owned()))
+    }
+
+    /// Move the seed's prebuilt index into the Slot's new Git directory and mark the Slot
+    /// as a btrfs subvolume.
+    fn adopt_seed_index(&self, root: &Path, tree_oid: &str) -> Result<()> {
+        use crate::btrfs_snapshot::{SEED_INDEX_FILE, SEED_READY_MARKER, SLOT_BTRFS_MARKER};
+        // The index was refreshed in the seed subvolume. A snapshot keeps each file's size
+        // and mtime but is a different device, which a Git built with `USE_STDEV` would
+        // otherwise read as every file having changed.
+        git(root, &["config", "--local", "core.checkStat", "minimal"])?;
+        fs::rename(root.join(SEED_INDEX_FILE), root.join(".git/index"))?;
+        fs::remove_file(root.join(SEED_READY_MARKER))?;
+        fs::write(root.join(SLOT_BTRFS_MARKER), format!("{tree_oid}\n"))?;
+        Ok(())
     }
 
     fn prepare(
@@ -924,7 +986,19 @@ impl MacWarmSkeletonProjector {
             if !try_flock_exclusive(&lock) || root.try_exists()? || !slot_available(&root) {
                 continue;
             }
-            fs::create_dir(&root)?;
+            // Opt-in btrfs fast path: start from a snapshot of the read-only seed for this
+            // base tree instead of an empty directory. Source-only projects only.
+            let seeded = crate::btrfs_snapshot::is_enabled()
+                && crate::btrfs_snapshot::is_source_only_eligible(&self.repo_root, view, opts)
+                && crate::btrfs_snapshot::snapshot_seed_for_lease(
+                    &self.repo_root,
+                    &self.pool_root,
+                    &root,
+                    &delta.base.git_oid,
+                );
+            if !seeded {
+                fs::create_dir(&root)?;
+            }
             let job = Job {
                 native: self,
                 store,
@@ -948,7 +1022,11 @@ impl MacWarmSkeletonProjector {
             })();
             if result.is_err() {
                 // No client has been given this path yet.
-                remove_dir_all_one_fs(&root)?;
+                if seeded {
+                    crate::btrfs_snapshot::remove_subvolume(&root)?;
+                } else {
+                    remove_dir_all_one_fs(&root)?;
+                }
             }
             return result;
         }
