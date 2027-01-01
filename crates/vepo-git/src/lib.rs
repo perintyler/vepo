@@ -384,11 +384,11 @@ enum Checkout {
     Ordinary,
 }
 
-fn require_clean(
+fn require_clean<'a>(
     repo_root: &Path,
-    touched_paths: &[String],
+    touched_paths: &'a [String],
     mode: Checkout,
-) -> Result<(), PublishCasError> {
+) -> Result<Vec<&'a str>, PublishCasError> {
     let check_tracked = |paths: &[String]| -> Result<(), PublishCasError> {
         let mut args = vec![
             "--literal-pathspecs",
@@ -422,29 +422,107 @@ fn require_clean(
         }
     }
 
-    // 2. Verify no untracked/ignored file collisions on touched paths that are not tracked at HEAD
-    for rel in touched_paths {
-        let host_path = repo_root.join(rel);
-        if host_path.symlink_metadata().is_ok() {
-            let tracked = head_transaction::run_host_git(
-                repo_root,
-                &[
-                    "--literal-pathspecs",
-                    "ls-files",
-                    "--error-unmatch",
-                    "--",
-                    rel,
-                ],
-            )
-            .is_ok();
-            if !tracked {
-                return Err(PublishCasError::DirtyHost(format!(
-                    "untracked/ignored file `{rel}` would be overwritten"
-                )));
+    // A directory pathspec can absorb a child pathspec, so query actual
+    // directories separately. Never grant this exception to a symlink.
+    let mut directories = Vec::new();
+    let mut existing = Vec::with_capacity(32);
+    for path in touched_paths {
+        match repo_root.join(path).symlink_metadata() {
+            Ok(meta) if meta.is_dir() => {
+                require_tracked(repo_root, &[path.as_str()], true)?;
+                require_directory_clear(repo_root, path)
+                    .map_err(|e| PublishCasError::DirtyHost(e.to_string()))?;
+                directories.push(path.as_str());
             }
+            Ok(_) => {
+                existing.push(path.as_str());
+                if existing.len() == 32 {
+                    require_tracked(repo_root, &existing, false)?;
+                    existing.clear();
+                }
+            }
+            // A tracked file can be replaced by a directory with new children.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
+            Err(e) => return Err(GitError::Io(e).into()),
         }
     }
+    if !existing.is_empty() {
+        require_tracked(repo_root, &existing, false)?;
+    }
+    Ok(directories)
+}
 
+// read-tree can replace a tracked directory even if it contains ignored
+// children. Omit --exclude-standard deliberately and include empty dirs.
+fn require_directory_clear(root: &Path, path: &str) -> Result<(), GitError> {
+    if !root.join(path).symlink_metadata()?.is_dir() {
+        return Err(GitError::GitCmd(format!("directory changed: {path}")));
+    }
+    let out = head_transaction::host_git(root)
+        .args([
+            "--literal-pathspecs",
+            "ls-files",
+            "--others",
+            "--directory",
+            "-z",
+            "--",
+            path,
+        ])
+        .output()?;
+    if !out.status.success() || !out.stderr.is_empty() {
+        return Err(GitError::GitCmd(format!(
+            "cannot inspect directory: {path}"
+        )));
+    }
+    if !out.stdout.is_empty() {
+        return Err(GitError::GitCmd(format!(
+            "untracked or ignored entries under {path} would be overwritten"
+        )));
+    }
+    Ok(())
+}
+
+fn require_tracked(root: &Path, paths: &[&str], directory: bool) -> Result<(), PublishCasError> {
+    let out = head_transaction::host_git(root)
+        .args([
+            "--literal-pathspecs",
+            "ls-files",
+            "--error-unmatch",
+            "-z",
+            "--",
+        ])
+        .args(paths)
+        .output()
+        .map_err(GitError::from)?;
+    // Match bytes, including newlines and leading or trailing whitespace.
+    // Git can consider a pathspec matched by descendants. A tracked child
+    // only authorizes a directory transition, never an existing file.
+    let mut records = out.stdout.split(|&byte| byte == 0);
+    let _ = records.next_back(); // Only accept complete NUL-terminated records.
+    let tracked: std::collections::HashSet<_> = records.collect();
+    for path in paths {
+        let name = path.as_bytes();
+        if tracked.contains(name)
+            || (directory
+                && tracked.iter().any(|entry| {
+                    entry
+                        .strip_prefix(name)
+                        .is_some_and(|suffix| suffix.starts_with(b"/"))
+                }))
+        {
+            continue;
+        }
+        return Err(PublishCasError::DirtyHost(format!(
+            "untracked/ignored file `{path}` would be overwritten"
+        )));
+    }
+    if !out.status.success() {
+        return Err(GitError::GitCmd(String::from_utf8_lossy(&out.stderr).trim().into()).into());
+    }
     Ok(())
 }
 
@@ -1008,6 +1086,84 @@ mod tests {
             run_git(root, &["show", "vepo/append:delta_only.txt"]).unwrap(),
             "from delta"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn land_batch_checks_every_existing_literal_path_and_preserves_directory_transitions() {
+        use std::os::unix::fs::symlink;
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        run_git(root, &["init", "-b", "main"]).unwrap();
+        run_git(root, &["config", "user.email", "vepo@test.local"]).unwrap();
+        run_git(root, &["config", "user.name", "vepo"]).unwrap();
+        fs::write(root.join(".gitignore"), "ignored*\n").unwrap();
+        fs::create_dir(root.join("old-dir")).unwrap();
+        let mut names: Vec<_> = (0..70).map(|i| format!("file-{i}")).collect();
+        names.extend(
+            [
+                "old-dir/child",
+                "one\ntwo",
+                " leading and trailing ",
+                "-z",
+                ":(exclude)*",
+                "[abc]",
+            ]
+            .map(String::from),
+        );
+        for name in &names {
+            fs::write(root.join(name), "initial").unwrap();
+        }
+        symlink("file-0", root.join("link")).unwrap();
+        names.extend(["link".into(), "old-dir".into(), "file-1/new-child".into()]);
+        run_git(root, &["add", "."]).unwrap();
+        run_git(root, &["commit", "-m", "base"]).unwrap();
+
+        run_git(root, &["check-ignore", "ignored"]).unwrap();
+        for mode in [Checkout::Strict, Checkout::Ordinary] {
+            let directories = require_clean(root, &names, mode).unwrap();
+            assert_eq!(directories, ["old-dir"]);
+            let local = root.join("old-dir/ignored");
+            fs::write(&local, "local").unwrap();
+            // A child can arrive after preflight and before checkout.
+            assert!(require_directory_clear(root, directories[0]).is_err());
+            assert!(matches!(
+                require_clean(root, &names, mode),
+                Err(PublishCasError::DirtyHost(_))
+            ));
+            require_clean(root, &["old-dir/child".into()], mode).unwrap();
+            fs::remove_file(&local).unwrap();
+            symlink("missing", &local).unwrap();
+            assert!(require_directory_clear(root, "old-dir").is_err());
+            fs::remove_file(&local).unwrap();
+            fs::create_dir(&local).unwrap();
+            assert!(require_directory_clear(root, "old-dir").is_err());
+            fs::remove_dir(&local).unwrap();
+            for (idx, collision) in [(0, "ignored"), (40, "one"), (69, "file-*")] {
+                fs::write(root.join(collision), "local").unwrap();
+                names.insert(idx, collision.to_owned());
+                let err = require_clean(root, &names, mode).unwrap_err();
+                assert!(
+                    matches!(err, PublishCasError::DirtyHost(ref path) if path.contains(collision)),
+                    "{err}"
+                );
+                names.remove(idx);
+                fs::remove_file(root.join(collision)).unwrap();
+            }
+        }
+
+        run_git(root, &["update-index", "--chmod=+x", "file-50"]).unwrap();
+        assert!(matches!(
+            require_clean(root, &names, Checkout::Ordinary),
+            Err(PublishCasError::DirtyHost(_))
+        ));
+        run_git(root, &["restore", "--staged", "file-50"]).unwrap();
+        fs::remove_file(root.join("link")).unwrap();
+        symlink("file-10", root.join("link")).unwrap();
+        assert!(matches!(
+            require_clean(root, &names, Checkout::Ordinary),
+            Err(PublishCasError::DirtyHost(_))
+        ));
     }
 
     #[test]

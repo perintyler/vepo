@@ -309,7 +309,7 @@ pub(super) fn publish(
             }
         }
     }
-    require_clean(root, paths, mode)?;
+    let directories = require_clean(root, paths, mode)?;
     prepared(root, pin, Some((commit, mode)), || {
         index.checkout(root, &pin.head_oid, commit, true)
     })?;
@@ -320,6 +320,10 @@ pub(super) fn publish(
         ..pin.clone()
     };
     prepared(root, &next, None, || {
+        // Recheck directory replacements after the ref transaction.
+        for path in &directories {
+            super::require_directory_clear(root, path)?;
+        }
         index.checkout(root, &pin.head_oid, commit, false)
     })
     // Do not release index.lock while Git still holds HEAD.lock. A checkout
