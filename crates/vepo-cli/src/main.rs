@@ -1335,11 +1335,18 @@ fn compute_conflict_radar(
     loaded: &[(String, vepo_core::Delta)],
     statuses: &[vepo_git::status::SavedStatus],
 ) -> anyhow::Result<Vec<serde_json::Value>> {
+    use std::collections::HashMap;
     use vepo_core::store::PairBase;
-    let mut index = std::collections::HashMap::<(&str, &str), Vec<usize>>::new();
+    let mut index = HashMap::<(&str, &str), Vec<usize>>::new();
+    let mut heads = HashMap::new();
+    let mut aliased = vec![false; loaded.len()];
     for (i, ((_, d), status)) in loaded.iter().zip(statuses).enumerate() {
         if status.landed {
             continue;
+        }
+        if let Some(previous) = heads.insert(&d.id, i) {
+            aliased[previous] = true;
+            aliased[i] = true;
         }
         for op in &d.ops {
             let entries = index.entry((&d.base.git_oid, &op.path)).or_default();
@@ -1349,7 +1356,13 @@ fn compute_conflict_radar(
         }
     }
     let mut ancestry = store.pair_ancestry()?;
-    let mut warnings = Vec::new();
+    let mut warnings = Vec::<serde_json::Value>::new();
+    // Siblings usually share a single base. Reuse any named head directly,
+    // plus the most recently decoded unnamed base, regardless of pair count.
+    let mut recent_base: Option<vepo_core::Delta> = None;
+    // Only aliased heads can repeat. Store indexes into the required output,
+    // never cloned Deltas or key lists, and bound the clean-pair memo too.
+    let mut repeated = HashMap::<_, Option<usize>>::new();
     let mut candidates = std::collections::BTreeSet::new();
     for (i, ((name_a, da), status)) in loaded.iter().zip(statuses).enumerate() {
         if status.landed {
@@ -1370,30 +1383,65 @@ fn compute_conflict_radar(
         }
         for &j in &candidates {
             let (name_b, db) = &loaded[j];
+            if da.id == db.id {
+                continue;
+            }
+            // Keep argument order: conflict key order may depend on the inputs.
+            let pair = (&da.id, &db.id);
+            let memoize = aliased[i] || aliased[j];
+            if memoize {
+                if let Some(cached) = repeated.get(&pair) {
+                    if let Some(row) = cached {
+                        let prior = &warnings[*row];
+                        warnings.push(serde_json::json!({
+                            "deltas": [name_a, name_b],
+                            "conflicts": prior["conflicts"],
+                            "keys": prior["keys"],
+                        }));
+                    }
+                    continue;
+                }
+                if repeated.len() >= 8192 {
+                    repeated.clear();
+                }
+                repeated.insert(pair, None);
+            }
             let PairBase::Independent(base) = ancestry.classify(&da.id, &db.id)? else {
                 continue;
             };
-            let lca = base.as_ref().map(|id| store.get_delta(id)).transpose()?;
-            let composed = vepo_core::compose_deltas_with_lca(&[da, db], lca.as_ref());
+            let lca = match base {
+                None => None,
+                Some(id) => {
+                    if let Some(&k) = heads.get(&id) {
+                        Some(&loaded[k].1)
+                    } else {
+                        if recent_base.as_ref().map(|d| &d.id) != Some(&id) {
+                            recent_base = Some(store.get_delta(&id)?);
+                        }
+                        recent_base.as_ref()
+                    }
+                }
+            };
+            let composed = vepo_core::compose_deltas_with_lca(&[da, db], lca);
             let existing_ids: std::collections::HashSet<&str> = da
                 .conflicts
                 .iter()
                 .chain(db.conflicts.iter())
                 .map(|c| c.id.as_str())
                 .collect();
-            let new_confs: Vec<&vepo_core::Conflict> = composed
+            let keys: Vec<String> = composed
                 .conflicts
                 .iter()
                 .filter(|c| !existing_ids.contains(c.id.as_str()))
+                .map(|c| format!("{}::{}", c.path, c.key))
                 .collect();
-            if !new_confs.is_empty() {
-                let keys: Vec<String> = new_confs
-                    .iter()
-                    .map(|c| format!("{}::{}", c.path, c.key))
-                    .collect();
+            if !keys.is_empty() {
+                if memoize {
+                    repeated.insert(pair, Some(warnings.len()));
+                }
                 warnings.push(serde_json::json!({
                     "deltas": [name_a, name_b],
-                    "conflicts": new_confs.len(),
+                    "conflicts": keys.len(),
                     "keys": keys,
                 }));
             }
