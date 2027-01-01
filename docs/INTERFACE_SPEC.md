@@ -225,7 +225,9 @@ Use `--backend auto` or `--backend mac-skeleton` for a bidirectional editor moun
 
 Stop writers before switching or unmounting. Vepo checks file kind, executable mode, file bytes and link targets. Switching requires confirmation that the requested revision was applied. A timeout can leave the request pending. Inspect the mount before resuming edits. A failed save or teardown can leave a recovery directory or a dirty Slot. Preserve the reported location, including the mount markers, until unsaved work is accounted for.
 
-`vepo mount <ref> --path <p>` replaces `<p>` only when it is a link an earlier `vepo mount` left (a symlink into a Vepo Slot). An existing file, directory or unrelated symlink is refused (`refusing to replace <p>: ...`) before a daemon starts, and is left as it is.
+`vepo mount <ref> --path <p>` requires an unused path. Vepo refuses existing files, directories and symlinks, including dangling links and links to Slots. Inside the mounts directory, the suffixes `.stop`, `.switch`, `.owner`, `.log`, `.pid` and `.recovery` are reserved for daemon control files. Link publication requires a filesystem that supports hard links to symlinks. Check for another active owner and recover any unsaved work before moving a stale link aside. Unmount leaves a replacement at the mount path alone. If a replacement races cleanup, inspect the reported recovery paths.
+
+When a save changes between observation and capture, Vepo retries the unpublished batch up to four times. A persistent mismatch stops the mount and triggers recovery.
 
 #### `vepo switch (<write_target> | --detached <delta_id>) [--create] [--save-as <ref>]`  (`partial`)
 Manages and repoints the **User Primary Workspace**—a dedicated managed directory (e.g., `.vepo/workspaces/primary`), **never the host checkout**.

@@ -1095,15 +1095,23 @@ fn bidirectional_live_mount_and_unmount() {
 
 #[test]
 fn mount_daemon_and_in_place_switch() {
-    check_mount_switch(false);
+    check_mount_switch(false, None);
 }
 
 #[test]
 fn slot_head_mount_switch_across_bases() {
-    check_mount_switch(true);
+    check_mount_switch(true, None);
 }
 
-fn check_mount_switch(change_base: bool) {
+#[cfg(debug_assertions)]
+#[test]
+fn mount_switch_retries_save_changed_between_observation_and_capture() {
+    let barrier = TempDir::new().unwrap();
+    fs::write(barrier.path().join("mount.release"), "").unwrap();
+    check_mount_switch(false, Some(barrier.path()));
+}
+
+fn check_mount_switch(change_base: bool, barrier: Option<&Path>) {
     let tmp = setup_repo();
     let p = tmp.path();
 
@@ -1151,13 +1159,22 @@ fn check_mount_switch(change_base: bool) {
         assert_eq!(rc, 0, "{err}");
     }
     // Launch mount in background (`--daemon`) and confirm it returns once ready.
-    let (rc, out, err) = run_cmd(
-        p,
-        vepo_bin(),
-        &["mount", "alpha", "--daemon", "--poll-ms", "40"],
-        None,
-    );
-    assert_eq!(rc, 0, "mount --daemon failed: {out} {err}");
+    let mut daemon = Command::new(vepo_bin());
+    common::clear_slot_environment(&mut daemon);
+    if let Some(dir) = barrier {
+        daemon.env("VEPO_TEST_PUBLISH_BARRIER", dir);
+    }
+    let out = daemon
+        .current_dir(p)
+        .args(["mount", "alpha", "--daemon", "--poll-ms", "40"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "mount --daemon failed: {out:?}");
+    let diagnostics = || {
+        let log = fs::read_to_string(p.join(".vepo/mounts/alpha.log"));
+        let recovery = fs::read_to_string(p.join(".vepo/mounts/alpha.recovery"));
+        format!("daemon log {log:?}, recovery {recovery:?}")
+    };
     let mount_link = p.join(".vepo/mounts/alpha");
     assert!(
         fs::read_to_string(mount_link.join("src/which.ts"))
@@ -1195,22 +1212,40 @@ fn check_mount_switch(change_base: bool) {
         );
     }
     // Verify human edits after switch lift into `beta` (not `alpha`).
-    fs::write(
-        mount_link.join("src/which.ts"),
-        "export const which = 'beta-edited';\n",
-    )
-    .unwrap();
+    let path = mount_link.join("src/which.ts");
+    if let Some(dir) = barrier {
+        // Hold the daemon after it observed a truncated file, then finish the save.
+        fs::write(dir.join("mount-observed.armed"), "").unwrap();
+        fs::write(&path, "").unwrap();
+        let reached = dir.join("mount-observed.reached");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        while !reached.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(
+            reached.exists(),
+            "observation barrier missed: {}",
+            diagnostics()
+        );
+    }
+    let saved = "export const which = 'beta-edited';\n";
+    fs::write(&path, saved).unwrap();
+    if let Some(dir) = barrier {
+        fs::write(dir.join("mount-observed.release"), "").unwrap();
+    }
     let lift_deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-    let mut beta_lifted = false;
-    while std::time::Instant::now() < lift_deadline {
-        let (_, content, _) = run_cmd(p, vepo_bin(), &["read", "beta", "src/which.ts"], None);
-        if content.contains("'beta-edited'") {
-            beta_lifted = true;
+    loop {
+        let (rc, content, err) = run_cmd(p, vepo_bin(), &["read", "beta", "src/which.ts"], None);
+        if rc == 0 && content == saved {
             break;
         }
+        assert!(
+            std::time::Instant::now() < lift_deadline,
+            "save after switch was not lifted into beta: read exited {rc}, stdout {content:?}, stderr {err:?}, {}",
+            diagnostics()
+        );
         std::thread::sleep(std::time::Duration::from_millis(40));
     }
-    assert!(beta_lifted, "save after switch was not lifted into beta");
     let (_, alpha_after, _) = run_cmd(p, vepo_bin(), &["read", "alpha", "src/which.ts"], None);
     assert!(
         alpha_after.contains("'alpha'"),
