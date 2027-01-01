@@ -2383,33 +2383,34 @@ impl MacWarmSkeletonProjector {
             })?;
             paths.push(rel.to_owned());
         }
-        paths
-            .into_par_iter()
-            .map(|rel| {
-                #[cfg(unix)]
-                let entry = crate::reconcile::native::working(slot_dir, &rel)?;
-                #[cfg(not(unix))]
-                let entry = {
-                    let path = slot_dir.join(&rel);
-                    if fs::symlink_metadata(&path)?.is_symlink() {
-                        Entry::Symlink {
-                            target: blake3::hash(
-                                fs::read_link(path)?.as_os_str().as_encoded_bytes(),
-                            ),
-                        }
-                    } else {
-                        Entry::File {
-                            content: blake3::hash(&fs::read(path)?),
-                            executable: false,
-                        }
+        let observe = |rel: String| {
+            #[cfg(unix)]
+            let entry = crate::reconcile::native::working(slot_dir, &rel)?;
+            #[cfg(not(unix))]
+            let entry = {
+                let path = slot_dir.join(&rel);
+                if fs::symlink_metadata(&path)?.is_symlink() {
+                    Entry::Symlink {
+                        target: blake3::hash(fs::read_link(path)?.as_os_str().as_encoded_bytes()),
                     }
-                };
-                if entry == Entry::Absent {
-                    return Err(ProjectError::ObservationChanged(rel));
+                } else {
+                    Entry::File {
+                        content: blake3::hash(&fs::read(path)?),
+                        executable: false,
+                    }
                 }
-                Ok((rel, entry))
-            })
-            .collect()
+            };
+            if entry == Entry::Absent {
+                return Err(ProjectError::ObservationChanged(rel));
+            }
+            Ok((rel, entry))
+        };
+        // Avoid starting or waking the Rayon pool for a small source snapshot.
+        if paths.len() <= 32 {
+            paths.into_iter().map(observe).collect()
+        } else {
+            paths.into_par_iter().map(observe).collect()
+        }
     }
 
     fn changed_source(
@@ -4702,7 +4703,7 @@ fn check_module_parents(slot: &Path, rel: &str) -> Result<(), ProjectError> {
 const EPHEMERAL_MODULE_DIRS: &[&str] = &[".vite", ".vite-temp", ".cache"];
 /// Per-package fingerprint of a Slot's private copy, kept inside that copy.
 const WRITABLE_MANIFEST: &str = ".vepo-writable-manifest";
-const WRITABLE_MANIFEST_VERSION: &str = "vepo-writable-modules v3";
+const WRITABLE_MANIFEST_VERSION: &str = "vepo-writable-modules v4";
 
 /// Seed `dst` with a private copy of `src` (a host or cached `node_modules`),
 /// retaining pnpm's relative links inside that copy. Never populate an old
@@ -4822,7 +4823,11 @@ fn open_package_file(path: &Path, meta: &fs::Metadata) -> std::io::Result<fs::Fi
 /// Even subsecond ctime can repeat across writes. Stream the bytes as well as
 /// hashing metadata, preserving the parallel directory walk and bounded buffers.
 #[cfg(unix)]
-fn tree_fingerprint(path: &Path, meta: &fs::Metadata) -> std::io::Result<blake3::Hash> {
+fn tree_fingerprint(
+    path: &Path,
+    meta: &fs::Metadata,
+    source: Option<&WritableSeed<'_>>,
+) -> std::io::Result<blake3::Hash> {
     use std::os::unix::fs::MetadataExt;
     let mut hash = blake3::Hasher::new();
     hash.update(&meta.dev().to_le_bytes());
@@ -4847,7 +4852,7 @@ fn tree_fingerprint(path: &Path, meta: &fs::Metadata) -> std::io::Result<blake3:
             .par_iter()
             .map(|name| {
                 let child = path.join(name);
-                tree_fingerprint(&child, &fs::symlink_metadata(&child)?)
+                tree_fingerprint(&child, &fs::symlink_metadata(&child)?, source)
             })
             .collect::<std::io::Result<Vec<_>>>()?;
         for (name, print) in children.iter().zip(prints) {
@@ -4856,7 +4861,15 @@ fn tree_fingerprint(path: &Path, meta: &fs::Metadata) -> std::io::Result<blake3:
             hash.update(print.as_bytes());
         }
     } else if meta.is_symlink() {
-        hash.update(fs::read_link(path)?.as_os_str().as_encoded_bytes());
+        let link = fs::read_link(path)?;
+        hash.update(link.as_os_str().as_encoded_bytes());
+        // A host alias can move without changing the link text or inode.
+        if let Some(seed) = source {
+            if let Some(mapped) = seed.map_link(&link)? {
+                hash.update(b"\0");
+                hash.update(mapped.as_os_str().as_encoded_bytes());
+            }
+        }
     } else {
         hash.update_reader(open_package_file(path, meta)?)?;
     }
@@ -4865,7 +4878,7 @@ fn tree_fingerprint(path: &Path, meta: &fs::Metadata) -> std::io::Result<blake3:
 
 #[cfg(unix)]
 fn package_id(path: &Path) -> std::io::Result<String> {
-    Ok(tree_fingerprint(path, &fs::symlink_metadata(path)?)?
+    Ok(tree_fingerprint(path, &fs::symlink_metadata(path)?, None)?
         .to_hex()
         .to_string())
 }
@@ -4946,22 +4959,17 @@ impl<'a> WritableSeed<'a> {
         }
     }
 
-    /// An absolute link into the host (or a linked virtual store) still
-    /// points outside a clone. Use relative paths so sibling clones work too.
+    /// Prefer the original path so links between packages keep their identity.
+    /// For aliases (e.g. /var and /private/var), resolve prefixes only until
+    /// one enters the installation. The remaining path need not exist yet.
     #[cfg(unix)]
-    fn relink(&self, root: &Path) -> std::io::Result<()> {
+    fn map_link(&self, link: &Path) -> std::io::Result<Option<PathBuf>> {
+        if !link.is_absolute() {
+            return Ok(None);
+        }
         let store = self.dst.join(".pnpm");
-        for entry in WalkDir::new(root).follow_root_links(false) {
-            let entry = entry?;
-            if !entry.file_type().is_symlink() {
-                continue;
-            }
-            let link = fs::read_link(entry.path())?;
-            if !link.is_absolute() {
-                continue;
-            }
-            let mapped = self
-                .canonical_store
+        let map = |link: &Path| {
+            self.canonical_store
                 .as_ref()
                 .and_then(|base| link.strip_prefix(base).ok())
                 .map(|rel| store.join(rel))
@@ -4971,12 +4979,55 @@ impl<'a> WritableSeed<'a> {
                         .map(|rel| self.dst.join(rel))
                 })
                 .or_else(|| {
-                    link.strip_prefix(self.host)
-                        .or_else(|_| link.strip_prefix(&self.canonical_host))
+                    link.strip_prefix(&self.canonical_host)
                         .ok()
                         .map(|rel| self.slot.join(rel))
-                });
-            if let Some(target) = mapped {
+                })
+        };
+        let mut mapped = map(link);
+        if mapped.is_none() {
+            let mut prefix = PathBuf::new();
+            for part in link.components() {
+                prefix.push(part);
+                let resolved = match fs::canonicalize(&prefix) {
+                    Ok(path) => path,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                    Err(e) => return Err(e),
+                };
+                // Match the full path so a linked store inside the repo
+                // takes precedence over the enclosing host directory.
+                let tail = link.strip_prefix(&prefix).expect("link prefix");
+                mapped = map(&resolved.join(tail));
+                if mapped.is_some() {
+                    break;
+                }
+            }
+        }
+        if let Some(path) = &mapped {
+            let tail = path.strip_prefix(self.slot).expect("mapped into slot");
+            if tail
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+            {
+                return Err(std::io::Error::other(
+                    "ambiguous parent in absolute package link",
+                ));
+            }
+        }
+        Ok(mapped)
+    }
+
+    /// An absolute link into the host (or a linked virtual store) still
+    /// points outside a clone. Use relative paths so sibling clones work too.
+    #[cfg(unix)]
+    fn relink(&self, root: &Path) -> std::io::Result<()> {
+        for entry in WalkDir::new(root).follow_root_links(false) {
+            let entry = entry?;
+            if !entry.file_type().is_symlink() {
+                continue;
+            }
+            let link = fs::read_link(entry.path())?;
+            if let Some(target) = self.map_link(&link)? {
                 let parent = entry.path().parent().expect("nested symlink");
                 let mut relative = PathBuf::new();
                 for _ in parent
@@ -5059,7 +5110,10 @@ impl<'a> WritableSeed<'a> {
         list_module_units(&self.source_root, self.canonical_store.as_deref())?
             .into_par_iter()
             .map(|unit| {
-                let id = package_id(&self.unit_source(&unit))?;
+                let path = self.unit_source(&unit);
+                let id = tree_fingerprint(&path, &fs::symlink_metadata(&path)?, Some(self))?
+                    .to_hex()
+                    .to_string();
                 Ok((unit, id))
             })
             .collect()
@@ -5438,6 +5492,26 @@ mod tests {
         let _socket = std::os::unix::net::UnixListener::bind(root.join("socket")).unwrap();
         assert!(scan().is_err());
         assert!(MacWarmSkeletonProjector::snapshot_source_tree(&root.join("absent")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn snapshot_preserves_entries_across_serial_and_parallel_scans() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let scan = || super::MacWarmSkeletonProjector::snapshot_source_tree(root);
+        for i in 0..31 {
+            std::fs::write(root.join(i.to_string()), [i as u8]).unwrap();
+        }
+        std::os::unix::fs::symlink("missing", root.join("link")).unwrap();
+        let small = scan().unwrap();
+        assert_eq!(small.len(), 32);
+        std::fs::write(root.join("extra"), "extra").unwrap();
+        let mut large = scan().unwrap();
+        assert!(large.remove("extra").is_some());
+        assert_eq!(small, large);
+        let _socket = std::os::unix::net::UnixListener::bind(root.join("socket")).unwrap();
+        assert!(scan().is_err());
     }
 
     #[test]
@@ -6687,6 +6761,93 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn writable_links_through_a_host_alias_are_private_even_for_missing_files() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let alias = tmp.path().join("alias");
+        let slot = tmp.path().join("slot");
+        let src = repo.join("node_modules");
+        let dst = slot.join("node_modules");
+        fs::create_dir_all(src.join("pkg")).unwrap();
+        fs::create_dir_all(slot.join("packages/ui")).unwrap();
+        fs::create_dir_all(repo.join("packages/ui")).unwrap();
+        symlink(&repo, &alias).unwrap();
+        fs::write(src.join("pkg/file"), "host").unwrap();
+        symlink(alias.join("node_modules/pkg/file"), src.join("pkg/link")).unwrap();
+        symlink(alias.join("packages/ui/new"), src.join("new")).unwrap();
+
+        replace_writable_modules(&repo, &slot, &src, &dst).unwrap();
+        for name in ["pkg/link", "new"] {
+            assert!(fs::read_link(dst.join(name)).unwrap().is_relative());
+            fs::write(dst.join(name), "private").unwrap();
+        }
+        assert_eq!(fs::read_to_string(src.join("pkg/file")).unwrap(), "host");
+        assert_eq!(
+            fs::read_to_string(slot.join("packages/ui/new")).unwrap(),
+            "private"
+        );
+        assert!(!repo.join("packages/ui/new").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn aliased_virtual_store_inside_host_maps_to_private_store() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let alias = tmp.path().join("alias");
+        let slot = tmp.path().join("slot");
+        let src = repo.join("node_modules");
+        let dst = slot.join("node_modules");
+        let store = repo.join(".store");
+        fs::create_dir_all(store.join("widget")).unwrap();
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&slot).unwrap();
+        symlink(&repo, &alias).unwrap();
+        symlink(&store, src.join(".pnpm")).unwrap();
+        symlink(alias.join(".store/widget"), src.join("widget")).unwrap();
+        for host in [&repo, &alias] {
+            replace_writable_modules(host, &slot, &src, &dst).unwrap();
+            assert_eq!(
+                fs::canonicalize(dst.join("widget")).unwrap(),
+                fs::canonicalize(dst.join(".pnpm/widget")).unwrap()
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_reuse_rechecks_absolute_link_mapping() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let alias = tmp.path().join("alias");
+        let slot = tmp.path().join("slot");
+        let src = repo.join("node_modules");
+        let dst = slot.join("node_modules");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&slot).unwrap();
+        symlink(alias.join("file"), src.join("link")).unwrap();
+        for name in ["a", "b"] {
+            let pkg = repo.join(name);
+            fs::create_dir_all(&pkg).unwrap();
+            fs::create_dir_all(slot.join(name)).unwrap();
+            symlink(pkg, &alias).unwrap();
+            replace_writable_modules(&repo, &slot, &src, &dst).unwrap();
+            fs::write(dst.join("link"), name).unwrap();
+            assert_eq!(
+                fs::read_to_string(slot.join(name).join("file")).unwrap(),
+                name
+            );
+            assert!(!repo.join(name).join("file").exists());
+            fs::remove_file(&alias).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn writable_absolute_package_links_stay_in_slot() {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().join("repo");
@@ -6885,10 +7046,10 @@ mod tests {
         let path = tmp.path().join("file");
         fs::write(&path, "before").unwrap();
         let meta = fs::symlink_metadata(&path).unwrap();
-        let before = tree_fingerprint(&path, &meta).unwrap();
+        let before = tree_fingerprint(&path, &meta, None).unwrap();
         // Simulate the same timestamp tick deterministically on every filesystem.
         same_size_same_mtime_edit(&path, "edited");
-        assert_ne!(tree_fingerprint(&path, &meta).unwrap(), before);
+        assert_ne!(tree_fingerprint(&path, &meta, None).unwrap(), before);
     }
 
     #[cfg(unix)]
