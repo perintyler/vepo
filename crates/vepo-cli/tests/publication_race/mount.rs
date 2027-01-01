@@ -115,3 +115,61 @@ fn switch_does_not_acknowledge_staged_conflict_on_cleanup() {
         "staged version"
     );
 }
+
+fn mount_at(fx: &Fixture, target: &str, path: &Path) -> Mount {
+    Mount(
+        fx.vepo()
+            .args(["mount", target, "--poll-ms", "30", "--path"])
+            .arg(path)
+            .spawn()
+            .unwrap(),
+    )
+}
+
+fn start_custom(fx: &Fixture) -> (Mount, PathBuf) {
+    let link = fx.ctl.join("editor");
+    let mount = mount_at(fx, "work", &link);
+    assert!(wait_until(Duration::from_secs(30), || fx
+        .repo
+        .join(".vepo/mounts/work.pid")
+        .exists()));
+    (mount, link)
+}
+
+#[test]
+fn unmount_preserves_user_file_replacing_custom_link() {
+    let fx = Fixture::new();
+    let (mut mount, link) = start_custom(&fx);
+    fs::remove_file(&link).unwrap();
+    fs::write(&link, b"local notes").unwrap();
+    fx.ok(&["unmount", "work"]);
+    assert!(mount.0.wait().unwrap().success());
+    assert!(link.symlink_metadata().unwrap().is_file());
+    assert_eq!(fs::read(&link).unwrap(), b"local notes");
+}
+
+#[test]
+fn second_mount_cannot_take_over_live_custom_link() {
+    let fx = Fixture::new();
+    fx.ok(&["new", "other"]);
+    let (mut first, link) = start_custom(&fx);
+    let original = fs::read_link(&link).unwrap();
+
+    let mut second = mount_at(&fx, "other", &link);
+    let other_pid = fx.repo.join(".vepo/mounts/other.pid");
+    assert!(wait_until(Duration::from_secs(15), || {
+        other_pid.exists() || second.0.try_wait().unwrap().is_some()
+    }));
+    assert!(!other_pid.exists(), "second mount claimed a live path");
+    assert_ne!(second.0.wait().unwrap().code().unwrap(), 0);
+    assert_eq!(fs::read_link(&link).unwrap(), original);
+
+    fs::write(link.join("local"), "editor").unwrap();
+    fx.ok(&["unmount", "work"]);
+    assert!(first.0.wait().unwrap().success());
+    assert_eq!(fx.read("local").unwrap(), "editor");
+    assert_eq!(
+        link.symlink_metadata().unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
+}

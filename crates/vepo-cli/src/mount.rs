@@ -264,6 +264,7 @@ pub fn cmd_mount(
         .context("mount already starting, active or closing")?;
     ensure_mount_available(&pid_file)?;
     // Refuse an occupied `--path` before a Slot is prepared for it.
+    check_control_path(&mounts_dir, &link_path)?;
     inspect_link_path(&link_path)?;
     let checkout = projector.mount(&view, &opts)?;
     let _services = ServiceLease::start(repo_root, checkout.slot_index, &cfg.services)?;
@@ -272,11 +273,6 @@ pub fn cmd_mount(
     let _ = fs::remove_file(mounts_dir.join(format!("{safe_name}.recovery")));
     let _ = fs::remove_file(&stop_file);
     let _ = fs::remove_file(&switch_file);
-    if inspect_link_path(&link_path)? == LinkPath::StaleMountLink {
-        fs::remove_file(&link_path).with_context(|| {
-            format!("failed to remove stale mount link {}", link_path.display())
-        })?;
-    }
     if let Some(parent) = link_path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -292,12 +288,7 @@ pub fn cmd_mount(
     )?;
     watcher.watch(&canonical_mount, RecursiveMode::Recursive)?;
 
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&checkout.mount_path, &link_path)
-        .with_context(|| format!("failed to symlink mount at {}", link_path.display()))?;
-    #[cfg(not(unix))]
-    fs::write(&link_path, checkout.mount_path.to_string_lossy().as_bytes())?;
-
+    let link_pin = publish_link(&link_path, &checkout.mount_path)?;
     fs::write(&pid_file, format!("{}\n", std::process::id()))?;
 
     println!(
@@ -328,9 +319,12 @@ pub fn cmd_mount(
         // Saves held back while Git HEAD in the Slot is off the Delta's base.
         let mut held_while_head_moved: BTreeSet<String> = BTreeSet::new();
         let mut head_warned = false;
-        loop {
-            let mut dirty_disk_paths = BTreeSet::new();
-            let mut rescan = false;
+        let mut retry = None;
+        let mut retries = 0;
+        'poll: loop {
+            let retrying = retry.is_some();
+            let (mut dirty_disk_paths, mut rescan): (BTreeSet<String>, bool) =
+                retry.take().unwrap_or_default();
             // Tracked leaves remain source even inside a build directory.
             // Skip unrelated events there before opening dependency links.
             let skip = |rel: &str| {
@@ -360,7 +354,11 @@ pub fn cmd_mount(
                 }
                 Ok(())
             };
-            if !stop_file.try_exists()? {
+            if retrying {
+                // Wait outside the publication lock. Re-open the Git stamp
+                // and recheck stop/switch requests before retrying the batch.
+                std::thread::sleep(Duration::from_millis(15));
+            } else if !stop_file.try_exists()? {
                 match rx.recv_timeout(poll_dur) {
                     Ok(ev) => {
                         collect_event(ev)?;
@@ -410,7 +408,14 @@ pub fn cmd_mount(
             // Include paths changed since mount that now match the opening
             // snapshot; those reversions are absent from capture_writes.
             if stopping || switching || rescan {
-                let raw = projector.capture_writes(&checkout)?;
+                let raw = match projector.capture_writes(&checkout) {
+                    Err(vepo_project::ProjectError::ObservationChanged(_)) if retries < 4 => {
+                        retry = Some((dirty_disk_paths, true));
+                        retries += 1;
+                        continue 'poll;
+                    }
+                    result => result?,
+                };
                 dirty_disk_paths.extend(raw.writes.into_iter().map(|w| w.path));
                 dirty_disk_paths.extend(touched.iter().cloned());
             }
@@ -454,7 +459,23 @@ pub fn cmd_mount(
                     if pub_guard.is_none() {
                         pub_guard = Some(store.acquire_pub_lock()?);
                     }
-                    let disk = native::read_captured(&checkout.mount_path, &clean, observed)?;
+                    #[cfg(debug_assertions)]
+                    if std::env::var_os("VEPO_TEST_PUBLISH_BARRIER")
+                        .is_some_and(|dir| Path::new(&dir).join("mount-observed.armed").exists())
+                    {
+                        crate::test_publish_barrier("mount-observed");
+                    }
+                    let disk = match native::read_captured(&checkout.mount_path, &clean, observed) {
+                        Err(vepo_project::ProjectError::ObservationChanged(_)) if retries < 4 => {
+                            // Truncate + write or a second save raced the observation.
+                            // Nothing has been published. Keep every hint, including
+                            // earlier paths, even if the watcher emits no more events.
+                            retry = Some((dirty_disk_paths, rescan));
+                            retries += 1;
+                            continue 'poll;
+                        }
+                        result => result?,
+                    };
                     let lifted = disk.lift_from(&clean, &original, &store)?;
                     if base.project(&clean, &lifted)?.entry() != observed {
                         bail!("cannot exactly represent live edit at {clean}");
@@ -549,6 +570,7 @@ pub fn cmd_mount(
                 drop(pub_guard);
             }
 
+            retries = 0;
             if stopping {
                 break;
             }
@@ -610,7 +632,12 @@ pub fn cmd_mount(
     })();
 
     drop(watcher);
-    let _ = fs::remove_file(&link_path);
+    let cleanup = retire_link(&link_path, &checkout.mount_path, &link_pin);
+    drop(link_pin);
+    let loop_res = match (loop_res, cleanup) {
+        (Err(error), Err(cleanup)) => Err(error.context(format!("{cleanup:#}"))),
+        (result, cleanup) => result.and(cleanup),
+    };
     let _ = fs::remove_file(&switch_file);
     let slot = checkout.mount_path.clone();
     let result = match loop_res {
@@ -648,69 +675,124 @@ pub fn cmd_mount(
     result
 }
 
-/// What is at the path where `vepo mount` is about to create its link.
-#[derive(Debug, PartialEq, Eq)]
-enum LinkPath {
-    /// Nothing is there.
-    Free,
-    /// A link left by an earlier mount, which the new one replaces.
-    StaleMountLink,
+// The default link lives beside the daemon control files. A separate
+// target (for example "alpha.stop") must never occupy a control path.
+fn check_control_path(mounts: &Path, path: &Path) -> Result<()> {
+    let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+        return Ok(());
+    };
+    let Some((_, suffix)) = name.rsplit_once('.') else {
+        return Ok(());
+    };
+    if matches!(
+        suffix.to_ascii_lowercase().as_str(),
+        "stop" | "switch" | "recovery" | "owner" | "log" | "pid"
+    ) {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        if parent.try_exists()? && parent.canonicalize()? == mounts.canonicalize()? {
+            bail!(
+                "reserved mount control path {}. Choose another --path",
+                path.display()
+            );
+        }
+    }
+    Ok(())
 }
 
-/// Decides whether `vepo mount` may put its link at `link_path`, which with `--path` is anywhere
-/// the user named. The only thing a mount ever has to clear there is the link of an earlier
-/// mount that did not remove it: a symlink to a Slot, or one whose Slot is gone. Any other file,
-/// directory or symlink is the user's, and replacing it is refused.
-fn inspect_link_path(link_path: &Path) -> Result<LinkPath> {
+/// A Slot marker does not prove the owner of a symlink is gone. Even a
+/// dangling symlink may belong to the user. Creation itself is no-clobber.
+fn inspect_link_path(link_path: &Path) -> Result<()> {
     let meta = match fs::symlink_metadata(link_path) {
         Ok(meta) => meta,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(LinkPath::Free),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e).with_context(|| format!("cannot inspect {}", link_path.display())),
     };
-    let file_type = meta.file_type();
-    let target = if file_type.is_symlink() {
-        let target = fs::read_link(link_path)?;
-        match link_path.parent() {
-            Some(parent) => parent.join(target),
-            None => target,
-        }
-    } else if cfg!(not(unix)) && file_type.is_file() {
-        // Without symlinks the link is a file holding the Slot path.
-        match fs::read_to_string(link_path) {
-            Ok(text) if !text.contains('\n') && Path::new(&text).is_absolute() => {
-                PathBuf::from(text)
-            }
-            _ => bail!(
-                "refusing to replace {}: it is an existing file, not a link left by `vepo mount`. Remove it or choose another --path",
-                link_path.display()
-            ),
-        }
+    let kind = if meta.is_symlink() {
+        "symlink"
+    } else if meta.is_dir() {
+        "directory"
     } else {
-        let kind = if file_type.is_dir() {
-            "directory"
-        } else {
-            "file"
-        };
-        bail!(
-            "refusing to replace {}: it is an existing {kind}, not a link left by `vepo mount`. Remove it or choose another --path",
-            link_path.display()
-        );
+        "file"
     };
-    let slot_gone = matches!(
-        fs::symlink_metadata(&target),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound
-    );
-    let is_slot = vepo_core::SLOT_MARKER_FILES
-        .iter()
-        .any(|marker| target.join(marker).symlink_metadata().is_ok());
-    if slot_gone || is_slot {
-        return Ok(LinkPath::StaleMountLink);
-    }
     bail!(
-        "refusing to replace {}: it points to {}, which is not a Vepo Slot. Remove it or choose another --path",
-        link_path.display(),
-        target.display()
+        "refusing to replace {}: existing {kind}. Inspect the path or choose another --path",
+        link_path.display()
     )
+}
+
+/// Open the symlink itself before publishing it without replacement.
+/// The descriptor prevents inode reuse until teardown, even if an editor
+/// recreates an identical symlink at the public path.
+#[cfg(unix)]
+fn publish_link(path: &Path, target: &Path) -> Result<fs::File> {
+    use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
+    let parent = path.parent().context("mount path has no parent")?;
+    let pin = tempfile::Builder::new()
+        .prefix(".vepo-link-")
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in(parent)?;
+    let private = pin.path().join("original");
+    symlink(target, &private)?;
+    #[cfg(target_os = "macos")]
+    let flags = libc::O_SYMLINK;
+    #[cfg(target_os = "linux")]
+    let flags = libc::O_PATH | libc::O_NOFOLLOW;
+    let handle = fs::File::options()
+        .read(true)
+        .custom_flags(flags)
+        .open(&private)?;
+    fs::hard_link(&private, path)
+        .with_context(|| format!("failed to publish mount link at {}", path.display()))?;
+    Ok(handle)
+}
+
+/// Never unlink the public pathname after a check. Move our link out of
+/// the namespace and check again in private before removing it.
+#[cfg(unix)]
+fn retire_link(path: &Path, target: &Path, pin: &fs::File) -> Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let identity = pin.metadata()?;
+    let owned = |candidate: &Path| -> Result<bool> {
+        let meta = match fs::symlink_metadata(candidate) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e.into()),
+        };
+        Ok(meta.is_symlink()
+            && meta.dev() == identity.dev()
+            && meta.ino() == identity.ino()
+            && fs::read_link(candidate)? == target)
+    };
+    if !owned(path)? {
+        return Ok(());
+    }
+    let parent = path.parent().context("mount path has no parent")?;
+    // Disable recursive cleanup before moving anything into the directory.
+    let dir = tempfile::Builder::new()
+        .prefix(".vepo-unmount-")
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in(parent)?
+        .keep();
+    let held = dir.join("link");
+    let result = (|| -> Result<()> {
+        fs::rename(path, &held)?;
+        if !owned(&held)? {
+            bail!("mount path changed during teardown");
+        }
+        fs::remove_file(&held)?;
+        Ok(())
+    })();
+    let _ = fs::remove_dir(&dir);
+    result.with_context(|| {
+        format!(
+            "mount cleanup failed, inspect {} and {}",
+            path.display(),
+            held.display()
+        )
+    })
 }
 
 fn ensure_mount_available(pid_file: &Path) -> Result<()> {
@@ -743,6 +825,7 @@ pub fn cmd_mount_daemon(
     let pid_file = mounts_dir.join(format!("{safe_name}.pid"));
     let log_file = mounts_dir.join(format!("{safe_name}.log"));
     ensure_mount_available(&pid_file)?;
+    check_control_path(&mounts_dir, &link_path)?;
     inspect_link_path(&link_path)?;
 
     let exe = std::env::current_exe()?;
@@ -914,7 +997,32 @@ fn mount_refuses_fskit_before_opening_a_store_or_starting_a_daemon() {
 
 #[cfg(unix)]
 #[test]
-fn mount_link_path_replaces_only_links_left_by_a_mount() {
+fn mount_preserves_identical_recreated_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("live");
+    let target = dir.path().join("slot");
+    let pin = publish_link(&path, &target).unwrap();
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    retire_link(&path, &target, &pin).unwrap();
+    assert_eq!(fs::read_link(&path).unwrap(), target);
+}
+
+#[test]
+fn mount_link_cannot_alias_control_markers() {
+    let dir = tempfile::tempdir().unwrap();
+    let mounts = dir.path().join("mounts");
+    fs::create_dir(&mounts).unwrap();
+    for suffix in ["stop", "SWITCH", "recovery", "owner", "log", "pid"] {
+        let name = format!("alpha.{suffix}");
+        assert!(check_control_path(&mounts, &mounts.join(&name)).is_err());
+        check_control_path(&mounts, &dir.path().join(&name)).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn mount_link_path_requires_an_unoccupied_name() {
     use std::os::unix::fs::symlink;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -925,24 +1033,11 @@ fn mount_link_path_replaces_only_links_left_by_a_mount() {
     fs::write(slot.join(".vepo-slot-meta"), "{}").unwrap();
     fs::write(other.join("notes.txt"), "mine").unwrap();
 
-    assert_eq!(
-        inspect_link_path(&root.join("absent")).unwrap(),
-        LinkPath::Free
-    );
+    inspect_link_path(&root.join("absent")).unwrap();
 
-    // Links an earlier mount left: to a Slot (absolute or relative), or to a Slot since removed.
     symlink(&slot, root.join("to-slot")).unwrap();
     symlink("slot-3", root.join("to-slot-relative")).unwrap();
     symlink(root.join("slot-9-removed"), root.join("dangling")).unwrap();
-    for stale in ["to-slot", "to-slot-relative", "dangling"] {
-        assert_eq!(
-            inspect_link_path(&root.join(stale)).unwrap(),
-            LinkPath::StaleMountLink,
-            "{stale}"
-        );
-    }
-
-    // Anything else belongs to the user.
     fs::write(root.join("file.txt"), "mine").unwrap();
     fs::create_dir(root.join("empty-dir")).unwrap();
     symlink(&other, root.join("to-dir")).unwrap();
@@ -951,8 +1046,11 @@ fn mount_link_path_replaces_only_links_left_by_a_mount() {
         ("file.txt", "existing file"),
         ("empty-dir", "existing directory"),
         ("not-a-slot", "existing directory"),
-        ("to-dir", "not a Vepo Slot"),
-        ("to-file", "not a Vepo Slot"),
+        ("to-slot", "existing symlink"),
+        ("to-slot-relative", "existing symlink"),
+        ("dangling", "existing symlink"),
+        ("to-dir", "existing symlink"),
+        ("to-file", "existing symlink"),
     ] {
         let err = inspect_link_path(&root.join(kept)).unwrap_err().to_string();
         assert!(err.contains("refusing to replace"), "{kept}: {err}");
