@@ -9,6 +9,13 @@ A fresh pool per arm starts cold. Repeat and revision events use the warm pool.
 Timings cover the common author read through receiving the complete matrix,
 including a deliberate stale-write race on refresh. They exclude fixture and
 server setup. RPC counts measure controller work, not human or model effort.
+
+With --author-edits N both arms also allow another author to read, edit and
+confirm N saves on an unplanned Delta during each initial and refresh window.
+The author advances at full speed, without simulated think time. The repeat
+window stays idle as a memoization control. Overlap is wall time shared by
+the two observed operations, not CPU savings. Compare critical path times
+including both jobs, since a slow controller can hide behind a slower writer.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -59,7 +66,7 @@ def checker(root):
     return int((left, right) == FAIL)
 
 
-def exercise(root, binary, order):
+def exercise(root, binary, order, author_edits, integration_only):
     repo = root / "repo"
     repo.mkdir()
     env = dict(PATH=os.environ["PATH"], HOME=str(root), TMPDIR=str(root),
@@ -92,6 +99,8 @@ def exercise(root, binary, order):
             initial[name] = edit(name, path, "base", name)
     run(binary, "fork", initial["ash"], "repair")
     repair = edit("repair", "left", "ash", "fixed")
+    if author_edits:
+        run(binary, "fork", initial["oak"], "wip")
     # Restore the complete store at its original location before each arm.
     snapshot = root / "snapshot"
     repo.rename(snapshot)
@@ -112,6 +121,26 @@ def exercise(root, binary, order):
         finally:
             (root / "released").touch()
 
+    def write_independently(start, pin, event):
+        # This writer gets its own checkout-free Delta and never touches a
+        # candidate. Each save depends on the preceding confirmed revision.
+        def offset():
+            return (time.monotonic_ns() - start) / 1e6
+
+        saves = []
+        for i in range(author_edits):
+            begin = offset()
+            before = json.loads(run(binary, "read", "wip", "left", "--json"))
+            require(before["delta_id"] == pin, before)
+            updated = f"{event}-{i}"
+            run(binary, "edit", "wip", "left", "--expected-delta-id", pin,
+                "--replace", before["content"], "--with", updated)
+            after = json.loads(run(binary, "read", "wip", "left", "--json"))
+            require(after["content"] == updated and after["delta_id"] != pin, after)
+            pin = after["delta_id"]
+            saves.append(dict(start_ms=begin, confirmed_ms=offset(), pin=pin))
+        return saves
+
     def arm(name):
         automatic = name == "automatic"
         load = os.getloadavg()
@@ -131,12 +160,13 @@ def exercise(root, binary, order):
             return response["result"]["structuredContent"]
 
         pins = initial.copy()
+        wip = pins["oak"]
         rows = []
         cache = {}
         executions = root / "executions"
         try:
             call("vepo_status")  # Start both servers without scheduling a matrix.
-            with ThreadPoolExecutor(max_workers=1) as pool:
+            with ThreadPoolExecutor(max_workers=2) as pool:
                 for event in ("initial", "repeat", "refresh"):
                     if event == "refresh":
                         run(binary, "fork", repair, "ash", "--force")
@@ -145,13 +175,19 @@ def exercise(root, binary, order):
                     previous = executions.read_text().splitlines() if executions.exists() else []
                     requests = len(calls)
                     start = time.monotonic_ns()
+                    author = None
+                    if author_edits and event != "repeat":
+                        author = pool.submit(write_independently, start, wip, event)
                     read = call("vepo_read", delta="ash", path="left")
                     require(read["delta_id"] == pins["ash"], read)
                     if automatic:
                         matrix = read["integration"]["candidates"]
                         # Consume a completed feedback snapshot directly on a warm read.
                         if len(matrix) != len(PAIRS) or any(r["status"] == "pending" for r in matrix):
-                            result = call("vepo_status", wait_for_integration=True)
+                            options = {"integration_only": True} if integration_only else {}
+                            result = call("vepo_status", wait_for_integration=True, **options)
+                            if integration_only:
+                                require("deltas" not in result, "server ignored integration_only")
                             matrix = result["integration"]["candidates"]
                     else:
                         matrix = []
@@ -163,6 +199,12 @@ def exercise(root, binary, order):
                     elapsed = (time.monotonic_ns() - start) / 1e6
                     if event == "refresh":
                         stale.result()
+                    saves = author.result() if author else []
+                    if saves:
+                        wip = saves[-1]["pin"]
+                    author_done = saves[-1]["confirmed_ms"] if saves else 0
+                    overlap = sum(max(0, min(elapsed, save["confirmed_ms"]) - save["start_ms"])
+                                  for save in saves)
                     expected = []
                     require(len(matrix) == len(PAIRS), matrix)
                     require(len({r["delta_id"] for r in matrix}) == len(PAIRS), "duplicate candidate")
@@ -180,6 +222,9 @@ def exercise(root, binary, order):
                     executed = [tuple(json.loads(line)) for line in executions.read_text().splitlines()[len(previous):]]
                     require(sorted(executed) == sorted(expected), (matrix, executed))
                     rows.append(dict(event=event, feedback_ms=elapsed, rpcs=calls[requests:],
+                                     saves=saves, author_done_ms=author_done, overlap_ms=overlap,
+                                     exposed_wait_ms=max(0, elapsed - author_done),
+                                     critical_path_ms=max(elapsed, author_done),
                                      statuses=[r["status"] for r in matrix], executions=executed,
                                      delta_ids=[r["delta_id"] for r in matrix],
                                      stale_edit_rejected_during_check=event == "refresh",
@@ -191,6 +236,8 @@ def exercise(root, binary, order):
                 proc.kill()
                 proc.wait(timeout=5)
         status = json.loads(run(binary, "status", "--json"))
+        if author_edits:
+            pins["wip"] = wip
         require(status["head"] == target and {d["name"]: d["id"] for d in status["deltas"]}
                 == dict(pins, repair=repair), status)
         for path in (repo, root / "pool", root / "data", root / "cache"):
@@ -200,7 +247,11 @@ def exercise(root, binary, order):
             (root / marker).unlink()
         # Count each distinct pair of revisions exactly once, including rejected outcomes.
         seconds = sum(r["feedback_ms"] for r in rows) / 1000
+        critical = sum(r["critical_path_ms"] for r in rows) / 1000
         return dict(events=rows, start_load=load, feedback_seconds=seconds, diagnostic_outcomes_per_s=6 / seconds,
+                    critical_path_seconds=critical, combined_outcomes_per_s=6 / critical,
+                    exposed_wait_ms=sum(r["exposed_wait_ms"] for r in rows),
+                    overlap_ms=sum(r["overlap_ms"] for r in rows),
                     passing_pairs_per_s=5 / seconds, feedback_rpcs=len(calls) - 1)
 
     return dict(order=order, target=target, pins=initial, repair=repair,
@@ -211,18 +262,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vepo", required=True, type=Path)
     parser.add_argument("--rounds", type=int, default=4)
+    parser.add_argument("--author-edits", type=int, default=0,
+                        help="independent guarded saves per active window per arm (default 0)")
+    parser.add_argument("--integration-only", action="store_true",
+                        help="ask compatible servers to skip full status on automatic barriers")
     args = parser.parse_args()
+    require(args.author_edits >= 0, "author-edits cannot be negative")
     require(args.rounds > 0, "rounds must be positive")
     binary = args.vepo.resolve(strict=True)
     trials = []
     for i in range(args.rounds):
         order = ["manual", "automatic"]
         with tempfile.TemporaryDirectory(suffix=".noindex") as tmp:
-            trials.append(exercise(Path(tmp).resolve(), binary, order[::-1] if i % 2 else order))
+            trials.append(exercise(Path(tmp).resolve(), binary, order[::-1] if i % 2 else order,
+                                   args.author_edits, args.integration_only))
     ratios = [t["arms"]["manual"]["feedback_seconds"] / t["arms"]["automatic"]["feedback_seconds"]
               for t in trials]
+    critical_ratios = [t["arms"]["manual"]["critical_path_seconds"] /
+                       t["arms"]["automatic"]["critical_path_seconds"] for t in trials]
     print(json.dumps(dict(vepo=sp.check_output([binary, "--version"], text=True).strip(),
                           sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), platform=platform.platform(),
+                          author_edits=args.author_edits, integration_only=args.integration_only,
+                          median_paired_critical_speedup=statistics.median(critical_ratios),
                           pairs=PAIRS, python=platform.python_version(),
                           git=sp.check_output(["git", "--version"], text=True).strip(),
                           median_paired_speedup=statistics.median(ratios), trials=trials), indent=2))

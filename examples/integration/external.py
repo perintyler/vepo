@@ -65,10 +65,16 @@ test "$(cat left)" != broken || { echo 'VEPO_FEEDBACK: repair left' >&2; exit 17
         response = json.loads(proc.stdout.readline())
         result = response["result"]
         assert response["id"] == req["id"] and not result.get("isError"), response
+        if arguments.get("integration_only"):
+            assert set(result["structuredContent"]) == {"integration"}, result
+            assert result["structuredContent"] == json.loads(result["content"][0]["text"])
+            assert "feedback" not in result["structuredContent"]["integration"]
         return result["structuredContent"]["integration"]
 
     def wait(expected):
-        row, = call("vepo_status", wait_for_integration=True)["candidates"]
+        compact = call("vepo_status", wait_for_integration=True, integration_only=True)
+        assert compact == call("vepo_status", wait_for_integration=True)
+        row, = compact["candidates"]
         assert row["status"] == expected and row["target"] == target, row
         assert row["names"] == ["left", "right"]
         assert row["ids"] == row["pinned_delta_ids"] == [ids["left"], ids["right"]]
@@ -76,7 +82,7 @@ test "$(cat left)" != broken || { echo 'VEPO_FEEDBACK: repair left' >&2; exit 17
         return row
 
     try:
-        assert not call("vepo_status", wait_for_integration=True)["candidates"]
+        assert not call("vepo_status", wait_for_integration=True, integration_only=True)["candidates"]
         save("right", "base", "ok")
         # No MCP activity. Only a background observation can start this job.
         until = time.monotonic() + 20

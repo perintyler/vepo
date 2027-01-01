@@ -1237,6 +1237,25 @@ impl VepoStore {
         }
     }
 
+    /// Resolve exact names together without scanning unrelated refs or decoding
+    /// Delta payloads. Missing names are omitted. This does not pin against GC.
+    pub fn selected_ref_ids<'a>(
+        &self,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> Result<std::collections::BTreeMap<&'a str, DeltaId>, StoreError> {
+        let snapshot = self.conn.unchecked_transaction()?;
+        let mut stmt = snapshot.prepare_cached("SELECT delta_id FROM refs WHERE name = ?1")?;
+        let mut out = std::collections::BTreeMap::new();
+        for name in names {
+            if let Some(id) = stmt.query_row([name], |row| row.get(0)).optional()? {
+                out.insert(name, HashId(id));
+            }
+        }
+        drop(stmt);
+        snapshot.commit()?;
+        Ok(out)
+    }
+
     /// List all named refs and their target DeltaIds.
     pub fn list_refs(&self) -> Result<Vec<(String, DeltaId)>, StoreError> {
         let mut stmt = self
@@ -3314,6 +3333,41 @@ mod tests {
             )
             .unwrap();
         assert_eq!(counts, (5, 2));
+    }
+
+    #[test]
+    fn selected_ref_ids_reads_exact_names_at_one_snapshot() {
+        let dir = TempDir::new().unwrap();
+        let writer = VepoStore::init(dir.path()).unwrap();
+        let reader = VepoStore::open_readonly(dir.path()).unwrap();
+        let create = |name| {
+            writer
+                .create_delta(
+                    Some(name),
+                    vec![],
+                    test_base(dir.path()),
+                    vec![],
+                    Provenance::new("t", name),
+                )
+                .unwrap()
+                .id
+        };
+        let left = create("left");
+        let right = create("right");
+        let newer = create("other");
+        let names = ["left", "right", "missing", left.as_str()]
+            .into_iter()
+            .inspect(|name| {
+                if *name == "right" {
+                    writer.set_ref("left", &newer).unwrap();
+                    writer.set_ref("right", &newer).unwrap();
+                }
+            });
+        let snapshot = reader.selected_ref_ids(names).unwrap();
+        assert_eq!(snapshot.len(), 2);
+        assert_eq!(snapshot["left"], left);
+        assert_eq!(snapshot["right"], right);
+        assert_eq!(reader.selected_ref_ids(["right"]).unwrap()["right"], newer);
     }
 
     #[test]

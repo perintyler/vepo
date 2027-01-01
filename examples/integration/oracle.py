@@ -111,7 +111,8 @@ def exercise(root, binary):
         return [json.loads(line) for line in (root / "runs").read_text().splitlines()]
 
     def completed():
-        rows = call("vepo_status", wait_for_integration=True)["integration"]["candidates"]
+        report = call("vepo_status", wait_for_integration=True)["integration"]
+        rows = report["candidates"]
         assert [tuple(r["names"]) for r in rows] == PAIRS, rows
         assert len({r["delta_id"] for r in rows}) == 4, rows
         for row in rows:
@@ -119,6 +120,19 @@ def exercise(root, binary):
             assert row["ids"] == [ids[n] for n in pair] and row["target"] == target, row
             assert row["publication_eligible"] is False and row["delta_id"], row
             assert row["status"] == ("failed" if pair == FAIL else "passed"), row
+        by_pair = {tuple(row["names"]): row for row in rows}
+        expected = []
+        for pair, index in [(("oak", "blue"), 0), (("ash", "red"), 1)]:
+            before, after = FAIL[index], pair[index]
+            expected.append({
+                "failed_index": PAIRS.index(FAIL),
+                "passed_index": PAIRS.index(pair),
+                "failed_build_id": by_pair[FAIL]["build_id"],
+                "passed_build_id": by_pair[pair]["build_id"],
+                "from": {"name": before, "delta_id": ids[before]},
+                "to": {"name": after, "delta_id": ids[after]},
+            })
+        assert report["passing_substitutions"] == expected, report
         return rows
 
     try:

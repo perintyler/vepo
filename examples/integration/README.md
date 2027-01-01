@@ -42,6 +42,8 @@ Use guarded `vepo_edit` or `vepo_batch_edit` and `vepo_read` with explicit parti
 
 Ordinary `vepo_status` observes without starting more work. At handoff, use `vepo_status` with `{"wait_for_integration":true}` to wait for the outstanding batch to finish or be superseded. Other calls remain usable. Inspect the returned IDs and statuses because a newer batch can already be pending. No polling is necessary for a stable batch. Requests use the locally observed target, without a network fetch.
 
+To wait for the plan without computing repository status, call `vepo_status` with `{"wait_for_integration":true,"integration_only":true}`. This requires an integrating server. Omit `summary` and `target_ref`. The response contains only `integration`, with the same candidate rows and exact author, Git target and checker freshness rules. A superseding edit can still leave a replacement pending. This option does not expose author feedback. Use a participating read for that. Older servers may ignore unknown fields, so verify the response shape when measuring performance.
+
 ## Watch external saves
 
 Set `"watch_refs": true` in the plan to start checking complete selections at startup and after external saves, including a Slot sync. This authorizes the configured command to run without a client request. Only use this option when you trust **all** writers of the selected refs. Unsaved Slot changes are invisible.
