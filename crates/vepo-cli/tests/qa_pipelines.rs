@@ -1716,13 +1716,17 @@ fn incremental_skeleton_roll_forward_preserves_modes_symlinks_deletes_and_clean_
     #[cfg(target_os = "macos")]
     {
         let sandbox = "/usr/bin/sandbox-exec";
-        let profile = "(version 1)(allow default)";
-        for prefix in [&[][..], &[sandbox, "-p", profile][..]] {
-            let mut probe = prefix.to_vec();
-            probe.extend([sandbox, "-p", profile, "/usr/bin/true"]);
-            let (status, _, reason) = run_cmd(p, probe[0], &probe[1..], None);
-
+        let outer = "(version 1)(allow default)";
+        for prefix in [&[][..], &[sandbox, "-p", outer][..]] {
+            // Some kernels allow stacking a trivial profile but reject the
+            // actual restrictions. Probe them independently in a scratch Slot.
             let dir = TempDir::new().unwrap();
+            let profile =
+                vepo_project::build_macos_seatbelt_profile(p, dir.path(), &[], true).unwrap();
+            let mut probe = prefix.to_vec();
+            probe.extend([sandbox, "-p", profile.as_str(), "/usr/bin/true"]);
+            let (status, _, reason) = run_cmd(dir.path(), probe[0], &probe[1..], None);
+
             let marker = dir.path().join("ran");
             let mut args = prefix.to_vec();
             args.push(vepo_bin());
@@ -1736,7 +1740,7 @@ fn incremental_skeleton_roll_forward_preserves_modes_symlinks_deletes_and_clean_
             ]);
             let (rc, out, err) = run_cmd(p, args[0], &args[1..], None);
             if status == 0 {
-                assert_eq!(rc, 0, "--net-isolate failed: {err}");
+                assert_eq!(rc, 0, "--net-isolate failed under {prefix:?}: {err}");
                 assert_eq!(out.trim(), "net-ok");
                 assert_eq!(fs::read_to_string(marker).unwrap(), "ran\n");
             } else {
