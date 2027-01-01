@@ -5,8 +5,8 @@ Vepo vs. Pooled Git Worktrees — Multi-Agent End-to-End Workload Benchmark
 
 Simulates N concurrent coding-agent candidate tasks (default: 16) sharing a
 small pool of K reusable execution environments (default: 4 slots/worktrees):
-  - Includes same-file parallel edits (adjacent functions, imports, package.json
-    scripts, config.toml keys) AND 2 deliberately failing candidates that must
+  - Includes same-file parallel edits (adjacent functions, imports, JSON config
+    keys, config.toml keys) AND 2 deliberately failing candidates that must
     be rejected before landing.
   - Measures end-to-end wall-clock time, throughput (tasks/min), cleanly
     integrated candidates, merge conflicts / manual interventions required,
@@ -101,6 +101,9 @@ def create_fixture_repo(repo: Path, dep_files: int, env: dict[str, str]) -> None
     (repo / "package.json").write_text(
         '{\n  "name": "agent-bench",\n  "version": "1.0.0",\n  "scripts": {\n    "test": "sh test.sh"\n  }\n}\n'
     )
+    (repo / "settings.json").write_text(
+        '{\n  "name": "agent-bench",\n  "tasks": {\n    "test": "sh test.sh"\n  }\n}\n'
+    )
     (repo / "config.toml").write_text("[features]\nalpha=false\nbeta=false\ngamma=false\ndelta=false\n")
     for i in range(12):
         (repo / "src" / f"mod_{i}.ts").write_text(f"export function fn_{i}() {{ return {i}; }}\n")
@@ -131,9 +134,9 @@ def build_tasks(n_candidates: int) -> list[dict]:
         # Pair 2: same import line in src/imports.ts (git conflicts, vepo commutes)
         {"id": "cand-02", "kind": "replace", "file": "src/imports.ts", "old": "{ a }", "new": "{ a, b }", "verify": ", b"},
         {"id": "cand-03", "kind": "replace", "file": "src/imports.ts", "old": "{ a }", "new": "{ a, c }", "verify": ", c"},
-        # Pair 3: package.json scripts (git conflicts, vepo commutes)
-        {"id": "cand-04", "kind": "replace", "file": "package.json", "old": '"test": "sh test.sh"', "new": '"test": "sh test.sh",\n    "lint": "true"', "verify": '"lint": "true"'},
-        {"id": "cand-05", "kind": "replace", "file": "package.json", "old": '"test": "sh test.sh"', "new": '"test": "sh test.sh",\n    "bench": "true"', "verify": '"bench": "true"'},
+        # Pair 3: JSON object keys in settings.json (git conflicts, vepo commutes)
+        {"id": "cand-04", "kind": "replace", "file": "settings.json", "old": '"test": "sh test.sh"', "new": '"test": "sh test.sh",\n    "lint": "true"', "verify": '"lint": "true"'},
+        {"id": "cand-05", "kind": "replace", "file": "settings.json", "old": '"test": "sh test.sh"', "new": '"test": "sh test.sh",\n    "bench": "true"', "verify": '"bench": "true"'},
         # Pair 4: adjacent keys in config.toml (git conflicts, vepo commutes)
         {"id": "cand-06", "kind": "replace", "file": "config.toml", "old": "alpha=false", "new": "alpha=true"},
         {"id": "cand-07", "kind": "replace", "file": "config.toml", "old": "beta=false", "new": "beta=true"},
