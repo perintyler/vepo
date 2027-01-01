@@ -639,7 +639,7 @@ mod tests {
         let sb = VepoSuperblock {
             socket_path: "/tmp/vepo-test.sock".to_string(),
             volume_name: "vepo-feat-a".to_string(),
-            repo_root: "/Users/tyler/repos/vepo".to_string(),
+            repo_root: "/tmp/vepo-test-repo".to_string(),
             delta_id: "d1234567".to_string(),
             auth_token: "abcdef0123456789".to_string(),
         };

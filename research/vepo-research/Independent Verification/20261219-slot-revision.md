@@ -1,7 +1,0 @@
-# Independent review of the live Slot revision patch
-
-The reviewer verified patch SHA-256 `d4858f009a3f04f6c0d289acc885ab383cd50b8c0ffb7b75c933bc9497f3688c` and read exact saved revision `b205335c7081ee2e04f91cb65f740a3a7a15da5f4abf2e94e0ad90c7486a1147`, based on `2bb27f6a681f7bdd3e2ec38c7732b0824cbee52c`.
-
-The patch can report a saved revision as adopted before its changes reach the Slot. Start at A, save an external change to one path, edit a different path in the physical Slot and checkpoint the lease. The checkpoint can publish merged R and assign it to `last_committed_id` while leaving the outside change unapplied and `cur.id` unchanged. The patched listing and create-reuse surface copies the ping's `last_committed_id`. It can therefore report R when the external file still has its earlier bytes. Source at lines 1706–1724 and 2072–2073 supplies the failing branch.
-
-The owner checks still validate the peer PID, Delta name, socket, Slot directory and index before using revision fields. Listing pings without resuming a pending transition. Create reuse validates the connection, propagates resume failure and reports the successful resume reply. The new test covers ordinary local sync, where saved and adopted revisions coincide. The reviewer recommends adding the two-path case above and checking the physical external path, named head and both reporting surfaces before and after sync. Also check listing and create reuse at a pending transition. This was source review only. Inference cost is unknown.

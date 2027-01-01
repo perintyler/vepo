@@ -8,7 +8,7 @@
 
 ## Part A: Empirical Torture Test (Unified Diffs vs. Tiered Semantic Deltas)
 
-We tested 5 real-world multi-agent edit scenarios against `/Users/tyler/repos/barry/sdk/src/bounds/merge-bounds.ts`:
+We tested 5 real-world multi-agent edit scenarios against `sdk/src/bounds/merge-bounds.ts` in the 42-package TypeScript monorepo:
 
 | Scenario | Standard `git apply` / `diff3` | Tiered Semantic Delta Prototype |
 |---|---|---|

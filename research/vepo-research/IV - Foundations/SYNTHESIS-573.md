@@ -1,3 +1,0 @@
-# What can be learned from partial inspections?
-
-F568 implements F567 as density_guard.py with explicit deferral for untrusted estimates. Its first test expected an unnecessary defer. F569–570 separate a favorable trace from a hard two-batch guarantee. F571 establishes a sample complexity discontinuity at exact multiples of three under an optimal worst-case limit. F572 proves an inclusion theorem for learning from partial logs of any fixed known Boolean predicate. F573 implements the chain case as chain_learner.py. The nine historical combinations train a winning policy but are not an independent test. Next test distribution shift. Then ask which benefits survive aggregation, since a witness in one component censors the rest.

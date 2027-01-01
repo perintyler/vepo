@@ -5,7 +5,7 @@
 ## Test Environment & Target
 
 - **Host:** macOS 15.0 (`arm64`, APFS). Note: Apple's public **FSKit** API requires macOS 15.4+, so FSKit is not universally available on macOS 15.0–15.3.
-- **Target Repo:** `/Users/tyler/repos/barry` — a real 42-package `pnpm` TypeScript monorepo.
+- **Target Repo:** `/path/to/monorepo` — a real 42-package `pnpm` TypeScript monorepo.
   - **Total inodes:** `145,005` (`14,731` dirs, `126,321` files, `3,953` symlinks)
   - **Inside `node_modules`:** `81,622` inodes (56% of the repo)
   - **Git-tracked source files:** `4,184` files (< 3% of total inodes)
@@ -36,7 +36,7 @@
 Materializing only the ancestor directories of dirty files and symlinking untouched sibling directories takes **17 ms**, but breaks in three concrete ways we observed live:
 1. **Lockfile refusal:** `pnpm` explicitly refuses symlinked lockfiles (`Refusing to read or write symlinked lockfile at .../pnpm-lock.yaml`).
 2. **Hoist directory refusal:** `pnpm` refuses a symlinked `node_modules` (`workspace hoist directory is not a real directory`).
-3. **`realpath()` escape:** When `engine/core/src` is a symlink to `<base>/engine/core/src`, Node/Vite resolves `realpath()` back to `<base>`, escaping the virtual checkout and breaking cross-workspace ESM imports (`@barry-rocks/sdk`).
+3. **`realpath()` escape:** When `engine/core/src` is a symlink to `<base>/engine/core/src`, Node/Vite resolves `realpath()` back to `<base>`, escaping the virtual checkout and breaking cross-workspace ESM imports (`@workspace/sdk`).
 
 ### 3. Unsandboxed Symlinks Silently Corrupt the Host Repo
 During testing, running `pnpm exec` inside an unsandboxed symlinked checkout followed directory symlinks and **rewrote workspace symlinks inside the host repo's `node_modules/`**.

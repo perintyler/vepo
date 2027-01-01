@@ -1,5 +1,0 @@
-# From workload selection to version identification
-
-F593 implements full-observation planning. The independent lower and upper certificates can be combined across layouts. In the F594 saved-history translation larger cells sometimes gave worse choices. All 84 fits satisfied their guarantees. Path additions lead to a different question. How many ordered versions can observation identities distinguish when every binary site has limited variation? F595 bounds a single fixed panel almost sharply. F596 shows the physical change budget can replace the panel change budget when reads are adaptive. F597 proves a uniform law for two equal batches. Each result optimizes the representation, a distinct task from planning on an existing history.
-
-The distinction between physical change and observation rounds persists even with deterministic perfect measurements. Next ask about compounding many rounds and the best achievable gains on a fixed real history. F595 and F597 first attempts retained, corrected outputs replayed. Verified 1239 ledger rows and 293 immutable paths. Four recent outputs matched under the 1789432-unit replay allowance.

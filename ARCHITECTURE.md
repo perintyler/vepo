@@ -221,7 +221,7 @@ vepo/
 ## 5. Build Milestones (Closed-Loop Validation at Every Step)
 
 - **M1 — `vepo-core` + `vepo-lift`:** CAS + SQLite DAG + Tree-sitter CST lifters (TS/JS, Rust, Python, Go, JSON) with leading-trivia binding, import merging, algebraic `compose()`, first-class conflicts, and sub-ms benchmarks.
-- **M2 — `vepo-project` (macOS Warm Skeleton + Linux `overlayfs`):** Both native projectors working end-to-end with split-plane write-back, artifact caching, and `sandbox-exec` / mount-namespace isolation—validated against real `barry` (`vitest`), Rust (`cargo`), and Python (`.venv`) suites.
+- **M2 — `vepo-project` (macOS Warm Skeleton + Linux `overlayfs`):** Both native projectors working end-to-end with split-plane write-back, artifact caching, and `sandbox-exec` / mount-namespace isolation—validated against a real 42-package TypeScript monorepo (`vitest`), Rust (`cargo`), and Python (`.venv`) suites.
 - **M3 — `vepo-direct` + `vepo-git`:** Zero-checkout `read`/`grep`/`ls`/`symbols`/`edit` over `Base ⊕ Δ`, plus lossless Git branch/commit export.
 - **M4 — `vepo-cli` + `vepo-mcp` + Speculative Verifier:** Full ergonomic CLI, MCP server for stock/custom agents, virtual `.env` & lifecycle hooks, and `vepo verify Δ1 Δ2 ... -- <cmd>` for continuous multi-agent integration.
 - **M5 — `MacMicroVMProjector` & Hardening:** VirtioFS + Linux guest `overlayfs` bridge on macOS, stress-testing 20+ concurrent agents, and full benchmark suite.

@@ -17,7 +17,7 @@ Every target is meant to be verified automatically by [`scripts/perf_gate.py`](.
 | `grep_parity_correctness` | Regex (`[abc]at`), >2 MiB files, broad & scoped grep | **PASS** (historical `VTR3`; current `VTR7`) | `git grep` / `rg`: 100% recall | **100% parity** | 100% |
 | `slot_lifecycle_safety` | Disjoint concurrent edits on close, `gc --dry-run` on live slot, `feat/test` vs `feat_test`, slot-cwd discovery | **PASS** (`review_07`) | `git worktree` / `jj` workspace durability | **0 lost edits, 0 live-slot GC** | 0 |
 | `queue_exit_and_bisect_ops` | `vepo queue` (4 deltas, 1 bad; + all-fail case); defined on `vepo queue --land`, see the status note | Non-zero exit PASS; bisect checks TBD | Optimal binary bisect: ≤ 5 checks; `SwarmOps` | **≤ 5 checks** & non-zero exit on all-fail | ≤ 4 checks |
-| `ast_structural_coverage_pct` | Real-world TS/JS/JSON commits (`history_replay` on Barry 114 commits, 1,260 modified supported files) | **28.3%** (356/1,260) | `Mergiraf`: 84.1% real-world; `Weave`: 100% 31-case suite | **≥ 75%** real-world Tier-1 coverage (100% byte-exact) | ≥ 85% |
+| `ast_structural_coverage_pct` | Real-world TS/JS/JSON commits (`history_replay` on a 42-package TS monorepo: 114 commits, 1,260 modified supported files) | **28.3%** (356/1,260) | `Mergiraf`: 84.1% real-world; `Weave`: 100% 31-case suite | **≥ 75%** real-world Tier-1 coverage (100% byte-exact) | ≥ 85% |
 
 ---
 
@@ -56,7 +56,7 @@ Every target is meant to be verified automatically by [`scripts/perf_gate.py`](.
 | `disk_100d_500e_mb` | `.vepo/` disk after 100 deltas / 500 edits | **1.07 MB** | Git packed objects (~0.5–1.5 MB) | **≤ 4.0 MB** | ≤ 1.5 MB |
 | `cas_compression_ratio_text` | Raw text bytes / on-disk `.vepo/objects/` bytes for compressible JSON/source blobs | *(measure)* | Git loose zlib (~3–4×) / zstd | **≥ 3.0×** | ≥ 4.5× |
 | `gc_reclaim_unreferenced_pct` | Create 20 MB of blobs in a delta, drop delta ref, run `vepo gc`, % unreferenced bytes reclaimed | *(measure)* | `git gc --prune=now`: 100% | **≥ 95%** | 100% |
-| `index_size_barry_mb` | `.tri` index size on 4.1k files | **25.4 MB** | `Zoekt` compressed shards | **≤ 10.0 MB** | ≤ 5.0 MB |
+| `index_size_monorepo_mb` | `.tri` index size on 4.1k files | **25.4 MB** | `Zoekt` compressed shards | **≤ 10.0 MB** | ≤ 5.0 MB |
 | `rss_grep_3k_mb` | Peak RSS on warm `vepo grep` (3k files) | **8.25 MB** | `ripgrep`: 10–50 MB RSS | **≤ 20.0 MB** | ≤ 12.0 MB |
 
 ---
