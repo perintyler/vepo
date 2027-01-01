@@ -268,7 +268,8 @@ fn serve_connection(
         // on the same MCP connection. Dispatch them on a worker thread.
         let wait = integration.is_some()
             && req.params["name"] == "vepo_status"
-            && req.params["arguments"]["wait_for_integration"] == true;
+            && req.params["arguments"]["wait_for_integration"] == true
+            && integration_only(&req.params["arguments"]).is_ok();
         let is_long_running = req.method == "tools/call"
             && match req.params["name"].as_str() {
                 Some(
@@ -312,7 +313,11 @@ fn serve_connection(
                         return;
                     }
                 }
-                let mut bg_store = VepoStore::open(&repo_bg).ok();
+                let mut bg_store = if wait && params["arguments"]["integration_only"] == true {
+                    VepoStore::open_readonly(repo_bg.join(".vepo")).ok()
+                } else {
+                    VepoStore::open(&repo_bg).ok()
+                };
                 let bg_cas = CasStore::open_readonly(repo_bg.join(".vepo").join("objects"));
                 let mut bg_view: Option<CachedView<'_>> = None;
                 let resp = handle_rpc_request(
@@ -599,6 +604,24 @@ fn native_run_field(field: &str) -> bool {
     matches!(field, "delta" | "command" | "capture" | "readonly_paths")
 }
 
+fn integration_only(args: &Value) -> Result<bool, String> {
+    match args.get("integration_only") {
+        None | Some(Value::Bool(false)) => Ok(false),
+        Some(Value::Bool(true))
+            if args["wait_for_integration"] == true
+                && args.get("target_ref").is_none()
+                && args.get("summary").is_none() =>
+        {
+            Ok(true)
+        }
+        Some(Value::Bool(true)) => Err(
+            "integration_only requires wait_for_integration and excludes target_ref and summary"
+                .into(),
+        ),
+        _ => Err("integration_only must be boolean".into()),
+    }
+}
+
 fn tool_definitions() -> Vec<Value> {
     vec![
         json!({
@@ -606,6 +629,7 @@ fn tool_definitions() -> Vec<Value> {
             "description": "Show active Deltas and compare their bases with HEAD (base_relation) and a locally known target (target_relation) without fetching.",
             "inputSchema": { "type": "object", "properties": {
                 "summary": {"type":"boolean","description":"Report saved IDs and counts only, skipping ancestry, conflict radar and Slot checks."},
+                "integration_only": {"type":"boolean","description":"With --integrate and wait_for_integration, return only the plan matrix. Omit summary and target_ref."},
                 "wait_for_integration": {"type":"boolean","description":"With --integrate, wait for the observed batch to finish or be superseded."},
                 "target_ref": { "type": "string", "minLength": 1, "description": "Full refs/remotes/... or refs/heads/... ref." }
             }}
@@ -2458,18 +2482,31 @@ fn handle_rpc_request<'a>(
                     || args
                         .as_object()
                         .is_some_and(|fields| fields.keys().all(|key| native_run_field(key))));
-            let mut res = dispatch_tool(
-                repo_root,
-                store,
-                cas,
-                cached_view,
-                ToolCall {
-                    name,
-                    args,
-                    op_id: &op_id,
-                    cancellation,
+            let matrix = if name == "vepo_status" {
+                integration_only(args)
+            } else {
+                Ok(false)
+            };
+            let mut res = match &matrix {
+                Err(e) => Err(e.clone()),
+                Ok(true) => match (integration, store.as_ref()) {
+                    (None, _) => Err("integration_only requires --integrate".into()),
+                    (_, None) => Err("integration store unavailable".into()),
+                    (Some(flow), Some(store)) => flow.matrix_snapshot(store),
                 },
-            );
+                Ok(false) => dispatch_tool(
+                    repo_root,
+                    store,
+                    cas,
+                    cached_view,
+                    ToolCall {
+                        name,
+                        args,
+                        op_id: &op_id,
+                        cancellation,
+                    },
+                ),
+            };
             // Trace and render the same final result, including any integration feedback.
             if let (Some(flow), Ok(value)) = (integration, &mut res) {
                 if value.is_object()
@@ -2477,6 +2514,14 @@ fn handle_rpc_request<'a>(
                 {
                     flow.attach(store.as_ref(), params, value);
                 }
+            }
+            if matrix == Ok(true) {
+                // The plan snapshot is internal. Never expose it as a partial
+                // repository status, including when the waiter was cancelled.
+                res = res.and_then(|mut value| match value.get_mut("integration") {
+                    Some(report) => Ok(json!({"integration":report.take()})),
+                    None => Err("integration wait cancelled".into()),
+                });
             }
             let duration_us = t0.elapsed().as_micros() as u64;
             match res {
@@ -2567,6 +2612,42 @@ fn handle_rpc_request<'a>(
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn integration_only_is_explicit_and_requires_a_plan_wait() {
+        assert_eq!(integration_only(&json!({})), Ok(false));
+        assert_eq!(
+            integration_only(&json!({"integration_only":false})),
+            Ok(false)
+        );
+        let args = json!({"wait_for_integration":true,"integration_only":true});
+        assert_eq!(integration_only(&args), Ok(true));
+        for invalid in [
+            json!({"integration_only":true}),
+            json!({"integration_only":"true","wait_for_integration":true}),
+            json!({"integration_only":true,"wait_for_integration":true,"summary":true}),
+            json!({"integration_only":true,"wait_for_integration":true,"target_ref":"refs/heads/main"}),
+        ] {
+            assert!(integration_only(&invalid).is_err());
+        }
+        let root = std::env::temp_dir().join(format!("vepo-matrix-test-{}", std::process::id()));
+        let cas = CasStore::open_readonly(root.join("missing-integration-test-store"));
+        let response = handle_rpc_request(
+            &root,
+            &mut None,
+            &cas,
+            &mut None,
+            json!(1),
+            "tools/call",
+            &json!({"name":"vepo_status","arguments":args}),
+        );
+        let result = response.result.unwrap();
+        assert_eq!(result["isError"], true);
+        assert!(result["structuredContent"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--integrate"));
+    }
 
     fn handle_rpc_request<'a>(
         repo_root: &Path,

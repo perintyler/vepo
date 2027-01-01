@@ -1,4 +1,5 @@
 //! One session, one bounded set of requested snapshots. Optional sampling of planned refs only.
+mod contrast;
 mod identity;
 mod plan;
 
@@ -163,6 +164,10 @@ impl State {
         if viewer.is_some() {
             report["feedback"] = Value::Array(feedback);
         }
+        report["passing_substitutions"] = Value::Array(contrast::passing_substitutions(
+            &rows,
+            plan.virtual_compute.is_some(),
+        ));
         report["candidates"] = Value::Array(rows);
         report
     }
@@ -175,22 +180,31 @@ struct Session {
     wake: Condvar,
 }
 impl Session {
+    fn planned_names(&self) -> impl Iterator<Item = &str> {
+        self.plan.groups.iter().flatten().map(String::as_str)
+    }
+
+    // Compare the independently decoded Delta with the exact ref ID sampled
+    // in a single snapshot. A missing, moved or empty author cannot contribute.
+    fn author_heads<'a>(
+        store: &VepoStore,
+        names: impl Iterator<Item = &'a str>,
+    ) -> Result<BTreeMap<&'a str, vepo_core::DeltaId>, String> {
+        let heads = store.selected_ref_ids(names).map_err(|e| e.to_string())?;
+        let mut eligible = BTreeMap::new();
+        for (name, id) in heads {
+            let delta = store.resolve_ref_delta(name).map_err(|e| e.to_string())?;
+            if delta.is_some_and(|d| d.id == id && (!d.ops.is_empty() || d.has_conflicts())) {
+                eligible.insert(name, id);
+            }
+        }
+        Ok(eligible)
+    }
+
     fn observe(&self, store: &VepoStore) -> Result<Vec<Key>, String> {
         let profile = identity::identity(&self.repo, &self.plan)?;
         let target = identity::target(&self.repo, &self.plan)?;
-        let mut heads: BTreeMap<_, _> = store
-            .list_refs()
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .collect();
-        for name in self.plan.groups.iter().flatten() {
-            if let Some(id) = heads.get(name) {
-                let delta = store.resolve_ref_delta(name).map_err(|e| e.to_string())?;
-                if !delta.is_some_and(|d| d.id == *id && (!d.ops.is_empty() || d.has_conflicts())) {
-                    heads.remove(name);
-                }
-            }
-        }
+        let heads = Self::author_heads(store, self.planned_names())?;
         Ok(self
             .plan
             .selections()
@@ -198,7 +212,7 @@ impl Session {
             .filter_map(|names| {
                 let ids = names
                     .iter()
-                    .map(|n| heads.get(n).map(|id| id.0.clone()))
+                    .map(|n| heads.get(n.as_str()).map(|id| id.0.clone()))
                     .collect::<Option<_>>()?;
                 Some(Key {
                     names,
@@ -212,7 +226,20 @@ impl Session {
 
     fn evaluate<'a>(&self, store: &'a VepoStore, k: &Key) -> Result<(Value, ReadPins<'a>), String> {
         let fresh = || {
-            if self.observe(store)?.contains(k) {
+            // Keys come from plan.selections(). Recheck only this candidate's
+            // ordered inputs, but always resample the tool, dependencies and Git target.
+            let profile = identity::identity(&self.repo, &self.plan)?;
+            let target = identity::target(&self.repo, &self.plan)?;
+            let heads = Self::author_heads(store, k.names.iter().map(String::as_str))?;
+            if profile == k.profile
+                && target == k.target
+                && k.names.len() == k.ids.len()
+                && k.names.iter().zip(&k.ids).all(|(name, id)| {
+                    heads
+                        .get(name.as_str())
+                        .is_some_and(|head| head.as_str() == id)
+                })
+            {
                 Ok(())
             } else {
                 Err("superseded".to_owned())
@@ -253,13 +280,7 @@ impl Session {
                 }
                 state.entries.clone()
             };
-            let heads = self
-                .plan
-                .groups
-                .iter()
-                .flatten()
-                .map(|name| store.get_ref_id(name))
-                .collect::<Result<Vec<_>, _>>();
+            let heads = store.selected_ref_ids(self.planned_names());
             if let Ok(heads) = heads {
                 if previous.as_ref() != Some(&heads) {
                     let observed = self.observe(&store);
@@ -411,6 +432,26 @@ impl Flow {
     pub(super) fn wake_waiters(&self) {
         let _guard = self.session.state.lock().unwrap();
         self.session.wake.notify_all();
+    }
+
+    /// Supply the same independent status snapshot to matches_status without
+    /// computing ancestry or content equality for every ref in the repository.
+    pub(super) fn matrix_snapshot(&self, store: &VepoStore) -> Result<Value, String> {
+        let target = identity::target(&self.session.repo, &self.session.plan)?;
+        let heads = store
+            .selected_ref_ids(self.session.planned_names())
+            .map_err(|e| e.to_string())?;
+        let deltas: Vec<_> = heads
+            .into_iter()
+            .map(|(name, id)| {
+                json!({
+                    "name": name, "delta_id": id.0
+                })
+            })
+            .collect();
+        Ok(json!({
+            "target_ref": self.session.plan.target_ref, "target_oid": target, "deltas": deltas,
+        }))
     }
 
     pub(super) fn attach(&self, store: Option<&VepoStore>, params: &Value, value: &mut Value) {
