@@ -13,6 +13,8 @@ pub(crate) struct Plan {
     pub(super) groups: Vec<Vec<String>>,
     pub(super) target_ref: String,
     #[serde(default)]
+    pub(super) watch_refs: bool,
+    #[serde(default)]
     pub(crate) command: Vec<String>,
     #[serde(default, deserialize_with = "crate::verify::virtual_plan")]
     pub(crate) virtual_compute: Option<ComputePlan>,
@@ -200,6 +202,21 @@ mod tests {
         assert!(parse(&p).is_err());
         p["virtual_compute"] = json!({"steps":[{"name":"a","command":["local"]}]});
         assert!(parse(&p).is_err());
+    }
+
+    #[test]
+    fn external_watch_requires_explicit_boolean() {
+        let mut base = json!({
+            "groups": [["a"]], "target_ref": "refs/heads/main", "command": ["/bin/true"]
+        });
+        let read = |value: &serde_json::Value| read_plan(&serde_json::to_vec(value).unwrap()[..]);
+        assert!(!read(&base).unwrap().watch_refs);
+        base["watch_refs"] = json!(true);
+        assert!(read(&base).unwrap().watch_refs);
+        for invalid in [json!("true"), json!(1), json!(null)] {
+            base["watch_refs"] = invalid;
+            assert!(read(&base).is_err());
+        }
     }
 
     #[test]

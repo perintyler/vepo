@@ -277,6 +277,9 @@ enum Cmd {
     },
     /// Show Git HEAD, Delta bases relative to HEAD and a local target ref, and Slots
     Status {
+        /// List saved IDs and counts only, skipping ancestry, conflict radar and Slot checks
+        #[arg(long)]
+        summary: bool,
         /// Compare with this full refs/remotes/... or refs/heads/... ref without fetching
         #[arg(long)]
         target_ref: Option<String>,
@@ -1005,8 +1008,12 @@ enum Cmd {
         #[arg(last = true)]
         command: Vec<String>,
     },
-    /// Summarize local usage, run overhead, lifting coverage, and failures
+    /// Summarize local usage across repositories, run overhead, lifting coverage, and failures
     Stats {
+        /// Only include events tagged with this repository's existing store ID.
+        /// Excludes untagged events. In a Slot the owner repository is selected.
+        #[arg(long)]
+        repo_only: bool,
         /// Time window (e.g. `24h`, `7d`, `30d`); default `7d`
         #[arg(long)]
         since: Option<String>,
@@ -1308,79 +1315,126 @@ fn fast_forward_head(repo_root: &Path, oid: &str) -> Result<()> {
     Ok(())
 }
 
-// Pairwise conflict radar across active Deltas sharing a base commit.
-// Uses an O(N) inverted path index so disjoint Deltas do zero pair comparisons/compositions.
+// Index by base and path. Visit pairs in ref order and deduplicate each row separately
+// so even a popular path needs only linear scratch space before emitting warnings.
 fn compute_conflict_radar(
     store: &VepoStore,
     loaded: &[(String, vepo_core::Delta)],
-) -> Vec<serde_json::Value> {
-    let mut path_index: std::collections::HashMap<String, Vec<usize>> =
-        std::collections::HashMap::new();
-    for (idx, (_, d)) in loaded.iter().enumerate() {
-        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    statuses: &[vepo_git::status::SavedStatus],
+) -> anyhow::Result<Vec<serde_json::Value>> {
+    use std::collections::HashMap;
+    use vepo_core::store::PairBase;
+    let mut index = HashMap::<(&str, &str), Vec<usize>>::new();
+    let mut heads = HashMap::new();
+    let mut aliased = vec![false; loaded.len()];
+    for (i, ((_, d), status)) in loaded.iter().zip(statuses).enumerate() {
+        if status.landed {
+            continue;
+        }
+        if let Some(previous) = heads.insert(&d.id, i) {
+            aliased[previous] = true;
+            aliased[i] = true;
+        }
         for op in &d.ops {
-            if seen.insert(op.path.as_str()) {
-                path_index.entry(op.path.clone()).or_default().push(idx);
+            let entries = index.entry((&d.base.git_oid, &op.path)).or_default();
+            if entries.last() != Some(&i) {
+                entries.push(i);
             }
         }
     }
-    let mut candidate_pairs: std::collections::BTreeSet<(usize, usize)> =
-        std::collections::BTreeSet::new();
-    for indices in path_index.values() {
-        if indices.len() < 2 {
+    let mut ancestry = store.pair_ancestry()?;
+    let mut warnings = Vec::<serde_json::Value>::new();
+    // Siblings usually share a single base. Reuse any named head directly,
+    // plus the most recently decoded unnamed base, regardless of pair count.
+    let mut recent_base: Option<vepo_core::Delta> = None;
+    // Only aliased heads can repeat. Store indexes into the required output,
+    // never cloned Deltas or key lists, and bound the clean-pair memo too.
+    let mut repeated = HashMap::<_, Option<usize>>::new();
+    let mut candidates = std::collections::BTreeSet::new();
+    for (i, ((name_a, da), status)) in loaded.iter().zip(statuses).enumerate() {
+        if status.landed {
             continue;
         }
-        for a in 0..indices.len() {
-            for b in (a + 1)..indices.len() {
-                let i = indices[a];
-                let j = indices[b];
-                let pair = if i < j { (i, j) } else { (j, i) };
-                candidate_pairs.insert(pair);
+        candidates.clear();
+        let mut seen = std::collections::HashSet::new();
+        for op in &da.ops {
+            if !seen.insert(op.path.as_str()) {
+                continue;
             }
+            let entries = &index[&(da.base.git_oid.as_str(), op.path.as_str())];
+            candidates.extend(
+                entries[entries.partition_point(|&j| j <= i)..]
+                    .iter()
+                    .copied(),
+            );
         }
-    }
-    let mut warnings = Vec::new();
-    for (i, j) in candidate_pairs {
-        let (name_a, da) = &loaded[i];
-        let (name_b, db) = &loaded[j];
-        if da.id == db.id || da.base.git_oid != db.base.git_oid {
-            continue;
-        }
-        if store.is_ancestor(&da.id, &db.id).unwrap_or(false)
-            || store.is_ancestor(&db.id, &da.id).unwrap_or(false)
-        {
-            continue;
-        }
-        let lca = store
-            .find_lca_id(&[da.id.clone(), db.id.clone()])
-            .ok()
-            .flatten()
-            .and_then(|id| store.get_delta(&id).ok());
-        let composed = vepo_core::compose_deltas_with_lca(&[da, db], lca.as_ref());
-        let existing_ids: std::collections::HashSet<&str> = da
-            .conflicts
-            .iter()
-            .chain(db.conflicts.iter())
-            .map(|c| c.id.as_str())
-            .collect();
-        let new_confs: Vec<&vepo_core::Conflict> = composed
-            .conflicts
-            .iter()
-            .filter(|c| !existing_ids.contains(c.id.as_str()))
-            .collect();
-        if !new_confs.is_empty() {
-            let keys: Vec<String> = new_confs
+        for &j in &candidates {
+            let (name_b, db) = &loaded[j];
+            if da.id == db.id {
+                continue;
+            }
+            // Keep argument order: conflict key order may depend on the inputs.
+            let pair = (&da.id, &db.id);
+            let memoize = aliased[i] || aliased[j];
+            if memoize {
+                if let Some(cached) = repeated.get(&pair) {
+                    if let Some(row) = cached {
+                        let prior = &warnings[*row];
+                        warnings.push(serde_json::json!({
+                            "deltas": [name_a, name_b],
+                            "conflicts": prior["conflicts"],
+                            "keys": prior["keys"],
+                        }));
+                    }
+                    continue;
+                }
+                if repeated.len() >= 8192 {
+                    repeated.clear();
+                }
+                repeated.insert(pair, None);
+            }
+            let PairBase::Independent(base) = ancestry.classify(&da.id, &db.id)? else {
+                continue;
+            };
+            let lca = match base {
+                None => None,
+                Some(id) => {
+                    if let Some(&k) = heads.get(&id) {
+                        Some(&loaded[k].1)
+                    } else {
+                        if recent_base.as_ref().map(|d| &d.id) != Some(&id) {
+                            recent_base = Some(store.get_delta(&id)?);
+                        }
+                        recent_base.as_ref()
+                    }
+                }
+            };
+            let composed = vepo_core::compose_deltas_with_lca(&[da, db], lca);
+            let existing_ids: std::collections::HashSet<&str> = da
+                .conflicts
                 .iter()
+                .chain(db.conflicts.iter())
+                .map(|c| c.id.as_str())
+                .collect();
+            let keys: Vec<String> = composed
+                .conflicts
+                .iter()
+                .filter(|c| !existing_ids.contains(c.id.as_str()))
                 .map(|c| format!("{}::{}", c.path, c.key))
                 .collect();
-            warnings.push(serde_json::json!({
-                "deltas": [name_a, name_b],
-                "conflicts": new_confs.len(),
-                "keys": keys,
-            }));
+            if !keys.is_empty() {
+                if memoize {
+                    repeated.insert(pair, Some(warnings.len()));
+                }
+                warnings.push(serde_json::json!({
+                    "deltas": [name_a, name_b],
+                    "conflicts": keys.len(),
+                    "keys": keys,
+                }));
+            }
         }
     }
-    warnings
+    Ok(warnings)
 }
 
 #[derive(Debug)]
@@ -1828,9 +1882,21 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let d = store.fork_with_force(&from, &to, force)?;
             println!("Forked `{from}` -> `{to}` ({})", d.id.short());
         }
-        Cmd::Status { json, target_ref, watch_target } => report_status(&repo_root, target_ref.as_deref(), watch_target, |mut target| {
+        Cmd::Status { json, target_ref, watch_target, summary } => report_status(&repo_root, target_ref.as_deref(), watch_target, |mut target| {
+            let started = std::time::Instant::now();
             let store = VepoStore::open_readonly(&repo_root)?;
             let head = current_head(&repo_root)?;
+            if summary {
+                let report = vepo_core::status_summary::StatusSummary::load(
+                    &repo_root, &store, head, target.reference, target.oid,
+                )?;
+                if json {
+                    println!("{}", serde_json::to_string(&report)?);
+                } else {
+                    println!("{report}");
+                }
+                return Ok(());
+            }
             let branch_out = std::process::Command::new("git")
                 .arg("-C")
                 .arg(&repo_root)
@@ -1839,40 +1905,20 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let branch = String::from_utf8_lossy(&branch_out.stdout)
                 .trim()
                 .to_string();
-            let refs = store.list_refs()?;
-            let mut loaded: Vec<(String, vepo_core::Delta)> = Vec::with_capacity(refs.len());
-            for (name, id) in refs {
-                let d = store.get_delta(&id)?;
-                loaded.push((name, d));
+            let after_head = std::time::Instant::now();
+            let refs = vepo_git::status::SavedRefs::load(&store)?;
+            let mut loaded: Vec<(String, vepo_core::Delta)> = Vec::with_capacity(refs.entries.len());
+            for (name, id) in &refs.entries {
+                let d = store.get_delta(id)?;
+                loaded.push((name.clone(), d));
             }
-            // Base relation by Git ancestry, not oid equality: a base that differs from HEAD
-            // may be ahead of it, diverged or unrelated, and rebasing those replaces valid
-            // edits with false conflicts.
-            let mut relation_cache: BTreeMap<String, vepo_git::ancestry::BaseRelation> =
-                BTreeMap::new();
-            let relations: Vec<vepo_git::ancestry::BaseRelation> = loaded
-                .iter()
-                .map(|(_, d)| {
-                    relation_cache
-                        .entry(d.base.git_oid.clone())
-                        .or_insert_with(|| {
-                            vepo_git::ancestry::base_relation(&repo_root, &d.base.git_oid, &head)
-                        })
-                        .clone()
-                })
-                .collect();
-            let landed_flags: Vec<bool> = loaded
-                .iter()
-                .zip(&relations)
-                .map(|((_, d), rel)| saved_matches_head(&repo_root, &store, d, &head, rel))
-                .collect();
-            let active_for_radar: Vec<(String, vepo_core::Delta)> = loaded
-                .iter()
-                .zip(landed_flags.iter())
-                .filter(|(_, &landed)| !landed)
-                .map(|(entry, _)| entry.clone())
-                .collect();
-            let radar = compute_conflict_radar(&store, &active_for_radar);
+            let after_load = std::time::Instant::now();
+            let mut snapshot = vepo_git::status::HeadStatus::new(&repo_root, &store, &head);
+            let statuses: Vec<_> = loaded.iter().map(|(_, d)| snapshot.classify(d)).collect();
+            let after_classify = std::time::Instant::now();
+            let radar = compute_conflict_radar(&store, &loaded, &statuses)?;
+            drop(refs); // Release GC exclusion before Slot RPCs.
+            let after_radar = std::time::Instant::now();
             let slot_reports = lease::slot_reports(&repo_root);
             let (active_slots, unreachable_slots): (Vec<_>, Vec<_>) =
                 slot_reports.iter().partition(|r| r.reachable);
@@ -1891,12 +1937,13 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 (slots, total)
             };
             let mounts = list_pinned_mounts(&repo_root);
+            let after_slots = std::time::Instant::now();
             if json {
                 let deltas_json: Vec<serde_json::Value> = loaded
                     .iter()
-                    .zip(landed_flags.iter())
-                    .zip(relations.iter())
-                    .map(|(((name, d), &landed), rel)| {
+                    .zip(&statuses)
+                    .map(|((name, d), status)| {
+                        let rel = &status.relation;
                         let against = if target.oid.as_deref() == Some(head.as_str()) {
                             rel.clone()
                         } else {
@@ -1917,8 +1964,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             "base_oid": d.base.git_oid,
                             "ops": d.ops.len(),
                             "conflicts": d.conflicts.len(),
-                            "behind_head": rel.is_behind() && !landed,
-                            "landed": landed,
+                            "behind_head": status.behind_head,
+                            "landed": status.landed,
                             "base_relation": rel.label(),
                             "base_commits_ahead": rel.ahead_count(),
                             "base_commits_behind": rel.behind_count(),
@@ -1926,7 +1973,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             "target_commits_ahead": against.ahead_count(),
                             "target_commits_behind": against.behind_count(),
                             "target_advanced": against.is_behind(),
-                            "rebase_recommended": rel.is_behind() && !landed && !d.ops.is_empty(),
+                            "rebase_recommended": status.rebase_recommended,
                             "open_slots": slots,
                             "unsaved_changes": unsaved,
                             "unsaved_state": unsaved_state,
@@ -1993,12 +2040,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     println!("Deltas: (none)");
                 } else {
                     println!("Deltas ({}):", loaded.len());
-                    for (((name, d), &landed), rel) in loaded
-                        .iter()
-                        .zip(landed_flags.iter())
-                        .zip(relations.iter())
-                    {
-                        let mut behind = if landed {
+                    for ((name, d), status) in loaded.iter().zip(&statuses) {
+                        let rel = &status.relation;
+                        let mut behind = if status.landed {
                             " [saved changes match local HEAD]".to_string()
                         } else {
                             status_base_note(name, rel, !d.ops.is_empty())
@@ -2108,6 +2152,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         println!("  {:<20} {} -> {}{}", name, path, target, pid_str);
                     }
                 }
+            }
+            if std::env::var_os("VEPO_STATUS_TIMINGS").is_some() {
+                eprintln!("[vepo status] {}", serde_json::json!({
+                    "head_us": (after_head - started).as_micros(),
+                    "load_us": (after_load - after_head).as_micros(),
+                    "classify_us": (after_classify - after_load).as_micros(),
+                    "radar_us": (after_radar - after_classify).as_micros(),
+                    "slots_us": (after_slots - after_radar).as_micros(),
+                    "report_us": after_slots.elapsed().as_micros(),
+                }));
             }
             Ok(())
         })?,
@@ -2608,13 +2662,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let mut refs = store.list_refs()?;
             let mut pruned_landed = 0usize;
             if prune_landed {
-                let mut relations = BTreeMap::new();
+                let mut snapshot = vepo_git::status::HeadStatus::new(&repo_root, &store, &head);
                 for (name, id) in &refs {
                     let Ok(d) = store.get_delta(id) else { continue };
-                    let rel = relations.entry(d.base.git_oid.clone()).or_insert_with(|| {
-                        vepo_git::ancestry::base_relation(&repo_root, &d.base.git_oid, &head)
-                    });
-                    if !saved_matches_head(&repo_root, &store, &d, &head, rel) {
+                    if !snapshot.classify(&d).landed {
                         continue;
                     }
                     if dry_run {
@@ -6618,13 +6669,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             }
         }
         Cmd::Stats {
+            repo_only,
             since,
             all,
             json,
             compare,
             build,
         } => {
+            let owner = repo_only.then(|| find_repo_root_from_slot_path(&repo_root).unwrap_or(repo_root));
             stats::cmd_stats(
+                owner.as_deref(),
                 since.as_deref(),
                 all,
                 json,
@@ -7902,34 +7956,6 @@ fn report_status(
         }
         std::thread::sleep(std::time::Duration::from_secs(3));
     }
-}
-
-/// Status and explicit GC compare only saved edits with local HEAD.
-/// This cannot establish publication or account for unsaved work.
-fn saved_matches_head(
-    root: &Path,
-    store: &VepoStore,
-    d: &vepo_core::Delta,
-    head: &str,
-    relation: &vepo_git::ancestry::BaseRelation,
-) -> bool {
-    use vepo_direct::source::{self, Kind, Leaf};
-    if !relation.is_behind() || d.ops.is_empty() || d.has_conflicts() {
-        return false;
-    }
-    let view = VirtualView::for_delta(root, d, store.cas());
-    let touched = view.touched_paths();
-    !touched.is_empty()
-        && touched.iter().all(|rel| match view.leaf(rel) {
-            // A directory has no leaf bytes but is not an absent path.
-            Ok(Leaf::Absent) => {
-                matches!(source::base_kind(root, Some(head), rel), Ok(Kind::Absent))
-            }
-            Ok(saved) => {
-                source::read_base(root, Some(head), rel).is_ok_and(|actual| actual == saved)
-            }
-            Err(_) => false,
-        })
 }
 
 /// The bracketed base note `vepo status` prints after a Delta (empty when the base is HEAD).

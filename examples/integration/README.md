@@ -1,6 +1,6 @@
 # Self-integrating Vepo sessions
 
-This opt-in MCP experiment checks combinations of saved Deltas while their authors keep working. Contributors can share a single stdio connection or use independent Unix socket connections to one foreground session. Other sessions' saved changes are observed at the next participating tool call. Ordinary `vepo mcp` leaves integration off.
+This opt-in MCP experiment checks combinations of saved Deltas while their authors keep working. Contributors can share a single stdio connection or use independent Unix socket connections to one foreground session. By default, other sessions' saved changes are observed at the next participating tool call. A trusted plan can also opt into background checks on external saves. Ordinary `vepo mcp` leaves integration off.
 
 ## Try it locally
 
@@ -10,6 +10,7 @@ Build a clean Vepo checkout with Python 3.11+, Git and Rust installed. The tests
 cargo build --locked -p vepo-cli
 binary="$PWD/target/debug/vepo"
 python3 -IB examples/integration/oracle.py "$binary"
+python3 -IB examples/integration/external.py "$binary"
 python3 -IB examples/integration/feedback.py "$binary"
 python3 -IB examples/integration/motion.py "$binary"
 python3 -IB examples/integration/restart.py "$binary"
@@ -41,6 +42,14 @@ Use guarded `vepo_edit` or `vepo_batch_edit` and `vepo_read` with explicit parti
 
 Ordinary `vepo_status` observes without starting more work. At handoff, use `vepo_status` with `{"wait_for_integration":true}` to wait for the outstanding batch to finish or be superseded. Other calls remain usable. Inspect the returned IDs and statuses because a newer batch can already be pending. No polling is necessary for a stable batch. Requests use the locally observed target, without a network fetch.
 
+## Watch external saves
+
+Set `"watch_refs": true` in the plan to start checking complete selections at startup and after external saves, including a Slot sync. This authorizes the configured command to run without a client request. Only use this option when you trust **all** writers of the selected refs. Unsaved Slot changes are invisible.
+
+The session samples the named Delta IDs every 0.5 to 4 seconds, backing off while idle. Edits between samples can be skipped. A changed selection triggers a full observation of saved heads, target and execution profile, followed by the usual freshness checks around execution. An unrelated ref edit does not trigger work. Target or tool changes alone are observed on a participating call. An explicit participating read or edit can retry an inconclusive result.
+
+With watching enabled, `vepo_status` with `{"wait_for_integration":true}` requests a fresh observation immediately and waits for the matching batch or supersession. Inspect the returned IDs before acting. A plain status call still schedules nothing. Each session runs at most one background diagnostic at once.
+
 ## Get failure details while editing
 
 On a participating read or edit, inspect `integration.feedback`. Each failure matches the requested Delta name and the full saved ID returned by that call. Match the ordered `names` and `ids`, `target`, `profile`, candidate `delta_id` and `build_id` to the check before acting. An empty list can mean a check is pending. Check each row in `integration.candidates` for its status.
@@ -62,11 +71,11 @@ Wait for `READY`, then connect each trusted client directly to the printed Unix 
 
 A third client can ask for `vepo_status` with `wait_for_integration` even if it has never requested a check. An editor remains free to save. Inspect the ordered names, IDs, verifier pins, target, profile and status on each row before using the result. Current results hold temporary pins. Name a candidate you need to keep beyond replacement or session exit.
 
-Close owner stdin for normal shutdown. A separate guardian handles unexpected owner death and removes its private job tree. It signals the listener process group, including ordinary foreground children. Use trusted commands that stay in that group. Daemonized descendants, external writes, machine loss and simultaneous loss of the guardian are outside this guarantee. Previously saved author work survives. After restart, a participating read or edit starts fresh checks. Do not replace the socket while the owner runs.
+Close owner stdin for normal shutdown. A separate guardian handles unexpected owner death and removes its private job tree. It signals the listener process group, including ordinary foreground children. Use trusted commands that stay in that group. Daemonized descendants, external writes, machine loss and simultaneous loss of the guardian are outside this guarantee. Previously saved author work survives. After restart, a participating read or edit starts fresh checks in the default mode. Do not replace the socket while the owner runs.
 
 ## Scope
 
-The session retains only current entries. One worker executes a check at a time, separate from foreground tool dispatch. Superseded work can finish but cannot update the replacement entry. An idle connection has no timer. Closing a socket client leaves the shared check running. Closing the single stdio session may wait for an active command. Set command deadlines in your trusted runner. After interruption, restart with the plan and read a participating name to reconstruct current work.
+The session retains only current entries. One worker executes a check at a time, separate from foreground tool dispatch. Superseded work can finish but cannot update the replacement entry. An idle session without `watch_refs` has no timer. Closing a socket client leaves the shared check running. Closing the single stdio session may wait for an active command. Set command deadlines in your trusted runner. After interruption, restart with the plan and read a participating name to reconstruct current work.
 
 Private checks use a fresh scratch directory and do not inject Compose or Wrangler overrides from the host checkout. Plan any required port isolation explicitly. If a workspace might silently use a cached package installation, automatic integration can return unknown. Provide a stable installation and verify the exact dependency inputs before relying on the result.
 

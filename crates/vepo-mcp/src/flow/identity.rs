@@ -241,6 +241,7 @@ mod tests {
         fs::write(&tool, "tool").unwrap();
         let plan = Plan {
             groups: vec![],
+            watch_refs: false,
             target_ref: "refs/heads/main".into(),
             virtual_compute: None,
             command: vec![tool.to_str().unwrap().into()],
@@ -270,6 +271,7 @@ mod tests {
         fs::create_dir(&repo).unwrap();
         let plan = Plan {
             groups: vec![],
+            watch_refs: false,
             target_ref: "refs/heads/main".into(),
             virtual_compute: None,
             command: vec!["/bin/sh".into()],
@@ -300,6 +302,7 @@ mod tests {
         fs::write(&tool, "tool").unwrap();
         let plan = Plan {
             groups: vec![],
+            watch_refs: false,
             target_ref: "refs/heads/main".into(),
             virtual_compute: None,
             command: vec![tool.to_str().unwrap().into()],
@@ -339,6 +342,7 @@ mod tests {
         let input = dir.join("input");
         let mut plan = Plan {
             groups: vec![],
+            watch_refs: false,
             target_ref: "refs/heads/main".into(),
             virtual_compute: None,
             command: vec![tool.to_str().unwrap().into()],

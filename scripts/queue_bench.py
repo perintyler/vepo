@@ -48,7 +48,7 @@ class Batch:
         self.spec = {
             "case": case,
             "labels": self.labels,
-            "base": manifest(self.repo, case == "fixture6"),
+            "base": manifest(self.repo),
             "edits": {k: (p, digest(v.encode())) for k, (p, v) in self.changes.items()},
         }
         self.git(self.repo, "init", "-q", "-b", "base")
@@ -204,7 +204,17 @@ class Batch:
                 raise RuntimeError("unverified selection")
             # Independently reconstruct the proposed tree and run the complete suite.
             audit = self.root / f"audit-{method}-{trial}"
-            shutil.copytree(self.repo, audit, ignore=shutil.ignore_patterns(".git", ".vepo"))
+            # Preserve link targets and modes; a dereferenced link could hide drift.
+            shutil.copytree(
+                self.repo,
+                audit,
+                symlinks=True,
+                ignore=lambda directory, names: (
+                    {".git", ".vepo"} if Path(directory) == self.repo else set()
+                ),
+            )
+            if manifest(audit) != self.spec["base"]:
+                raise RuntimeError("audit base changed")
             for key in chosen:
                 path, text = self.changes[key]
                 (audit / path).write_text(text)
@@ -221,7 +231,7 @@ class Batch:
                 raise RuntimeError(spec.with_suffix(".error").read_text())
         if (
             self.snapshot() != self.pins
-            or manifest(self.repo, self.case == "fixture6") != self.spec["base"]
+            or manifest(self.repo) != self.spec["base"]
         ):
             raise RuntimeError("original refs or sources changed")
         return {
