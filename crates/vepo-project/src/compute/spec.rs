@@ -172,6 +172,31 @@ pub struct ComputePlan {
     pub steps: Vec<ComputeSpec>,
 }
 
+/// Reuse the deduplicated edges from validation for each Delta's readiness counters.
+pub(super) struct StepGraph {
+    pub order: Vec<usize>,
+    pub dependencies: Vec<usize>,
+    pub dependents: Vec<Vec<usize>>,
+}
+
+impl StepGraph {
+    /// Greedily link each step to at most one direct child that has not
+    /// already been linked from another parent. This partitions the DAG
+    /// into chains, each of which can run at most one step at a time.
+    /// A non-minimal cover may overestimate concurrency, never restrict it.
+    pub(super) fn worker_bound(&self) -> usize {
+        let mut linked = vec![false; self.order.len()];
+        let mut chains = self.order.len();
+        for children in &self.dependents {
+            if let Some(&child) = children.iter().find(|&&child| !linked[child]) {
+                linked[child] = true;
+                chains -= 1;
+            }
+        }
+        chains
+    }
+}
+
 impl ComputePlan {
     /// Parse a JSON-encoded `ComputePlan`.
     pub fn from_json_str(raw: &str) -> Result<Self, ComputeError> {
@@ -189,16 +214,16 @@ impl ComputePlan {
     /// - dependency cycles (including self-dependencies)
     /// - invalid output paths, readonly paths, input prefixes, or malformed globs
     pub fn validate(&self) -> Result<Vec<usize>, ComputeError> {
-        self.validate_inner(false)
+        Ok(self.graph(false)?.order)
     }
 
     /// A virtual producer must declare disjoint output roots. Native capture
     /// accepts redundant descendants and deduplicates them before staging.
     pub fn validate_virtual(&self) -> Result<Vec<usize>, ComputeError> {
-        self.validate_inner(true)
+        Ok(self.graph(true)?.order)
     }
 
-    fn validate_inner(&self, virtual_run: bool) -> Result<Vec<usize>, ComputeError> {
+    pub(super) fn graph(&self, virtual_run: bool) -> Result<StepGraph, ComputeError> {
         let n = self.steps.len();
         if n == 0 {
             return Err(ComputeError::InvalidPlan(
@@ -323,6 +348,7 @@ impl ComputePlan {
             }
         }
 
+        let dependencies = in_degree.clone();
         let mut order = Vec::with_capacity(n);
         while let Some(Reverse(u)) = ready.pop() {
             order.push(u);
@@ -383,28 +409,11 @@ impl ComputePlan {
             }
         }
 
-        Ok(order)
-    }
-
-    /// Compute topological depth (level) for each step index. Assumes `validate()` succeeded.
-    pub(crate) fn step_levels(&self, topo_order: &[usize]) -> Vec<usize> {
-        let name_to_idx: HashMap<&str, usize> = self
-            .steps
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (s.name.as_str(), i))
-            .collect();
-        let mut levels = vec![0usize; self.steps.len()];
-        for &idx in topo_order {
-            let mut max_dep_level = 0usize;
-            for dep in &self.steps[idx].deps {
-                if let Some(&dep_idx) = name_to_idx.get(dep.as_str()) {
-                    max_dep_level = max_dep_level.max(levels[dep_idx] + 1);
-                }
-            }
-            levels[idx] = max_dep_level;
-        }
-        levels
+        Ok(StepGraph {
+            order,
+            dependencies,
+            dependents,
+        })
     }
 }
 

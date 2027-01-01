@@ -130,6 +130,8 @@ pub struct SaveReport {
 pub struct StatsReport {
     pub schema: u32,
     pub window: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub repo_only: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build_filter: Option<String>,
     pub total_events: usize,
@@ -155,12 +157,30 @@ pub struct CompareOpRow {
 pub struct CompareReport {
     pub schema: u32,
     pub window: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub repo_only: bool,
     pub sha_a: String,
     pub sha_b: String,
     pub operations: BTreeMap<String, CompareOpRow>,
 }
 
-fn load_events_from_dir(dir: &Path, cutoff_date: Option<NaiveDate>) -> Vec<Event> {
+// events::repo_id also allocates missing IDs. Stats must never initialize a store
+// or fall back to a machine-wide report when the requested scope is unavailable.
+fn existing_repo_id(root: &Path) -> Result<String> {
+    let raw = fs::read_to_string(root.join(".vepo/store-id"))
+        .map_err(|err| anyhow::anyhow!("--repo-only requires a readable .vepo/store-id ({err})"))?;
+    let id = raw.trim();
+    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
+        bail!("--repo-only requires a valid .vepo/store-id");
+    }
+    Ok(id.to_owned())
+}
+
+fn load_events_from_dir(
+    dir: &Path,
+    cutoff_date: Option<NaiveDate>,
+    repo_id: Option<&str>,
+) -> Vec<Event> {
     if !dir.is_dir() {
         return Vec::new();
     }
@@ -196,7 +216,9 @@ fn load_events_from_dir(dir: &Path, cutoff_date: Option<NaiveDate>) -> Vec<Event
                 continue;
             }
             if let Ok(ev) = serde_json::from_str::<Event>(trimmed) {
-                out.push(ev);
+                if repo_id.is_none() || ev.repo_id.as_deref() == repo_id {
+                    out.push(ev);
+                }
             }
         }
     }
@@ -378,6 +400,7 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
     StatsReport {
         schema: STATS_SCHEMA_VERSION,
         window,
+        repo_only: false,
         build_filter: None,
         total_events: events.len(),
         commands_total,
@@ -514,6 +537,7 @@ pub fn build_compare_report(
     CompareReport {
         schema: STATS_SCHEMA_VERSION,
         window,
+        repo_only: false,
         sha_a: sha_a.to_string(),
         sha_b: sha_b.to_string(),
         operations,
@@ -521,6 +545,9 @@ pub fn build_compare_report(
 }
 
 fn print_stats_human(r: &StatsReport) {
+    if r.repo_only {
+        println!("Scope: current repository (tagged events only)");
+    }
     if let Some(bf) = &r.build_filter {
         println!("vepo stats (window: {}, build: {})", r.window, bf);
     } else {
@@ -614,6 +641,9 @@ fn print_stats_human(r: &StatsReport) {
 }
 
 fn print_compare_human(c: &CompareReport) {
+    if c.repo_only {
+        println!("Scope: current repository (tagged events only)");
+    }
     println!(
         "vepo stats --compare {} vs {} (window: {})",
         c.sha_a, c.sha_b, c.window
@@ -634,6 +664,7 @@ fn print_compare_human(c: &CompareReport) {
 }
 
 pub fn cmd_stats(
+    repo: Option<&Path>,
     since: Option<&str>,
     all: bool,
     json: bool,
@@ -659,8 +690,9 @@ pub fn cmd_stats(
         c.checked_sub_signed(Duration::days(1))
             .map(|d| d.date_naive())
     });
+    let repo_id = repo.map(existing_repo_id).transpose()?;
     let mut events = match events_dir() {
-        Some(dir) => load_events_from_dir(&dir, cutoff_date),
+        Some(dir) => load_events_from_dir(&dir, cutoff_date, repo_id.as_deref()),
         None => Vec::new(),
     };
     if let Some(c) = cutoff {
@@ -682,7 +714,8 @@ pub fn cmd_stats(
         if shas.len() != 2 || shas[0].trim().is_empty() || shas[1].trim().is_empty() {
             bail!("--compare requires two non-empty build SHAs");
         }
-        let report = build_compare_report(&events, window, shas[0].trim(), shas[1].trim());
+        let mut report = build_compare_report(&events, window, shas[0].trim(), shas[1].trim());
+        report.repo_only = repo.is_some();
         if json {
             println!("{}", serde_json::to_string(&report)?);
         } else {
@@ -690,6 +723,7 @@ pub fn cmd_stats(
         }
     } else {
         let mut report = build_stats_report(&events, window);
+        report.repo_only = repo.is_some();
         report.build_filter = resolved_build_filter;
         if json {
             println!("{}", serde_json::to_string(&report)?);
@@ -703,6 +737,60 @@ pub fn cmd_stats(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stats_repo_only_never_creates_an_id_or_defaults_to_all() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join(".vepo");
+        let id = dir.join("store-id");
+        fs::create_dir(&dir).unwrap();
+        assert!(cmd_stats(Some(root.path()), None, true, true, None, None).is_err());
+        assert!(!id.exists());
+        for invalid in ["", "   ", "not-hex"] {
+            fs::write(&id, invalid).unwrap();
+            assert!(existing_repo_id(root.path()).is_err());
+            assert_eq!(fs::read_to_string(&id).unwrap(), invalid);
+        }
+        fs::write(&id, "abc123\n").unwrap();
+        assert_eq!(existing_repo_id(root.path()).unwrap(), "abc123");
+    }
+
+    #[test]
+    fn stats_repo_only_filters_before_summary_and_comparison() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lines = String::new();
+        for (i, id) in [Some("abc"), Some("def"), None, Some("abc")]
+            .into_iter()
+            .enumerate()
+        {
+            let event = Event {
+                schema: 1,
+                time: Utc::now(),
+                build: vepo_core::events::EventBuild {
+                    sha: if i == 0 { "aaaaaaa" } else { "bbbbbbb" }.into(),
+                    dirty: false,
+                },
+                repo_id: id.map(str::to_owned),
+                op_id: i.to_string(),
+                parent_op_id: None,
+                kind: EventKind::Command {
+                    command: vepo_core::events::CommandKind::Read,
+                    outcome: Outcome::Ok,
+                    duration_us: 10,
+                },
+            };
+            lines.push_str(&serde_json::to_string(&event).unwrap());
+            lines.push('\n');
+        }
+        fs::write(dir.path().join("2026-01-01.jsonl"), lines).unwrap();
+        assert_eq!(load_events_from_dir(dir.path(), None, None).len(), 4);
+        let events = load_events_from_dir(dir.path(), None, Some("abc"));
+        assert_eq!(build_stats_report(&events, "all".into()).commands_total, 2);
+        let comparison = build_compare_report(&events, "all".into(), "aaaaaaa", "bbbbbbb");
+        assert_eq!(comparison.operations["cmd:read"].a.samples, 1);
+        assert_eq!(comparison.operations["cmd:read"].b.samples, 1);
+        assert!(load_events_from_dir(dir.path(), None, Some("fff")).is_empty());
+    }
 
     #[test]
     fn percentiles_match_hand_computed_values() {

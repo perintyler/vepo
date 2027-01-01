@@ -1,4 +1,5 @@
 mod ancestry;
+pub use ancestry::{PairAncestry, PairBase};
 pub mod drafts;
 mod linked_worktree;
 use crate::algebra::compose_deltas_with_lca;
@@ -287,7 +288,16 @@ impl GcGuard {
                 .read(true)
                 .write(true)
                 .truncate(false)
-                .open(&lock_path)?;
+                .open(&lock_path)
+                .or_else(|err| {
+                    // A shared reader needs no write access to an existing lock.
+                    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+                    if !exclusive && matches!(err.kind(), PermissionDenied | ReadOnlyFilesystem) {
+                        fs::File::open(&lock_path)
+                    } else {
+                        Err(err)
+                    }
+                })?;
             let op = if exclusive {
                 libc::LOCK_EX
             } else {

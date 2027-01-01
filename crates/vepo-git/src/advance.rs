@@ -51,7 +51,54 @@ impl<'a> Target<'a> {
     }
 }
 
+// A new repository or a fetch by commit ID can have an origin remote but
+// no remote-tracking refs. Skip the two Git probes for origin/HEAD and
+// origin/main only when both loose and packed refs are provably absent.
+// Never follow symlinks or infer absence from a permission error.
+fn files_layout_without_remote_refs(root: &Path) -> bool {
+    use std::fs::symlink_metadata;
+    let dir = root.join(".git");
+    let missing = |name: &str| {
+        symlink_metadata(dir.join(name)).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    };
+    symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
+        && symlink_metadata(dir.join("refs")).is_ok_and(|m| m.is_dir())
+        && missing("refs/remotes")
+        && missing("packed-refs")
+        && missing("commondir")
+        && missing("reftable")
+        && symlink_metadata(dir.join("HEAD")).is_ok_and(|m| m.is_file())
+}
+
+// Let Git resolve the remote configuration, including conditional includes.
+fn has_origin(root: &Path, args: &[&str]) -> Option<bool> {
+    let out = git(root, args).ok()?;
+    out.status.success().then(|| {
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .any(|r| r == "origin")
+    })
+}
+
 fn default_target(root: &Path) -> (String, Option<String>) {
+    if [
+        "GIT_DIR",
+        "GIT_COMMON_DIR",
+        "GIT_NAMESPACE",
+        "GIT_WORK_TREE",
+    ]
+    .iter()
+    .all(|key| std::env::var_os(key).is_none())
+        && files_layout_without_remote_refs(root)
+    {
+        // Require Git to recognize this exact directory. An incomplete .git
+        // could otherwise cause discovery to select an enclosing repository.
+        match has_origin(root, &["--git-dir=.git", "remote"]) {
+            Some(true) => return (ORIGIN_MAIN.into(), None),
+            Some(false) => return (LOCAL_MAIN.into(), branch_oid(root, LOCAL_MAIN)),
+            None => {} // Preserve Git's usual behavior on unusual layouts.
+        }
+    }
     // A symbolic default that points at an unfetched branch is itself useful
     // information. Report that branch as unknown instead of guessing main.
     match git(root, &["symbolic-ref", "-q", "--no-recurse", ORIGIN_HEAD]) {
@@ -68,16 +115,8 @@ fn default_target(root: &Path) -> (String, Option<String>) {
         _ => return (ORIGIN_HEAD.into(), None),
     }
     let oid = branch_oid(root, ORIGIN_MAIN);
-    if oid.is_none() {
-        if let Ok(out) = git(root, &["remote"]) {
-            if out.status.success()
-                && !String::from_utf8_lossy(&out.stdout)
-                    .lines()
-                    .any(|r| r == "origin")
-            {
-                return (LOCAL_MAIN.into(), branch_oid(root, LOCAL_MAIN));
-            }
-        }
+    if oid.is_none() && has_origin(root, &["remote"]) == Some(false) {
+        return (LOCAL_MAIN.into(), branch_oid(root, LOCAL_MAIN));
     }
     (ORIGIN_MAIN.into(), oid)
 }
@@ -109,6 +148,27 @@ fn branch_oid(root: &Path, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_ref_shortcut_requires_an_unambiguous_files_layout() {
+        use std::fs;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let dir = root.join(".git");
+        fs::create_dir_all(dir.join("refs")).unwrap();
+        fs::write(dir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        assert!(files_layout_without_remote_refs(root));
+        for name in ["packed-refs", "commondir", "refs/remotes", "reftable"] {
+            fs::write(dir.join(name), "").unwrap();
+            assert!(!files_layout_without_remote_refs(root), "{name}");
+            fs::remove_file(dir.join(name)).unwrap();
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("absent", dir.join("refs/remotes")).unwrap();
+            assert!(!files_layout_without_remote_refs(root));
+        }
+    }
 
     #[test]
     fn target_is_local_exact_and_pinned_across_forks() {
@@ -149,7 +209,14 @@ mod tests {
             missing.relation(&base),
             BaseRelation::Unknown { .. }
         ));
+        run(&["symbolic-ref", ORIGIN_HEAD, "refs/remotes/origin/unfetched"]);
+        let dangling = Target::resolve(root, None);
+        assert_eq!(dangling.reference, "refs/remotes/origin/unfetched");
+        assert_eq!(dangling.oid, None);
+        run(&["symbolic-ref", "--delete", ORIGIN_HEAD]);
         run(&["update-ref", ORIGIN_MAIN, &tip]);
+        run(&["pack-refs", "--all", "--prune"]);
+        assert_eq!(Target::resolve(root, None).oid.as_ref(), Some(&tip));
         let mut pinned = Target::resolve(root, None);
         run(&["update-ref", ORIGIN_MAIN, &fork]);
         assert_eq!(pinned.relation(&base), BaseRelation::Behind { behind: 1 });

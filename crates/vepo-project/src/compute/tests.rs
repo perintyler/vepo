@@ -2428,3 +2428,116 @@ fn virtual_cancellation_reaps_running_step_and_releases_pins() {
     assert!(fs::read_dir(mounts).unwrap().next().is_none());
     engine.prune(0).unwrap();
 }
+
+#[test]
+fn ready_child_does_not_wait_for_unrelated_failure_and_join_still_skips() {
+    let (dir, store, head) = init_git_repo(&[("value", "original\n")]);
+    let root = dir.path();
+    create_delta(&store, root, "one", &head, vec![]);
+    let batch = engine::PinnedBatch::resolve(&store, &["one".into()]).unwrap();
+    let engine = ComputeEngine::open(root).unwrap();
+    let mut producer = basic_step("producer", "mkdir dist && cp value dist/result");
+    producer.outputs.push("dist".into());
+    let independent = basic_step("independent", "exit 7");
+    let mut child = basic_step("child", "cat dist/result");
+    child.deps = vec!["producer".into(), "producer".into()];
+    let mut join = basic_step("join", "exit 99");
+    join.deps = vec!["child".into(), "independent".into()];
+    let plan = ComputePlan {
+        steps: vec![producer, independent, child, join],
+    };
+
+    // Hold the independent report until the ready child completes. A global
+    // level barrier would deadlock here. The timeout only bounds regressions.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let rx = std::sync::Mutex::new(rx);
+    let result = engine
+        .run_pinned_observed(&batch, &plan, 2, |_, report| {
+            match report.step_name.as_str() {
+                "independent" => rx
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap(),
+                "child" => {
+                    assert_eq!(report.stdout, "original\n");
+                    tx.send(()).unwrap();
+                }
+                _ => {}
+            }
+            Ok(())
+        })
+        .unwrap();
+    let reports = &result.reports["one"];
+    assert_eq!(
+        reports
+            .iter()
+            .map(|r| r.step_name.as_str())
+            .collect::<Vec<_>>(),
+        ["producer", "independent", "child", "join"]
+    );
+    assert_eq!(reports[1].exit_code, 7);
+    assert_eq!(reports[3].status, StepStatus::SkippedFailedDep);
+    assert_eq!(result.failed_count, 2);
+}
+
+#[test]
+fn ready_child_does_not_wait_for_a_peer_delta() {
+    let (dir, store, head) = init_git_repo(&[("value", "original\n")]);
+    let root = dir.path();
+    for label in ["blocked", "free"] {
+        create_delta(&store, root, label, &head, vec![]);
+    }
+    let batch = engine::PinnedBatch::resolve(&store, &["blocked".into(), "free".into()]).unwrap();
+    let engine = ComputeEngine::open(root).unwrap();
+    let mut child = basic_step("child", "echo done");
+    child.deps.push("root".into());
+    let plan = ComputePlan {
+        steps: vec![basic_step("root", "cat value"), child],
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let rx = std::sync::Mutex::new(rx);
+    let report = engine
+        .run_pinned_observed(&batch, &plan, 2, |label, step| {
+            match (label, step.step_name.as_str()) {
+                ("blocked", "root") => rx
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap(),
+                ("free", "child") => tx.send(()).unwrap(),
+                _ => {}
+            }
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(report.failed_count, 0);
+    assert_eq!(report.executed_count, 2);
+    assert_eq!(report.cache_hit_count + report.coalesced_count, 2);
+    assert_eq!(report.reports["blocked"].len(), 2);
+    assert_eq!(report.reports["free"].len(), 2);
+}
+
+#[test]
+fn ready_worker_bound_handles_repeated_fan_in_and_wide_fan_out() {
+    let mut plan = ComputePlan { steps: vec![] };
+    let mut previous = Vec::new();
+    for level in 0..100 {
+        let mut next = Vec::new();
+        for side in 0..2 {
+            let mut step = basic_step(&format!("node-{level}-{side}"), "true");
+            step.deps.clone_from(&previous);
+            next.push(step.name.clone());
+            plan.steps.push(step);
+        }
+        previous = next;
+    }
+    // Counting each fanout independently would start 200 workers for two lanes.
+    assert_eq!(plan.graph(false).unwrap().worker_bound(), 2);
+    for i in 0..32 {
+        let mut step = basic_step(&format!("leaf-{i}"), "true");
+        step.deps.clone_from(&previous);
+        plan.steps.push(step);
+    }
+    assert_eq!(plan.graph(false).unwrap().worker_bound(), 32);
+}
