@@ -375,8 +375,9 @@ Evaluates competing candidates on private workers and returns `CompareResult`. *
 
 ### 3.6 Composition, Conflict Lifecycle, Queue & Publication
 
-#### `vepo compose <read_target1> <read_target2> [read_targetN...] [--as <ref>] [--preview]`  (`partial`)
+#### `vepo compose <read_target1> <read_target2> [read_targetN...] [--as <ref>] [--preview] [--json]`  (`partial`)
 Semantically composes 2+ Deltas into an immutable candidate `delta_id` (even when conflicted — **conflict-as-data**). *(`implemented`)*
+- `--json` returns the candidate’s full `delta_id`, the ordered `pinned_delta_ids` resolved for this composition, `base_oid`, `clean`, and `conflicts`. Check input IDs before using the candidate because exact ref names take precedence over IDs.
 - `--preview` (or omitting `--as`): creates the immutable candidate `delta_id` without creating or moving any ref. *(`partial`: omitting `--as` does this; the `--preview` flag is `planned`.)*
 - `--as <ref>`: creates/updates `<ref>` pointing to the candidate `delta_id` **even if conflicts exist**, enabling `vepo resolve` on `<ref>`. *(`implemented`)*
 - Replays recorded `Assumption`s from all inputs against the candidate and returns `conflicts[]` + `advisories`. Exits `3` (`CONFLICT`) if `conflicts.len() > 0`. *(`partial`: prints conflicts; no assumption replay (none are recorded); exits `0` with conflicts, or `2` with `--fail-on-conflict`. Also has `--drop-lockfile-conflicts`.)*
@@ -421,16 +422,29 @@ Evaluates combinations of Deltas using pinned IDs. Without a command the queue c
 | Unresolved composition conflict (all candidates) | `3` (`CONFLICT`) | **Refused** |
 | Publication target (`HEAD` or branch) moved | `4` (`STALE`) | **Refused** |
 
-#### `vepo land [write_target] [--message <msg>] [--require-verified] [--policy <name> | --verify-cmd <cmd> | --verdict <verdict_id>] [--expected-head <git-oid>] [--expected-branch <branch>] [--no-verify]`  (`partial`)
+#### `vepo land [write_target] [--message <msg>] [--require-verified] [--policy <name> | --verify-cmd <cmd> | --verdict <verdict_id>] [--expected-head <git-oid>] [--expected-branch <branch>] [--expected-delta-id <id> | --verified-input NAME=FULL_ID ...] [--no-verify]`  (`partial`)
 Publishes `[write_target]` as a commit on the **host repository's current branch (`HEAD`)**. Queue publication is disabled.
+
+`--expected-delta-id` requires the target to resolve to the supplied full ID at selection time. A mismatch exits 4 before publication or deletion. Use it even with an ID as the target to detect a shadowing ref. This selects an immutable revision and does not attest to any tests.
+
+For a **group of named inputs**, repeat `--verified-input NAME=FULL_ID` in composition order. Supply at least two distinct names. The positional target must be the first name. Pin the expected branch and full HEAD commit and require a fresh read-only check. For example, with shell variables set to the exact reviewed IDs and host commit, run
+
+```sh
+vepo land api --verified-input "api=$api_id" --verified-input "client=$client_id" \
+  --expected-head "$head" --expected-branch main --require-verified \
+  --verify-cmd 'test -f api.ts && test -f client.ts' --json
+```
+
+The queue JSON arrays `accepted` and `accepted_delta_ids` supply aligned names and selected revisions. The queue snapshots `pinned_head` and `pinned_branch` before testing. The latter is the full symbolic ref or null for detached or unavailable branch information. The benchmark harness requires a local branch and forwards both pins to land, so switching branches at the same commit prevents publication. Review the selection, including any partial acceptance or automatic rebase. The queue grants no authorization. The landing command resolves the whole group together, requires each named revision to match its pin on the expected base, and composes without moving any source ref. It refuses unresolved conflicts. The final check runs on the prospective commit. Its `verification.ordered_delta_ids` are the selected source IDs and `verification.candidate_delta_id` identifies the composition. The publication guard checks all source refs together and excludes concurrent ref changes during Git publication. Any stale source ref blocks publication with exit 4. Group mode keeps all input refs and excludes `--delete` and `--expected-delta-id`.
 
 After publication, `--delete` deletes the ref only if it still points to the landed Delta ID. A changed or absent ref leaves history untouched and returns `ref_deleted: false` with a warning. A database error during cleanup exits unsuccessfully and reports the published Git commit ID. Inspect the ref before retrying cleanup. Do not repeat the land command. Future queue publication must enforce the same conditional deletion.
 
 > **Status:** target required; all flags except `--no-verify` exist (plus `--delete`, `--include-new`/`--yes`, `--json`). Since #31 `land` prints an `A`/`M`/`D` preview before writing; new files that were only captured from a Slot's disk need consent (a y/N prompt on a terminal, otherwise `NEW_FILES_UNCONFIRMED`, exit `1`, unless `--include-new`) ([D8](#d8) fixed); and commit messages made with Git in a Slot become the landed message ([D10](#d10) message part fixed). Tested in `local_file_safety.rs`. The base-mismatch message now advises by Git ancestry (#30).
 
-- **Triple-pinned CAS:** Pins `(repo_identity, symbolic_branch_ref, head_oid)` before committing. If **either** the symbolic branch (e.g., another terminal switched `main` → `other` at the same OID) **or** `head_oid` changed, MUST abort with exit `4` (`BRANCH_MOVED` / `HEAD_MOVED`). *(`implemented` on the CAS path (`--expected-head`, or `--expected-branch`): exits `4` and prints the reason on `stderr` (`[vepo land] HEAD is <oid>, not the expected <oid>; nothing was landed`, or the same for the branch), without the code name. Tested by the `vepo-git` unit test `publish_cas_rejects_branch_switch_at_same_oid_and_dirty_host`; `v1_interface_switch_verify_logs_and_land_require_verified` covers the success path.)*
-- **Host checkout safety:** Refuses with exit `7` (`DIRTY_WORKSPACE`) if host checkout has dirty tracked files OR untracked/ignored files that collide with paths added/modified by the commit. *(`partial`: the CAS path exits `7`; the default path relies on `git merge --ff-only`, which refuses to overwrite local changes and exits `1`. Tested in `land_in_process_commit_guards_local_changes_and_preserves_disjoint_ones`.)*
-- **Two-phase commit & recovery:** Updates the Git branch ref via CAS first, then synchronizes the clean host index and working tree. If ref update succeeds but checkout synchronization fails (e.g., I/O error/crash), returns exit `1` (`SYNC_INCOMPLETE`) reporting the exact committed OID and recovery command (`git reset --hard HEAD` or `vepo doctor`). *(`planned`: no `SYNC_INCOMPLETE` reporting.)*
+- **Triple-pinned CAS.** Every landing pins repository identity, symbolic branch and HEAD commit. Switching branches even at the same OID or moving HEAD before publication exits `4`. Ordinary land selects the immutable Delta once. A later edit to its name does not replace that selection. Use verified landing to additionally require the name to remain current.
+- **Host checkout safety.** All modes refuse local changes at touched paths and collisions with untracked or ignored files. Preflight reports `DIRTY_WORKSPACE` and exits `7`. Ordinary land allows unrelated staged and unstaged edits. Any explicit expected pin or verified landing requires a clean tracked checkout.
+- **Recovery.** Vepo updates the Git ref under a prepared HEAD transaction with the index locked. It then confirms HEAD again and synchronizes the index and checkout. `SYNC_INCOMPLETE` reports the published commit when synchronization fails. If the publication acknowledgment was lost, the commit may already exist on the branch. Inspect the branch, index and working files before retrying. Preserve local work.
+- **Ordinary fast-forward behavior.** Vepo records the previous commit in `ORIG_HEAD` and a fast-forward reflog message. After releasing the locks it asks `git hook run` to notify `post-merge` with argument `0`. Hook output goes to stderr. A failed hook produces a warning after publication. Vepo no longer invokes the Git merge porcelain, so merge-specific settings such as autostash do not apply.
 - **Moved `HEAD` (`ref.base_oid != HEAD`):** Auto-composes `[write_target]` onto current `HEAD` (exit `3` on conflict). Under `--require-verified`, if auto-composition yields a different `commit_tree_oid`, landing is rejected (`VERIFY_FAILED`) until re-verified. *(`planned`: `land` refuses with exit `1` and advice that fits the base relation: rebase only when the base is behind HEAD.)*
 - **Fresh verification.** Combine `--require-verified --verify-cmd <script>` for a named Delta on the pinned host branch. The CLI constructs one prospective commit, compares its typed raw tree to the Delta, and runs `/bin/sh -ec` under a mandatory read-only policy in an independent directory. The worker checks every installed entry inside the execution environment before the shell runs. Seatbelt on macOS and `/usr/bin/bwrap` with user and mount namespace support on Linux must be available. A nested sandbox can prevent qualification. No writable fallback is allowed.
 - **Supported inputs.** Native private projection only. No host Git metadata, untracked files, artifact overlays, setup commands, services, synced files or environment templates. External links, gitlinks and tracked attributes files are refused. System tools remain part of the trusted runtime. Checks should use relative paths. This is a source-fidelity contract for cooperating developers and processes, without a claim of hermetic builds or protection against hostile host processes.
@@ -758,7 +772,7 @@ Error code → exit code mapping:
 
 | Area | Contract | Status |
 |---|---|---|
-| **Commit identity & hooks** | `vepo land` and `vepo export` create standard Git commits using repository/global Git `user.name`/`user.email` and run `pre-commit`/`commit-msg` hooks (overridable via `--no-verify`). | `partial`: commits use the Git identity. They are built in-process and published with `git merge --ff-only` or `update-ref`, so `pre-commit`/`commit-msg` hooks do **not** run; `--no-verify` does not exist. |
+| **Commit identity & hooks** | `vepo land` and `vepo export` create standard Git commits using repository/global Git `user.name`/`user.email` and run `pre-commit`/`commit-msg` hooks (overridable via `--no-verify`). | `partial`: commits use the Git identity. They are built in-process and published with `git update-ref`, so `pre-commit`/`commit-msg` hooks do **not** run; `--no-verify` does not exist. |
 | **File round-trip** | Deltas preserve UTF-8 text, arbitrary binary blobs, POSIX executable bits (`0644`/`0755`), symlinks (target bytes), and valid Git paths byte-for-byte. | `partial`: executable bits are tested (`adversarial_bug5_exec_bit_and_bug6_nocapture_slot_cleanup`); full byte-for-byte round-trip across all listed kinds has no dedicated test. |
 | **Unsupported in v1.0** | SHA-256 Git object formats are unsupported (`vepo init` exits `2` with a clear message). Git LFS pointers, submodules, `.gitattributes` smudge/clean filters, and GPG/SSH commit signing are not lifted semantically (handled as opaque blobs / pass-through; `vepo doctor` warns when present). | `planned`: `vepo init` does not check the object format, and `vepo doctor` does not warn about these. Gitlink (submodule) reads are tested (`phase6_gitlink_submodule_read_python_isolated_import_and_wt_shim`). |
 | **Ref mirrors** | Active refs are mirrored read-only to `refs/vepo/<ref>` and deleted on `vepo drop`. | `planned`: the mirror functions exist in `vepo-git` but are never called. |
@@ -897,7 +911,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo compare` | `--cross-test`, `--test-from`, `--policy` | partial | Exits 0 once it runs. An unknown `--policy`, or one with no command when none is given, fails first with `POLICY_REQUIRED` (exit 1), as in `verify`. |
 | `vepo experiment` | `--budget`, `--jobs`, `--probe`, `--cases` | implemented | [Diagnostic JSON and regression replay](EXPERIMENT.md). |
 | `vepo compare` | `--timeout` | planned | |
-| `vepo compose` | `--as` | partial | Conflicts exit 0 (2 with `--fail-on-conflict`), not 3. |
+| `vepo compose` | `--as`, `--json` | partial | Conflicts exit 0 (2 with `--fail-on-conflict`), not 3. |
 | `vepo compose` | `--preview` | planned | Omitting `--as` previews. |
 | `vepo conflicts` | | implemented | Target required. |
 | `vepo resolve` | | partial | Grammar is `<target> <conflict_id> --side N \| --drop`. |
@@ -906,7 +920,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo rebase` | `--onto`, `--force` | implemented | Not in the design; §8 lists it as an alias for `restack`. Refuses non-behind bases unless `--force` (#30). `--onto` peels an annotated tag to its commit. |
 | `vepo queue` | `--strict` | partial | Diagnostic-only queue evaluation (`--land`, `--message`, `--delete` removed). Diagnostics can exit 1 or 3. |
 | `vepo queue` | `--land`, `--message`, `--delete`, `--policy`, `--expected-head`, `--expected-branch`, `--allow-dependent` | planned | |
-| `vepo land` | `--message`, `--require-verified`, `--verify-cmd`, `--expected-head`, `--expected-branch` | partial | Fresh inline source check only (`--policy` and `--verdict` removed). |
+| `vepo land` | `--message`, `--require-verified`, `--verify-cmd`, `--expected-head`, `--expected-branch`, `--expected-delta-id`, `--verified-input` | partial | Fresh inline source check only (`--policy` and `--verdict` removed). |
 | `vepo land` | `--include-new`, `--yes` | implemented | Not in the design; consent for new files captured from disk (#31). |
 | `vepo land` | `--policy`, `--verdict`, `--no-verify` | planned | |
 | `vepo export` | `--branch`, `--force` | partial | Checked-out branch refusal exits 1, not 7. A conflicted Delta is refused with `UNRESOLVED_CONFLICTS` (exit 1). |

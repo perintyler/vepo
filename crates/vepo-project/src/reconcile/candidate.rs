@@ -77,8 +77,9 @@ fn derive(
     install: Option<&Path>,
 ) -> Result<(String, Manifest)> {
     let oid = &delta.base.git_oid;
-    let repo =
+    let mut repo =
         gix::open_opts(root, gix::open::Options::isolated()).map_err(|e| refuse(e.to_string()))?;
+    repo.objects.ignore_replacements = true;
     let base = Base::open(&repo, oid, store.cas())?;
     let old = open_tree(&repo, oid)?;
     let proposed = open_tree(&repo, commit)?;

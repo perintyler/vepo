@@ -575,6 +575,9 @@ enum Cmd {
         /// Exit with code 2 when the composed Delta contains any unresolved conflicts
         #[arg(long)]
         fail_on_conflict: bool,
+        /// Report the full candidate ID and resolved input IDs in order
+        #[arg(long)]
+        json: bool,
     },
     /// Inspect first-class conflicts on a Delta (human-readable by default, or `--json`)
     Conflicts {
@@ -969,6 +972,14 @@ enum Cmd {
         /// Shell command for --require-verified (source-only, no writable build directory)
         #[arg(long)]
         verify_cmd: Option<String>,
+        /// Verify a group of named Deltas in order. Repeat for each input, starting
+        /// with TARGET. Requires fresh verification and both host pins.
+        #[arg(long, value_name = "NAME=FULL_ID", conflicts_with_all = ["delete", "expected_delta_id"],
+            requires_all = ["require_verified", "verify_cmd", "expected_head", "expected_branch"])]
+        verified_input: Vec<String>,
+        /// Require the resolved target to match this full Delta ID
+        #[arg(long)]
+        expected_delta_id: Option<String>,
         /// Expected host HEAD commit OID (enables triple-pinned CAS)
         #[arg(long)]
         expected_head: Option<String>,
@@ -1296,23 +1307,25 @@ fn resolve_git_identity(repo_root: &Path) -> (String, String) {
     )
 }
 
-fn fast_forward_head(repo_root: &Path, oid: &str) -> Result<()> {
-    let merge_out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(repo_root)
-        .args(["merge", "--ff-only", "--quiet", oid])
-        .output()?;
-    if !merge_out.status.success() {
-        let stderr = String::from_utf8_lossy(&merge_out.stderr);
-        if stderr.contains("would be overwritten") {
-            bail!(
-                "working tree has local changes or untracked files on paths this delta touches; commit, stash or move them before `vepo land`:\n{}",
-                stderr.trim()
-            );
+// Ordinary fast-forwards historically notified Git's post-merge hook. Run it
+// only after checkout and lock release, keeping hook output out of JSON.
+fn notify_post_merge(repo_root: &Path, oid: &str) {
+    match vepo_project::slot_head::git_command()
+        .current_dir(repo_root)
+        .args(["hook", "run", "--ignore-missing", "post-merge", "--", "0"])
+        .stdin(std::process::Stdio::null())
+        .output()
+    {
+        Ok(out) => {
+            use std::io::Write;
+            let _ = std::io::stderr().write_all(&out.stdout);
+            let _ = std::io::stderr().write_all(&out.stderr);
+            if !out.status.success() {
+                eprintln!("Warning: already published Git commit {oid}. The post-merge hook command failed ({}). Do not repeat the land command.", out.status);
+            }
         }
-        bail!("failed to fast-forward HEAD: {}", stderr.trim());
+        Err(err) => eprintln!("Warning: already published Git commit {oid}. Could not run post-merge: {err}. Do not repeat the land command."),
     }
-    Ok(())
 }
 
 // Index by base and path. Visit pairs in ref order and deduplicate each row separately
@@ -1541,6 +1554,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
     })
 }
 
+mod land_group;
 #[cfg(unix)]
 mod strict;
 
@@ -4146,13 +4160,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             as_ref,
             drop_lockfile_conflicts,
             fail_on_conflict,
+            json,
         } => {
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let refs: Vec<&str> = deltas.iter().map(String::as_str).collect();
             let _publication = store.acquire_pub_lock()?;
-            let mut composed =
-                vepo_direct::compose_resolved(&repo_root, &store, &refs, as_ref.as_deref(), "cli")?;
+            let inputs = store.pin_inputs(&refs)?;
+            let mut composed = vepo_direct::compose_pinned(
+                &repo_root, &store, &inputs, &refs, as_ref.as_deref(), "cli",
+            )?;
 
             if drop_lockfile_conflicts && composed.has_conflicts() {
                 let lockfiles = cfg.effective_lockfiles();
@@ -4189,29 +4206,41 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     } else {
                         store.put_delta(&clean_delta)?;
                     }
-                    for lf in &dropped_locks {
-                        if let Some(regen) = lockfiles.get(lf) {
-                            println!("  LOCKFILE `{lf}` conflict auto-dropped (regenerate with: `{regen}`)");
+                    if !json {
+                        for lf in &dropped_locks {
+                            if let Some(regen) = lockfiles.get(lf) {
+                                println!("  LOCKFILE `{lf}` conflict auto-dropped (regenerate with: `{regen}`)");
+                            }
                         }
                     }
                     composed = clean_delta;
                 }
             }
 
-            println!(
-                "Composed -> {} ({} ops, {} conflicts)",
-                composed.id.short(),
-                composed.ops.len(),
-                composed.conflicts.len()
-            );
-            for c in &composed.conflicts {
+            if json {
+                println!("{}", serde_json::json!({
+                    "delta_id": composed.id.0,
+                    "pinned_delta_ids": inputs.iter().map(|d| &d.id).collect::<Vec<_>>(),
+                    "base_oid": composed.base.git_oid,
+                    "clean": !composed.has_conflicts(),
+                    "conflicts": composed.conflicts,
+                }));
+            } else {
                 println!(
-                    "  CONFLICT [{}] {} :: {} — {}",
-                    c.id.short(),
-                    c.path,
-                    c.key,
-                    c.reason
+                    "Composed -> {} ({} ops, {} conflicts)",
+                    composed.id.short(),
+                    composed.ops.len(),
+                    composed.conflicts.len()
                 );
+                for c in &composed.conflicts {
+                    println!(
+                        "  CONFLICT [{}] {} :: {} — {}",
+                        c.id.short(),
+                        c.path,
+                        c.key,
+                        c.reason
+                    );
+                }
             }
             if fail_on_conflict && composed.has_conflicts() {
                 return Err(CliExit::new(2, vepo_core::events::Outcome::Conflict).into());
@@ -5587,7 +5616,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     &store, &repo_root, &composed, PrivateUse::Diagnostic,
                     &effective_cmd[0], &effective_cmd[1..], &verify_opts,
                 )?;
-                let rec = verify_engine::record_standard_verdict(
+                let (rec, verdict) = verify_engine::record_standard_verdict(
                     &repo_root,
                     &store,
                     &cfg,
@@ -5624,12 +5653,18 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         outcome.exec.exit_code
                     );
                 }
-                if outcome.exec.exit_code != 0 {
-                    return Err(CliExit::new(
-                        outcome.exec.exit_code,
-                        vepo_core::events::Outcome::CommandFailed,
-                    )
-                    .into());
+                // Preserve a failing child's exit code. A zero child status
+                // cannot override contradictory or inconclusive test evidence.
+                let code = if outcome.exec.exit_code == 0 {
+                    verdict.exit_code().as_i32()
+                } else {
+                    outcome.exec.exit_code
+                };
+                if code != 0 {
+                    if !json && outcome.exec.exit_code == 0 {
+                        eprintln!("[vepo verify] verdict={}", rec.verdict);
+                    }
+                    return Err(CliExit::new(code, vepo_core::events::Outcome::CommandFailed).into());
                 }
             }
         }
@@ -5908,6 +5943,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             delete,
             require_verified,
             verify_cmd,
+            verified_input,
+            expected_delta_id,
             expected_head,
             expected_branch,
             include_new,
@@ -5917,17 +5954,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let inline = require_verified
                 && verify_cmd.is_some()
                 && cfg!(any(target_os = "macos", target_os = "linux"));
-            if !inline && (require_verified || verify_cmd.is_some()) {
+            if !inline && (require_verified || verify_cmd.is_some() || !verified_input.is_empty()) {
                 return refuse_verified_land();
             }
             let store = VepoStore::open(&repo_root)?;
-            let d = store.resolve(&target)?;
-            if d.has_conflicts() {
-                bail!(
-                    "UNRESOLVED_CONFLICTS: cannot land delta `{target}` with {} unresolved conflict(s)",
-                    d.conflicts.len()
-                );
-            }
             let mut pin = vepo_git::pin_host_head(&repo_root)?;
             if let Some(ref exp_h) = expected_head {
                 if pin.head_oid != *exp_h {
@@ -5954,6 +5984,24 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 pin.symbolic_branch_ref = Some(norm);
             }
             let head = pin.head_oid.clone();
+            let (d, group) = if verified_input.is_empty() {
+                (store.resolve(&target)?, None)
+            } else {
+                let (d, group) = land_group::Group::prepare(
+                    &repo_root, &store, &target, &verified_input, &head,
+                )?;
+                (d, Some(group))
+            };
+            if expected_delta_id.as_deref().is_some_and(|id| id != d.id.as_str()) {
+                eprintln!("[vepo land] STALE_DELTA: `{target}` resolved to {}; nothing was landed", d.id);
+                return Err(CliExit::new(4, vepo_core::events::Outcome::CommandFailed).into());
+            }
+            if d.has_conflicts() {
+                bail!(
+                    "UNRESOLVED_CONFLICTS: cannot land delta `{target}` with {} unresolved conflict(s)",
+                    d.conflicts.len()
+                );
+            }
             if d.base.git_oid != head {
                 bail!(
                     "{}",
@@ -5976,17 +6024,29 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 &commit_msg,
             )?;
             let mut verification = None::<serde_json::Value>;
-            let oid = if inline || expected_head.is_some() || expected_branch.is_some() {
-                let touched: Vec<String> = view.touched_paths().into_iter().collect();
-                let publish = || vepo_git::publish_commit_onto_head_cas(&repo_root, &pin, &c_oid, &touched);
+            let strict_checkout = inline || expected_delta_id.is_some() || expected_head.is_some() || expected_branch.is_some();
+            let oid = {
+                let touched = view.touched_paths();
+                let publish = || {
+                    if strict_checkout {
+                        vepo_git::publish_commit_onto_head_cas(&repo_root, &pin, &c_oid, &touched)
+                    } else {
+                        test_publish_barrier("land-before-cas");
+                        vepo_git::publish_ordinary_onto_head_cas(&repo_root, &pin, &c_oid, &touched)
+                    }
+                };
                 let publication = if inline {
+                    let refs = match &group {
+                        Some(group) => group.refs(),
+                        None => vec![(target.as_str(), &d.id)],
+                    };
                     #[cfg(unix)]
                     {
-                        if store.get_ref_id(&target)?.as_ref() != Some(&d.id) {
+                        if group.is_none() && store.get_ref_id(&target)?.as_ref() != Some(&d.id) {
                             return refuse_verified_land();
                         }
                         verification = Some(match strict::check(
-                            &repo_root, &store, &d, &pin, &c_oid, verify_cmd.as_deref().unwrap(),
+                            &repo_root, &store, &d, &refs, &pin, &c_oid, verify_cmd.as_deref().unwrap(),
                         ) {
                             Ok(result) => result,
                             Err(err) => {
@@ -5995,7 +6055,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             }
                         });
                     }
-                    store.while_ref_matches(&target, &d.id, publish)?
+                    store.while_refs_match(&refs, publish).map_err(|err| match err {
+                        vepo_core::StoreError::ConcurrentUpdate { .. } => land_group::stale(err),
+                        _ => anyhow::Error::from(err),
+                    })?
                 } else {
                     publish()
                 };
@@ -6014,10 +6077,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     }
                     Err(e) => bail!("{e}"),
                 }
-            } else {
-                fast_forward_head(&repo_root, &c_oid)?;
-                c_oid
             };
+            if !strict_checkout {
+                notify_post_merge(&repo_root, &oid);
+            }
             if let Some(proof) = &verification {
                 let current = vepo_git::pin_host_head(&repo_root)?;
                 let tree = vepo_project::slot_head::git_command()
@@ -6142,7 +6205,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let lockfiles = cfg.effective_lockfiles();
-            let pinned_head = current_head(&repo_root)?;
+            let host = vepo_git::pin_host_head(&repo_root)?;
+            let pinned_head = host.head_oid;
 
             let mut pinned_ids: BTreeMap<String, vepo_core::HashId> = BTreeMap::new();
             let mut eligible_deltas: Vec<String> = Vec::new();
@@ -6249,6 +6313,11 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 }
             }
 
+            // Report the same ordered input pins used for composition, even if a
+            // named ref advances during verification. This grants no publication rights.
+            let pinned_id_strs = |names: &[String]| -> Vec<&str> {
+                names.iter().map(|n| pinned_ids[n].0.as_str()).collect()
+            };
             if !eligible_deltas.is_empty() {
                 test_publish_barrier("queue-selected");
                 let verify_opts = MountOpts {
@@ -6270,9 +6339,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 let verify_cache: std::sync::Mutex<
                     std::collections::HashMap<Vec<String>, VerifyOutcome>,
                 > = std::sync::Mutex::new(std::collections::HashMap::new());
-                let pinned_id_strs = |names: &[String]| -> Vec<&str> {
-                    names.iter().map(|n| pinned_ids[n].0.as_str()).collect()
-                };
                 let compose_for_queue = |s: &VepoStore, ids: &[&str]| -> Result<vepo_core::Delta> {
                     let _publication = s.acquire_pub_lock()?;
                     let inputs = ids.iter().map(|id| s.get_delta(&vepo_core::HashId((*id).to_owned())))
@@ -6575,7 +6641,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "pinned_head": pinned_head,
+                        "pinned_branch": host.symbolic_branch_ref,
                         "accepted": accepted,
+                        "accepted_delta_ids": pinned_id_strs(&accepted),
                         "solo_failed": solo_failed,
                         "solo_failures": solo_failures,
                         "incompatible": incompatible,
@@ -7306,15 +7374,88 @@ fn slot_commit_message(store: &VepoStore, d: &vepo_core::Delta) -> Option<String
     lease::combine_commit_messages(&commits)
 }
 
-/// `vepo land` consent: show the files it will add, modify and delete, and require confirmation
-/// for new files that were only captured from a Slot's disk.
-///
-/// A new file (absent at the base) counts as added on purpose when the Delta revision that
-/// introduced it was an explicit vepo write (`vepo edit`, MCP edits, `mv`, compose, ...), or when
-/// the user staged or committed it with Git inside the Slot. Files introduced by a disk capture
-/// (Slot saves, `vepo run`, `vepo open`, live mounts) need `--include-new`, or a "y" on a
-/// terminal. The introducing revision is the oldest one in the unbroken first-parent run of
-/// revisions that contain the path.
+/// Trace additions through every contributing parent until staging or the
+/// beginning of that path's current lifetime. A merge inherits the decisions
+/// of its inputs. Neither the merge author nor an unrelated first parent can
+/// turn another input's disk capture into an intentional addition.
+fn unconfirmed_additions<'a>(
+    store: &VepoStore,
+    d: &vepo_core::Delta,
+    added: &'a [String],
+) -> Vec<&'a String> {
+    use std::collections::{HashMap, HashSet};
+
+    // Decode shared history once. Retain only the relevant path metadata,
+    // not whole revisions and their operation payloads.
+    struct Revision<'a> {
+        parents: Vec<vepo_core::DeltaId>,
+        present: HashSet<&'a str>,
+        staged: HashSet<String>,
+        explicit: bool,
+    }
+    let paths: HashSet<_> = added.iter().map(String::as_str).collect();
+    let summarize = |c: &vepo_core::Delta| Revision {
+        parents: c.parents.clone(),
+        present: c
+            .ops
+            .iter()
+            .filter(|op| !matches!(op.op, vepo_core::OpKind::DeleteFile))
+            .filter_map(|op| paths.get(op.path.as_str()).copied())
+            .collect(),
+        staged: c
+            .provenance
+            .extra
+            .get(lease::GIT_ADDED_KEY)
+            .and_then(|raw| serde_json::from_str(raw).ok())
+            .unwrap_or_default(),
+        explicit: c.parents.len() < 2
+            && !DISK_CAPTURE_AUTHORS.contains(&c.provenance.author.as_str()),
+    };
+    let mut history = HashMap::from([(d.id.clone(), summarize(d))]);
+    let mut unconfirmed = Vec::new();
+    'path: for path in added {
+        let mut pending = vec![d.id.clone()];
+        let mut seen = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let current = &history[&id];
+            if current.staged.contains(path) {
+                continue;
+            }
+            let explicit = current.explicit;
+            let mut inherited = false;
+            for parent in current.parents.clone() {
+                let at_limit = history.len() >= CHAIN_LIMIT;
+                if let std::collections::hash_map::Entry::Vacant(entry) =
+                    history.entry(parent.clone())
+                {
+                    if at_limit {
+                        unconfirmed.push(path);
+                        continue 'path;
+                    }
+                    let Ok(previous) = store.get_delta(&parent) else {
+                        unconfirmed.push(path);
+                        continue 'path;
+                    };
+                    entry.insert(summarize(&previous));
+                }
+                if history[&parent].present.contains(path.as_str()) {
+                    inherited = true;
+                    pending.push(parent);
+                }
+            }
+            if !inherited && !explicit {
+                unconfirmed.push(path);
+                continue 'path;
+            }
+        }
+    }
+    unconfirmed
+}
+
+/// Preview the exact changes and require consent for captured additions.
 fn land_consent(
     repo_root: &Path,
     store: &VepoStore,
@@ -7353,46 +7494,7 @@ fn land_consent(
         return Ok(());
     }
 
-    // Follow each addition only through its own uninterrupted lifetime.
-    // A saved deletion closes a path even if a neighbor keeps the walk going.
-    let mut open: std::collections::BTreeSet<&str> = added.iter().map(String::as_str).collect();
-    let mut confirmed = std::collections::HashSet::new();
-    let mut previous_explicit = false;
-    let complete = walk_first_parents(store, d, |c| {
-        let here: std::collections::HashSet<_> = c
-            .ops
-            .iter()
-            .filter(|op| !matches!(op.op, vepo_core::OpKind::DeleteFile))
-            .map(|op| op.path.as_str())
-            .collect();
-        let staged = c
-            .provenance
-            .extra
-            .get(lease::GIT_ADDED_KEY)
-            .and_then(|raw| serde_json::from_str::<std::collections::HashSet<String>>(raw).ok())
-            .unwrap_or_default();
-        open.retain(|&path| {
-            if !here.contains(path) {
-                if previous_explicit {
-                    confirmed.insert(path);
-                }
-            } else if staged.contains(path) {
-                confirmed.insert(path);
-            } else {
-                return true;
-            }
-            false
-        });
-        previous_explicit = !DISK_CAPTURE_AUTHORS.contains(&c.provenance.author.as_str());
-        !open.is_empty()
-    });
-    if complete && previous_explicit {
-        confirmed.extend(open);
-    }
-    let unconfirmed: Vec<_> = added
-        .iter()
-        .filter(|p| !confirmed.contains(p.as_str()))
-        .collect();
+    let unconfirmed = unconfirmed_additions(store, d, &added);
     if unconfirmed.is_empty() {
         return Ok(());
     }

@@ -90,9 +90,65 @@ pub struct ParsedTestOutput {
     pub evidence_level: Option<EvidenceLevel>,
     pub tests_executed: usize,
     pub failed_test_ids: Vec<String>,
+    pub tests_failed: usize,
     pub passed_test_ids: Vec<String>,
     pub skipped_test_ids: Vec<String>,
     pub setup_or_compile_error: bool,
+}
+
+impl ParsedTestOutput {
+    /// A successful wrapper must never erase a reported test failure.
+    /// Ordinary opaque commands still use their exit status alone.
+    fn inconclusive_reason(&self) -> Option<InconclusiveReason> {
+        if self.setup_or_compile_error {
+            Some(InconclusiveReason::SetupOrCompileError)
+        } else if self.tests_executed == 0
+            && matches!(
+                self.evidence_level,
+                Some(EvidenceLevel::StructuredCounts | EvidenceLevel::StructuredTestIds)
+            )
+        {
+            Some(InconclusiveReason::ZeroTestsExecuted)
+        } else {
+            None
+        }
+    }
+
+    fn standard_verdict(&self, exit_code: i32) -> StandardVerdict {
+        if self.inconclusive_reason().is_some() {
+            StandardVerdict::Inconclusive
+        } else if exit_code != 0 || self.tests_failed != 0 {
+            StandardVerdict::Failed
+        } else {
+            StandardVerdict::Passed
+        }
+    }
+}
+
+/// libtest emits one summary per test binary, even in terse mode.
+/// Do not turn arbitrary lines ending in "--- FAILED" into test IDs.
+fn cargo_summary(line: &str) -> Option<(usize, usize)> {
+    let (status, counts) = line.strip_prefix("test result: ")?.split_once(". ")?;
+    let mut fields = counts.split("; ");
+    let passed = fields
+        .next()?
+        .strip_suffix(" passed")?
+        .parse::<usize>()
+        .ok()?;
+    let failed = fields
+        .next()?
+        .strip_suffix(" failed")?
+        .parse::<usize>()
+        .ok()?;
+    fields
+        .next()?
+        .strip_suffix(" ignored")?
+        .parse::<usize>()
+        .ok()?;
+    match (status, failed) {
+        ("ok", 0) | ("FAILED", 1..) => Some((passed, failed)),
+        _ => None,
+    }
 }
 
 /// Parse structured test output from `cargo test`, `pytest`, or `vitest`/`jest`.
@@ -120,7 +176,17 @@ pub fn parse_test_output(
         let mut passed = Vec::new();
         let mut failed = Vec::new();
         let mut skipped = Vec::new();
+        let mut counts = None;
+        let quiet = cmd_str
+            .split_whitespace()
+            .any(|arg| matches!(arg, "-q" | "--quiet" | "--format=terse"));
         for line in combined.lines() {
+            if let Some((pass, fail)) = cargo_summary(line) {
+                let (passed_count, failed_count) = counts.get_or_insert((0_usize, 0_usize));
+                *passed_count = passed_count.saturating_add(pass);
+                *failed_count = failed_count.saturating_add(fail);
+                continue;
+            }
             let t = line.trim();
             if let Some(rest) = t.strip_prefix("test ") {
                 if let Some((name, status)) = rest.rsplit_once(" ... ") {
@@ -133,12 +199,31 @@ pub fn parse_test_output(
                 }
             }
         }
+        if let Some((pass, fail)) = counts {
+            // A suite may mix terse and named binaries. Avoid double counting
+            // the named rows, or claiming IDs when only totals are available.
+            if quiet
+                || fail > failed.len()
+                || (pass > passed.len() && fail >= failed.len())
+                || (passed.is_empty() && failed.is_empty() && skipped.is_empty())
+            {
+                return ParsedTestOutput {
+                    parser: "cargo_test".to_string(),
+                    evidence_level: Some(EvidenceLevel::StructuredCounts),
+                    tests_executed: pass.saturating_add(fail),
+                    tests_failed: fail,
+                    setup_or_compile_error,
+                    ..Default::default()
+                };
+            }
+        }
         let executed = passed.len() + failed.len();
         if executed > 0 || !skipped.is_empty() || setup_or_compile_error {
             return ParsedTestOutput {
                 parser: "cargo_test".to_string(),
                 evidence_level: Some(EvidenceLevel::StructuredTestIds),
                 tests_executed: executed,
+                tests_failed: failed.len(),
                 failed_test_ids: failed,
                 passed_test_ids: passed,
                 skipped_test_ids: skipped,
@@ -188,6 +273,7 @@ pub fn parse_test_output(
                 parser: "pytest".to_string(),
                 evidence_level: Some(EvidenceLevel::StructuredTestIds),
                 tests_executed: executed,
+                tests_failed: failed.len(),
                 failed_test_ids: failed,
                 passed_test_ids: passed,
                 skipped_test_ids: skipped,
@@ -214,6 +300,7 @@ pub fn parse_test_output(
                 parser: "vitest_jest".to_string(),
                 evidence_level: Some(EvidenceLevel::StructuredTestIds),
                 tests_executed: executed,
+                tests_failed: failed.len(),
                 failed_test_ids: failed,
                 passed_test_ids: passed,
                 skipped_test_ids: Vec::new(),
@@ -228,6 +315,7 @@ pub fn parse_test_output(
         evidence_level: Some(EvidenceLevel::ExitCodeOnly),
         tests_executed: 0,
         failed_test_ids: Vec::new(),
+        tests_failed: 0,
         passed_test_ids: Vec::new(),
         skipped_test_ids: Vec::new(),
         setup_or_compile_error,
@@ -532,15 +620,14 @@ fn run_single_check(
     let stderr_str = &run_res.exec.stderr;
     let (log_id, _, _, _) = persist_bounded_log(repo_root, stdout_str, stderr_str, 16384);
     let parsed = parse_test_output(command, stdout_str, stderr_str, run_res.exec.exit_code);
-    let outcome = if parsed.setup_or_compile_error {
-        "setup_or_compile_error".to_string()
-    } else if run_res.exec.exit_code == 0 {
-        "pass".to_string()
-    } else if !parsed.failed_test_ids.is_empty() {
-        "assertion_fail".to_string()
-    } else {
-        "nonzero_exit".to_string()
-    };
+    let outcome = match parsed.standard_verdict(run_res.exec.exit_code) {
+        StandardVerdict::Inconclusive if parsed.setup_or_compile_error => "setup_or_compile_error",
+        StandardVerdict::Inconclusive => "inconclusive",
+        StandardVerdict::Passed => "pass",
+        StandardVerdict::Failed if parsed.tests_failed != 0 => "assertion_fail",
+        StandardVerdict::Failed => "nonzero_exit",
+    }
+    .to_string();
     let check = CounterfactualCheck {
         role: role.to_string(),
         removed_op,
@@ -795,15 +882,18 @@ pub fn run_counterfactual_verify(
     let mut uncertainty_reasons = Vec::new();
     let mut inconclusive_reason = None;
 
-    let mut verdict = if base_check.setup_or_compile_error || fix_check.setup_or_compile_error {
-        inconclusive_reason = Some(InconclusiveReason::SetupOrCompileError);
+    let mut verdict = if let Some(reason) = base_parsed
+        .inconclusive_reason()
+        .or_else(|| fix_parsed.inconclusive_reason())
+    {
+        inconclusive_reason = Some(reason);
         CounterfactualVerdict::Inconclusive
-    } else if evidence_level == EvidenceLevel::ExitCodeOnly && !allow_opaque_exit_code {
+    } else if evidence_level != EvidenceLevel::StructuredTestIds && !allow_opaque_exit_code {
         inconclusive_reason = Some(InconclusiveReason::OpaqueExitCode);
         CounterfactualVerdict::Inconclusive
     } else if base_check.exit_code == 0 {
         CounterfactualVerdict::NotReproduced
-    } else if fix_check.exit_code != 0 {
+    } else if fix_check.exit_code != 0 || fix_parsed.tests_failed != 0 {
         CounterfactualVerdict::StillFailing
     } else if evidence_level == EvidenceLevel::StructuredTestIds {
         // Verify that target regression test IDs failed on base and passed on fix
@@ -904,7 +994,10 @@ pub fn run_counterfactual_verify(
                 ab_check.removed_op = Some(target_op);
                 ab_check.candidate_delta_id = ablated.id.0.clone();
                 runner_mutated_inputs |= ab_out.inputs_changed;
-                if ab_check.exit_code == 0 {
+                if let Some(reason) = ab_out.parsed.inconclusive_reason() {
+                    inconclusive_reason = Some(reason);
+                    verdict = CounterfactualVerdict::Inconclusive;
+                } else if ab_check.outcome == "pass" && inconclusive_reason.is_none() {
                     verdict = CounterfactualVerdict::AblationPassed;
                 }
                 checks.push(ab_check);
@@ -1230,7 +1323,7 @@ where
     ))
 }
 
-/// Convert a `StandardVerdict` run into a persisted `VerdictRecord`.
+/// Record the original process exit separately from the diagnostic verdict.
 #[allow(clippy::too_many_arguments)]
 pub fn record_standard_verdict(
     repo_root: &Path,
@@ -1247,7 +1340,7 @@ pub fn record_standard_verdict(
     runner_mutated_inputs: bool,
     elapsed_ms: u64,
     advisories: Advisories,
-) -> VerdictRecord {
+) -> (VerdictRecord, StandardVerdict) {
     let view = VirtualView::for_delta(repo_root, candidate, store.cas());
     let manifests = collect_manifest_contents(&view);
     let deps_fp = cfg.compute_deps_fingerprint(&manifests);
@@ -1256,13 +1349,8 @@ pub fn record_standard_verdict(
     let (log_id, _, _, _) = persist_bounded_log(repo_root, stdout, stderr, 16384);
     let parsed = parse_test_output(command, stdout, stderr, exit_code);
     let evidence_level = parsed.evidence_level.unwrap_or(EvidenceLevel::ExitCodeOnly);
-    let std_verdict = if parsed.setup_or_compile_error {
-        StandardVerdict::Inconclusive
-    } else if exit_code == 0 {
-        StandardVerdict::Passed
-    } else {
-        StandardVerdict::Failed
-    };
+    let std_verdict = parsed.standard_verdict(exit_code);
+    let inconclusive_reason = parsed.inconclusive_reason();
     let verdict_id = format!(
         "v_{}",
         &blake3::hash(
@@ -1299,11 +1387,7 @@ pub fn record_standard_verdict(
         exit_code,
         tests_executed: parsed.tests_executed,
         failed_test_ids: parsed.failed_test_ids,
-        inconclusive_reason: if parsed.setup_or_compile_error {
-            Some(InconclusiveReason::SetupOrCompileError)
-        } else {
-            None
-        },
+        inconclusive_reason,
         log_id,
         created_at: chrono::Utc::now().to_rfc3339(),
         execution: Some(ExecutionMeta {
@@ -1325,7 +1409,7 @@ pub fn record_standard_verdict(
         advisories,
     };
     let _ = store.put_verdict(&rec);
-    rec
+    (rec, std_verdict)
 }
 
 #[cfg(test)]
@@ -1834,6 +1918,65 @@ mod tests {
     }
 
     #[test]
+    fn standard_verdict_requires_consistent_evidence() {
+        for (cmd, output) in [
+            ("cargo test", "test passes ... ok\ntest broken ... FAILED"),
+            ("pytest", "tests/test_app.py::test_broken FAILED"),
+            ("vitest", "× broken"),
+        ] {
+            let parsed = parse_test_output(&[cmd.into()], "", output, 0);
+            assert_eq!(parsed.standard_verdict(0), StandardVerdict::Failed, "{cmd}");
+        }
+        let cmd = ["cargo".to_owned(), "test".to_owned()];
+        for output in [
+            "test ignored ... ignored",
+            "test result: ok. 0 passed; 0 failed; 0 ignored; 2 filtered out",
+        ] {
+            let parsed = parse_test_output(&cmd, output, "", 0);
+            assert_eq!(parsed.standard_verdict(0), StandardVerdict::Inconclusive);
+            assert_eq!(
+                parsed.inconclusive_reason(),
+                Some(InconclusiveReason::ZeroTestsExecuted)
+            );
+        }
+        let parsed = parse_test_output(&cmd, "test case ... ok", "could not compile", 0);
+        assert_eq!(parsed.standard_verdict(0), StandardVerdict::Inconclusive);
+        assert_eq!(
+            parsed.inconclusive_reason(),
+            Some(InconclusiveReason::SetupOrCompileError)
+        );
+        let parsed = parse_test_output(&cmd, "test case ... ok", "", 27);
+        assert_eq!(parsed.standard_verdict(27), StandardVerdict::Failed);
+        let opaque = parse_test_output(&["true".into()], "", "", 0);
+        assert_eq!(opaque.standard_verdict(0), StandardVerdict::Passed);
+        assert_eq!(opaque.evidence_level, Some(EvidenceLevel::ExitCodeOnly));
+    }
+
+    #[test]
+    fn standard_verdict_quiet_cargo_counts_only_summary_rows() {
+        let cmd = ["cargo".to_string(), "test".to_string(), "-q".to_string()];
+        let success = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s";
+        let empty = "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s";
+        let output = format!(
+            "running 1 test\ntest from_stdout ... FAILED\nnoise --- FAILED\n.\n{success}\n{empty}"
+        );
+        let passed = parse_test_output(&cmd, &output, "", 0);
+        assert_eq!(passed.standard_verdict(0), StandardVerdict::Passed);
+        assert_eq!(passed.tests_executed, 1);
+        assert_eq!(passed.evidence_level, Some(EvidenceLevel::StructuredCounts));
+        assert!(passed.failed_test_ids.is_empty());
+        let failure = "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s";
+        let failed = parse_test_output(&cmd, &format!("{success}\n{failure}"), "", 0);
+        assert_eq!(failed.standard_verdict(0), StandardVerdict::Failed);
+        assert_eq!(failed.tests_executed, 2);
+        assert_eq!(failed.tests_failed, 1);
+        assert!(failed.failed_test_ids.is_empty());
+        let opaque = parse_test_output(&["sh".into(), "check.sh".into()], failure, "", 0);
+        assert_eq!(opaque.standard_verdict(0), StandardVerdict::Passed);
+        assert_eq!(opaque.evidence_level, Some(EvidenceLevel::ExitCodeOnly));
+    }
+
+    #[test]
     fn lookup_cached_verdict_uses_find_valid_verdict_soundly() {
         let repo = TestRepo::new();
         let cfg = VepoConfig::default();
@@ -1862,7 +2005,7 @@ mod tests {
         .is_none());
 
         // Record a passing standard verdict with structured cargo test output.
-        let rec = record_standard_verdict(
+        let (rec, verdict) = record_standard_verdict(
             &repo.root,
             &repo.store,
             &cfg,
@@ -1879,6 +2022,7 @@ mod tests {
             Advisories::default(),
         );
 
+        assert_eq!(verdict, StandardVerdict::Passed);
         // Exact match hits cache.
         let hit = lookup_cached_verdict(
             &repo.root,

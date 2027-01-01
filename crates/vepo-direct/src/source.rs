@@ -380,7 +380,10 @@ pub(crate) fn require_repo(root: &Path) -> Result<()> {
 
 pub(crate) fn repo(root: &Path) -> Result<gix::Repository> {
     require_repo(root)?;
-    open_cached_gix_repo(root).ok_or_else(|| refuse("cannot open Git repository"))
+    let mut repo =
+        open_cached_gix_repo(root).ok_or_else(|| refuse("cannot open Git repository"))?;
+    repo.objects.ignore_replacements = true;
+    Ok(repo)
 }
 
 pub fn base_kind(root: &Path, oid: Option<&str>, path: &str) -> Result<Kind> {

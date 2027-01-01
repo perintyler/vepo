@@ -107,3 +107,122 @@ db.commit()"#;
     assert_eq!(f.history_ids("work"), history);
     assert!(f.store().get_ref_id("work").unwrap().is_some());
 }
+
+fn git(f: &Fixture, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .current_dir(&f.repo)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
+}
+
+#[test]
+fn land_uses_raw_base_even_when_no_delta_leaf_is_read() {
+    for edited in [false, true] {
+        let f = Fixture::new();
+        if edited {
+            f.edit(FILE, "export const accepted = true;\n");
+        }
+        let base = git(&f, &["rev-parse", "HEAD"]);
+        git(&f, &["checkout", "-qb", "overlay"]);
+        std::fs::write(f.repo.join("unwanted"), "local replacement").unwrap();
+        git(&f, &["add", "unwanted"]);
+        git(&f, &["commit", "-qm", "overlay"]);
+        git(&f, &["checkout", "-q", "main"]);
+        git(&f, &["replace", "HEAD", "overlay"]);
+        // This setting activates replacement lookup in the pinned gix release.
+        git(&f, &["config", "core.useReplaceRefs", "false"]);
+
+        f.ok(ARGS);
+        let changed = git(
+            &f,
+            &["--no-replace-objects", "diff", "--name-only", &base, "HEAD"],
+        );
+        assert_eq!(changed, if edited { FILE } else { "" });
+        assert!(!f.repo.join("unwanted").exists());
+    }
+}
+
+#[test]
+fn ordinary_land_refuses_same_oid_branch_switch() {
+    let f = setup();
+    let before = git(&f, &["rev-parse", "HEAD"]);
+    let child = f.pause_writer(ARGS, "land-before-cas");
+    git(&f, &["checkout", "-qb", "other"]);
+    let out = f.resume_writer(child, "land-before-cas");
+    assert_eq!(out.status.code(), Some(4), "{out:?}");
+    assert_eq!(git(&f, &["rev-parse", "main"]), before);
+    assert_eq!(git(&f, &["rev-parse", "other"]), before);
+    assert!(git(&f, &["status", "--porcelain", "-uno"]).is_empty());
+    assert!(f.store().get_ref_id("work").unwrap().is_some());
+}
+
+#[test]
+fn ordinary_land_preserves_unrelated_index_and_worktree_edits_and_notifies_after_unlock() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let path = f.repo.join("unrelated");
+    std::fs::write(&path, "old").unwrap();
+    git(&f, &["add", "unrelated"]);
+    git(&f, &["commit", "-qm", "other file"]);
+    let before = git(&f, &["rev-parse", "HEAD"]);
+    f.ok(&["rebase", "work"]);
+    f.edit(FILE, "export const accepted = true;\n");
+    std::fs::write(&path, "staged").unwrap();
+    git(&f, &["add", "unrelated"]);
+    std::fs::write(&path, "unstaged").unwrap();
+    let hook = f.repo.join(".git/hooks/post-merge");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        r#"#!/bin/sh
+set -eu
+test "$1" = 0
+test ! -e .git/HEAD.lock
+test ! -e .git/index.lock
+echo hook-output
+git rev-parse HEAD >.git/hook-result
+exit 13
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = f.run(ARGS);
+    assert!(out.status.success(), "{out:?}");
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let head = landed(&f);
+    assert_eq!(json["commit_oid"], head);
+    assert!(String::from_utf8_lossy(&out.stderr)
+        .contains(&format!("already published Git commit {head}")));
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join(".git/hook-result"))
+            .unwrap()
+            .trim(),
+        head
+    );
+    assert_eq!(git(&f, &["rev-parse", "ORIG_HEAD"]), before);
+    assert_eq!(git(&f, &["show", "HEAD:unrelated"]), "old");
+    assert_eq!(git(&f, &["show", ":unrelated"]), "staged");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "unstaged");
+}
+
+#[test]
+fn ordinary_land_refuses_ignored_collision_even_when_it_arrives_after_selection() {
+    let f = setup();
+    f.edit("generated", "incoming");
+    let before = git(&f, &["rev-parse", "HEAD"]);
+    let child = f.pause_writer(ARGS, "land-before-cas");
+    std::fs::write(f.repo.join(".git/info/exclude"), "generated\n").unwrap();
+    std::fs::write(f.repo.join("generated"), "local").unwrap();
+    git(&f, &["check-ignore", "generated"]);
+    let out = f.resume_writer(child, "land-before-cas");
+    assert_eq!(out.status.code(), Some(7), "{out:?}");
+    assert_eq!(git(&f, &["rev-parse", "HEAD"]), before);
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("generated")).unwrap(),
+        "local"
+    );
+    assert!(f.store().get_ref_id("work").unwrap().is_some());
+}

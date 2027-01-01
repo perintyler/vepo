@@ -79,3 +79,52 @@ fn removed_log() {
 fn host_drift() {
     during_publication(|f| fs::write(f.repo.join("src/lib.ts"), "unexpected host edit\n").unwrap());
 }
+
+#[test]
+fn verified_group_rejects_nonprimary_ref_movement_before_cas() {
+    if runtime::unavailable() {
+        // The verification-boundary tests assert refusal on this host.
+        return;
+    }
+    let f = Fixture::new();
+    f.edit("src/lib.ts", "checked\n");
+    f.ok(&["new", "first"]);
+    let before = f.store().resolve("work").unwrap();
+    let first = format!("first={}", f.store().resolve("first").unwrap().id);
+    let second = format!("work={}", before.id);
+    let child = f.pause_writer(
+        &[
+            "land",
+            "first",
+            "--verified-input",
+            &first,
+            "--verified-input",
+            &second,
+            "--require-verified",
+            "--verify-cmd",
+            "test \"$(cat src/lib.ts)\" = checked",
+            "--expected-head",
+            &before.base.git_oid,
+            "--expected-branch",
+            "main",
+            "--json",
+        ],
+        SITE,
+    );
+    f.edit("src/lib.ts", "new owner\n");
+    f.ok(&["gc"]);
+    let output = f.resume_writer(child, SITE);
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    let head = Command::new("git")
+        .current_dir(&f.repo)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    assert!(head.status.success());
+    assert_eq!(
+        String::from_utf8(head.stdout).unwrap().trim(),
+        before.base.git_oid
+    );
+    assert_eq!(f.read("src/lib.ts").unwrap(), "new owner\n");
+    assert!(f.store().get_ref_id("first").unwrap().is_some());
+}

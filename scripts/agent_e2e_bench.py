@@ -201,7 +201,7 @@ def flow_vepo(E, repo: Path):
     phases.update(run_agents(agent))
     phases["agents"] = time.perf_counter() - t0
     t1 = time.perf_counter()
-    ql = queue_then_land(V, [f"agent{i}" for i in range(len(TASKS))], FINAL_TEST, repo, env, strict=True, delete=True)
+    ql = queue_then_land(V, [f"agent{i}" for i in range(len(TASKS))], FINAL_TEST, repo, env, strict=True)
     if ql.rc != 0 or not ql.landed_oid:
         raise RuntimeError(f"vepo queue + land failed at {ql.stage} (rc={ql.rc})\n{ql.stdout[-800:]}\n{ql.stderr[-800:]}")
     phases["integrate"] = time.perf_counter() - t1
