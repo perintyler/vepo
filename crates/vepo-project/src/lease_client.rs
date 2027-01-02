@@ -557,16 +557,61 @@ pub struct DropPrep {
     /// Local files the Slot held outside the Delta, moved to this recovery folder.
     pub preserved_dir: Option<String>,
     pub preserved_paths: Vec<String>,
+    closed_at: Option<vepo_core::DeltaId>,
+    // Set only when forced recovery copied a checkpoint made by this end request.
+    checkpoint_parent: Option<vepo_core::DeltaId>,
 }
 
-fn end_slot(repo_root: &Path, target: &str, prep: &mut DropPrep) -> Result<(), String> {
+impl DropPrep {
+    pub fn recovery_notice(&self) -> String {
+        let mut note = String::new();
+        if let Some(dir) = &self.closed_slot {
+            note.push_str(&format!(" Closed Slot at {dir}."));
+        }
+        if let Some(name) = &self.recovered_ref {
+            note.push_str(&format!(" Saved Slot work in `{name}`."));
+        }
+        if let Some(dir) = &self.preserved_dir {
+            note.push_str(&format!(" Kept local files in {dir}."));
+        }
+        note
+    }
+
+    /// Delete only the initial pin or the recovered checkpoint this close made from it.
+    /// A later observation of the mutable ref is diagnostic only.
+    pub fn finish_drop(
+        &self,
+        store: &vepo_core::VepoStore,
+        target: &str,
+        initial: &vepo_core::DeltaId,
+    ) -> Result<Option<vepo_core::DeltaId>, String> {
+        let expected = self.closed_at.as_ref().unwrap_or(initial);
+        let authorized = expected == initial || self.checkpoint_parent.as_ref() == Some(initial);
+        if authorized
+            && store
+                .delete_ref_if_matches(target, expected)
+                .map_err(|e| e.to_string())?
+        {
+            return Ok(Some(expected.clone()));
+        }
+        let Some(current) = store.get_ref_id(target).map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        Err(format!(
+            "STALE_READ: ref `{target}` changed while preparing the drop (started at {}, now {}). Kept `{target}`. Inspect the ref before retrying.",
+            initial.0, current.0
+        ))
+    }
+}
+
+fn end_slot(repo_root: &Path, target: &str, prep: &mut DropPrep) -> Result<bool, String> {
     let req = serde_json::json!({ "op": "end", "capture": true });
     match lease_request(
         &lease_sock_path(repo_root, target),
         &req,
         Duration::from_secs(300),
     )? {
-        None => Ok(()),
+        None => Err("the observed Slot disappeared before acknowledging its final save".into()),
         Some(v) => {
             reply_ok(&v)?;
             prep.closed_slot = v
@@ -586,7 +631,19 @@ fn end_slot(repo_root: &Path, target: &str, prep: &mut DropPrep) -> Result<(), S
                         .collect()
                 })
                 .unwrap_or_default();
-            Ok(())
+            let id = v["delta_id"]
+                .as_str()
+                .filter(|id| {
+                    id.len() == vepo_core::DELTA_ID_LEN && id.bytes().all(|c| c.is_ascii_hexdigit())
+                })
+                .ok_or_else(|| {
+                    format!(
+                        "missing or invalid final Slot revision.{}",
+                        prep.recovery_notice()
+                    )
+                })?;
+            prep.closed_at = Some(vepo_core::HashId(id.to_owned()));
+            Ok(v["lifted"].as_u64().is_some_and(|n| n > 0))
         }
     }
 }
@@ -600,7 +657,7 @@ fn end_slot(repo_root: &Path, target: &str, prep: &mut DropPrep) -> Result<(), S
 ///   discard the writes; with `force`, save them, keep the result as a new ref
 ///   `recovered/<target>-<unix time>`, and close the Slot.
 ///
-/// The caller deletes the ref afterwards. Errors are messages for the user.
+/// The caller passes its preflight pin to `DropPrep::finish_drop` afterwards. Errors are messages for the user.
 pub fn prepare_drop(
     repo_root: &Path,
     store: &vepo_core::VepoStore,
@@ -652,7 +709,7 @@ pub fn prepare_drop(
     }
     // Closing the Slot saves its writes into `target` first and fails (keeping the Slot) when
     // they cannot be saved, so nothing is dropped unless the work is in the ref.
-    end_slot(repo_root, target, &mut prep).map_err(|e| {
+    let lifted = end_slot(repo_root, target, &mut prep).map_err(|e| {
         format!("cannot drop `{target}`: saving {slot_label} failed ({e}); nothing was dropped")
     })?;
     let stamp = std::time::SystemTime::now()
@@ -665,11 +722,20 @@ pub fn prepare_drop(
         n += 1;
         name = format!("recovered/{target}-{stamp}-{n}");
     }
-    store.fork_with_force(target, &name, false).map_err(|e| {
+    let saved = prep
+        .closed_at
+        .as_ref()
+        .ok_or("missing final Slot revision")?;
+    let checkpoint = store.fork_many(saved.as_str(), std::slice::from_ref(&name), Some(saved)).map_err(|e| {
         format!(
-            "closed the Slot and saved its work into `{target}`, but could not keep it as `{name}` ({e}); `{target}` was not dropped"
-        )
+                "could not recover Slot revision {} as `{name}` ({e}). `{target}` was not dropped.{}",
+                saved.0, prep.recovery_notice()
+            )
     })?;
+    if lifted {
+        // A rebased lease checkpoint lists the actual previous ref first.
+        prep.checkpoint_parent = checkpoint.parents.first().cloned();
+    }
     prep.recovered_ref = Some(name);
     Ok(prep)
 }
@@ -680,6 +746,78 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
     use std::thread;
+
+    #[test]
+    fn finish_drop_requires_the_initial_pin_or_its_recovered_checkpoint() {
+        use vepo_core::{BaseRef, Provenance, VepoStore};
+
+        let repo = tempfile::tempdir().unwrap();
+        let store = VepoStore::init(repo.path()).unwrap();
+        let advance = |parents| {
+            store
+                .create_delta(
+                    Some("work"),
+                    parents,
+                    BaseRef {
+                        repo_root: repo.path().display().to_string(),
+                        git_oid: "a".repeat(40),
+                    },
+                    vec![],
+                    Provenance::new("test", "advance"),
+                )
+                .unwrap()
+        };
+        let initial = advance(vec![]).id;
+        let prepared = DropPrep::default();
+        let checkpoint = advance(vec![initial.clone()]);
+        let closed = DropPrep {
+            closed_at: Some(checkpoint.id.clone()),
+            ..Default::default()
+        };
+
+        // Observing the new ID on close does not authorize deleting it.
+        let unrelated = DropPrep {
+            checkpoint_parent: Some(checkpoint.id.clone()),
+            ..closed.clone()
+        };
+        for prep in [prepared, closed.clone(), unrelated] {
+            let err = prep.finish_drop(&store, "work", &initial).unwrap_err();
+            assert!(err.contains("STALE_READ"), "{err}");
+            assert_eq!(
+                store.get_ref_id("work").unwrap().as_ref(),
+                Some(&checkpoint.id)
+            );
+        }
+
+        store
+            .create_ref("recovered/work-1", &checkpoint.id)
+            .unwrap();
+        let recovered = DropPrep {
+            recovered_ref: Some("recovered/work-1".into()),
+            checkpoint_parent: checkpoint.parents.first().cloned(),
+            ..closed
+        };
+        // A subsequent writer still wins even after a legitimate recovery.
+        let later = advance(vec![checkpoint.id.clone()]).id;
+        let err = recovered.finish_drop(&store, "work", &initial).unwrap_err();
+        assert!(err.contains("STALE_READ"), "{err}");
+        assert_eq!(store.get_ref_id("work").unwrap(), Some(later));
+
+        store.set_ref("work", &checkpoint.id).unwrap();
+        assert_eq!(
+            recovered.finish_drop(&store, "work", &initial).unwrap(),
+            Some(checkpoint.id.clone())
+        );
+        assert_eq!(store.get_ref_id("work").unwrap(), None);
+        assert_eq!(
+            recovered.finish_drop(&store, "work", &initial).unwrap(),
+            None
+        );
+        assert_eq!(
+            store.get_ref_id("recovered/work-1").unwrap(),
+            Some(checkpoint.id)
+        );
+    }
 
     fn temp_sock_path(label: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()
