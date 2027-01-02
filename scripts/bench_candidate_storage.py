@@ -10,6 +10,9 @@ Git objects and refs or (--pack-git) a separate candidate pack plus packed refs.
 --no-git-reflogs disables Git reflogs before creating refs. --checkpoint-vepo
 adds a separate sample after truncating the SQLite WAL and closing the connection.
 The retained sample and live WAL logical byte count precede that checkpoint.
+--tuned-git enables packing without reflogs, server metadata or bitmaps.
+--checkpoint-seed enables both a post-init and a final checkpoint. This changes
+the WAL trajectory. Compare its checkpointed endpoints separately from a live run.
 No execution pool or landing is included. The measurement directory persists.
 Vepo operation inspection and verification exports occur only after sampling.
 Compressed Vepo operation rows require Python's compression.zstd module
@@ -96,7 +99,7 @@ def checkpoint(work):
 
 def run(root, arm, repo, base, path, count, vepo="vepo", *, edit="hash-comment",
         needle=None, replacement=None, pack_git=False, checkpoint_vepo=False,
-        no_git_reflogs=False):
+        no_git_reflogs=False, tuned_git=False, checkpoint_seed=False):
     root, repo = Path(root).resolve(), Path(repo).resolve(strict=True)
     if not root.is_dir() or any(root.iterdir()):
         raise ValueError("root must be an existing empty directory")
@@ -110,6 +113,14 @@ def run(root, arm, repo, base, path, count, vepo="vepo", *, edit="hash-comment",
         raise ValueError("expected a repository-relative file path")
     if edit not in EDITS:
         raise ValueError("unknown edit")
+    if tuned_git:
+        if arm != "git":
+            raise ValueError("--tuned-git requires --arm git")
+        pack_git = no_git_reflogs = True
+    if checkpoint_seed:
+        if arm != "vepo":
+            raise ValueError("--checkpoint-seed requires --arm vepo")
+        checkpoint_vepo = True
     if (pack_git or no_git_reflogs) and arm != "git":
         raise ValueError("--pack-git and --no-git-reflogs require --arm git")
     if checkpoint_vepo and arm != "vepo":
@@ -181,9 +192,12 @@ def run(root, arm, repo, base, path, count, vepo="vepo", *, edit="hash-comment",
     if git("cat-file", "-t", base) != "commit":
         raise ValueError("base must name a commit")
     cmd("git", "update-ref", "HEAD", base)
+    # Apply the same pack policy at both endpoints. A local-only control
+    # needs neither the published ref listing nor the server pack list.
+    pack_options = ("-n", "-f", "--threads=1", "--no-write-bitmap-index") if tuned_git else ()
     if pack_git:
         # Keep the imported base out of the subsequent loose-object repack.
-        cmd("git", "repack", "-ad")
+        cmd("git", "repack", "-ad", *pack_options)
         cmd("git", "pack-refs", "--all")
         packs = work / ".git/objects/pack"
         base_packs = set(packs.glob("*.pack"))
@@ -197,6 +211,10 @@ def run(root, arm, repo, base, path, count, vepo="vepo", *, edit="hash-comment",
         env["GIT_INDEX_FILE"] = str(tmp / "candidate.index")
         cmd("git", "read-tree", base)
     free["initialized"] = sample(root)
+    checkpointed = {}
+    if checkpoint_seed:
+        checkpointed["checkpointed_seed_result"] = checkpoint(work)
+        free["checkpointed_seed"] = sample(root)
 
     def candidates():
         for number in range(1, count + 1):
@@ -217,14 +235,13 @@ def run(root, arm, repo, base, path, count, vepo="vepo", *, edit="hash-comment",
             commit = git("commit-tree", git("write-tree"), "-p", base, "-m", name)
             cmd("git", "update-ref", f"refs/heads/{name}", commit)
     if pack_git:
-        cmd("git", "repack", "-d")
+        cmd("git", "repack", "-d", *pack_options)
         cmd("git", "pack-refs", "--all")
     free["retained"] = sample(root)
 
     # Opening SQLite can change its sidecars. Record both the volume and
     # the WAL before any audit connection opens, even in the default arm.
     live_wal_bytes = None
-    checkpointed = {}
     if binary:
         try:
             live_wal_bytes = (work / ".vepo/vepo.db-wal").stat().st_size
@@ -233,11 +250,12 @@ def run(root, arm, repo, base, path, count, vepo="vepo", *, edit="hash-comment",
     if checkpoint_vepo:
         result = checkpoint(work)
         free["checkpointed"] = sample(root)
-        checkpointed = {
-            "checkpoint_result": result,
-            "checkpointed_candidate_bytes": free["initialized"] - free["checkpointed"],
-            "checkpointed_total_bytes": free["base"] - free["checkpointed"],
-        }
+        baseline = free["checkpointed_seed"] if checkpoint_seed else free["initialized"]
+        checkpointed.update(
+            checkpoint_result=result,
+            checkpointed_candidate_bytes=baseline - free["checkpointed"],
+            checkpointed_total_bytes=free["base"] - free["checkpointed"],
+        )
 
     packed_refs = 0
     if pack_git:
@@ -245,6 +263,10 @@ def run(root, arm, repo, base, path, count, vepo="vepo", *, edit="hash-comment",
             raise RuntimeError("expected no loose Git objects after repacking")
         if not base_packs < set(packs.glob("*.pack")):
             raise RuntimeError("candidate repack must preserve the base pack and add a new one")
+        if tuned_git:
+            if ((work / ".git/info/refs").exists() or (work / ".git/objects/info/packs").exists()
+                    or any(packs.glob("*.bitmap"))):
+                raise RuntimeError("unexpected server metadata or bitmap in tuned Git control")
         refs = (work / ".git/packed-refs").read_bytes().splitlines()
         packed_refs = sum(b" refs/heads/candidate-" in line for line in refs)
         if packed_refs != count or any((work / ".git/refs/heads").glob("candidate-*")):
@@ -277,6 +299,7 @@ def run(root, arm, repo, base, path, count, vepo="vepo", *, edit="hash-comment",
         "vepo_sha256": hashlib.sha256(binary.read_bytes()).hexdigest() if binary else None,
         "arm": arm, "base": base, "path": path, "mode": mode, "count": count,
         "edit": edit, "needle": needle, "replacement": replacement,
+        "tuned_git": tuned_git, "checkpoint_seed": checkpoint_seed,
         "checkpoint_vepo": checkpoint_vepo, "live_wal_bytes": live_wal_bytes,
         "no_git_reflogs": no_git_reflogs, **checkpointed,
         "candidate_types": types, "pack_git": pack_git, "packed_candidate_refs": packed_refs,
@@ -303,6 +326,10 @@ def main():
     parser.add_argument("--no-git-reflogs", action="store_true", help="disable Git reflogs")
     parser.add_argument("--checkpoint-vepo", action="store_true",
                         help="also measure after a verified SQLite WAL checkpoint")
+    parser.add_argument("--tuned-git", action="store_true",
+                        help="pack without reflogs, server metadata or bitmaps using one thread")
+    parser.add_argument("--checkpoint-seed", action="store_true",
+                        help="checkpoint Vepo after init and at the end, comparing both checkpoints")
     print(json.dumps(run(**vars(parser.parse_args())), indent=2))
 
 

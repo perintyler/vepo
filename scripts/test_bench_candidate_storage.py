@@ -105,6 +105,8 @@ class CandidateStorage(unittest.TestCase):
         self.assertEqual(phases, [[], [], retained if arm == "git" else []])
         self.assertEqual(refs(), retained)
         self.assertIs(report["checkpoint_vepo"], False)
+        self.assertIs(report["checkpoint_seed"], False)
+        self.assertIs(report["tuned_git"], False)
         self.assertIs(report["no_git_reflogs"], False)
         if arm == "git":
             logs = self.root / "repo/.git/logs/refs/heads"
@@ -173,6 +175,57 @@ class CandidateStorage(unittest.TestCase):
         self.assertEqual(result["total_bytes"], 2900)
         self.assertEqual(result["checkpointed_candidate_bytes"], -100)
         self.assertEqual(result["checkpointed_total_bytes"], 1800)
+
+    def test_checkpoint_seed_compares_matching_wal_states(self):
+        sizes = []
+
+        def sample(root):
+            wal = root / "repo/.vepo/vepo.db-wal"
+            sizes.append(wal.stat().st_size if wal.exists() else 0)
+            return (10000, 8100, 9100, 7100, 8200)[len(sizes) - 1]
+
+        report = self.cli_report("vepo", sample, "--vepo", self.vepo_binary(), "--checkpoint-seed")
+        self.assertIs(report["checkpoint_seed"], True)
+        self.assertIs(report["checkpoint_vepo"], True)
+        self.assertEqual(report["verified"], 2)
+        self.assertEqual(report["free_bytes"], {
+            "base": 10000, "initialized": 8100, "checkpointed_seed": 9100,
+            "retained": 7100, "checkpointed": 8200,
+        })
+        self.assertEqual(report["checkpointed_seed_result"], [0, 0, 0])
+        self.assertEqual(report["checkpoint_result"], [0, 0, 0])
+        self.assertEqual((sizes[2], sizes[4]), (0, 0))
+        self.assertEqual(report["live_wal_bytes"], sizes[3])
+        self.assertEqual(report["candidate_bytes"], 1000)
+        self.assertEqual(report["checkpointed_candidate_bytes"], 900)
+        self.assertEqual(report["checkpointed_total_bytes"], 1800)
+
+    def test_tuned_git_keeps_base_pack_and_omits_optional_metadata(self):
+        packs = []
+
+        def sample(root):
+            git_dir = root / "repo/.git"
+            self.assertFalse((git_dir / "info/refs").exists())
+            self.assertEqual(list((git_dir / "logs/refs/heads").glob("candidate-*")), [])
+            objects = git_dir / "objects/pack"
+            self.assertEqual(list(objects.glob("*.bitmap")), [])
+            packs.append(set(objects.glob("*.pack")))
+            return 10000
+
+        with patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            report = self.cli_report("git", sample, "--tuned-git")
+        repacks = [call.args[0] for call in run.call_args_list if "repack" in call.args[0]]
+        self.assertEqual(len(repacks), 2)
+        for args in repacks:
+            self.assertTrue({"-n", "-f", "--threads=1", "--no-write-bitmap-index"} <= set(args), args)
+        self.assertTrue(packs[0])
+        self.assertEqual(packs[0], packs[1])
+        self.assertLess(packs[1], packs[2])
+        self.assertIs(report["tuned_git"], True)
+        self.assertIs(report["pack_git"], True)
+        self.assertIs(report["no_git_reflogs"], True)
+        self.assertEqual(report["packed_candidate_refs"], 2)
+        self.assertEqual(report["verified"], 2)
 
     def test_packed_git_without_candidate_reflogs(self):
         logs = self.root / "repo/.git/logs/refs/heads"
@@ -271,6 +324,8 @@ class CandidateStorage(unittest.TestCase):
             {"edit": "replace", "needle": "missing", "replacement": "{n}"},
             {"edit": "replace", "needle": "aa", "replacement": "{n}"},  # overlaps
             {"edit": "replace", "needle": "2", "replacement": "{n}"},  # second is a no-op
+            {"arm": "vepo", "tuned_git": True},
+            {"arm": "git", "checkpoint_seed": True},
             {"arm": "vepo", "pack_git": True},
             {"arm": "vepo", "no_git_reflogs": True},
             {"arm": "git", "checkpoint_vepo": True},

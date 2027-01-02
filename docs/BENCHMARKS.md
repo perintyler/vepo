@@ -262,7 +262,11 @@ python3 scripts/bench_candidate_storage.py --root "$VEPO_VOLUME" --arm vepo --re
 
 Run a third arm with Git and `--pack-git` on another fresh volume. This packs the base and refs before the baseline sample, then packs the new objects separately and packs refs again before the retained sample. Keep the default loose Git result alongside it. For a lower bound on Git's storage cost, add `--no-git-reflogs` to a separate packed run. This removes the candidate reflogs and their recovery history. The Git arms include a shared scratch index in initialization.
 
+For a separate tuned Git comparison, use `--tuned-git`. This packs both samples without writing server metadata and disables reflogs. Report this arm separately because it omits recovery history. Keep the seed pack intact so the incremental pack accounts only for candidate objects.
+
 For Vepo, `--checkpoint-vepo` records an extra sample after a SQLite checkpoint on the isolated fixture. Always report the live result too. The write-ahead log can grow and reset during a trial, so a small change in write volume can shift a checkpoint across the measurement boundary. `live_wal_bytes` reports the logical length of that log. Use the signed volume changes for physical comparisons. Checkpointed growth uses the same live initialization baseline and can be negative if the checkpoint releases space allocated at initialization.
+
+For a comparison with both endpoints checkpointed, use `--checkpoint-seed` on a fresh Vepo volume. It also enables `--checkpoint-vepo`. Compare free bytes after the initial checkpoint with free bytes after the final checkpoint. Report this separately because the initial checkpoint changes subsequent WAL allocation. Retain the ordinary live trial as well.
 
 Use identical edit options for all arms. These examples target `crates/vepo-cli/src/mount.rs` at `4f84ce67ab1005d1de1798811af6619269837bcd`.
 
