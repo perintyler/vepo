@@ -227,6 +227,11 @@ jobs:
           python3 scripts/bench-shared-compute.py --self-test-oracle
           VEPO_BIN=target/debug/vepo python3 scripts/test_bench_candidate_storage.py
 
+      - name: Test automatic integration failure isolation
+        run: |
+          python3 -B examples/integration/isolation.py "$PWD/target/debug/vepo"
+          python3 -B examples/integration/isolation_freshness.py "$PWD/target/debug/vepo"
+
       - name: Test the process sampler
         if: ${{ !cancelled() }}
         run: python3 scripts/test_proc_sampler.py

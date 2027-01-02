@@ -54,8 +54,11 @@ struct Integration<'a> {
     ids: &'a [String],
     target: &'a str,
     profile: &'a str,
+    isolate_budget: Option<usize>,
+    fresh: &'a dyn Fn() -> Result<(), String>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn integrate(
     repo: &Path,
     store: &VepoStore,
@@ -64,6 +67,7 @@ pub(super) fn integrate(
     target: &str,
     plan: &flow::Plan,
     profile: &str,
+    fresh: &dyn Fn() -> Result<(), String>,
 ) -> Result<Value, String> {
     blake3::Hash::from_hex(profile).map_err(|_| "invalid integration profile")?;
     let args = match &plan.virtual_compute {
@@ -84,6 +88,8 @@ pub(super) fn integrate(
             ids,
             target,
             profile,
+            isolate_budget: plan.isolate_budget,
+            fresh,
         }),
     )
 }
@@ -252,6 +258,20 @@ fn compose_selection(
     Ok(source)
 }
 
+fn isolation_selection(
+    names: &[String],
+    inputs: &[vepo_core::Delta],
+) -> Result<BTreeMap<String, vepo_core::HashId>, String> {
+    let mut selection = BTreeMap::new();
+    for (name, input) in names.iter().zip(inputs) {
+        if input.has_conflicts() || selection.values().any(|id| id == &input.id) {
+            return Err("isolation requires distinct resolved Delta revisions".into());
+        }
+        selection.insert(name.clone(), input.id.clone());
+    }
+    Ok(selection)
+}
+
 fn subset_candidate(
     repo: &Path,
     store: &VepoStore,
@@ -305,7 +325,7 @@ fn verify(
     let check = name == "vepo_check";
     let Request {
         deltas,
-        isolate_budget,
+        mut isolate_budget,
         command,
         virtual_compute,
     } = if check {
@@ -385,7 +405,8 @@ fn verify(
         opts.delta_name = None;
     }
     let mut selection = BTreeMap::new();
-    let (pinned, mut source, pins) = if let Some(Integration { ids, .. }) = integration {
+    let (pinned, mut source, pins) = if let Some(background) = integration {
+        let ids = background.ids;
         let (inputs, pins) = store.retain_inputs(&refs).map_err(|e| e.to_string())?;
         if !inputs.iter().map(|d| &d.id.0).eq(ids) {
             return Err("integration inputs changed".into());
@@ -402,6 +423,20 @@ fn verify(
                 ));
             }
         }
+        // Only the trusted plan can request background diagnostics. Aliases
+        // and rebased candidates still get their normal full check, but a
+        // subset of the original revisions would not explain that result.
+        if let Some(budget) = background.isolate_budget.filter(|budget| {
+            (1..=256).contains(budget)
+                && virtual_compute.is_none()
+                && (2..=16).contains(&inputs.len())
+                && inputs[0].base.git_oid == background.target
+        }) {
+            if let Ok(distinct) = isolation_selection(&deltas, &inputs) {
+                selection = distinct;
+                isolate_budget = Some(budget);
+            }
+        }
         let source = if inputs.len() == 1 {
             inputs.into_iter().next().unwrap()
         } else {
@@ -416,12 +451,7 @@ fn verify(
     } else if isolate_budget.is_some() {
         let (inputs, pins) = store.retain_inputs(&refs).map_err(|e| e.to_string())?;
         check_alignment(repo, &inputs)?;
-        for (name, input) in deltas.iter().zip(&inputs) {
-            if input.has_conflicts() || selection.values().any(|id| id == &input.id) {
-                return Err("isolation requires distinct resolved Delta revisions".into());
-            }
-            selection.insert(name.clone(), input.id.clone());
-        }
+        selection = isolation_selection(&deltas, &inputs)?;
         let source = compose_selection(repo, store, &pins, &inputs, &refs)?;
         (inputs.into_iter().map(|d| d.id.0).collect(), source, pins)
     } else if let [name] = refs.as_slice() {
@@ -589,6 +619,11 @@ fn verify(
                 pinned.clone(),
                 json!({"candidate_id": source.id.0,"check":full}),
             );
+            // Composition and dependency checks can take time. Recheck the
+            // session immediately before execution. A failed check must stop
+            // the entire search even if the target subsequently moves back.
+            let superseded = std::cell::Cell::new(false);
+            let session_changed = || integration.is_some_and(|i| (i.fresh)().is_err());
             isolation = diagnose_until(
                 &deltas,
                 &selection,
@@ -604,16 +639,25 @@ fn verify(
                     {
                         return Err(std::io::Error::other("subset unavailable").into());
                     }
+                    if session_changed() {
+                        superseded.set(true);
+                        return Err(std::io::Error::other("superseded").into());
+                    }
                     let result = run(&candidate)?;
                     Ok(json!({"candidate_id":candidate.id.0,"check":classify(&cfg,&result,true)}))
                 },
-                || cancelled() || !current().unwrap_or(false),
+                || {
+                    cancelled()
+                        || superseded.get()
+                        || session_changed()
+                        || !current().unwrap_or(false)
+                },
             );
             let fresh = current();
             if cancelled() {
                 return finish("cancelled", json!({"input_digest":outcome.input_digest}));
             }
-            if !fresh? || isolation.is_none() {
+            if !fresh? || isolation.is_none() || session_changed() {
                 return finish("stale", json!({"input_digest":outcome.input_digest}));
             }
         }
@@ -631,7 +675,14 @@ fn verify(
             report["detail"] = json!(detail);
         }
     }
-    if let Some(diagnosis) = isolation {
+    if let Some(mut diagnosis) = isolation {
+        // Session feedback is attached to many reads. Reserve per-subset
+        // observations for explicit verification requests.
+        if integration.is_some() {
+            if let Some(summary) = diagnosis.as_object_mut() {
+                summary.remove("observations");
+            }
+        }
         report["isolation"] = diagnosis;
     }
     report["runner_mutated_inputs"] = json!(outcome.inputs_changed);

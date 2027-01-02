@@ -12,6 +12,8 @@ binary="$PWD/target/debug/vepo"
 python3 -IB examples/integration/oracle.py "$binary"
 python3 -IB examples/integration/external.py "$binary"
 python3 -IB examples/integration/feedback.py "$binary"
+python3 -B examples/integration/isolation.py "$binary"
+python3 -B examples/integration/isolation_freshness.py "$binary"
 python3 -IB examples/integration/motion.py "$binary"
 python3 -IB examples/integration/motion.py "$binary" --fixed
 python3 -IB examples/integration/restart.py "$binary"
@@ -62,6 +64,14 @@ With watching enabled, `vepo_status` with `{"wait_for_integration":true}` reques
 On a participating read or edit, inspect `integration.feedback`. Each failure matches the requested Delta name and the full saved ID returned by that call. Match the ordered `names` and `ids`, `target`, `profile`, candidate `delta_id` and `build_id` to the check before acting. An empty list can mean a check is pending. Check each row in `integration.candidates` for its status.
 
 A trusted checker can share one diagnostic by writing a line such as `VEPO_FEEDBACK: parser rejected an empty argument` to stderr and exiting with a failure. Vepo takes the first line beginning with `VEPO_FEEDBACK: ` (including the space), trims the message and limits it to 1,024 UTF-8 bytes. A missing or blank message yields the exit code instead. Integration feedback omits stdout and unmarked stderr. Keep secrets out of marked lines. Any trusted client can request a participating Delta by name.
+
+## Isolate failing combinations
+
+Before enabling isolation, replace the example’s plain `unittest` command with a trusted checker that reserves exit 1 for assertion failures. For example, a missing fixture in `setUp` also makes `unittest` exit 1. Have the checker return 2 for setup errors, including runs that also have failed assertions. Then add `"isolate_budget": 7` to the plan. The limit is an integer from 1 to 256 per failing combination, including attempts that cannot run. With three groups, seven attempts cover the base, three single changes and three pairs. If both parser alternatives fail, the plan can spend up to 14 extra attempts. Omit the field to disable the search.
+
+Use 2–16 groups and a trusted, repeatable private `command` that exits 0 on success and 1 only for an assertion failure. Keep dependencies stable and avoid external side effects. The worker reuses the full failure once and starts with the base. Changed inputs, detected setup or compile errors and other exit codes cannot establish a failure. Checks with duplicate revision IDs or a rebase skip isolation. Plans using `virtual_compute` cannot enable it.
+
+Look for `isolation.minimal_failures` on the failed row in `integration.candidates` or in matching `integration.feedback`. Each listed group failed while every proper subset passed. When `isolation.complete` is false, other failing groups may remain undiscovered. To keep feedback small on every read, automatic integration omits `isolation.observations` and retains all other isolation fields. For full observations, run `vepo_verify` explicitly with the pinned IDs, command and budget. This runs a new check. Neither report includes raw subset output. Recheck the saved IDs, target and profile before acting. Superseded checks can still finish and affect external services even though their results cannot replace newer work.
 
 ## Independent local clients on Unix
 
