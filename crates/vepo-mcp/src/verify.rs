@@ -591,7 +591,7 @@ fn verify(
     };
     if let Some(plan) = compute {
         let engine = if selected_compute.is_some() {
-            ComputeEngine::open_selected(repo)
+            ComputeEngine::open_selected_temporary(repo)
         } else {
             ComputeEngine::open_virtual(repo)
         };

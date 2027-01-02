@@ -84,7 +84,7 @@ pub struct ComputeExecutor {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     compute_root: PathBuf,
     bases_dir: PathBuf,
-    jobs_dir: PathBuf,
+    pub(super) jobs_dir: PathBuf,
     pub(super) warm_programs: HashSet<String>,
 }
 
@@ -299,11 +299,15 @@ impl ComputeExecutor {
         materialize: impl FnOnce(&Path) -> Result<(), ComputeError>,
     ) -> Result<ExecOutcome, ComputeError> {
         super::check_cancelled(cancel)?;
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("job-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
         let job = TempJobDir {
-            path: tempfile::Builder::new()
-                .prefix("job-")
-                .tempdir_in(&self.jobs_dir)?
-                .keep(),
+            path: builder.tempdir_in(&self.jobs_dir)?.keep(),
         };
         let job_dir = job.path.join("ws");
         fs::create_dir(job.path.join("home"))?;

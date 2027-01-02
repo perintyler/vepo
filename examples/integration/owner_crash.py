@@ -43,7 +43,7 @@ def ready(fd, event):
         raise TimeoutError(event)
 
 
-def exercise(root, binary):
+def exercise(root, binary, *, selected):
     repo = root / "repo"
     repo.mkdir()
     env = dict(PATH=os.environ["PATH"], HOME=str(root), TMPDIR=str(root),
@@ -78,8 +78,23 @@ def exercise(root, binary):
     plan, tool, address = (root / name for name in ("plan.json", "check", "mcp.sock"))
     tool.write_text(CHECK)
     tool.chmod(0o700)
-    plan.write_text(json.dumps(dict(groups=[["author"]], target_ref="refs/heads/main",
-                                    command=[str(tool), str(root), sys.executable])))
+    command = [str(tool), str(root), sys.executable]
+    config = dict(groups=[["author"]], target_ref="refs/heads/main")
+    if selected:
+        config.update(trusted_selected=True, selected_compute=dict(steps=[
+            dict(name="crash", command=command, cacheable=False)
+        ]))
+    else:
+        config["command"] = command
+    plan.write_text(json.dumps(config))
+
+    # A different session can own another job in this repository.
+    jobs = repo / ".vepo" / "compute" / "jobs"
+    unrelated = jobs / "job-unrelated"
+    sentinel = unrelated / "ws" / "sentinel"
+    sentinel.parent.mkdir(parents=True)
+    sentinel.write_text("untouched")
+    original = sentinel.stat()
 
     @contextmanager
     def owner():
@@ -144,6 +159,8 @@ def exercise(root, binary):
                 assert fresh["status"] == "pending" and fresh["target"] == tip, fresh
                 assert fresh["profile"] != old["profile"], fresh
                 row = call("vepo_status", wait_for_integration=True)
+                if selected:
+                    assert row["execution"] == "selected" and row["steps"][0]["status"] == "Executed", row
                 assert row["status"] == "failed" and row["exit_code"] == 17, row
                 assert row["target"] == row["base_oid"] == tip != base, row
                 assert row["profile"] == row["build_inputs"]["profile"] == fresh["profile"], row
@@ -158,16 +175,20 @@ def exercise(root, binary):
             gate.write(b"go\n")
 
     assert not (root / "late").exists() and not address.exists()
+    assert set(jobs.iterdir()) == {unrelated}, list(jobs.iterdir())
+    assert sentinel.stat().st_ino == original.st_ino and sentinel.read_text() == "untouched"
     runs = (root / "runs").read_text().splitlines()
     assert runs == ["A:saved:old", "B:saved:new"], runs
     authors = json.loads(run(binary, "status", "--json"))["deltas"]
     assert [(d["name"], d["id"], d["base_oid"]) for d in authors] == [("author", saved, base)]
     assert run("git", "rev-parse", "HEAD") == tip and (repo / "item").read_text() == "base"
-    print(json.dumps(dict(runs=runs, author=saved, abandoned=old, current=row)))
+    print(json.dumps(dict(selected=selected, runs=runs, author=saved, abandoned=old, current=row)))
 
 
 if __name__ == "__main__":
     if not __debug__ or len(sys.argv) != 2 or not Path(sys.argv[1]).is_absolute():
         sys.exit(__doc__)
-    with tempfile.TemporaryDirectory() as temp:
-        exercise(Path(temp).resolve(), Path(sys.argv[1]).resolve(strict=True))
+    binary = Path(sys.argv[1]).resolve(strict=True)
+    for selected in (False, True):
+        with tempfile.TemporaryDirectory() as temp:
+            exercise(Path(temp).resolve(), binary, selected=selected)

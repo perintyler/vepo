@@ -232,6 +232,7 @@ jobs:
           python3 -B examples/integration/isolation.py "$PWD/target/debug/vepo"
           python3 -B examples/integration/isolation_freshness.py "$PWD/target/debug/vepo"
           python3 -B examples/integration/selected.py "$PWD/target/debug/vepo"
+          python3 -IB examples/integration/owner_crash.py "$PWD/target/debug/vepo"
 
       - name: Test the process sampler
         if: ${{ !cancelled() }}
