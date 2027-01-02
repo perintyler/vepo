@@ -260,7 +260,21 @@ python3 scripts/bench_candidate_storage.py --root "$GIT_VOLUME" --arm git --repo
 python3 scripts/bench_candidate_storage.py --root "$VEPO_VOLUME" --arm vepo --repo "$REPO" --base "$BASE" --path "$FILE" --count 32 --vepo "$VEPO"
 ```
 
-The harness leaves the fixtures in place. It samples filesystem free space before initialization, after initialization and after saving all candidates. Git keeps loose objects and refs. Vepo keeps saved Deltas. Exports for independent verification occur after sampling. Check identical ordered tree IDs, candidate counts, mode, base and input path before comparing signed byte deltas. Alternate the arm order on fresh volumes. Metadata and background activity affect the readings. This measures retained candidates only and excludes execution pools, integration, packing and garbage collection.
+Run a third arm with Git and `--pack-git` on another fresh volume. This packs the base and refs before the baseline sample, then packs the new objects separately and packs refs again before the retained sample. Keep the default loose Git result alongside it. For a lower bound on Git's storage cost, add `--no-git-reflogs` to a separate packed run. This removes the candidate reflogs and their recovery history. The Git arms include a shared scratch index in initialization.
+
+For Vepo, `--checkpoint-vepo` records an extra sample after a SQLite checkpoint on the isolated fixture. Always report the live result too. The write-ahead log can grow and reset during a trial, so a small change in write volume can shift a checkpoint across the measurement boundary. `live_wal_bytes` reports the logical length of that log. Use the signed volume changes for physical comparisons. Checkpointed growth uses the same live initialization baseline and can be negative if the checkpoint releases space allocated at initialization.
+
+Use identical edit options for all arms. These examples target `crates/vepo-cli/src/mount.rs` at `4f84ce67ab1005d1de1798811af6619269837bcd`.
+
+| Options | What to check in Vepo’s `candidate_types` |
+|---|---|
+| `--edit hash-comment` (default) | The appended `# candidate` line breaks Rust syntax and exercises whole-file storage. |
+| `--edit slash-comment` | A valid Rust comment exercises anchored text edits. |
+| `--edit replace --needle precious.txt --replacement 'precious{n}.txt'` | Editing a string in a function exercises structural replacement. |
+
+The replacement requires a unique match. The report includes both input strings verbatim, so use public text. Inspect the actual operation types for every fixture. Compressed operations require Python 3.14 with `compression.zstd` or a `zstd` executable.
+
+The harness leaves the fixtures in place. It samples free space before initialization, after initialization and after saving all candidates. It inspects operations and exports Deltas for independent verification after sampling. Compare signed byte changes only for identical ordered tree IDs, counts, modes, bases, paths and edit settings. Alternate the arm order on fresh volumes and report the range across trials. Filesystem metadata and background activity affect the readings. Report both growth after initialization and total growth from the baseline. These measurements exclude execution pools, integration and garbage collection.
 
 ## Reproduce
 
