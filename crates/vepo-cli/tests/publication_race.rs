@@ -306,6 +306,39 @@ fn wait_exit(child: &mut Child, timeout: Duration) -> Option<i32> {
 const FRESH: &str = "a brand new file whose bytes exist only in the blob store\n";
 
 #[test]
+fn open_saves_symlink_and_mode_only_change_without_touching_host() {
+    use vepo_direct::{source::Leaf, VirtualView};
+
+    let fx = Fixture::new();
+    // Uncommitted host ignores do not describe the mounted sources.
+    fs::write(fx.repo.join(".gitignore"), "src/lib.ts\nalias.ts\n").unwrap();
+    let host = fx.repo.join("src/lib.ts");
+    let bytes = fs::read(&host).unwrap();
+    let mode = fs::metadata(&host).unwrap().permissions().mode();
+    let editor = fx.editor_script("cd \"$1\"\nchmod a+x src/lib.ts\nln -s src/lib.ts alias.ts\n");
+    let (mut open, log) = fx.spawn_open(&editor, false);
+    let rc = wait_exit(&mut open, Duration::from_secs(60));
+    assert_eq!(rc, Some(0), "{}", fs::read_to_string(log).unwrap());
+
+    let store = fx.store();
+    let saved = store.resolve("work").unwrap();
+    let view = VirtualView::for_delta(&fx.repo, &saved, store.cas());
+    assert_eq!(
+        view.leaf("alias.ts").unwrap(),
+        Leaf::Link(b"src/lib.ts".to_vec())
+    );
+    assert_eq!(fs::read(&host).unwrap(), bytes);
+    assert_eq!(view.leaf("src/lib.ts").unwrap(), Leaf::File(bytes, true));
+    assert_eq!(fs::metadata(host).unwrap().permissions().mode(), mode);
+    assert_eq!(
+        fs::symlink_metadata(fx.repo.join("alias.ts"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::NotFound
+    );
+}
+
+#[test]
 fn open_save_survives_gc_between_lift_and_publish() {
     let fx = Fixture::new();
     let editor = fx.editor_script(&format!("cat > \"$1/src/fresh.txt\" <<'EOF'\n{FRESH}EOF\n"));
@@ -512,6 +545,136 @@ fn open_save_after_another_writer_changed_the_same_path_is_not_reported_as_saved
         fs::read_to_string(saved.join("src/lib.ts")).unwrap(),
         "export const editor = 2;\n"
     );
+}
+
+#[test]
+fn open_defers_truncation_across_sibling_saves_but_keeps_empty_file_on_exit() {
+    let fx = Fixture::new();
+    let editor = fx.editor_script(
+        r#"wait_for() {
+    n=0
+    while [ ! -f "$CTL/$1" ]; do
+        n=$((n + 1))
+        [ "$n" -lt 600 ] || exit 1
+        sleep 0.05
+    done
+}
+: > "$1/src/lib.ts"
+for phase in first second; do
+    echo "$phase" > "$CTL/save.tmp"
+    mv "$CTL/save.tmp" "$1/sibling.txt"
+    wait_for "$phase"
+done
+echo 'export const complete = 1;' > "$1/src/lib.ts"
+wait_for complete
+: > "$1/src/lib.ts"
+"#,
+    );
+    let store = fx.store();
+    let read = |delta: &vepo_core::Delta, path: &str| {
+        vepo_direct::VirtualView::for_delta(&fx.repo, delta, store.cas())
+            .read_file(path)
+            .unwrap()
+            .map(|(bytes, _)| bytes)
+    };
+    let original = fs::read(fx.repo.join("src/lib.ts")).unwrap();
+    let complete = b"export const complete = 1;\n";
+    let (mut open, log) = fx.spawn_open(&editor, false);
+    // Acknowledge actual saved bytes, so the empty window spans multiple
+    // complete polling cycles regardless of scheduling or filesystem latency.
+    let mut stalled = None;
+    for (gate, path, bytes) in [
+        ("first", "sibling.txt", b"first\n".as_slice()),
+        ("second", "sibling.txt", b"second\n".as_slice()),
+        ("complete", "src/lib.ts", complete.as_slice()),
+    ] {
+        if stalled.is_none()
+            && !wait_until(Duration::from_secs(20), || {
+                read(&store.resolve("work").unwrap(), path).as_deref() == Some(bytes)
+            })
+        {
+            stalled = Some(gate);
+        }
+        fs::write(fx.ctl.join(gate), b"").unwrap();
+    }
+    let rc = wait_exit(&mut open, Duration::from_secs(30));
+    let stderr = fs::read_to_string(log).unwrap();
+    assert_eq!(stalled, None, "{stderr}");
+    assert_eq!(rc, Some(0), "{stderr}");
+
+    // Check every published revision, including any short-lived intermediate save.
+    let history = store.history("work", 10).unwrap();
+    assert_eq!(history.len(), 5, "{stderr}");
+    for (delta, (lib, sibling)) in history.iter().rev().skip(1).zip([
+        (original.as_slice(), "first\n"),
+        (original.as_slice(), "second\n"),
+        (complete.as_slice(), "second\n"),
+        (b"".as_slice(), "second\n"),
+    ]) {
+        assert_eq!(read(delta, "src/lib.ts").as_deref(), Some(lib), "{stderr}");
+        assert_eq!(
+            read(delta, "sibling.txt").as_deref(),
+            Some(sibling.as_bytes()),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn open_saves_reverts_to_the_mounted_revision_after_an_intermediate_save() {
+    use vepo_direct::{source::Leaf, VirtualView};
+
+    let fx = Fixture::new();
+    fx.edit("src/prior.ts", "export const prior = 1;\n");
+    let host = fs::read(fx.repo.join("src/lib.ts")).unwrap();
+    let store = fx.store();
+    let snapshot = || {
+        let delta = store.resolve("work").unwrap();
+        let view = VirtualView::for_delta(&fx.repo, &delta, store.cas());
+        ["src/lib.ts", "src/prior.ts", "src/temporary.ts"].map(|path| view.leaf(path).unwrap())
+    };
+    let initial = snapshot();
+    assert_eq!(initial[2], Leaf::Absent);
+
+    // Restore one Git file, one file already saved in the Delta, and one
+    // absence. Each replacement is atomic, so this test never sees a truncate.
+    let editor = fx.editor_script(
+        r#"for name in lib prior; do
+    cp "$1/src/$name.ts" "$CTL/$name.original"
+done
+for name in lib prior temporary; do
+    printf 'changed\n' > "$CTL/save.tmp"
+    mv "$CTL/save.tmp" "$1/src/$name.ts"
+done
+while [ ! -f "$CTL/go" ]; do sleep 0.05; done
+for name in lib prior; do
+    mv "$CTL/$name.original" "$1/src/$name.ts"
+done
+rm "$1/src/temporary.ts"
+while [ ! -f "$CTL/exit" ]; do sleep 0.05; done
+"#,
+    );
+    let (mut open, log) = fx.spawn_open(&editor, false);
+    // Wait for the published contents, not merely an editor write or a poll.
+    let changed = Leaf::File(b"changed\n".to_vec(), false);
+    let saved = wait_until(Duration::from_secs(60), || {
+        snapshot().iter().all(|leaf| leaf == &changed)
+    });
+    fs::write(fx.ctl.join("go"), b"").unwrap();
+    let reverted = saved && wait_until(Duration::from_secs(15), || snapshot() == initial);
+    fs::write(fx.ctl.join("exit"), b"").unwrap();
+    let rc = wait_exit(&mut open, Duration::from_secs(60));
+    let stderr = fs::read_to_string(log).unwrap();
+    assert_eq!(rc, Some(0), "{stderr}");
+    assert!(saved, "intermediate save missing: {stderr}");
+    assert_eq!(snapshot(), initial, "revert missing after exit: {stderr}");
+    assert!(
+        reverted,
+        "revert missing while the editor was open: {stderr}"
+    );
+    assert_eq!(fs::read(fx.repo.join("src/lib.ts")).unwrap(), host);
+    assert!(!fx.repo.join("src/prior.ts").exists());
+    assert!(!fx.repo.join("src/temporary.ts").exists());
 }
 
 #[test]

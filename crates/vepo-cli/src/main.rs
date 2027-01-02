@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
 use clap::{CommandFactory, Parser, Subcommand};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -1787,6 +1787,50 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
 mod land_group;
 #[cfg(unix)]
 mod strict;
+
+// Open captures differences from the mount, not from the last published
+// save. A path which returns to the mount drops out of the write set.
+fn capture_open_returns(
+    checkout: &vepo_project::MountedCheckout,
+    view: &VirtualView<'_>,
+    published: &BTreeSet<String>,
+    raw: &vepo_project::RawWriteSet,
+) -> Result<BTreeSet<String>, vepo_project::ProjectError> {
+    use vepo_project::ProjectError;
+
+    let mut returned = published.clone();
+    for write in &raw.writes {
+        returned.remove(&write.path);
+    }
+    for path in &raw.ignored_artifacts {
+        returned.remove(path);
+    }
+    for path in &returned {
+        // An omitted path alone proves nothing, including when a new file
+        // may have been removed. Confirm type, bytes and mode without
+        // following symlinks, and require the original ops to reproduce it.
+        #[cfg(unix)]
+        {
+            use vepo_project::reconcile::{native::read_captured, Entry};
+            let expected = checkout
+                .pre_snapshot
+                .get(path)
+                .copied()
+                .unwrap_or(Entry::Absent);
+            let leaf = read_captured(&checkout.mount_path, path, expected)?;
+            if view.leaf(path)? != leaf {
+                return Err(ProjectError::Backend(format!(
+                    "mounted state for {path:?} differs from the initial Delta"
+                )));
+            }
+        }
+        #[cfg(not(unix))]
+        return Err(ProjectError::Backend(format!(
+            "cannot verify restored file {path:?}"
+        )));
+    }
+    Ok(returned)
+}
 
 fn main() -> Result<()> {
     #[cfg(unix)]
@@ -4052,7 +4096,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             poll_ms,
         } => {
             let store = VepoStore::open(&repo_root)?;
-            let mut cur = store.resolve(&target)?;
+            // A restore can need the original blobs even after a concurrent
+            // writer replaces the ref with unrelated history and GC runs.
+            let (mut cur, _mounted_pin) = store.retain_input(&target)?;
             let projector = MacWarmSkeletonProjector::new(&repo_root, &cur.base.git_oid);
             let view = VirtualView::for_delta(&repo_root, &cur, store.cas());
             let opts = MountOpts {
@@ -4071,18 +4117,20 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 .spawn()
                 .with_context(|| format!("failed to launch editor `{editor}`"))?;
 
-            let classifier = vepo_project::SplitPlaneClassifier::for_repo(&repo_root);
+            let classifier = vepo_project::SplitPlaneClassifier::for_checkout(&checkout.mount_path, &repo_root);
             let poll_dur = std::time::Duration::from_millis(poll_ms);
-            let mut last_hashes: BTreeMap<String, String> = BTreeMap::new();
-            // Pending writes that must observe identical (size, mtime, content_hash) across two
-            // consecutive polls before publishing while the editor is still running, so a
-            // truncate-then-write editor does not publish a 0-byte or half-written file.
-            type PendingSettle = (Option<(u64, Option<std::time::SystemTime>)>, String);
+            use vepo_project::reconcile::{source::{Leaf, LeafEntry}, Entry};
+            let mut last_entries: BTreeMap<String, Entry> = BTreeMap::new();
+            // Ordinary writes must settle across two consecutive polls. An empty
+            // file can remain stable for arbitrarily long during a truncate/write.
+            type PendingSettle = (Option<(u64, Option<std::time::SystemTime>)>, Entry);
             let mut pending_settle: BTreeMap<String, PendingSettle> = BTreeMap::new();
             // Each path's ops as the Slot's files reflect them: the Delta this session
             // mounted, then every save it recorded. A path whose ops in `target` differ was
             // changed by another writer, and this session's files do not contain that change.
             let mut seen_ops = mount::group_ops(&cur.ops);
+            // Only advance on successful publication, including after CAS retries.
+            let mut published = BTreeSet::new();
             // Paths whose latest save is not in `target`.
             let mut unrecorded = std::collections::BTreeSet::<String>::new();
 
@@ -4090,10 +4138,13 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             loop {
                 let done = child.try_wait()?.is_some();
                 let captured = vepo_project::CaptureStamp::begin(&checkout, &cur.base.git_oid).and_then(|stamp| {
-                    let raw = projector.capture_writes(&checkout);
+                    let raw = projector.capture_writes(&checkout).and_then(|raw| {
+                        let returned = capture_open_returns(&checkout, &view, &published, &raw)?;
+                        Ok((raw, returned))
+                    });
                     stamp.verify(&checkout, &cur.base.git_oid).map(|()| raw)
                 });
-                let raw = match captured {
+                let (raw, returned) = match captured {
                     Ok(Err(vepo_project::ProjectError::ObservationChanged(_))) if !done => {
                         // A write crossed the scan. Restart the two-poll settling
                         // window instead of publishing a partial save or losing the editor.
@@ -4130,48 +4181,68 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     // sweep the blobs in between. Released before the poll sleep below.
                     let mut pub_guard = None;
                     let mut seen_this_poll = std::collections::BTreeSet::<String>::new();
-                    for w in raw.writes {
-                        if classifier.is_artifact(&w.path, false) {
+                    let changed = raw.writes.into_iter().map(|w| {
+                        let leaf = match (w.content, w.symlink_target) {
+                            (Some(bytes), _) => Leaf::File(bytes, w.executable),
+                            (None, Some(target)) => Leaf::Link(target.into_bytes()),
+                            (None, None) => Leaf::Absent,
+                        };
+                        (w.path, Some(leaf))
+                    });
+                    for (path, leaf) in changed.chain(returned.iter().cloned().map(|p| (p, None))) {
+                        // capture_writes already filters untracked artifacts except
+                        // build outputs retained for caching. Never drop tracked saves.
+                        if classifier.is_cacheable_build_artifact(&path)
+                            && classifier.is_artifact(&path, false)
+                            && !published.contains(&path)
+                            && !checkout.applied_paths.contains(&path)
+                            && !checkout.deleted_paths.contains(&path)
+                            && vepo_direct::source::base_kind(&repo_root, Some(&cur.base.git_oid), &path)?
+                                == vepo_direct::source::Kind::Absent
+                        {
                             continue;
                         }
-                        let h = match &w.content {
-                            Some(b) => vepo_core::HashId::from_bytes(b).0,
-                            None => "<deleted>".to_string(),
-                        };
-                        if last_hashes.get(&w.path) == Some(&h) {
-                            pending_settle.remove(&w.path);
+                        let mounted = checkout.pre_snapshot.get(&path).copied().unwrap_or(Entry::Absent);
+                        let h = leaf.as_ref().map_or(mounted, LeafEntry::entry);
+                        if last_entries.get(&path) == Some(&h) {
+                            pending_settle.remove(&path);
                             continue;
                         }
                         if !done {
-                            seen_this_poll.insert(w.path.clone());
-                            let disk_stat = fs::symlink_metadata(checkout.mount_path.join(&w.path))
+                            // A zero-length replacement cannot be distinguished from a
+                            // paused writer. Defer just this path until more bytes arrive
+                            // or the final capture confirms a deliberate truncation.
+                            // A previous save can have created the file after mount.
+                            if matches!(h, Entry::File { content, .. } if content == blake3::hash(b"")) {
+                                let previous = last_entries.get(&path).copied().unwrap_or(mounted);
+                                if matches!(previous, Entry::File { content, .. } if content != blake3::hash(b""))
+                                    || unrecorded.contains(&path) {
+                                    pending_settle.remove(&path);
+                                    continue;
+                                }
+                            }
+                            seen_this_poll.insert(path.clone());
+                            let disk_stat = fs::symlink_metadata(checkout.mount_path.join(&path))
                                 .ok()
                                 .map(|m| (m.len(), m.modified().ok()));
-                            let snap = (disk_stat, h.clone());
-                            if pending_settle.get(&w.path) != Some(&snap) {
-                                pending_settle.insert(w.path.clone(), snap);
+                            let snap = (disk_stat, h);
+                            if pending_settle.get(&path) != Some(&snap) {
+                                pending_settle.insert(path.clone(), snap);
                                 continue;
                             }
                         }
-                        pending_settle.remove(&w.path);
-                        last_hashes.insert(w.path.clone(), h);
-                        let base_b = vepo_direct::read_base_file(
-                            &repo_root,
-                            Some(&cur.base.git_oid),
-                            &w.path,
-                        )?
-                        .map(|(b, _)| b);
+                        pending_settle.remove(&path);
+                        last_entries.insert(path.clone(), h);
                         if pub_guard.is_none() {
                             pub_guard = Some(store.acquire_pub_lock()?);
                         }
-                        let lifted = vepo_lift::lift_file(
-                            &w.path,
-                            base_b.as_deref(),
-                            w.content.as_deref(),
-                            w.executable,
-                            store.cas(),
-                        )?;
-                        saved.insert(w.path, lifted);
+                        let lifted = if let Some(leaf) = leaf {
+                            let base = vepo_direct::source::read_base(&repo_root, Some(&cur.base.git_oid), &path)?;
+                            leaf.lift_from(&path, &base, &store)?
+                        } else {
+                            view.operations(&path).to_vec()
+                        };
+                        saved.insert(path, lifted);
                     }
                     if !done {
                         pending_settle.retain(|p, _| seen_this_poll.contains(p));
@@ -4216,6 +4287,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     );
                                     for (p, ops) in std::mem::take(&mut saved) {
                                         unrecorded.remove(&p);
+                                        if returned.contains(&p) {
+                                            published.remove(&p);
+                                            last_entries.remove(&p);
+                                        } else {
+                                            published.insert(p.clone());
+                                        }
                                         if ops.is_empty() {
                                             seen_ops.remove(&p);
                                         } else {
@@ -4263,7 +4340,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     .join(", ")
                             );
                             for p in saved.into_keys() {
-                                last_hashes.remove(&p);
+                                last_entries.remove(&p);
                                 unrecorded.insert(p);
                             }
                         }
