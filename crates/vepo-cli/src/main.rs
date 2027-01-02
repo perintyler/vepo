@@ -1448,11 +1448,18 @@ fn compute_conflict_radar<'a>(
     // instead of expanding a popular inherited path into a table of pairs.
     use std::rc::Rc;
     let mut inherited = vec![Vec::<Rc<[usize]>>::new(); loaded.len()];
+    let mut dense = vec![None; loaded.len()];
     for group in by_base.values() {
-        // A universally shared path already puts every pair on the list.
+        // A universally shared path already covers every pair, including
+        // inherited edges. Borrow its sorted suffix for each row directly.
         let first = &loaded[group[0].0].1;
-        if radar_paths(first).any(|p| index[&(first.base.git_oid.as_str(), p)].len() == group.len())
+        if let Some(entries) = radar_paths(first)
+            .map(|p| &index[&(first.base.git_oid.as_str(), p)])
+            .find(|entries| entries.len() == group.len())
         {
+            for (pos, &i) in entries.iter().enumerate() {
+                dense[i] = Some(&entries[pos + 1..]);
+            }
             continue;
         }
         ancestry.visit_forks(group, |id, descendants| {
@@ -1494,31 +1501,46 @@ fn compute_conflict_radar<'a>(
     // Siblings usually share a single base. Reuse any named head directly,
     // plus the most recently decoded unnamed base, regardless of pair count.
     let mut recent_base: Option<vepo_core::Delta> = None;
+    // Cache indexes only for named single parents certified by the same
+    // raw rows as classify(). A shared index proves distinct siblings.
+    let mut parent_head = vec![None::<usize>; loaded.len()];
     // Only aliased heads can repeat. Store indexes into the required output,
     // never cloned Deltas or key lists, and bound the clean-pair memo too.
     let mut repeated = HashMap::<_, Option<usize>>::new();
-    let mut candidates = std::collections::BTreeSet::new();
+    let mut candidates = Vec::new();
+    // Stamp each peer with the last row that queued it. Even when many
+    // paths and forks overlap, no row buffers more than one copy per peer.
+    let mut queued = vec![usize::MAX; loaded.len()];
     for (i, ((name_a, da), status)) in loaded.iter().zip(statuses).enumerate() {
         if status.landed {
             continue;
         }
-        candidates.clear();
-        let mut seen = std::collections::HashSet::new();
-        for peers in &inherited[i] {
-            candidates.extend(peers[peers.partition_point(|&j| j <= i)..].iter().copied());
-        }
-        for path in radar_paths(da) {
-            if !seen.insert(path) {
-                continue;
+        let peers = if let Some(entries) = dense[i] {
+            entries
+        } else {
+            candidates.clear();
+            let mut add = |entries: &[usize]| {
+                for &j in &entries[entries.partition_point(|&j| j <= i)..] {
+                    if queued[j] != i {
+                        queued[j] = i;
+                        candidates.push(j);
+                    }
+                }
+            };
+            for entries in &inherited[i] {
+                add(entries);
             }
-            let entries = &index[&(da.base.git_oid.as_str(), path)];
-            candidates.extend(
-                entries[entries.partition_point(|&j| j <= i)..]
-                    .iter()
-                    .copied(),
-            );
-        }
-        for &j in &candidates {
+            let mut seen = std::collections::HashSet::new();
+            for path in radar_paths(da) {
+                if seen.insert(path) {
+                    add(&index[&(da.base.git_oid.as_str(), path)]);
+                }
+            }
+            candidates.sort_unstable();
+            candidates.as_slice()
+        };
+        let mut single_keys = None;
+        for &j in peers {
             let (name_b, db) = &loaded[j];
             if da.id == db.id {
                 continue;
@@ -1541,44 +1563,67 @@ fn compute_conflict_radar<'a>(
                 }
                 repeated.insert(pair, None);
             }
-            let PairBase::Independent(base) = ancestry.classify(&da.id, &db.id)? else {
-                continue;
-            };
             let unnamed;
-            let lca = match base {
-                None => None,
-                Some(id) => {
-                    if let Some(&k) = heads.get(&id) {
-                        Some(input(k))
-                    } else {
-                        if recent_base.as_ref().map(|d| &d.id) != Some(&id) {
-                            recent_base = Some(store.get_delta(&id)?);
+            let lca = if let Some(k) = parent_head[i].filter(|&k| parent_head[j] == Some(k)) {
+                Some(input(k))
+            } else {
+                let PairBase::Independent(base) = ancestry.classify(&da.id, &db.id)? else {
+                    continue;
+                };
+                match base {
+                    None => None,
+                    Some(id) => {
+                        if let Some(&k) = heads.get(&id) {
+                            for (idx, head) in [(i, &da.id), (j, &db.id)] {
+                                if parent_head[idx].is_none()
+                                    && ancestry.cached_single_parent(head) == Some(&id)
+                                {
+                                    parent_head[idx] = Some(k);
+                                }
+                            }
+                            Some(input(k))
+                        } else {
+                            if recent_base.as_ref().map(|d| &d.id) != Some(&id) {
+                                recent_base = Some(store.get_delta(&id)?);
+                            }
+                            unnamed = recent_base.as_ref().map(RadarInput::new);
+                            unnamed.as_ref()
                         }
-                        unnamed = recent_base.as_ref().map(RadarInput::new);
-                        unnamed.as_ref()
                     }
                 }
             };
-            let keys = input(i).new_conflict_keys(input(j), lca);
-            if !keys.is_empty() {
-                if memoize {
-                    repeated.insert(pair, Some(warnings.len()));
-                }
-                let keys = if let Some(prior) = key_lists.get(keys.as_slice()) {
-                    Rc::clone(prior)
-                } else {
-                    let list: Rc<[String]> = keys.into();
-                    if key_lists.len() >= 8192 {
-                        key_lists.clear();
+            // One immutable edit has the same warning key against every
+            // conflicting peer accepted by this shortcut. Format it once.
+            let keys = match input(i).single_declaration_conflict(input(j), lca) {
+                Some(false) => continue,
+                Some(true) => Rc::clone(single_keys.get_or_insert_with(|| {
+                    let op = &da.ops[0];
+                    Rc::<[String]>::from([format!("{}::{}", op.path, op.key)])
+                })),
+                None => {
+                    let keys = input(i).new_conflict_keys(input(j), lca);
+                    if keys.is_empty() {
+                        continue;
                     }
-                    key_lists.insert(Rc::clone(&list));
-                    list
-                };
-                warnings.push(RadarWarning {
-                    deltas: [name_a, name_b],
-                    keys,
-                });
+                    if let Some(prior) = key_lists.get(keys.as_slice()) {
+                        Rc::clone(prior)
+                    } else {
+                        let list: Rc<[String]> = keys.into();
+                        if key_lists.len() >= 8192 {
+                            key_lists.clear();
+                        }
+                        key_lists.insert(Rc::clone(&list));
+                        list
+                    }
+                }
+            };
+            if memoize {
+                repeated.insert(pair, Some(warnings.len()));
             }
+            warnings.push(RadarWarning {
+                deltas: [name_a, name_b],
+                keys,
+            });
         }
     }
     Ok(warnings)

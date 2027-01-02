@@ -111,6 +111,33 @@ impl<'a> RadarInput<'a> {
             }))
     }
 
+    /// For two single edits on one path with no inherited operations,
+    /// the only possible warning here is the left operation's path and key.
+    /// Return None whenever the general conflict query is required.
+    pub fn single_declaration_conflict(
+        &self,
+        other: &Self,
+        ancestor: Option<&Self>,
+    ) -> Option<bool> {
+        let ([a], [b]) = (self.delta.ops.as_slice(), other.delta.ops.as_slice()) else {
+            return None;
+        };
+        if a.path != b.path
+            || self.routed
+            || other.routed
+            || self.delta.id == other.delta.id
+            || self.delta.has_conflicts()
+            || other.delta.has_conflicts()
+            || ancestor.is_some_and(|base| !base.paths.is_empty() || base.delta.has_conflicts())
+        {
+            return None;
+        }
+        self.paths
+            .values()
+            .next()?
+            .declaration_conflict(other.paths.values().next()?)
+    }
+
     /// Status warnings only. Do not construct merged text or conflict IDs
     /// when a pair has only independent single-declaration comparisons.
     pub fn new_conflict_keys(&self, other: &Self, ancestor: Option<&Self>) -> Vec<String> {
