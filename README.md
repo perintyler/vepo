@@ -45,6 +45,8 @@ Queue summary (pinned 9e0fdefbb615): accepted=[agent-a, agent-b] solo_failed=[] 
 
 The queue is a check: it lands nothing. To land what the queue accepted, combine it and land the result: `vepo compose agent-a agent-b --as both --fail-on-conflict`, then `vepo land both`. The benchmark and QA scripts do the same through [`scripts/queue_land.py`](scripts/queue_land.py).
 
+**Find the failing combination.** Run `vepo queue --isolate-budget 8 --json a b c -- sh check.sh` with a trusted, repeatable check that exits 0 for success, 1 for an assertion failure and another code for an inconclusive result. If the full set fails, the queue reuses its observations and checks up to eight additional subsets, starting with the base. For example, `isolation.minimal_failures` can identify `[["a","c"]]` even when the queue reports that `c` failed alongside both `a` and `b`. Check `isolation.complete` before treating the list as exhaustive. See the [limits and report fields](docs/INTERFACE_SPEC.md#queue-failure-isolation).
+
 **Opt-in MCP integration.** Run `vepo mcp --integrate /absolute/path/plan.json` to check combinations of saved Deltas while agents edit. Trusted clients can share one checker over a Unix socket. Ordinary reads and edits report failures for the exact saved revision. These diagnostics never authorize publication. See the [session plan and examples](examples/integration/README.md).
 
 **Shared Linux checks.** Run `vepo compute batch left right --virtual --plan plan.json --jobs 2` to run a graph over private source views with read-only upstream outputs. See [setup, reuse requirements and MCP feedback](docs/SHARED_COMPUTATION.md#shared-virtual-execution-on-linux).
@@ -176,7 +178,7 @@ Run `vepo doctor` to verify shims, repo opt-in, active slots, indexes, and backe
 
 ## Status
 
-`vepo` is **pre-1.0** (`v0.1.0`). Core workflows, Delta storage, and the merge queue have tests that run on macOS and Linux in CI, while CLI flags and internal formats may still evolve before `1.0`. The last CI run on `main` that executed was at `6b09f9c` (2026-12-16); later merges carry only the local checks their pull requests describe. [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) records the full verification of an earlier revision (`468287f`, 2026-12-11). `vepo queue` reports which combinations pass; `vepo queue --land` is currently unavailable and exits 6 without publishing.
+`vepo` is **pre-1.0** (`v0.1.0`). Core workflows, Delta storage, and the merge queue have tests that run on macOS and Linux in CI, while CLI flags and internal formats may still evolve before `1.0`. See [current CI runs on main](https://github.com/perintyler/vepo/actions/workflows/ci.yml?query=branch%3Amain) for the status of each revision. [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) records the full verification of an earlier revision (`468287f`, 2026-12-11). `vepo queue` reports which combinations pass; `vepo queue --land` is currently unavailable and exits 6 without publishing.
 
 | Platform | `vepo run` (`--backend auto`) | `vepo slot` / leases | Notes |
 |---|---|---|---|

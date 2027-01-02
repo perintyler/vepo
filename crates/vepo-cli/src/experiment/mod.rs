@@ -3,9 +3,11 @@ mod consistency;
 mod edges;
 mod plan;
 mod probe;
+pub(crate) mod queue;
 mod race;
 mod resume;
 mod runner;
+pub(crate) use runner::classify;
 mod search;
 
 use anyhow::{ensure, Result};

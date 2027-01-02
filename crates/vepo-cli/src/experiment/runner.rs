@@ -35,7 +35,16 @@ pub(super) fn run(
         Ok(res) => res,
         Err(err) => return json!({"outcome": "inconclusive", "reason": err.to_string()}),
     };
-    let exec = res.exec;
+    classify(root, cfg, command, &res)
+}
+
+pub(crate) fn classify(
+    root: &Path,
+    cfg: &VepoConfig,
+    command: &[String],
+    res: &vepo_project::RunOutcome,
+) -> Value {
+    let exec = &res.exec;
     let code = exec.exit_code;
     let (id, ..) = persist_bounded_log(root, &exec.stdout, &exec.stderr, MAX_STDOUT);
 
