@@ -71,6 +71,67 @@ fn extract_non_js_import_idents(stmt: &str) -> Vec<String> {
     out
 }
 
+// Share the exact same grouping and line boundaries with conflict-only queries.
+fn for_each_line_hunk(
+    diff: &similar::TextDiff<'_, '_, '_, str>,
+    mut emit: impl FnMut(usize, usize, String),
+) {
+    let base_lines = diff.old_slices();
+    let new_lines: &[&str] = diff.new_slices();
+    for group in diff.grouped_ops(0) {
+        let mut old_start = usize::MAX;
+        let mut old_end = 0usize;
+        let mut new_buf = String::new();
+        let mut has_change = false;
+        for dop in group {
+            match dop {
+                similar::DiffOp::Equal { old_index, len, .. } => {
+                    old_start = old_start.min(old_index);
+                    old_end = old_end.max(old_index + len);
+                    for line in &base_lines[old_index..old_index + len] {
+                        new_buf.push_str(line);
+                    }
+                }
+                similar::DiffOp::Delete {
+                    old_index, old_len, ..
+                } => {
+                    has_change = true;
+                    old_start = old_start.min(old_index);
+                    old_end = old_end.max(old_index + old_len);
+                }
+                similar::DiffOp::Insert {
+                    old_index,
+                    new_index,
+                    new_len,
+                } => {
+                    has_change = true;
+                    old_start = old_start.min(old_index);
+                    old_end = old_end.max(old_index);
+                    for line in &new_lines[new_index..new_index + new_len] {
+                        new_buf.push_str(line);
+                    }
+                }
+                similar::DiffOp::Replace {
+                    old_index,
+                    old_len,
+                    new_index,
+                    new_len,
+                } => {
+                    has_change = true;
+                    old_start = old_start.min(old_index);
+                    old_end = old_end.max(old_index + old_len);
+                    for line in &new_lines[new_index..new_index + new_len] {
+                        new_buf.push_str(line);
+                    }
+                }
+            }
+        }
+        if has_change && old_start != usize::MAX {
+            emit(old_start, old_end, new_buf);
+        }
+    }
+}
+
 /// Commutative, associative N-way line diff3 merge for UTF-8 texts sharing one `base_text`.
 /// Returns `Some(merged_text)` if every pair of line hunks from different sides is strictly
 /// non-overlapping and non-adjacent (matching `git merge-file`), else `None`.
@@ -88,59 +149,9 @@ pub fn diff3_merge_nway(base_text: &str, side_texts: &[&str]) -> Option<String> 
     // Collect `(side_idx, old_start, old_end, replacement_string)` hunks per side.
     let mut all_hunks: Vec<(usize, usize, usize, String)> = Vec::new();
     for (side_idx, diff) in diffs.iter().enumerate() {
-        let new_lines: &[&str] = diff.new_slices();
-        for group in diff.grouped_ops(0) {
-            let mut old_start = usize::MAX;
-            let mut old_end = 0usize;
-            let mut new_buf = String::new();
-            let mut has_change = false;
-            for dop in group {
-                match dop {
-                    similar::DiffOp::Equal { old_index, len, .. } => {
-                        old_start = old_start.min(old_index);
-                        old_end = old_end.max(old_index + len);
-                        for line in &base_lines[old_index..old_index + len] {
-                            new_buf.push_str(line);
-                        }
-                    }
-                    similar::DiffOp::Delete {
-                        old_index, old_len, ..
-                    } => {
-                        has_change = true;
-                        old_start = old_start.min(old_index);
-                        old_end = old_end.max(old_index + old_len);
-                    }
-                    similar::DiffOp::Insert {
-                        old_index,
-                        new_index,
-                        new_len,
-                    } => {
-                        has_change = true;
-                        old_start = old_start.min(old_index);
-                        old_end = old_end.max(old_index);
-                        for line in &new_lines[new_index..new_index + new_len] {
-                            new_buf.push_str(line);
-                        }
-                    }
-                    similar::DiffOp::Replace {
-                        old_index,
-                        old_len,
-                        new_index,
-                        new_len,
-                    } => {
-                        has_change = true;
-                        old_start = old_start.min(old_index);
-                        old_end = old_end.max(old_index + old_len);
-                        for line in &new_lines[new_index..new_index + new_len] {
-                            new_buf.push_str(line);
-                        }
-                    }
-                }
-            }
-            if has_change && old_start != usize::MAX {
-                all_hunks.push((side_idx, old_start, old_end, new_buf));
-            }
-        }
+        for_each_line_hunk(diff, |start, end, replacement| {
+            all_hunks.push((side_idx, start, end, replacement));
+        });
     }
 
     // Deduplicate identical hunks from multiple sides (idempotent)

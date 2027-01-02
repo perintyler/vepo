@@ -1345,13 +1345,47 @@ fn radar_paths(delta: &vepo_core::Delta) -> impl Iterator<Item = &str> {
         .chain(delta.conflicts.iter().map(|c| c.path.as_str()))
 }
 
+// Dense paths can produce hundreds of thousands of warnings. Keep the names
+// in the loaded snapshot and share identical ordered key lists across pairs.
+struct RadarWarning<'a> {
+    deltas: [&'a str; 2],
+    keys: std::rc::Rc<[String]>,
+}
+
+impl serde::Serialize for RadarWarning<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut row = serializer.serialize_struct("RadarWarning", 3)?;
+        row.serialize_field("deltas", &self.deltas)?;
+        row.serialize_field("conflicts", &self.keys.len())?;
+        row.serialize_field("keys", self.keys.as_ref())?;
+        row.end()
+    }
+}
+
+// Preserve the field order of full status in both pretty and watch output.
+// Serialize rows directly instead of building another JSON tree for the report.
+#[derive(serde::Serialize)]
+struct StatusPayload<'a> {
+    repo: String,
+    branch: String,
+    head: String,
+    target_ref: String,
+    target_oid: Option<String>,
+    deltas: Vec<serde_json::Value>,
+    radar: Vec<RadarWarning<'a>>,
+    active_slots: Vec<serde_json::Value>,
+    unreachable_slots: Vec<serde_json::Value>,
+    mounts: Vec<serde_json::Value>,
+}
+
 // Index by base and path. Visit pairs in ref order and deduplicate each row separately
 // so even a popular path needs only linear scratch space before emitting warnings.
-fn compute_conflict_radar(
+fn compute_conflict_radar<'a>(
     store: &VepoStore,
-    loaded: &[(String, vepo_core::Delta)],
+    loaded: &'a [(String, vepo_core::Delta)],
     statuses: &[vepo_git::status::SavedStatus],
-) -> anyhow::Result<Vec<serde_json::Value>> {
+) -> anyhow::Result<Vec<RadarWarning<'a>>> {
     use std::collections::HashMap;
     use vepo_core::store::PairBase;
     let mut index = HashMap::<(&str, &str), Vec<usize>>::new();
@@ -1430,7 +1464,8 @@ fn compute_conflict_radar(
             Ok(())
         })?;
     }
-    let mut warnings = Vec::<serde_json::Value>::new();
+    let mut warnings = Vec::<RadarWarning<'a>>::new();
+    let mut key_lists = std::collections::HashSet::<Rc<[String]>>::new();
     // Siblings usually share a single base. Reuse any named head directly,
     // plus the most recently decoded unnamed base, regardless of pair count.
     let mut recent_base: Option<vepo_core::Delta> = None;
@@ -1469,12 +1504,10 @@ fn compute_conflict_radar(
             if memoize {
                 if let Some(cached) = repeated.get(&pair) {
                     if let Some(row) = cached {
-                        let prior = &warnings[*row];
-                        warnings.push(serde_json::json!({
-                            "deltas": [name_a, name_b],
-                            "conflicts": prior["conflicts"],
-                            "keys": prior["keys"],
-                        }));
+                        warnings.push(RadarWarning {
+                            deltas: [name_a, name_b],
+                            keys: Rc::clone(&warnings[*row].keys),
+                        });
                     }
                     continue;
                 }
@@ -1501,27 +1534,25 @@ fn compute_conflict_radar(
                     }
                 }
             };
-            let conflicts = input(i).conflicts(input(j), lca);
-            let existing_ids: std::collections::HashSet<&str> = da
-                .conflicts
-                .iter()
-                .chain(db.conflicts.iter())
-                .map(|c| c.id.as_str())
-                .collect();
-            let keys: Vec<String> = conflicts
-                .iter()
-                .filter(|c| !existing_ids.contains(c.id.as_str()))
-                .map(|c| format!("{}::{}", c.path, c.key))
-                .collect();
+            let keys = input(i).new_conflict_keys(input(j), lca);
             if !keys.is_empty() {
                 if memoize {
                     repeated.insert(pair, Some(warnings.len()));
                 }
-                warnings.push(serde_json::json!({
-                    "deltas": [name_a, name_b],
-                    "conflicts": keys.len(),
-                    "keys": keys,
-                }));
+                let keys = if let Some(prior) = key_lists.get(keys.as_slice()) {
+                    Rc::clone(prior)
+                } else {
+                    let list: Rc<[String]> = keys.into();
+                    if key_lists.len() >= 8192 {
+                        key_lists.clear();
+                    }
+                    key_lists.insert(Rc::clone(&list));
+                    list
+                };
+                warnings.push(RadarWarning {
+                    deltas: [name_a, name_b],
+                    keys,
+                });
             }
         }
     }
@@ -2099,23 +2130,27 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     active_slots.iter().map(|r| slot_json(r)).collect();
                 let unreachable_slots_json: Vec<serde_json::Value> =
                     unreachable_slots.iter().map(|r| slot_json(r)).collect();
-                let payload = serde_json::json!({
-                    "repo": repo_root.display().to_string(),
-                    "branch": branch,
-                    "head": head,
-                    "target_ref": target.reference,
-                    "target_oid": target.oid,
-                    "deltas": deltas_json,
-                    "radar": radar,
-                    "active_slots": active_slots_json,
-                    "unreachable_slots": unreachable_slots_json,
-                    "mounts": mounts,
-                });
+                use std::io::Write;
+                let payload = StatusPayload {
+                    repo: repo_root.display().to_string(),
+                    branch,
+                    head,
+                    target_ref: target.reference,
+                    target_oid: target.oid,
+                    deltas: deltas_json,
+                    radar,
+                    active_slots: active_slots_json,
+                    unreachable_slots: unreachable_slots_json,
+                    mounts,
+                };
+                let mut out = std::io::BufWriter::with_capacity(64 * 1024, std::io::stdout().lock());
                 if watch_target {
-                    println!("{payload}");
+                    serde_json::to_writer(&mut out, &payload)?;
                 } else {
-                    println!("{}", serde_json::to_string_pretty(&payload)?);
+                    serde_json::to_writer_pretty(&mut out, &payload)?;
                 }
+                writeln!(out)?;
+                out.flush()?;
             } else {
                 println!(
                     "Repo:   {} ({} @ {})",
@@ -2167,22 +2202,20 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         );
                     }
                     if !radar.is_empty() {
-                        println!("Conflict Radar ({} overlapping pair(s)):", radar.len());
+                        use std::io::Write;
+                        let mut out = std::io::BufWriter::with_capacity(64 * 1024, std::io::stdout().lock());
+                        writeln!(out, "Conflict Radar ({} overlapping pair(s)):", radar.len())?;
                         for w in &radar {
-                            let pair = w["deltas"].as_array().unwrap();
-                            let keys: Vec<&str> = w["keys"]
-                                .as_array()
-                                .unwrap()
-                                .iter()
-                                .filter_map(|v| v.as_str())
-                                .collect();
-                            println!(
-                                "  WARNING: `{}` <-> `{}` conflict on {}",
-                                pair[0].as_str().unwrap_or("?"),
-                                pair[1].as_str().unwrap_or("?"),
-                                keys.join(", ")
-                            );
+                            write!(out, "  WARNING: `{}` <-> `{}` conflict on ", w.deltas[0], w.deltas[1])?;
+                            for (i, key) in w.keys.iter().enumerate() {
+                                if i != 0 {
+                                    out.write_all(b", ")?;
+                                }
+                                out.write_all(key.as_bytes())?;
+                            }
+                            writeln!(out)?;
                         }
+                        out.flush()?;
                     }
                 }
                 let unsaved_label = |u: &lease::SlotUnsaved| match u {
