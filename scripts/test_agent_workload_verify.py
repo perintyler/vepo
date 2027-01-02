@@ -102,6 +102,50 @@ class WorkloadResult(unittest.TestCase):
         valid = [i for i, task in enumerate(self.tasks) if not task.get("should_fail")]
         self.assertEqual(self.commit(), self.verify(*valid))
 
+    def test_batch_preserves_empty_and_binary_blobs(self):
+        (self.repo / "empty").write_bytes(b"")
+        binary = b"\x00\xff\n" + b"a" * 40 + b" blob 0\n\n\x80"
+        for name in ("first.bin", "duplicate.bin"):
+            (self.repo / name).write_bytes(binary)
+        self.base = self.commit()
+        self.replace("config.toml", "alpha=false", "alpha=true")
+        self.assertEqual(self.commit(), self.verify(6))
+
+    def test_malformed_batch_responses_are_rejected(self):
+        from unittest.mock import patch
+
+        run = subprocess.run
+
+        def corrupt_batch(cmd, **kwargs):
+            result = run(cmd, **kwargs)
+            if "cat-file" in cmd and "--batch" in cmd:
+                self.assertEqual(result.returncode, 0)
+                # Corrupt real Git output without assuming a request order.
+                header, payload = result.stdout.split(b"\n", 1)
+                size = int(header.split()[-1])
+                self.assertGreater(size, 0)
+                result.stdout = corrupt(header, payload, size)
+            return result
+
+        cases = {
+            "missing header": lambda h, p, n: b"",
+            "missing size": lambda h, p, n: h.rsplit(b" ", 1)[0] + b"\n" + p,
+            "wrong object": lambda h, p, n: b"0" + h + b"\n" + p,
+            "wrong type": lambda h, p, n: h.replace(b" blob ", b" tree ") + b"\n" + p,
+            "signed size": lambda h, p, n: h.replace(b" blob ", b" blob +") + b"\n" + p,
+            "invalid size": lambda h, p, n: h + b"x\n" + p,
+            "partial header": lambda h, p, n: h,
+            "partial blob": lambda h, p, n: h + b"\n" + p[:n - 1],
+            "missing separator": lambda h, p, n: h + b"\n" + p[:n],
+            "missing next response": lambda h, p, n: h + b"\n" + p[:n + 1],
+            "missing final separator": lambda h, p, n: h + b"\n" + p[:-1],
+            "trailing bytes": lambda h, p, n: h + b"\n" + p + b"\x00",
+        }
+        with patch.object(subprocess, "run", corrupt_batch):
+            for case, corrupt in cases.items():
+                with self.subTest(case=case), self.assertRaises(RuntimeError):
+                    self.verify()
+
     def test_missing_tracked_file(self):
         (self.repo / "package.json").unlink()
         self.commit()
