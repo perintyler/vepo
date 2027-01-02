@@ -543,6 +543,36 @@ pub fn base_kind(root: &Path, oid: Option<&str>, path: &str) -> Result<Kind> {
     Err(refuse("missing path"))
 }
 
+/// Share authenticated trees across one visit. Open lazily so an empty
+/// visit never requires a repository. Blobs and live files are always read.
+pub fn with_base_reader<T>(
+    root: &Path,
+    oid: Option<&str>,
+    visit: impl FnOnce(&mut dyn FnMut(&str) -> Result<Leaf>) -> T,
+) -> T {
+    let Some(oid) = pinned(oid) else {
+        return visit(&mut |path| read_base(root, None, path));
+    };
+    let repository = std::cell::OnceCell::new();
+    let mut tree = None;
+    visit(&mut |path| {
+        let tree = match &mut tree {
+            Some(tree) => tree,
+            slot @ None => {
+                let repo = match repository.get() {
+                    Some(repo) => repo,
+                    None => {
+                        let opened = repo(root)?;
+                        repository.get_or_init(|| opened)
+                    }
+                };
+                slot.insert(PinnedTree::new(open_tree(repo, oid)?))
+            }
+        };
+        tree.read_leaf(path)
+    })
+}
+
 pub fn read_base(root: &Path, oid: Option<&str>, path: &str) -> Result<Leaf> {
     if let Some(oid) = pinned(oid) {
         return read_base_with_repo(&repo(root)?, oid, path);
@@ -640,6 +670,47 @@ mod tests {
             .write_buf(gix::objs::Kind::Commit, commit.as_bytes())
             .unwrap()
             .to_string()
+    }
+
+    #[test]
+    fn base_reader_scopes_authenticated_trees_to_one_visit() {
+        let (dir, repo) = fixture();
+        let blob = repo.write_blob(b"one").unwrap().detach();
+        let (child, _) = write_tree(&repo, blob, ["a".into(), "b".into()].into_iter());
+        let mut root = b"40000 nested\0".to_vec();
+        root.extend_from_slice(child.as_bytes());
+        let tree = repo
+            .objects
+            .write_buf(gix::objs::Kind::Tree, &root)
+            .unwrap();
+        let oid = commit_tree(&repo, tree);
+        let remove = |id: gix::ObjectId| {
+            let hex = id.to_string();
+            fs::remove_file(
+                repo.git_dir()
+                    .join("objects")
+                    .join(&hex[..2])
+                    .join(&hex[2..]),
+            )
+            .unwrap();
+        };
+        let expected = Leaf::File(b"one".to_vec(), false);
+        with_base_reader(dir.path(), Some(&oid), |read| {
+            assert_eq!(read("nested/a").unwrap(), expected);
+            remove(child);
+            assert_eq!(read("nested/b").unwrap(), expected);
+            assert_eq!(read("nested/c").unwrap(), Leaf::Absent);
+        });
+        with_base_reader(dir.path(), Some(&oid), |read| {
+            assert!(read("nested/c").is_err());
+        });
+        with_base_reader(dir.path(), Some("UNBORN"), |read| {
+            let live = dir.path().join("live");
+            fs::write(&live, b"one").unwrap();
+            assert_eq!(read("live").unwrap(), expected);
+            fs::remove_file(live).unwrap();
+            assert_eq!(read("live").unwrap(), Leaf::Absent);
+        });
     }
 
     #[test]
