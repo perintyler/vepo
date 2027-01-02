@@ -1919,6 +1919,25 @@ fn main() -> Result<()> {
         None
     };
     let cmd_kind = command_kind_for(&cli.cmd);
+    let slot_operation = if let Cmd::Slot { sub } = &cli.cmd {
+        use vepo_core::events::SlotOperation as Op;
+        Some(match sub {
+            SlotCmd::Create { .. } => Op::Create,
+            SlotCmd::Sync {
+                from_hook: true,
+                target: None,
+                ..
+            } => Op::SyncHook,
+            SlotCmd::Sync { .. } => Op::Sync,
+            SlotCmd::Remove { .. } => Op::Remove,
+            SlotCmd::Path { .. } => Op::Path,
+            SlotCmd::Env { .. } => Op::Env,
+            SlotCmd::Ls { .. } => Op::Ls,
+            SlotCmd::Seed { .. } => Op::Seed,
+        })
+    } else {
+        None
+    };
     let is_mcp = matches!(cli.cmd, Cmd::Mcp { .. });
     let op_id = vepo_core::events::new_op_id();
     let repo_root = match cli.repo.clone() {
@@ -1948,10 +1967,11 @@ fn main() -> Result<()> {
     match res {
         Ok(()) => {
             if let Some(kind) = cmd_kind {
-                vepo_core::events::record_command(
+                vepo_core::events::record_command_with_slot(
                     Some(&repo_root),
                     &op_id,
                     kind,
+                    slot_operation,
                     vepo_core::events::Outcome::Ok,
                     duration_us,
                 );
@@ -1973,10 +1993,11 @@ fn main() -> Result<()> {
         Err(e) => {
             if let Some(exit) = e.downcast_ref::<CliExit>() {
                 if let Some(kind) = cmd_kind {
-                    vepo_core::events::record_command(
+                    vepo_core::events::record_command_with_slot(
                         Some(&repo_root),
                         &op_id,
                         kind,
+                        slot_operation,
                         exit.outcome,
                         duration_us,
                     );
@@ -2005,10 +2026,11 @@ fn main() -> Result<()> {
                 vepo_core::events::Outcome::from_error_message(&e.to_string())
             };
             if let Some(kind) = cmd_kind {
-                vepo_core::events::record_command(
+                vepo_core::events::record_command_with_slot(
                     Some(&repo_root),
                     &op_id,
                     kind,
+                    slot_operation,
                     outcome,
                     duration_us,
                 );

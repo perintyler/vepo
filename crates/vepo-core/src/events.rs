@@ -550,11 +550,46 @@ impl SlotBypassSurface {
     }
 }
 
+/// Parsed Slot operation only. Never include the target or hook input.
+/// Hook sync includes invocations which found no active Slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotOperation {
+    Create,
+    Sync,
+    SyncHook,
+    Remove,
+    Path,
+    Env,
+    Ls,
+    Seed,
+    #[serde(other)]
+    Unclassified,
+}
+
+impl SlotOperation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Create => "create",
+            Self::Sync => "sync",
+            Self::SyncHook => "sync_hook",
+            Self::Remove => "remove",
+            Self::Path => "path",
+            Self::Env => "env",
+            Self::Ls => "ls",
+            Self::Seed => "seed",
+            Self::Unclassified => "unclassified",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EventKind {
     Command {
         command: CommandKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot_operation: Option<SlotOperation>,
         outcome: Outcome,
         duration_us: u64,
     },
@@ -827,6 +862,17 @@ pub fn record_command(
     outcome: Outcome,
     duration_us: u64,
 ) {
+    record_command_with_slot(repo_root, op_id, command, None, outcome, duration_us);
+}
+
+pub fn record_command_with_slot(
+    repo_root: Option<&Path>,
+    op_id: &str,
+    command: CommandKind,
+    slot_operation: Option<SlotOperation>,
+    outcome: Outcome,
+    duration_us: u64,
+) {
     if !events_enabled() {
         return;
     }
@@ -836,6 +882,7 @@ pub fn record_command(
         None,
         EventKind::Command {
             command,
+            slot_operation,
             outcome,
             duration_us,
         },

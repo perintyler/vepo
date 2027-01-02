@@ -112,6 +112,35 @@ fn read_all_events(data_dir: &Path) -> Vec<Event> {
 }
 
 #[test]
+fn slot_command_events_distinguish_implicit_sync_without_targets_or_hook_input() {
+    let repo = setup_git_repo();
+    let data = TempDir::new().unwrap();
+    let run = |args: &[&str], input| run_vepo(repo.path(), data.path(), args, &[], input).0;
+    assert_eq!(run(&["init"], None), 0);
+    assert_eq!(
+        run(
+            &["slot", "sync", "--from-hook"],
+            Some(r#"{"unused":"private-hook-marker"}"#)
+        ),
+        0
+    );
+    assert_ne!(run(&["slot", "sync", "private-target-marker"], None), 0);
+    let events = read_all_events(data.path());
+    let rows = serde_json::to_value(&events).unwrap();
+    let slots: Vec<_> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["command"] == "slot")
+        .collect();
+    assert_eq!(slots.len(), 2);
+    assert_eq!(slots[0]["slot_operation"], "sync_hook");
+    assert_eq!(slots[1]["slot_operation"], "sync");
+    assert!(!rows.to_string().contains("private-"));
+    assert!(rows[0].get("slot_operation").is_none());
+}
+
+#[test]
 #[ignore = "child process of the concurrent-append test below; it sets VEPO_TEST_WORKER_ID"]
 fn append_worker_helper() {
     let worker_id: u64 = std::env::var("VEPO_TEST_WORKER_ID")
@@ -125,6 +154,7 @@ fn append_worker_helper() {
             None,
             EventKind::Command {
                 command: vepo_core::events::CommandKind::Read,
+                slot_operation: None,
                 outcome: Outcome::Ok,
                 duration_us: 100 + i,
             },
@@ -1002,6 +1032,7 @@ fn vepo_stats_writes_nothing_and_reports_summary_json_and_compare() {
             parent_op_id: None,
             kind: EventKind::Command {
                 command: vepo_core::events::CommandKind::Read,
+                slot_operation: None,
                 outcome: if i == 20 {
                     Outcome::NotFound
                 } else {
@@ -1050,6 +1081,7 @@ fn vepo_stats_writes_nothing_and_reports_summary_json_and_compare() {
             parent_op_id: None,
             kind: EventKind::Command {
                 command: vepo_core::events::CommandKind::Read,
+                slot_operation: None,
                 outcome: Outcome::Ok,
                 duration_us: i * 200,
             },
