@@ -95,6 +95,102 @@ impl Repo {
 }
 
 #[test]
+fn repeated_slot_sync_tracks_structural_edits_and_external_revisions() {
+    use vepo_core::{OpKind, VepoStore};
+    use vepo_direct::VirtualView;
+
+    let repo = Repo::new();
+    let source = |value| format!("export function value() {{ return {value}; }}\n");
+    let paths: Vec<_> = (0..40).map(|i| format!("module{i}.ts")).collect();
+    for path in &paths {
+        fs::write(repo.root.join(path), source(0)).unwrap();
+    }
+    repo.git(&repo.root, &["add", "*.ts"]);
+    repo.git(&repo.root, &["commit", "-qm", "modules"]);
+    let base = repo.git(&repo.root, &["rev-parse", "HEAD"]);
+    let created = repo
+        .command(env!("CARGO_BIN_EXE_vepo"), &repo.root)
+        .env("VEPO_LEASE_AUTOSAVE_SECS", "0")
+        .env("VEPO_LAZY_SLOT", "0")
+        .args(["slot", "create", "alpha"])
+        .output()
+        .unwrap();
+    assert!(created.status.success(), "{created:?}");
+    let slot = PathBuf::from(String::from_utf8(created.stdout).unwrap().trim());
+    let store = VepoStore::open(&repo.root).unwrap();
+    let sync = |lifted: usize| {
+        let reply: serde_json::Value =
+            serde_json::from_str(&repo.slot(&["sync", "alpha", "--json"])).unwrap();
+        let saved = store.resolve("alpha").unwrap();
+        assert_eq!(reply["lifted"], lifted);
+        assert_eq!(reply["delta_id"], saved.id.as_str());
+        assert_eq!(saved.base.git_oid, base);
+        saved
+    };
+
+    for path in &paths {
+        fs::write(slot.join(path), source(1)).unwrap();
+    }
+    let first = sync(paths.len());
+    assert_eq!(first.ops.len(), paths.len());
+    assert!(first
+        .ops
+        .iter()
+        .all(|op| matches!(op.op, OpKind::ReplaceDecl { .. })));
+    for _ in 0..3 {
+        assert_eq!(sync(0).id, first.id);
+    }
+
+    let path = slot.join(&paths[0]);
+    let mtime = path.metadata().unwrap().modified().unwrap();
+    fs::write(&path, source(2)).unwrap();
+    fs::File::open(&path).unwrap().set_modified(mtime).unwrap();
+    let rewritten = sync(1);
+    assert_ne!(rewritten.id, first.id);
+    assert_eq!(sync(0).id, rewritten.id);
+
+    // Advance the saved ref without changing the Slot. A disjoint local
+    // rewrite must survive the next sync alongside the externally edited file.
+    repo.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &repo.root,
+        &[
+            "edit",
+            "alpha",
+            &paths[0],
+            "--replace",
+            "return 2;",
+            "--with",
+            "return 3;",
+            "--expected-delta-id",
+            rewritten.id.as_str(),
+        ],
+    );
+    let external = store.resolve("alpha").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), source(2));
+    fs::write(slot.join(&paths[1]), source(4)).unwrap();
+    let combined = sync(1);
+    assert!(combined.parents.contains(&external.id));
+    assert_eq!(sync(0).id, combined.id);
+    let view = VirtualView::for_delta(&repo.root, &combined, store.cas());
+    for (i, path) in paths.iter().enumerate() {
+        let expected = source(match i {
+            0 => 3,
+            1 => 4,
+            _ => 1,
+        });
+        assert_eq!(
+            view.read_file(path).unwrap().unwrap().0,
+            expected.as_bytes()
+        );
+        assert_eq!(fs::read_to_string(slot.join(path)).unwrap(), expected);
+        assert_eq!(fs::read_to_string(repo.root.join(path)).unwrap(), source(0));
+    }
+    assert_eq!(repo.git(&slot, &["rev-parse", "HEAD"]), base);
+    repo.slot(&["remove", "alpha"]);
+}
+
+#[test]
 fn release_preserves_partial_stage_even_after_sync_and_with_drop() {
     let repo = Repo::new();
     let a = PathBuf::from(repo.slot(&["create", "alpha"]));

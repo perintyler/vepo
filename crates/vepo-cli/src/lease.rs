@@ -475,6 +475,72 @@ fn group_ops(ops: &[DeltaOp]) -> BTreeMap<String, Vec<DeltaOp>> {
     m
 }
 
+/// Reuse only the expected entry, never the Slot observation. A concurrent
+/// checkpoint rebase can change cur.ops without changing cur.id. Hash the
+/// ordered operations (including the path) and check the freshly read base.
+#[cfg(unix)]
+#[derive(Default)]
+struct ProjectedEntries(std::collections::HashMap<blake3::Hash, (Entry, Entry)>);
+
+#[cfg(unix)]
+impl ProjectedEntries {
+    fn previous(
+        &mut self,
+        view: &VirtualView<'_>,
+        path: &str,
+        base: &Leaf,
+        cas: &vepo_core::CasStore,
+    ) -> Result<Entry> {
+        use vepo_core::OpKind::*;
+        let ops = view.operations(path);
+        // Only local edits derived entirely from this leaf. Blobs must still
+        // check the CAS and renames must read their separate source.
+        if ops.is_empty()
+            || !ops.iter().all(|op| {
+                matches!(
+                    op.op,
+                    AddImport { .. }
+                        | RemoveImport { .. }
+                        | AddDecl { .. }
+                        | RemoveDecl { .. }
+                        | ReplaceDecl { .. }
+                        | ReplaceDoc { .. }
+                        | SetKey { .. }
+                        | DeleteKey { .. }
+                        | ReplaceAnchor { .. }
+                )
+            })
+            || view.base_oid().is_none_or(|oid| oid.len() != 40)
+        {
+            return Ok(view.leaf(path)?.entry());
+        }
+        let mut hash = blake3::Hasher::new();
+        serde_json::to_writer(&mut hash, ops)?;
+        let key = hash.finalize();
+        let current = base.entry();
+        if let Some(&(prior, entry)) = self.0.get(&key) {
+            if prior == current {
+                return Ok(entry);
+            }
+        }
+        // Bind the miss to the exact leaf we hashed above.
+        let entry = vepo_direct::source::project_from(path, ops, cas, |source| {
+            if source != path {
+                return Err(vepo_direct::DirectError::InvalidEdit(format!(
+                    "unexpected projection source for {path}"
+                )));
+            }
+            Ok(base.clone())
+        })?
+        .entry();
+        if self.0.len() >= 4096 {
+            self.0.clear();
+        }
+        self.0.insert(key, (current, entry));
+        Ok(entry)
+    }
+}
+
 /// A touched path remains owned by the Delta, including a saved deletion.
 /// Establish the base before consulting any untracked-file exclusions. A
 /// missing object must fail both status and save, even for an ignored name.
@@ -1136,6 +1202,7 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
         .map(|intent| intent.overlays.clone())
         .unwrap_or_else(|| projector.protected_sync_paths(&opts.sync_files, &view.touched_paths()));
     let is_overlay = |path: &str| overlays.matches(path);
+    let projections = std::cell::RefCell::new(ProjectedEntries::default());
     // Candidate discovery differs between a watcher and a virtual mount.
     // Once observed, status and checkpoint compare exactly the same leaves,
     // including executable bits even where Git's index ignores mode changes.
@@ -1162,7 +1229,9 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                 continue;
             };
             let previous = if delta_owned {
-                view.leaf(path)?.entry()
+                projections
+                    .borrow_mut()
+                    .previous(&view, path, &base, store.cas())?
             } else {
                 base.entry()
             };
@@ -4281,6 +4350,45 @@ mod tests {
         for delta_owned in [false, true] {
             assert!(save_base(&view, "ignored", delta_owned, || true).is_err());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn projected_entries_follow_the_base_and_ordered_edits() {
+        let fixture = tempfile::tempdir().unwrap();
+        let store = VepoStore::init(fixture.path()).unwrap();
+        let mut entries = ProjectedEntries::default();
+        let path = "note.txt";
+        let project = |entries: &mut ProjectedEntries, text: &str, mode| {
+            let op = DeltaOp {
+                path: path.into(),
+                key: "hunk:1..1".into(),
+                tier: vepo_core::OpTier::Anchored,
+                op: vepo_core::OpKind::ReplaceAnchor {
+                    anchor_before: String::new(),
+                    anchor_after: String::new(),
+                    target: "original".into(),
+                    replacement: text.into(),
+                },
+            };
+            let view = VirtualView::new_with_base(
+                fixture.path(),
+                Some("a".repeat(40)),
+                &[op],
+                store.cas(),
+            );
+            let base = Leaf::File(b"original".to_vec(), mode);
+            assert_eq!(
+                entries.previous(&view, path, &base, store.cas()).unwrap(),
+                Leaf::File(text.as_bytes().to_vec(), mode).entry()
+            );
+        };
+        project(&mut entries, "first", false);
+        project(&mut entries, "first", false);
+        project(&mut entries, "first", true);
+        assert_eq!(entries.0.len(), 1);
+        project(&mut entries, "second", true);
+        assert_eq!(entries.0.len(), 2);
     }
 
     #[cfg(unix)]
