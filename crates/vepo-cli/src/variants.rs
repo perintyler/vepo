@@ -173,6 +173,14 @@ pub enum Command {
         #[arg(required = true, value_name = "PATH")]
         paths: Vec<String>,
     },
+    /// Run a trusted diagnostic on selected choices in order. Prints JSON without promotion.
+    Compare {
+        group: String,
+        #[arg(long = "name", value_name = "NAME", required = true)]
+        names: Vec<String>,
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
     /// List retained names and IDs. These IDs become ordinary revisions on promotion.
     Show {
         group: String,
@@ -265,6 +273,11 @@ pub fn run(root: &Path, command: Command) -> Result<()> {
             names,
             paths,
         } => crate::read_batch::run_group(root, group, names, paths)?,
+        Command::Compare {
+            group,
+            names,
+            command,
+        } => compare(root, group, names, command)?,
         Command::Show { group, json } => {
             let store = VepoStore::open_readonly(root)?;
             let (parent, children) = {
@@ -336,5 +349,61 @@ pub fn run(root: &Path, command: Command) -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+fn compare(root: &Path, group: String, names: Vec<String>, command: Vec<String>) -> Result<()> {
+    let cfg = super::VepoConfig::load_checked(root)?;
+    super::require_private_backend(&cfg.backend)?;
+    let mut requested = HashSet::new();
+    for name in &names {
+        ensure!(requested.insert(name.as_str()), "duplicate variant: {name}");
+    }
+    let store = VepoStore::open(root)?;
+    // Start with no ref lookups. Even a full parent ID can also be a ref name.
+    let (_, pins) = store.retain_inputs(&[])?;
+    let (parent_delta_id, candidates) = {
+        let _guard = store.acquire_pub_lock()?;
+        let (parent, rows) =
+            store.load_variant_group_matching(&group, |n| requested.contains(n))?;
+        let mut children: HashMap<_, _> = rows.into_iter().collect();
+        let mut candidates = Vec::with_capacity(names.len());
+        for name in &names {
+            let child = children
+                .remove(name)
+                .with_context(|| format!("unknown variant: {name}"))?;
+            candidates.push((None, child));
+        }
+        // Retained choices inherit all CAS references from this parent. Keep it
+        // through execution even if the group is dropped, without storing children.
+        pins.keep(&store.get_delta(&parent)?)?;
+        (parent, candidates)
+    };
+    let (comparison, stats) = super::verify_engine::run_compare_with_stats(
+        root,
+        &store,
+        &pins,
+        &cfg,
+        &candidates,
+        false,
+        None,
+        &command,
+    )?;
+    drop(pins);
+    println!(
+        "{}",
+        serde_json::json!({
+            "group": group,
+            "parent_delta_id": parent_delta_id,
+            "names": names,
+            "comparison": comparison,
+            "stats": {
+                "total_cells": stats.total_cells,
+                "executed_cells": stats.executed_cells,
+                "deduplicated_cells": stats.deduplicated_cells,
+                "conflict_cells": stats.conflict_cells,
+            },
+        })
+    );
     Ok(())
 }

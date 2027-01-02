@@ -1454,3 +1454,173 @@ fn retained_read_batch_matches_promoted_revisions() {
     expected["names"] = json!(["blue", "red"]);
     assert_eq!(preview, expected);
 }
+
+fn retained_comparison(r: &Repo) -> (String, Value) {
+    let store = VepoStore::open_readonly(r.0.path()).unwrap();
+    let parent = store.resolve("base").unwrap().id;
+    let plan = json!([
+        {"name":"red","edits":[{"path":"tool","replace":"abc","with":"red"}]},
+        {"name":"blue","edits":[{"path":"tool","replace":"abc","with":"blue"}]},
+        {"name":"other","edits":[{"path":"tool","replace":"abc","with":"other"}]}
+    ]);
+    let mut cmd = vec!["fork", "base", "--expected-delta-id", parent.as_str()];
+    cmd.extend(["--variants", "-", "--retain-group", "--json"]);
+    let receipt: Value =
+        serde_json::from_str(&r.run(env!("CARGO_BIN_EXE_vepo"), &cmd, &plan.to_string(), true))
+            .unwrap();
+    let group = receipt["group"].as_str().unwrap().to_owned();
+    let shown = r.cli(&["variant-group", "show", &group, "--json"]);
+    assert_eq!(shown["delta_id"], parent.as_str());
+    (group, shown)
+}
+
+#[test]
+fn retained_compare_checks_only_requested_children_without_publishing_them() {
+    let r = Repo::new();
+    let (group, shown) = retained_comparison(&r);
+    // An ordinary ref of the same name must not supply the candidate.
+    r.ok(&["new", "blue"]);
+    let store = VepoStore::open_readonly(r.0.path()).unwrap();
+    let before = store.list_refs().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let log = tmp.path().join("ran");
+    let bin = env!("CARGO_BIN_EXE_vepo");
+    let mut args = vec![
+        "variant-group",
+        "compare",
+        &group,
+        "--name",
+        "blue",
+        "--name",
+    ];
+    let check = [
+        "--",
+        "sh",
+        "-ec",
+        r#"echo "$VEPO_DELTA_ID" >> "$1"; test "$(cat tool)" = blue"#,
+        "check",
+        log.to_str().unwrap(),
+    ];
+    for invalid in ["blue", "missing"] {
+        let mut cmd = args.clone();
+        cmd.push(invalid);
+        cmd.extend(check);
+        r.run(bin, &cmd, "", false);
+    }
+    args.push("red");
+    r.run(bin, &args, "", false); // explicit command required
+    args.extend(check);
+    let config = r.0.path().join("vepo.toml");
+    fs::write(&config, "backend = [").unwrap();
+    r.run(bin, &args, "", false);
+    fs::write(&config, "backend = \"mac-skeleton\"\n").unwrap();
+    assert!(!log.exists(), "rejected comparison launched a command");
+
+    let report = r.cli(&args);
+    assert_eq!(report["group"], group);
+    assert_eq!(report["parent_delta_id"], shown["delta_id"]);
+    assert_eq!(report["names"], json!(["blue", "red"]));
+    assert_eq!(
+        report["stats"],
+        json!({
+            "total_cells":2, "executed_cells":2, "deduplicated_cells":0, "conflict_cells":0
+        })
+    );
+    let result = &report["comparison"];
+    assert_eq!(result["candidates"].as_array().unwrap().len(), 2);
+    assert_eq!(result["matrix"].as_array().unwrap().len(), 2);
+    let ran = fs::read_to_string(&log).unwrap();
+    let ids: Vec<_> = ran.lines().collect();
+    assert_eq!(ids.len(), 2);
+    for (i, id) in ids.into_iter().enumerate() {
+        assert_eq!(id, shown["variants"][1 - i]["delta_id"].as_str().unwrap());
+        assert_eq!(
+            result["candidates"][i],
+            json!({"ref_name":null, "delta_id":id})
+        );
+        let cell = &result["matrix"][i];
+        assert_eq!(cell["impl_delta_id"], id);
+        assert_eq!(cell["test_source_delta_id"], id);
+        assert!(cell["impl_ref"].is_null() && cell["test_source_ref"].is_null());
+        assert_eq!(cell["exit_code"], i);
+        assert_eq!(
+            cell["outcome"],
+            if i == 0 { "pass" } else { "nonzero_exit" }
+        );
+        assert!(store.resolve(id).is_err());
+        assert!(store.list_verdicts_for_delta(id).unwrap().is_empty());
+    }
+    assert_eq!(store.list_refs().unwrap(), before);
+    assert_eq!(r.cli(&["variant-group", "show", &group, "--json"]), shown);
+    assert_eq!(
+        fs::read_to_string(r.0.path().join("tool")).unwrap(),
+        "abc\n"
+    );
+}
+
+#[test]
+fn retained_compare_keeps_parent_pinned_during_group_drop_and_gc() {
+    let r = Repo::new();
+    let (group, shown) = retained_comparison(&r);
+    r.ok(&["drop", "base"]);
+    let tmp = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_vepo"))
+        .current_dir(r.0.path())
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("HOME", r.0.path())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .args([
+            "variant-group",
+            "compare",
+            &group,
+            "--name",
+            "red",
+            "--name",
+            "blue",
+            "--",
+            "sh",
+            "-ec",
+            r#"
+                touch "$1/started"
+                n=0
+                while ! test -e "$1/release"; do
+                    n=$((n + 1)); test "$n" -lt 300 || exit 77
+                    sleep 0.05
+                done
+                test -x tool
+            "#,
+            "probe",
+        ])
+        .arg(tmp.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !tmp.path().join("started").exists() {
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "compare exited before first check"
+        );
+        assert!(
+            std::time::Instant::now() < deadline,
+            "compare did not start"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    r.ok(&["variant-group", "drop", &group]);
+    r.ok(&["gc", "--json"]);
+    let store = VepoStore::open_readonly(r.0.path()).unwrap();
+    let parent = shown["delta_id"].as_str().unwrap();
+    assert!(store.resolve(parent).is_ok());
+    fs::write(tmp.path().join("release"), "").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let cells = report["comparison"]["matrix"].as_array().unwrap();
+    assert_eq!(cells.len(), 2);
+    assert!(cells.iter().all(|cell| cell["outcome"] == "pass"));
+    r.ok(&["gc", "--json"]);
+    assert!(store.resolve(parent).is_err());
+}
