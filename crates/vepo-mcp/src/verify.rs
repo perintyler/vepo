@@ -1,8 +1,8 @@
 //! A private check is evidence for exactly one pinned source. Its fingerprint
 //! identifies the declared inputs, not a hermetic environment or a cache key.
 use super::*;
-use std::sync::OnceLock;
-use vepo_project::compute::{ComputeEngine, ComputePlan, StepReport, StepStatus};
+use std::sync::{Mutex, OnceLock};
+use vepo_project::compute::{ComputeEngine, ComputeError, ComputePlan, StepReport, StepStatus};
 
 // Reject explicit null rather than silently selecting a private checkout.
 pub(crate) fn virtual_plan<'de, D: serde::Deserializer<'de>>(
@@ -49,12 +49,47 @@ pub(super) fn run(repo: &Path, store: &VepoStore, call: ToolCall<'_>) -> Result<
     verify(repo, store, call, None)
 }
 
+// One entry per integration session. Never keep Merkle trees for an
+// unbounded series of branch tips. In-flight workers retain their own Arc.
+#[derive(Default)]
+pub(super) struct SelectedCache(Mutex<Option<SelectedEntry>>);
+
+struct SelectedEntry {
+    target: String,
+    profile: String,
+    engine: Arc<ComputeEngine>,
+}
+
+impl SelectedCache {
+    fn get(
+        &self,
+        repo: &Path,
+        target: &str,
+        profile: &str,
+    ) -> Result<Arc<ComputeEngine>, ComputeError> {
+        let mut current = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = current.as_ref() {
+            if entry.target == target && entry.profile == profile {
+                return Ok(Arc::clone(&entry.engine));
+            }
+        }
+        let engine = Arc::new(ComputeEngine::open_selected_temporary(repo)?);
+        *current = Some(SelectedEntry {
+            target: target.to_owned(),
+            profile: profile.to_owned(),
+            engine: Arc::clone(&engine),
+        });
+        Ok(engine)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Integration<'a> {
     ids: &'a [String],
     target: &'a str,
     profile: &'a str,
     selected_compute: Option<&'a ComputePlan>,
+    selected: &'a SelectedCache,
     isolate_budget: Option<usize>,
     fresh: &'a dyn Fn() -> Result<(), String>,
     active: &'a dyn Fn() -> bool,
@@ -84,6 +119,7 @@ pub(super) fn integrate(
     target: &str,
     plan: &flow::Plan,
     profile: &str,
+    selected: &SelectedCache,
     fresh: &dyn Fn() -> Result<(), String>,
     active: &dyn Fn() -> bool,
 ) -> Result<Value, String> {
@@ -119,6 +155,7 @@ pub(super) fn integrate(
             profile,
             isolate_budget: plan.isolate_budget,
             selected_compute: selected_compute.as_ref(),
+            selected,
             fresh,
             active,
         }),
@@ -590,14 +627,18 @@ fn verify(
         )
     };
     if let Some(plan) = compute {
-        let engine = if selected_compute.is_some() {
-            ComputeEngine::open_selected_temporary(repo)
-        } else {
-            ComputeEngine::open_virtual(repo)
-        };
-        let result = engine.and_then(|engine| {
+        // Share only the compute engine. Each call resolves
+        // its own source, retains its own pins and builds its own report.
+        let run = |engine: &ComputeEngine| {
             engine.run_plan_with_cancel(store, source.id.as_str(), plan, cancellation)
-        });
+        };
+        let result = match integration {
+            Some(i) if selected_compute.is_some() => i
+                .selected
+                .get(repo, i.target, i.profile)
+                .and_then(|engine| run(&engine)),
+            _ => ComputeEngine::open_virtual(repo).and_then(|engine| run(&engine)),
+        };
         if cancelled() {
             return finish("cancelled", json!({}));
         }
@@ -738,6 +779,26 @@ fn verify(
 #[cfg(test)]
 mod integration_flow {
     use super::*;
+
+    #[test]
+    fn selected_engine_reuses_one_target_and_profile_at_a_time() {
+        let repo =
+            std::env::temp_dir().join(format!("vepo-selected-{}", vepo_core::events::new_op_id()));
+        std::fs::create_dir(&repo).unwrap();
+        {
+            let cache = SelectedCache::default();
+            let first = cache.get(&repo, "base", "one").unwrap();
+            let same = cache.get(&repo, "base", "one").unwrap();
+            assert!(Arc::ptr_eq(&first, &same));
+            let next = cache.get(&repo, "base", "two").unwrap();
+            assert!(!Arc::ptr_eq(&first, &next));
+            let moved = cache.get(&repo, "tip", "two").unwrap();
+            assert!(!Arc::ptr_eq(&next, &moved));
+            let back = cache.get(&repo, "base", "one").unwrap();
+            assert!(!Arc::ptr_eq(&first, &back));
+        }
+        std::fs::remove_dir_all(repo).unwrap();
+    }
 
     #[test]
     fn selected_compute_is_plan_only_and_scoped_to_each_profile() {

@@ -71,9 +71,11 @@ On macOS and Linux, use `selected_compute` for trusted, deterministic steps. Thi
 }
 ```
 
+To check independent combinations concurrently, set `"selected_jobs": 2` at the top level. The default is one combination at a time. Choose an integer from 1 through 4 based on memory and CPU headroom. Each worker runs one step at a time, and a tool such as a compiler may start its own processes. Keep concurrent checks independent of shared mutable files and ports. New work starts with combinations that cover different author revisions when possible. Already queued work keeps its priority. The candidate list stays in plan order even when checks finish out of order.
+
 Each step gets its selected files and declared dependency artifacts. Use `PathPrefixes` or `Globs` to narrow the default `FullTree`. Declare producer `outputs` and list producers by name in consumer `deps`. Inspect `execution` and `steps` on full candidate rows. [The runnable example](selected.py) checks reuse after a docs edit, a rebuild whose output stays identical, a failure and a repair.
 
-Run `vepo stats --repo-only --json` to inspect `integration.steps`. Vepo sums observed step statuses across recorded integration attempts. Reading the same result again adds no steps. The first example session checks six candidates that produce seven executions (including failed checks), four cache hits and one early cutoff. The counters also distinguish batch hits, concurrent requests sharing one execution and steps skipped after a dependency failed. The second session supersedes a running check and confirms both executions count while only the current result reaches the author. These counters do not estimate time saved.
+Run `vepo stats --repo-only --json` to inspect `integration.steps`. Vepo sums observed step statuses across recorded integration attempts. Reading the same result again adds no steps. The first example session runs six candidates and records seven executions (including failed checks), four cache hits and one early cutoff. The counters also distinguish batch hits, concurrent requests sharing one execution and steps skipped after a dependency failed. The second session supersedes a running check and confirms both executions count while only the current result reaches the author. These counters do not estimate time saved.
 
 **Trust requirement.** Native steps can read the host and follow symlinks outside the workspace. Use only trusted authors and commands. Keep symlink targets, indirect tools, libraries and other ambient inputs fixed for the lifetime of cached results, including across MCP restarts. Declare additional executables in `toolchain.binaries` using absolute paths. Set `cacheable` to `false` for steps that cannot safely reuse results. Listing external files in the top-level `inputs` disables step caching throughout the plan. Neither option forces a new check on every read of a completed candidate.
 
@@ -96,7 +98,7 @@ Set `"watch_refs": true` in the plan to start checking complete selections at st
 
 The session samples the named Delta IDs every 0.5 to 4 seconds, backing off while idle. Edits between samples can be skipped. A changed selection triggers a full observation of saved heads, target and execution profile, followed by the usual freshness checks around execution. An unrelated ref edit does not trigger work. Target or tool changes alone are observed on a participating call. An explicit participating read or edit can retry an inconclusive result.
 
-With watching enabled, `vepo_status` with `{"wait_for_integration":true}` requests a fresh observation immediately and waits for the matching batch or supersession. Inspect the returned IDs before acting. A plain status call still schedules nothing. Each session runs at most one background diagnostic at once.
+With watching enabled, `vepo_status` with `{"wait_for_integration":true}` requests a fresh observation immediately and waits for the matching batch or supersession. Inspect the returned IDs before acting. A plain status call still schedules nothing. Watching respects the same worker limit as foreground requests.
 
 ## Get failure details while editing
 
@@ -131,7 +133,7 @@ Close owner stdin for normal shutdown. A separate guardian handles unexpected ow
 
 ## Scope
 
-The session retains only current entries. One worker executes a check at a time, separate from foreground tool dispatch. Superseded work can finish but cannot update the replacement entry. An idle session without `watch_refs` has no timer. Closing a socket client leaves the shared check running. Closing the single stdio session may wait for an active command. Set command deadlines in your trusted runner. After interruption, restart with the plan and read a participating name to reconstruct current work.
+The session retains only current entries. Checks run separately from foreground tool dispatch. Each session evaluates one candidate at a time unless a trusted selected plan requests more workers. Superseded work can finish but cannot update the replacement entry. An idle session without `watch_refs` has no timer. Closing a socket client leaves the shared check running. Closing the stdio session may wait for all active commands. Set command deadlines in your trusted runner. After interruption, restart with the plan and read a participating name to reconstruct current work.
 
 Private checks use a fresh scratch directory and do not inject Compose or Wrangler overrides from the host checkout. Plan any required port isolation explicitly. If a workspace might silently use a cached package installation, automatic integration can return unknown. Provide a stable installation and verify the exact dependency inputs before relying on the result.
 

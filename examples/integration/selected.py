@@ -175,6 +175,63 @@ def superseded(root, binary):
     assert stats["steps"]["executed"] == 2, stats
 
 
+def bounded(root, binary):
+    """Hold two workers at independent gates and release only one to admit c."""
+    repo, env, ids = fixture(root, binary)
+    script = r"""
+        case "$(/bin/cat a b c)" in
+            100) name=a ;;
+            010) name=b ;;
+            001) name=c ;;
+            *) exit 2 ;;
+        esac
+        printf '%s\n' "$name" >> "$1/runs"
+        if [ "$name" = c ]; then
+            test -f "$1/a-done" || exit 3
+        fi
+        : > "$1/$name-started"
+        i=0
+        while [ ! -f "$1/$name-release" ]; do
+            i=$((i+1))
+            test "$i" -le 1500 || exit 4
+            /bin/sleep 0.02
+        done
+        : > "$1/$name-done"
+    """
+    step = dict(name="check", cacheable=False,
+                command=["/bin/sh", "-ec", script, "check", str(root)])
+    plan = dict(groups=[["a", "b", "c"]], target_ref="refs/heads/main",
+                trusted_selected=True, selected_jobs=2, selected_compute=dict(steps=[step]))
+
+    def wait_started(*names):
+        deadline = time.monotonic() + 10
+        while not all((root / f"{name}-started").exists() for name in names):
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"checks did not start: {names}")
+            time.sleep(0.02)
+
+    with session(repo, binary, env, plan) as call:
+        try:
+            call("vepo_read", delta="a", path="a")
+            wait_started("a", "b")
+            assert not (root / "c-started").exists()
+            (root / "a-release").touch()
+            wait_started("c")
+            active = call("vepo_status")["integration"]["candidates"]
+            assert [row["status"] for row in active] == ["passed", "pending", "pending"], active
+        finally:
+            for name in ids:
+                (root / f"{name}-release").touch()
+        rows = call("vepo_status", wait_for_integration=True)["integration"]["candidates"]
+        assert [row["names"] for row in rows] == [[name] for name in ids], rows
+        assert [row["ids"] for row in rows] == [[pin] for pin in ids.values()], rows
+        assert all(row["status"] == "passed" and row["steps"][0]["status"] == "Executed"
+                   for row in rows), rows
+        assert call("vepo_read", delta="b", path="b")["integration"]["candidates"] == rows
+        assert call("vepo_status", wait_for_integration=True)["integration"]["candidates"] == rows
+    assert sorted((root / "runs").read_text().splitlines()) == ["a", "b", "c"]
+
+
 if __name__ == "__main__":
     if not __debug__ or len(sys.argv) != 2 or not Path(sys.argv[1]).is_absolute():
         sys.exit(__doc__)
@@ -182,4 +239,6 @@ if __name__ == "__main__":
         exercise(Path(temp).resolve(), Path(sys.argv[1]).resolve(strict=True))
     with tempfile.TemporaryDirectory() as temp:
         superseded(Path(temp).resolve(), Path(sys.argv[1]).resolve(strict=True))
-    print("Verified selected integration reuse, artifact cutoff, failure retry and repair.")
+    with tempfile.TemporaryDirectory() as temp:
+        bounded(Path(temp).resolve(), Path(sys.argv[1]).resolve(strict=True))
+    print("Verified selected integration reuse, cutoff, failure retry, repair and worker limits.")
