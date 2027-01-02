@@ -24,7 +24,9 @@ impl VirtualView<'_> {
     ) -> Result<Delta, DirectError> {
         let view = VirtualView::for_delta(repo, parent, store.cas());
         let _guard = store.acquire_pub_lock()?;
-        let next = view.lift_edits(store, parent, edits, provenance)?;
+        let next = view.lift_edits(store, parent, edits, provenance, |origin| {
+            source::read_base(view.repo_root(), view.base_oid(), origin)
+        })?;
         publish(store, repo, parent, target, next)
     }
 
@@ -36,6 +38,7 @@ impl VirtualView<'_> {
         parent: &Delta,
         edits: impl IntoIterator<Item = FileEdit<'a>>,
         provenance: Provenance,
+        mut read_base: impl FnMut(&str) -> Result<Leaf, DirectError>,
     ) -> Result<Delta, DirectError> {
         let mut touched = BTreeSet::new();
         let mut additions = Vec::new();
@@ -48,10 +51,9 @@ impl VirtualView<'_> {
                 return Err(invalid(format!("duplicate final edit at {path}")));
             }
             let start = additions.len();
-            let read_base =
-                |origin: &str| source::read_base(self.repo_root(), self.base_oid(), origin);
             let (base, desired) = if let Some(data) = edit.bytes {
-                let current = self.leaf(&path)?;
+                let ops = self.operations(&path);
+                let current = source::project_from(&path, ops, self.cas, &mut read_base)?;
                 let current_mode = match &current {
                     Leaf::Link(_) => {
                         return Err(invalid(format!(
@@ -61,7 +63,6 @@ impl VirtualView<'_> {
                     Leaf::File(_, exec) => *exec,
                     Leaf::Absent => false,
                 };
-                let ops = self.operations(&path);
                 // With no operations the current leaf is the authenticated
                 // Git base itself. Live inputs must still be read at lift time.
                 let base = if ops.is_empty() && source::pinned(self.base_oid()).is_some() {

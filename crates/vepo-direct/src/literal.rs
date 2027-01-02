@@ -1,6 +1,6 @@
 //! Sequential literal edits. A later item sees the bytes staged by earlier
 //! items, unlike a range splice whose coordinates refer to one input.
-use super::{DirectError, FileEdit, VirtualView};
+use super::{source, DirectError, FileEdit, PinnedRepo, VirtualView};
 use serde::{Deserialize, Deserializer};
 use std::{collections::BTreeMap, path::Path};
 use vepo_core::{validate_rel_path, Delta, HashId, Provenance, VepoStore};
@@ -61,7 +61,7 @@ pub fn check_digest(path: &str, current: Option<&[u8]>, expected: &str) -> Resul
 }
 
 fn stage(
-    view: &VirtualView<'_>,
+    mut read: impl FnMut(&str) -> Result<source::Leaf, DirectError>,
     staged: &mut BTreeMap<String, Vec<u8>>,
     item: Edit,
 ) -> Result<(), DirectError> {
@@ -69,7 +69,7 @@ fn stage(
     let current = if item.expected_digest.is_some() || item.replace.is_some() {
         match staged.remove(&path) {
             Some(bytes) => Some(bytes),
-            None => view.read_file(&path)?.map(|(bytes, _)| bytes),
+            None => read(&path)?.into_file().map(|(bytes, _)| bytes),
         }
     } else {
         None
@@ -113,12 +113,12 @@ fn stage(
 }
 
 fn stage_all(
-    view: &VirtualView<'_>,
+    mut read: impl FnMut(&str) -> Result<source::Leaf, DirectError>,
     items: Vec<Edit>,
 ) -> Result<BTreeMap<String, Vec<u8>>, DirectError> {
     let mut staged = BTreeMap::new();
     for (index, item) in items.into_iter().enumerate() {
-        stage(view, &mut staged, item).map_err(|e| match e {
+        stage(&mut read, &mut staged, item).map_err(|e| match e {
             DirectError::InvalidEdit(message) => {
                 DirectError::InvalidEdit(format!("{message} (edit[{index}])"))
             }
@@ -146,16 +146,50 @@ pub fn prepare_variant(
     items: Vec<Edit>,
     provenance: Provenance,
 ) -> Result<Delta, DirectError> {
-    let view = VirtualView::for_delta(repo, parent, store.cas());
-    if super::source::pinned(view.base_oid()).is_none() {
+    let repo = variant_repo(repo, parent)?;
+    let mut prepare = variant_preparer(&repo, store, parent)?;
+    prepare(items, provenance)
+}
+
+pub(super) fn variant_repo<'a>(
+    root: &'a Path,
+    parent: &Delta,
+) -> Result<PinnedRepo<'a>, DirectError> {
+    if source::pinned(Some(&parent.base.git_oid)).is_none() {
         return Err(DirectError::InvalidEdit(
             "variants require a pinned Git commit".into(),
         ));
     }
-    let staged = stage_all(&view, items)?;
-    let next = view.lift_edits(store, parent, file_edits(&staged), provenance)?;
-    super::namespace::validate(repo, &next)?;
-    Ok(next)
+    Ok(PinnedRepo {
+        root,
+        repo: source::repo(root)?,
+    })
+}
+
+/// All children have the same authenticated Git base and parent operations.
+/// Only the staged edits and resulting namespace are specific to each child.
+pub(super) fn variant_preparer<'a>(
+    repo: &'a PinnedRepo<'a>,
+    store: &'a VepoStore,
+    parent: &'a Delta,
+) -> Result<impl FnMut(Vec<Edit>, Provenance) -> Result<Delta, DirectError> + 'a, DirectError> {
+    let view = VirtualView::for_delta(repo.root, parent, store.cas());
+    let mut tree = source::PinnedTree::new(source::open_tree(&repo.repo, &parent.base.git_oid)?);
+    Ok(move |items, provenance| {
+        let staged = stage_all(
+            |path| {
+                source::project_from(path, view.operations(path), store.cas(), |origin| {
+                    tree.read_leaf(origin)
+                })
+            },
+            items,
+        )?;
+        let next = view.lift_edits(store, parent, file_edits(&staged), provenance, |origin| {
+            tree.read_leaf(origin)
+        })?;
+        super::namespace::validate_from(view.repo_root(), &next, Some(tree.root()))?;
+        Ok(next)
+    })
 }
 
 /// Stage first, publish once against the originally resolved parent, and
@@ -169,7 +203,7 @@ pub fn apply(
     provenance: Provenance,
 ) -> Result<(Delta, BTreeMap<String, Vec<u8>>), DirectError> {
     let view = VirtualView::for_delta(repo, parent, store.cas());
-    let staged = stage_all(&view, items)?;
+    let staged = stage_all(|path| view.leaf(path), items)?;
     let next = VirtualView::edit_files(
         store,
         repo,

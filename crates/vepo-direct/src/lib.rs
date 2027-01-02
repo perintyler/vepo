@@ -4954,6 +4954,60 @@ mod tests {
     }
 
     #[test]
+    fn variant_batch_reads_one_parent_and_checks_each_child_namespace() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        init_git_repo(root);
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(root.join("src/file"), b"original").unwrap();
+        git_cmd(root, &["add", "."]);
+        git_cmd(root, &["commit", "-m", "parent"]);
+        let store = VepoStore::init(root).unwrap();
+        let parent = store
+            .create_delta(
+                None,
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: git_cmd(root, &["rev-parse", "HEAD"]),
+                },
+                vec![],
+                Provenance::new("test", "parent"),
+            )
+            .unwrap();
+        fs::write(root.join("src/file"), b"live").unwrap();
+        let _guard = store.acquire_pub_lock().unwrap();
+        let repo = literal::variant_repo(root, &parent).unwrap();
+        let mut prepare = literal::variant_preparer(&repo, &store, &parent).unwrap();
+        for text in ["first", "second"] {
+            let edit = literal::Edit {
+                path: "src/file".into(),
+                replace: Some("original".into()),
+                with: Some(text.into()),
+                expected_digest: None,
+                content: None,
+                all: false,
+            };
+            let child = prepare(vec![edit], Provenance::new("test", text)).unwrap();
+            let view = VirtualView::for_delta(root, &child, store.cas());
+            assert_eq!(
+                view.read_file("src/file").unwrap().unwrap().0,
+                text.as_bytes()
+            );
+        }
+        let collision = literal::Edit {
+            path: "src/file/child".into(),
+            content: Some(b"invalid".to_vec()),
+            expected_digest: None,
+            replace: None,
+            with: None,
+            all: false,
+        };
+        let err = prepare(vec![collision], Provenance::new("test", "collision")).unwrap_err();
+        assert!(err.to_string().contains("path conflict"), "{err}");
+    }
+
+    #[test]
     fn pinned_leaves_reuse_descendants_only_within_one_input() {
         let dir = TempDir::new().unwrap();
         let root = dir.path();

@@ -1366,6 +1366,58 @@ fn read_batch_bounds_duplicates_before_emitting_any_output() {
 }
 
 #[test]
+fn retained_preview_shares_structural_base_without_writing_extract_cache() {
+    let r = Repo::new();
+    fs::write(r.0.path().join("choice.rs"), "fn value() -> i32 { 10 }\n").unwrap();
+    r.git(&["add", "choice.rs"]);
+    r.git(&["commit", "-qm", "structural base"]);
+    r.ok(&["new", "source"]);
+    let store = VepoStore::open_readonly(r.0.path()).unwrap();
+    let parent = store.resolve("source").unwrap().id;
+    let plan = json!([
+        {"name":"one","edits":[{"path":"choice.rs","replace":"10","with":"11"}]},
+        {"name":"two","edits":[{"path":"choice.rs","replace":"10","with":"22"}]}
+    ]);
+    let mut fork = vec!["fork", "source", "--expected-delta-id", parent.as_str()];
+    fork.extend(["--variants", "-", "--retain-group", "--json"]);
+    let receipt: Value =
+        serde_json::from_str(&r.run(env!("CARGO_BIN_EXE_vepo"), &fork, &plan.to_string(), true))
+            .unwrap();
+    let group = receipt["group"].as_str().unwrap();
+    let (_, rows) = store.load_variant_group(group).unwrap();
+    assert_eq!(rows.len(), 2);
+    for (_, child) in &rows {
+        assert!(!child.ops.is_empty());
+        assert!(child
+            .ops
+            .iter()
+            .all(|op| op.tier == vepo_core::OpTier::Structural));
+    }
+    let cache = store.cas().root().parent().unwrap().join("extract-cache");
+    assert!(!cache.exists());
+    let preview = r.cli(&[
+        "variant-group",
+        "read-batch",
+        group,
+        "--name",
+        "two",
+        "--name",
+        "one",
+        "choice.rs",
+    ]);
+    for (i, value) in [22, 11].iter().enumerate() {
+        let digest = preview["revisions"][i]["files"][0]["digest"]
+            .as_str()
+            .unwrap();
+        assert_eq!(
+            preview["blobs"][digest],
+            format!("fn value() -> i32 {{ {value} }}\n")
+        );
+    }
+    assert!(!cache.exists());
+}
+
+#[test]
 fn retained_read_batch_matches_promoted_revisions() {
     let r = Repo::new();
     let store = VepoStore::open_readonly(r.0.path()).unwrap();
