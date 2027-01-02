@@ -182,3 +182,85 @@ fn radar_filters_prior_ids_but_reports_new_sides_and_ordered_paths() {
         check(peer, &unresolved, None);
     }
 }
+
+fn declaration(symbol: &str, text: &str) -> DeltaOp {
+    let mut op = replace("math.ts", "a\nb\nc\nd\ne\n", text);
+    op.key = format!("decl:{symbol}#body");
+    let OpKind::ReplaceDecl { symbol: name, .. } = &mut op.op else {
+        unreachable!()
+    };
+    *name = symbol.into();
+    op
+}
+
+#[test]
+fn radar_reuses_multi_declaration_paths_across_clean_and_conflicting_peers() {
+    let root = head("root", None, vec![], vec![]);
+    let first = |name| declaration(name, "A\nb\nc\nd\ne\n");
+    let last = |name| declaration(name, "a\nb\nc\nd\nE\n");
+    let other = |name| declaration(name, "X\nb\nc\nd\ne\n");
+    let peers = [
+        vec![first("z"), last("a"), first("Box::get")],
+        // Reverse the key order and change which hunk overlaps on each key.
+        vec![
+            other("Box::get"),
+            declaration("a", "a\nb\nc\nd\nX\n"),
+            other("z"),
+        ],
+        vec![first("a"), last("z"), first("Box::get")],
+        vec![other("z"), last("a"), last("Box::get")],
+        vec![other("Box::set"), first("separate")],
+        vec![first("Box"), other("z")],
+        vec![first("z"), first("z"), last("a")],
+        vec![first("z"), other("z"), first("a")],
+    ]
+    .map(|ops| head("peer", Some(&root), ops, vec![]));
+    assert_eq!(
+        expected_keys(&peers[0], &peers[1], Some(&root)),
+        [
+            "math.ts::decl:Box::get#body",
+            "math.ts::decl:a#body",
+            "math.ts::decl:z#body"
+        ]
+    );
+    assert!(expected_keys(&peers[0], &peers[2], Some(&root)).is_empty());
+    let inputs = peers.each_ref().map(RadarInput::new);
+    let prior = RadarInput::new(&root);
+    for (i, input) in inputs.iter().enumerate() {
+        for j in (0..inputs.len()).chain((0..inputs.len()).rev()) {
+            if i != j {
+                assert_eq!(
+                    input.new_conflict_keys(&inputs[j], Some(&prior)),
+                    expected_keys(&peers[i], &peers[j], Some(&root)),
+                    "multi-op peers {i} and {j}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn radar_multi_declaration_paths_reduce_inherited_edits_and_reverts() {
+    let inherited = vec![declaration("z", "old z"), declaration("a", "old a")];
+    let parent = head("parent", None, inherited.clone(), vec![]);
+    let edited = head(
+        "edited",
+        Some(&parent),
+        vec![
+            declaration("z", "new z"),
+            inherited[1].clone(),
+            declaration("fresh", "left"),
+        ],
+        vec![],
+    );
+    for ops in [
+        inherited.clone(),
+        vec![inherited[0].clone(), declaration("a", "new a")],
+        vec![inherited[1].clone(), declaration("fresh", "right")],
+        vec![declaration("z", "other z"), declaration("a", "other a")],
+    ] {
+        let peer = head("peer", Some(&parent), ops, vec![]);
+        check(&edited, &peer, Some(&parent));
+        check(&peer, &edited, Some(&parent));
+    }
+}
