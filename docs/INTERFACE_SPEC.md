@@ -594,7 +594,7 @@ After publication, `--delete` deletes the ref only if it still points to the lan
 #### `vepo export [read_target] --branch <git-branch> [--force]`  (`partial`)
 Exports `[read_target]` to a standard Git branch without touching host `HEAD`. `--force` MUST refuse (exit `7` `LOCK_BUSY`) if `<git-branch>` is currently checked out in the host repository or any linked Git worktree.
 
-> **Status:** implemented with target required and `-b/--branch`, `--force`, plus `--push`, `--pr`, `--append`, `--merge-parent` and PR options. Refusing a checked-out branch is implemented but exits `1`, not `7`. `--branch` is optional when `--push`/`--pr` is given (default `vepo/<delta>`).
+> **Status:** implemented with target required and `-b/--branch`, `--force`, plus `--push`, `--pr`, `--append`, `--merge-parent` and PR options. Refusing a checked-out branch is implemented but exits `1`, not `7`. With `--push` or `--pr`, a named target defaults to `vepo/<name>`. For an ID or prefix, the CLI can derive that default only when exactly one name points to the revision. Pass `--branch` to select the destination explicitly.
 
 ---
 

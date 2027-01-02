@@ -221,10 +221,11 @@ fn visit_patch_base(
     Ok(())
 }
 
-/// A stored `ops_json` with each path's ops reduced to their number.
+/// Stored operations reduced to the paths needed for inventory.
 enum OpCounts {
-    /// A full op list.
-    Full(std::collections::HashMap<String, usize>),
+    /// Keep duplicates and source order so direct reads report the same first
+    /// invalid path. An ancestor's invalid paths may be masked by later edits.
+    Full(Vec<PathOnly>),
     /// An `IncrementalOpsPatch`.
     Patch {
         base: String,
@@ -253,11 +254,7 @@ impl OpCounts {
                 del: patch.del,
             });
         }
-        let mut full = std::collections::HashMap::new();
-        for op in serde_json::from_str::<Vec<PathOnly>>(ops_json)? {
-            *full.entry(op.path).or_default() += 1;
-        }
-        Ok(Self::Full(full))
+        Ok(Self::Full(serde_json::from_str(ops_json)?))
     }
 }
 
@@ -293,7 +290,7 @@ impl InventoryCache {
     fn charge(counts: &OpCounts) -> usize {
         256 + match counts {
             OpCounts::Full(paths) => {
-                96 * paths.capacity() + paths.keys().map(String::capacity).sum::<usize>()
+                64 * paths.capacity() + paths.iter().map(|op| op.path.capacity()).sum::<usize>()
             }
             OpCounts::Patch { base, set, del } => {
                 base.capacity()
@@ -1683,7 +1680,7 @@ impl VepoStore {
              ORDER BY r.name ASC",
         )?;
         let mut rows = stmt.query([])?;
-        let mut chain_rows = std::collections::HashMap::new();
+        let mut chain_rows = std::collections::HashMap::<String, std::rc::Rc<OpCounts>>::new();
         let mut ops_col = SummaryColumn::default();
         let mut conflicts_col = SummaryColumn::default();
         let mut ancestor_col = SummaryColumn::default();
@@ -1707,7 +1704,14 @@ impl VepoStore {
             }
             let summary = match row.get::<_, Option<String>>(2)? {
                 None => Err(StoreError::NotFound(id.0.clone())),
-                Some(base_json) => ops_col.ops(row, 3, cache.as_deref_mut()).and_then(|ops| {
+                Some(base_json) => (|| {
+                    // An earlier patch may have read this row in the same snapshot.
+                    // Reuse its parsed operations, but validate them as a direct
+                    // revision since the patch may have masked invalid paths.
+                    let ops = match chain_rows.get(id.as_str()) {
+                        Some(counts) => InventoryOps::Parsed(counts.clone()),
+                        None => ops_col.ops(row, 3, cache.as_deref_mut())?,
+                    };
                     let conflicts = conflicts_col.get(row, 4)?;
                     Ok(DeltaSummary {
                         base: serde_json::from_str(&base_json)?,
@@ -1723,7 +1727,7 @@ impl VepoStore {
                             .filter(|c| !is_slot_marker_path(&c.path))
                             .count(),
                     })
-                }),
+                })(),
             };
             if summary.is_ok() {
                 first.insert(id.0.clone(), out.len());
@@ -1744,29 +1748,24 @@ impl VepoStore {
         ancestor_col: &mut SummaryColumn,
         mut cache: Option<&mut InventoryCache>,
     ) -> Result<usize, StoreError> {
+        // A direct full row never enters the chain cache. Validate in the
+        // same order whether the path list was just decoded or already cached.
+        let count_full = |paths: &[PathOnly]| -> Result<usize, StoreError> {
+            let mut count = 0;
+            for op in paths {
+                validate_rel_path(&op.path)?;
+                count += usize::from(!is_slot_marker_path(&op.path));
+            }
+            Ok(count)
+        };
         if let InventoryOps::Json(ops_json) = &ops {
             if !ops_json.starts_with('{') {
-                let mut count = 0;
-                for op in serde_json::from_str::<Vec<PathOnly>>(ops_json)? {
-                    validate_rel_path(&op.path)?;
-                    count += usize::from(!is_slot_marker_path(&op.path));
-                }
-                return Ok(count);
+                return count_full(&serde_json::from_str::<Vec<PathOnly>>(ops_json)?);
             }
         }
-        // A direct full row has no chain to walk. In particular, an entry
-        // declined by the session budget must not live until the scan ends.
-        // If another ref uses it as a patch ancestor, that traversal loads it.
         if let InventoryOps::Parsed(counts) = &ops {
             if let OpCounts::Full(paths) = counts.as_ref() {
-                let mut count = 0;
-                for (path, n) in paths {
-                    validate_rel_path(path)?;
-                    if !is_slot_marker_path(path) {
-                        count += *n;
-                    }
-                }
-                return Ok(count);
+                return count_full(paths);
             }
         }
         let mut row = match chain_rows.get(id.as_str()) {
@@ -1817,8 +1816,8 @@ impl VepoStore {
         }
         let undecided = end
             .iter()
-            .filter(|(path, _)| !decided.contains_key(path.as_str()))
-            .map(|(path, n)| (path.as_str(), *n));
+            .filter(|op| !decided.contains_key(op.path.as_str()))
+            .map(|op| (op.path.as_str(), 1));
         let mut count = 0;
         for (path, n) in decided.iter().map(|(p, n)| (*p, *n)).chain(undecided) {
             if n > 0 {
@@ -3735,6 +3734,199 @@ mod tests {
         assert_eq!(count(&mut cache).unwrap(), 0);
         replace(&head.id, "[");
         assert!(count(&mut cache).is_err());
+    }
+
+    #[test]
+    fn inventory_revalidates_direct_rows_already_seen_as_patch_ancestors() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let base = test_base(dir.path());
+        let blob = store.put_blob(b"data").unwrap();
+        let op = |path: &str| put_file_op(path, &blob);
+        let create = |name: &str, parents| {
+            store
+                .create_delta(
+                    Some(name),
+                    parents,
+                    base.clone(),
+                    vec![],
+                    Provenance::new("t", name),
+                )
+                .unwrap()
+                .id
+        };
+        // Both leaves sort before the shared patch and its full base.
+        let full = create("z-full", vec![]);
+        let shared = create("y-shared", vec![full.clone()]);
+        let a = create("a", vec![shared.clone()]);
+        let b = create("b", vec![shared.clone()]);
+        let replace = |id: &DeltaId, value: serde_json::Value| {
+            store
+                .conn
+                .execute(
+                    "UPDATE deltas SET ops_json = ?1 WHERE id = ?2",
+                    params![format!("{value}{}", " ".repeat(512)), id.as_str()],
+                )
+                .unwrap();
+        };
+        let write_full = |path: &str| replace(&full, serde_json::json!([op("x"), op(path)]));
+        let mask = |path: &str| {
+            replace(
+                &shared,
+                serde_json::json!({
+                    "base":full,"depth":1,"set":{"y":[op("y")]},"del":[path]
+                }),
+            )
+        };
+        write_full("../bad");
+        mask("../bad");
+        replace(
+            &a,
+            serde_json::json!({"base":shared,"depth":2,"set":{},"del":["x"]}),
+        );
+        replace(
+            &b,
+            serde_json::json!({"base":shared,"depth":2,"set":{"b":[op("b")]},"del":[]}),
+        );
+
+        let mut cache = InventoryCache::default();
+        let mut check = |counts: [Option<usize>; 4]| {
+            let expected = [&a, &b, &shared, &full].map(|id| {
+                store
+                    .get_delta(id)
+                    .map(|d| (d.base, d.ops.len(), d.conflicts.len()))
+                    .map_err(|e| e.to_string())
+            });
+            assert_eq!(
+                expected.each_ref().map(|r| r.as_ref().ok().map(|v| v.1)),
+                counts
+            );
+            for rows in [
+                store.list_ref_summaries().unwrap(),
+                store
+                    .list_ref_summaries_with_cache(Some(&mut cache))
+                    .unwrap(),
+                store
+                    .list_ref_summaries_with_cache(Some(&mut cache))
+                    .unwrap(),
+            ] {
+                assert_eq!(rows.len(), 4);
+                for (i, row) in rows.into_iter().enumerate() {
+                    assert_eq!(row.name, ["a", "b", "y-shared", "z-full"][i]);
+                    assert_eq!(&row.id, [&a, &b, &shared, &full][i]);
+                    let result = row
+                        .summary
+                        .map(|s| (s.base, s.ops, s.conflicts))
+                        .map_err(|e| e.to_string());
+                    assert_eq!(result, expected[i], "{}", row.name);
+                }
+            }
+        };
+        // A masked invalid path is still invalid in the directly listed row.
+        check([Some(1), Some(3), Some(2), None]);
+        // Same-length cell rewrites under stable IDs must invalidate warm data.
+        mask("unused");
+        check([None, None, None, None]);
+        write_full("usable");
+        check([Some(2), Some(4), Some(3), Some(2)]);
+        mask("usable");
+        check([Some(1), Some(3), Some(2), Some(2)]);
+
+        // The direct row reports the first invalid operation in stored order.
+        // Both bad paths are hidden by the shared patch. Only a deletes both x ops.
+        replace(
+            &shared,
+            serde_json::json!({
+                "base":full,"depth":1,"set":{"y":[op("y")]},"del":["../z","../a"]
+            }),
+        );
+        for (first, second) in [("../z", "../a"), ("../a", "../z")] {
+            replace(
+                &full,
+                serde_json::json!([op("x"), op(first), op("x"), op(second)]),
+            );
+            check([Some(1), Some(4), Some(3), None]);
+        }
+        replace(&full, serde_json::json!([op("x"), op("x")]));
+        check([Some(1), Some(4), Some(3), Some(2)]);
+    }
+
+    #[test]
+    fn direct_ancestor_refs_recount_paths_and_keep_errors_for_aliases() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let create = |name: &str, parents: Vec<DeltaId>| {
+            store
+                .create_delta(
+                    Some(name),
+                    parents,
+                    test_base(dir.path()),
+                    vec![],
+                    Provenance::new("t", name),
+                )
+                .unwrap()
+                .id
+        };
+        // Visit the tip first so both the full row and the middle patch
+        // have already been decoded when their own refs are listed.
+        let full = create("c-full", vec![]);
+        let middle = create("b-middle", vec![full.clone()]);
+        let tip = create("a-tip", vec![middle.clone()]);
+        store.create_ref("d-alias", &full).unwrap();
+        let replace = |id: &DeltaId, json: &str| {
+            let encoded = zstd::bulk::compress(json.as_bytes(), 1).unwrap();
+            store
+                .conn
+                .execute(
+                    "UPDATE deltas SET ops_json = ?1 WHERE id = ?2",
+                    params![encoded, id.as_str()],
+                )
+                .unwrap();
+        };
+        replace(
+            &full,
+            r#"[{"path":"x"},{"path":"x"},{"path":".vepo-slot-dirty"}]"#,
+        );
+        replace(
+            &middle,
+            &serde_json::json!({
+                "base": full.as_str(), "set":{"y":[{}]}, "del":["../first","../second"]
+            })
+            .to_string(),
+        );
+        replace(
+            &tip,
+            &serde_json::json!({
+                "base": middle.as_str(), "set":{}, "del":["x"]
+            })
+            .to_string(),
+        );
+        let list = || {
+            store
+                .list_ref_summaries()
+                .unwrap()
+                .into_iter()
+                .map(|row| row.summary.map(|s| s.ops))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            list().into_iter().collect::<Result<Vec<_>, _>>().unwrap(),
+            [1, 3, 2, 2]
+        );
+
+        // Both invalid paths are hidden in the descendants. The direct
+        // refs must still report the first invalid path, in stored order.
+        replace(
+            &full,
+            r#"[{"path":"x"},{"path":"../first"},{"path":"../second"}]"#,
+        );
+        let rows = list();
+        assert_eq!(rows[0].as_ref().unwrap(), &1);
+        assert_eq!(rows[1].as_ref().unwrap(), &2);
+        let expected = StoreError::InvalidPath(validate_rel_path("../first").unwrap_err());
+        for row in &rows[2..] {
+            assert_eq!(row.as_ref().unwrap_err().to_string(), expected.to_string());
+        }
     }
 
     #[test]

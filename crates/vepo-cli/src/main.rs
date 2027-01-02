@@ -965,7 +965,8 @@ enum Cmd {
     )]
     Export {
         target: String,
-        /// Branch to write (defaults to `vepo/<delta name>` when `--push` or `--pr` is given)
+        /// Branch to write. With `--push` or `--pr`, defaults to `vepo/<delta name>`.
+        /// When exporting by ID, specify a branch unless exactly one name points to the ID.
         #[arg(short, long)]
         branch: Option<String>,
         /// Commit message (defaults to Delta provenance message + Vepo trailers)
@@ -1446,6 +1447,61 @@ struct StatusPayload<'a> {
     mounts: Vec<serde_json::Value>,
 }
 
+// Scoped to one report under SavedRefs' GC guard. Both fork discovery and
+// pair classification can request the same unnamed ancestor many times.
+#[derive(Default)]
+struct RadarBases {
+    saved: std::collections::HashMap<vepo_core::DeltaId, vepo_core::Delta>,
+    bytes: usize,
+    recent: Option<vepo_core::Delta>,
+}
+
+impl RadarBases {
+    const MAX_ENTRIES: usize = 128;
+    const MAX_BYTES: usize = 16 * 1024 * 1024;
+
+    fn get(
+        &mut self,
+        id: &vepo_core::DeltaId,
+        load: impl FnOnce() -> Result<vepo_core::Delta, vepo_core::StoreError>,
+    ) -> Result<&vepo_core::Delta, vepo_core::StoreError> {
+        if self.saved.contains_key(id) {
+            return Ok(&self.saved[id]);
+        }
+        if self.recent.as_ref().map(|d| &d.id) != Some(id) {
+            let base = load()?;
+            if self.saved.len() < Self::MAX_ENTRIES && self.bytes < Self::MAX_BYTES {
+                // Count canonical bytes without allocating another copy of
+                // large declaration bodies. This is a payload budget, not RSS.
+                let mut size = RadarSize(0);
+                if serde_json::to_writer(&mut size, &base).is_ok()
+                    && size.0 <= Self::MAX_BYTES - self.bytes
+                {
+                    self.bytes += size.0;
+                    return Ok(self.saved.entry(id.clone()).or_insert(base));
+                }
+            }
+            // Preserve the original one-entry reuse for oversized bases
+            // and for further siblings after the admission budget is full.
+            self.recent = Some(base);
+        }
+        Ok(self.recent.as_ref().expect("loaded unnamed base"))
+    }
+}
+
+struct RadarSize(usize);
+
+impl std::io::Write for RadarSize {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len());
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 // Index by base and path. Visit pairs in ref order and deduplicate each row separately
 // so even a popular path needs only linear scratch space before emitting warnings.
 fn compute_conflict_radar<'a>(
@@ -1491,6 +1547,7 @@ fn compute_conflict_radar<'a>(
     use std::rc::Rc;
     let mut inherited = vec![Vec::<Rc<[usize]>>::new(); loaded.len()];
     let mut dense = vec![None; loaded.len()];
+    let mut bases = RadarBases::default();
     for group in by_base.values() {
         // A universally shared path already covers every pair, including
         // inherited edges. Borrow its sorted suffix for each row directly.
@@ -1505,12 +1562,10 @@ fn compute_conflict_radar<'a>(
             continue;
         }
         ancestry.visit_forks(group, |id, descendants| {
-            let unnamed;
             let base = if let Some(&k) = heads.get(id) {
                 &loaded[k].1
             } else {
-                unnamed = store.get_delta(id)?;
-                &unnamed
+                bases.get(id, || store.get_delta(id))?
             };
             if base.ops.is_empty() {
                 return Ok(());
@@ -1540,9 +1595,6 @@ fn compute_conflict_radar<'a>(
     }
     let mut warnings = Vec::<RadarWarning<'a>>::new();
     let mut key_lists = std::collections::HashSet::<Rc<[String]>>::new();
-    // Siblings usually share a single base. Reuse any named head directly,
-    // plus the most recently decoded unnamed base, regardless of pair count.
-    let mut recent_base: Option<vepo_core::Delta> = None;
     // Cache indexes only for named single parents certified by the same
     // raw rows as classify(). A shared index proves distinct siblings.
     let mut parent_head = vec![None::<usize>; loaded.len()];
@@ -1625,11 +1677,9 @@ fn compute_conflict_radar<'a>(
                             }
                             Some(input(k))
                         } else {
-                            if recent_base.as_ref().map(|d| &d.id) != Some(&id) {
-                                recent_base = Some(store.get_delta(&id)?);
-                            }
-                            unnamed = recent_base.as_ref().map(RadarInput::new);
-                            unnamed.as_ref()
+                            let prior = bases.get(&id, || store.get_delta(&id))?;
+                            unnamed = RadarInput::new(prior);
+                            Some(&unnamed)
                         }
                     }
                 }
@@ -2262,13 +2312,13 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 }
             }
         }
-        Cmd::Status { json, target_ref, watch_target, summary } => report_status(&repo_root, target_ref.as_deref(), watch_target, |mut target| {
+        Cmd::Status { json, target_ref, watch_target, summary } => report_status(&repo_root, target_ref.as_deref(), watch_target, |mut target, inventory| {
             let started = std::time::Instant::now();
             let store = VepoStore::open_repo_readonly(&repo_root)?;
             let head = current_head(&repo_root)?;
             if summary {
-                let report = vepo_core::status_summary::StatusSummary::load(
-                    &repo_root, &store, head, target.reference, target.oid,
+                let report = vepo_core::status_summary::StatusSummary::load_with_cache(
+                    &repo_root, &store, head, target.reference, target.oid, inventory,
                 )?;
                 if json {
                     println!("{}", serde_json::to_string(&report)?);
@@ -8555,17 +8605,23 @@ fn report_status(
     root: &Path,
     requested: Option<&str>,
     watch: bool,
-    mut report: impl FnMut(vepo_git::advance::Target<'_>) -> Result<()>,
+    mut report: impl FnMut(
+        vepo_git::advance::Target<'_>,
+        Option<&mut vepo_core::store::InventoryCache>,
+    ) -> Result<()>,
 ) -> Result<()> {
     if requested.is_some_and(|s| s.trim().is_empty()) {
         bail!("--target-ref must be a nonempty Git ref");
     }
+    // Only summary reports reuse decoded cells. Reopen the store and read
+    // current refs and HEAD on every emission, even when the cache is warm.
+    let mut inventory = watch.then(vepo_core::store::InventoryCache::default);
     let mut previous = None;
     loop {
         let target = vepo_git::advance::Target::resolve(root, requested);
         let identity = (target.reference.clone(), target.oid.clone());
         if previous.as_ref() != Some(&identity) {
-            report(target)?;
+            report(target, inventory.as_mut())?;
             if !watch {
                 return Ok(());
             }
@@ -8812,6 +8868,41 @@ mod setup;
 mod stats;
 mod verify_engine;
 mod workspace_mgr;
+
+#[test]
+fn radar_bases_reuse_only_successful_exact_lookups_within_budget() {
+    let make = |label: &str| {
+        vepo_core::Delta::new(
+            vec![],
+            BaseRef {
+                repo_root: "repo".into(),
+                git_oid: "a".repeat(40),
+            },
+            vec![],
+            vec![],
+            Provenance::new("test", label),
+        )
+    };
+    let (a, b, c) = (make("a"), make("b"), make("c"));
+    let mut bases = RadarBases::default();
+    assert!(bases
+        .get(&a.id, || Err(vepo_core::StoreError::NotFound(
+            a.id.0.clone()
+        )))
+        .is_err());
+    bases.get(&a.id, || Ok(a.clone())).unwrap();
+    bases.get(&b.id, || Ok(b.clone())).unwrap();
+    assert_eq!(bases.get(&a.id, || panic!("reloaded a")).unwrap(), &a);
+    assert_eq!(
+        bases.bytes,
+        serde_json::to_vec(&a).unwrap().len() + serde_json::to_vec(&b).unwrap().len()
+    );
+    bases.bytes = RadarBases::MAX_BYTES - 1;
+    bases.get(&c.id, || Ok(c.clone())).unwrap();
+    assert_eq!(bases.saved.len(), 2);
+    assert_eq!(bases.get(&c.id, || panic!("reloaded c")).unwrap(), &c);
+    assert_eq!(bases.get(&b.id, || panic!("evicted b")).unwrap(), &b);
+}
 
 #[cfg(test)]
 mod queue_parallelism_tests {

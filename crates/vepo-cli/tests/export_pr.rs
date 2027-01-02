@@ -145,6 +145,38 @@ fn last_line(s: &str) -> &str {
 }
 
 #[test]
+fn export_by_id_requires_a_branch_for_multiple_aliases() {
+    let fx = Fx::new();
+    fx.ok(&fx.repo, &["new", "feature"]);
+    fx.edit("feature", "two\n");
+    let fork = fx.ok(&fx.repo, &["fork", "feature", "alias", "--json"]);
+    let receipt: serde_json::Value = serde_json::from_str(&fork).unwrap();
+    let id = receipt["delta_id"].as_str().unwrap();
+
+    for target in [id, &id[..12]] {
+        let out = fx.vepo(&fx.repo, &["export", target, "--pr"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(
+            err.contains("no unique name") && err.contains("--branch"),
+            "{err}"
+        );
+    }
+    for repo in [&fx.repo, &fx.origin] {
+        assert!(git(repo, &["branch", "--list", "vepo/*"]).is_empty());
+    }
+    assert!(fx.gh_log().is_empty());
+
+    fx.ok(&fx.repo, &["export", id, "--push", "--branch", "chosen"]);
+    assert_eq!(fx.remote_show("chosen", "src/lib.txt"), "two");
+    fx.ok(&fx.repo, &["export", "feature", "--push"]);
+    assert_eq!(fx.remote_show("vepo/feature", "src/lib.txt"), "two");
+    fx.ok(&fx.repo, &["drop", "feature"]);
+    fx.ok(&fx.repo, &["export", id, "--push"]);
+    assert_eq!(fx.remote_show("vepo/alias", "src/lib.txt"), "two");
+}
+
+#[test]
 fn export_pr_pushes_branch_opens_pr_and_updates_on_rerun() {
     let fx = Fx::new();
     fx.ok(&fx.repo, &["new", "feat"]);

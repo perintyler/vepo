@@ -91,15 +91,15 @@ pub fn default_branch_name(target: &str) -> String {
 }
 
 /// The Delta's ref name for deriving a default branch: the typed `target` when it is a ref name,
-/// else the first ref pointing at the same Delta. `None` when the Delta has no name.
+/// else the sole ref pointing at this Delta. Never pick a branch by alias sort order.
 pub fn delta_ref_name(store: &VepoStore, target: &str, delta: &Delta) -> Option<String> {
     let refs = store.list_refs().ok()?;
     if refs.iter().any(|(n, _)| n == target) {
         return Some(target.to_string());
     }
-    refs.into_iter()
-        .find(|(_, id)| *id == delta.id)
-        .map(|(n, _)| n)
+    let mut aliases = refs.into_iter().filter(|(_, id)| *id == delta.id);
+    let (name, _) = aliases.next()?;
+    aliases.next().is_none().then_some(name)
 }
 
 /// Derive the destination from the same selected input that will be exported.
@@ -116,7 +116,7 @@ pub fn export_branch(
         .map(|name| default_branch_name(&name))
         .ok_or_else(|| {
             GitError::GitCmd(format!(
-                "delta `{target}` has no name to derive a branch from; pass --branch"
+                "delta `{target}` has no unique name for export. Pass --branch to choose a destination"
             ))
         })
 }
