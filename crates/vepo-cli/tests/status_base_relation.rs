@@ -860,6 +860,86 @@ fn status_radar_interleaved_aliases_preserve_pair_order_with_or_without_named_ba
     assert_eq!(fx.status_json()["radar"], Value::Array(expected));
 }
 
+#[test]
+fn status_radar_dense_rust_variants_preserve_exact_pairs_in_json_and_text() {
+    use serde_json::json;
+
+    let fx = Fixture::new();
+    let path = "src/quoted\"name.rs";
+    let source = |f, g| format!("fn f() -> usize {{ {f} }}\nfn g() -> usize {{ {g} }}\n");
+    fx.commit(path, &source(0, 0));
+    fx.vepo_ok(&["init"]);
+    fx.vepo_ok(&["new", "parent"]);
+    let store = vepo_core::VepoStore::open_readonly(&fx.repo).unwrap();
+    let parent = store.resolve("parent").unwrap();
+    // Alternate two independent declarations in the same file, in reverse name order.
+    let mut heads = Vec::new();
+    let mut variants =
+        vec![json!({"name":"unchanged","edits":[{"path":path,"content":source(0,0)}]})];
+    for i in (1..=32).rev() {
+        let name = format!("v{i:02}");
+        let (symbol, content) = if i % 2 == 0 {
+            ("f", source(i, 0))
+        } else {
+            ("g", source(0, i))
+        };
+        variants.push(json!({"name":name,"edits":[{"path":path,"content":content}]}));
+        heads.push((name, symbol, i));
+    }
+    fs::write(
+        fx.repo.join("plan.json"),
+        serde_json::to_vec(&variants).unwrap(),
+    )
+    .unwrap();
+    fx.vepo_ok(&[
+        "fork",
+        "parent",
+        "--expected-delta-id",
+        parent.id.as_str(),
+        "--variants",
+        "plan.json",
+        "--json",
+    ]);
+    assert!(store.resolve("unchanged").unwrap().ops.is_empty());
+    let alias = "v17\"alias";
+    fx.vepo_ok(&["fork", "v02", alias]);
+    heads.push((alias.to_owned(), "f", 2));
+    heads.sort();
+
+    // Distinct values for the same declaration conflict. The alias contributes
+    // every warning of its own except a comparison with its identical head.
+    let mut expected = Vec::new();
+    let mut lines = Vec::new();
+    for (i, (a, symbol, value)) in heads.iter().enumerate() {
+        for (b, other, rhs) in &heads[i + 1..] {
+            if symbol == other && value != rhs {
+                let key = format!("{path}::decl:{symbol}#body");
+                expected.push(json!({"deltas":[a,b],"conflicts":1,"keys":[key]}));
+                lines.push(format!("  WARNING: `{a}` <-> `{b}` conflict on {key}"));
+            }
+        }
+    }
+    assert_eq!(expected.len(), 255);
+    let expected = Value::Array(expected);
+    let check = || {
+        assert_eq!(fx.status_json()["radar"], expected);
+        let text = fx.vepo_ok(&["status"]);
+        let mut radar = text
+            .lines()
+            .filter(|l| l.starts_with("Conflict Radar") || l.starts_with("  WARNING:"));
+        assert_eq!(
+            radar.next(),
+            Some("Conflict Radar (255 overlapping pair(s)):")
+        );
+        assert_eq!(radar.collect::<Vec<_>>(), lines);
+    };
+    check();
+    // Now every active head edits the same path. Exercise the universal
+    // posting list and unnamed parent with exactly the same expected pairs.
+    fx.vepo_ok(&["drop", "parent", "unchanged"]);
+    check();
+}
+
 fn assert_radar_decl_conflict(fx: &Fixture) {
     let status = fx.status_json();
     let (rc, _, err) = fx.vepo(&["compose", "L", "R", "--fail-on-conflict"]);

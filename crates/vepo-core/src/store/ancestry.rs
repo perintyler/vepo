@@ -96,6 +96,15 @@ impl PairAncestry<'_> {
         Ok(())
     }
 
+    /// Return only a single, non-self parent already observed during this
+    /// report. Do not read beyond the traversal cutoff to populate a hint.
+    pub fn cached_single_parent(&self, id: &DeltaId) -> Option<&DeltaId> {
+        match self.parents.get(id)?.as_slice() {
+            [p] if p != id => Some(p),
+            _ => None,
+        }
+    }
+
     pub fn classify(&mut self, a: &DeltaId, b: &DeltaId) -> Result<PairBase, StoreError> {
         if a == b {
             return Ok(PairBase::Comparable);
