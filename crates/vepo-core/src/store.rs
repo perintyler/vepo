@@ -261,6 +261,85 @@ impl OpCounts {
     }
 }
 
+/// Optional, in-memory cache for a single inventory reader. A hit replaces
+/// only decompression and parsing of one stored column. No source bytes, ref
+/// bindings, complete summaries or traversal state survive a scan.
+#[derive(Default)]
+pub struct InventoryCache {
+    cells: std::collections::HashMap<(bool, blake3::Hash), std::rc::Rc<OpCounts>>,
+    charged: usize,
+}
+
+enum InventoryOps<'a> {
+    Json(&'a str),
+    Parsed(std::rc::Rc<OpCounts>),
+}
+
+impl InventoryOps<'_> {
+    fn parse(self) -> Result<std::rc::Rc<OpCounts>, StoreError> {
+        match self {
+            Self::Json(s) => Ok(std::rc::Rc::new(OpCounts::parse(s)?)),
+            Self::Parsed(counts) => Ok(counts),
+        }
+    }
+}
+
+impl InventoryCache {
+    // Bound both the table and retained path allocations. Reserve a generous
+    // allowance per container slot, including spare buckets and entry metadata.
+    const MAX_CELLS: usize = 2048;
+    const MAX_CHARGE: usize = 4 * 1024 * 1024;
+
+    fn charge(counts: &OpCounts) -> usize {
+        256 + match counts {
+            OpCounts::Full(paths) => {
+                96 * paths.capacity() + paths.keys().map(String::capacity).sum::<usize>()
+            }
+            OpCounts::Patch { base, set, del } => {
+                base.capacity()
+                    + 64 * (set.capacity() + del.capacity())
+                    + set.iter().map(|(k, _)| k.capacity()).sum::<usize>()
+                    + del.iter().map(String::capacity).sum::<usize>()
+            }
+        }
+    }
+}
+
+impl SummaryColumn {
+    fn ops<'a>(
+        &'a mut self,
+        row: &'a rusqlite::Row<'_>,
+        idx: usize,
+        cache: Option<&mut InventoryCache>,
+    ) -> Result<InventoryOps<'a>, StoreError> {
+        use rusqlite::types::ValueRef;
+        if let Some(cache) = cache {
+            let (blob, bytes) = match row.get_ref(idx)? {
+                ValueRef::Blob(b) => (true, b),
+                ValueRef::Text(b) => (false, b),
+                _ => return Ok(InventoryOps::Json(self.get(row, idx)?)),
+            };
+            // Leave small cells on the ordinary borrowed path.
+            if bytes.len() >= 512 {
+                let key = (blob, blake3::hash(bytes));
+                if let Some(counts) = cache.cells.get(&key) {
+                    return Ok(InventoryOps::Parsed(counts.clone()));
+                }
+                if cache.cells.len() < InventoryCache::MAX_CELLS {
+                    let counts = std::rc::Rc::new(OpCounts::parse(self.get(row, idx)?)?);
+                    let charge = InventoryCache::charge(&counts);
+                    if charge <= InventoryCache::MAX_CHARGE - cache.charged {
+                        cache.charged += charge;
+                        cache.cells.insert(key, counts.clone());
+                    }
+                    return Ok(InventoryOps::Parsed(counts));
+                }
+            }
+        }
+        Ok(InventoryOps::Json(self.get(row, idx)?))
+    }
+}
+
 /// The `path` of a stored op or conflict; every other field is skipped unparsed.
 #[derive(Deserialize)]
 struct PathOnly {
@@ -540,15 +619,25 @@ impl VepoStore {
         Ok(())
     }
 
-    /// Open an existing `.vepo` store in read-only mode (fast path for `vepo grep`, `vepo read`, `vepo status`).
-    /// Accepts either a repository root (containing `.vepo/vepo.db`) or a `.vepo` directory directly.
+    /// Read only the repository's own `.vepo/vepo.db`, like `open` does for writes.
+    /// A tracked `vepo.db` at the root is ordinary project content.
+    pub fn open_repo_readonly(repo_root: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let repo = repo_root.as_ref();
+        Self::open_readonly_at(repo, repo.join(".vepo"))
+    }
+
+    /// Accept either a repository root or a store directory. For compatibility,
+    /// a direct `vepo.db` takes precedence. Use `open_repo_readonly` for known repositories.
     pub fn open_readonly(vepo_dir_or_repo: impl AsRef<Path>) -> Result<Self, StoreError> {
-        let root_ref = vepo_dir_or_repo.as_ref();
-        let vepo_dir = if root_ref.join("vepo.db").try_exists()? {
-            root_ref.to_path_buf()
+        let root = vepo_dir_or_repo.as_ref();
+        if root.join("vepo.db").try_exists()? {
+            Self::open_readonly_at(root, root.to_path_buf())
         } else {
-            root_ref.join(".vepo")
-        };
+            Self::open_repo_readonly(root)
+        }
+    }
+
+    fn open_readonly_at(root_ref: &Path, vepo_dir: PathBuf) -> Result<Self, StoreError> {
         let db_path = vepo_dir.join("vepo.db");
         if !db_path.try_exists()? {
             return Err(StoreError::not_initialized(root_ref));
@@ -1542,6 +1631,13 @@ impl VepoStore {
     /// cannot be summarised carries its own error, so callers can stop at it or skip it as they
     /// did with `get_delta`.
     pub fn list_ref_summaries(&self) -> Result<Vec<RefSummary>, StoreError> {
+        self.list_ref_summaries_with_cache(None)
+    }
+
+    pub fn list_ref_summaries_with_cache(
+        &self,
+        mut cache: Option<&mut InventoryCache>,
+    ) -> Result<Vec<RefSummary>, StoreError> {
         let mut stmt = self.conn.prepare(
             "SELECT r.name, r.delta_id, d.base_json, d.ops_json, d.conflicts_json
              FROM refs r LEFT JOIN deltas d ON d.id = r.delta_id
@@ -1572,20 +1668,23 @@ impl VepoStore {
             }
             let summary = match row.get::<_, Option<String>>(2)? {
                 None => Err(StoreError::NotFound(id.0.clone())),
-                Some(base_json) => ops_col
-                    .get(row, 3)
-                    .and_then(|ops| Ok((ops, conflicts_col.get(row, 4)?)))
-                    .map_err(StoreError::from)
-                    .and_then(|(ops, conflicts)| {
-                        Ok(DeltaSummary {
-                            base: serde_json::from_str(&base_json)?,
-                            ops: self.count_ops(&id, ops, &mut chain_rows, &mut ancestor_col)?,
-                            conflicts: serde_json::from_str::<Vec<PathOnly>>(conflicts)?
-                                .iter()
-                                .filter(|c| !is_slot_marker_path(&c.path))
-                                .count(),
-                        })
-                    }),
+                Some(base_json) => ops_col.ops(row, 3, cache.as_deref_mut()).and_then(|ops| {
+                    let conflicts = conflicts_col.get(row, 4)?;
+                    Ok(DeltaSummary {
+                        base: serde_json::from_str(&base_json)?,
+                        ops: self.count_ops(
+                            &id,
+                            ops,
+                            &mut chain_rows,
+                            &mut ancestor_col,
+                            cache.as_deref_mut(),
+                        )?,
+                        conflicts: serde_json::from_str::<Vec<PathOnly>>(conflicts)?
+                            .iter()
+                            .filter(|c| !is_slot_marker_path(&c.path))
+                            .count(),
+                    })
+                }),
             };
             if summary.is_ok() {
                 first.insert(id.0.clone(), out.len());
@@ -1601,22 +1700,40 @@ impl VepoStore {
     fn count_ops(
         &self,
         id: &DeltaId,
-        ops_json: &str,
+        ops: InventoryOps<'_>,
         chain_rows: &mut std::collections::HashMap<String, std::rc::Rc<OpCounts>>,
         ancestor_col: &mut SummaryColumn,
+        mut cache: Option<&mut InventoryCache>,
     ) -> Result<usize, StoreError> {
-        if !ops_json.starts_with('{') {
-            let mut count = 0;
-            for op in serde_json::from_str::<Vec<PathOnly>>(ops_json)? {
-                validate_rel_path(&op.path)?;
-                count += usize::from(!is_slot_marker_path(&op.path));
+        if let InventoryOps::Json(ops_json) = &ops {
+            if !ops_json.starts_with('{') {
+                let mut count = 0;
+                for op in serde_json::from_str::<Vec<PathOnly>>(ops_json)? {
+                    validate_rel_path(&op.path)?;
+                    count += usize::from(!is_slot_marker_path(&op.path));
+                }
+                return Ok(count);
             }
-            return Ok(count);
+        }
+        // A direct full row has no chain to walk. In particular, an entry
+        // declined by the session budget must not live until the scan ends.
+        // If another ref uses it as a patch ancestor, that traversal loads it.
+        if let InventoryOps::Parsed(counts) = &ops {
+            if let OpCounts::Full(paths) = counts.as_ref() {
+                let mut count = 0;
+                for (path, n) in paths {
+                    validate_rel_path(path)?;
+                    if !is_slot_marker_path(path) {
+                        count += *n;
+                    }
+                }
+                return Ok(count);
+            }
         }
         let mut row = match chain_rows.get(id.as_str()) {
             Some(row) => row.clone(),
             None => {
-                let row = std::rc::Rc::new(OpCounts::parse(ops_json)?);
+                let row = ops.parse()?;
                 chain_rows.insert(id.0.clone(), row.clone());
                 row
             }
@@ -1632,15 +1749,14 @@ impl VepoStore {
             let next = match chain_rows.get(base) {
                 Some(next) => next.clone(),
                 None => {
-                    let counts = self
+                    let mut stmt = self
                         .conn
-                        .prepare_cached("SELECT ops_json FROM deltas WHERE id = ?1")?
-                        .query_row(params![base], |r| {
-                            ancestor_col.get(r, 0).map(OpCounts::parse)
-                        })
-                        .optional()?
+                        .prepare_cached("SELECT ops_json FROM deltas WHERE id = ?1")?;
+                    let mut rows = stmt.query(params![base])?;
+                    let stored = rows
+                        .next()?
                         .ok_or_else(|| StoreError::NotFound(base.clone()))?;
-                    let next = std::rc::Rc::new(counts?);
+                    let next = ancestor_col.ops(stored, 0, cache.as_deref_mut())?.parse()?;
                     chain_rows.insert(base.clone(), next.clone());
                     next
                 }
@@ -3021,6 +3137,27 @@ mod tests {
     }
 
     #[test]
+    fn repository_readers_never_fall_back_to_direct_or_nested_stores() {
+        let dir = TempDir::new().unwrap();
+        // Use a real store as the repository directory so both decoys are
+        // readable SQLite databases, even when the intended store is absent.
+        let repo = VepoStore::init(dir.path()).unwrap().root;
+        let store = repo.join(".vepo");
+        let nested = VepoStore::init(&store).unwrap().root;
+        assert_eq!(VepoStore::open_readonly(&repo).unwrap().root, repo);
+        assert_eq!(VepoStore::open_readonly(&store).unwrap().root, nested);
+        assert!(matches!(
+            VepoStore::open_repo_readonly(&repo),
+            Err(StoreError::NotInitialized(_))
+        ));
+        assert!(!store.join("vepo.db").exists());
+
+        VepoStore::init(&repo).unwrap();
+        assert_eq!(VepoStore::open_repo_readonly(&repo).unwrap().root, store);
+        assert_eq!(VepoStore::open_readonly(&repo).unwrap().root, repo);
+    }
+
+    #[test]
     fn parent_order_and_refs_survive_reopening_both_store_layouts() {
         for legacy in [false, true] {
             let dir = TempDir::new().unwrap();
@@ -3379,6 +3516,118 @@ mod tests {
                 (r.name, r.id, d.ops, d.conflicts, d.base.git_oid)
             })
             .collect()
+    }
+
+    #[test]
+    fn over_budget_direct_full_rows_do_not_accumulate_in_patch_chains() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        // Leave too little space for even one decoded entry.
+        let mut cache = InventoryCache {
+            charged: InventoryCache::MAX_CHARGE - 1,
+            ..InventoryCache::default()
+        };
+        let mut chain_rows = std::collections::HashMap::new();
+        let mut column = SummaryColumn::default();
+        let mut ancestor = SummaryColumn::default();
+        let mut stmt = store.conn.prepare("SELECT ?1").unwrap();
+        for i in 0..8 {
+            let json = serde_json::json!([
+                {"path":format!("file{i}"), "content":"x".repeat(512)},
+                {"path":format!("file{i}")},
+                {"path":".vepo-slot-dirty"}
+            ])
+            .to_string();
+            let id = HashId::from_bytes(json.as_bytes());
+            let mut rows = stmt.query(params![json]).unwrap();
+            let ops = column
+                .ops(rows.next().unwrap().unwrap(), 0, Some(&mut cache))
+                .unwrap();
+            assert!(matches!(&ops, InventoryOps::Parsed(_)));
+            let count = store
+                .count_ops(&id, ops, &mut chain_rows, &mut ancestor, Some(&mut cache))
+                .unwrap();
+            assert_eq!(count, 2);
+            assert!(cache.cells.is_empty());
+            assert!(chain_rows.is_empty());
+        }
+    }
+
+    #[test]
+    fn inventory_cache_follows_changed_cells_including_unreferenced_ancestors() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let base = test_base(dir.path());
+        let ancestor = store
+            .create_delta(
+                None,
+                vec![],
+                base.clone(),
+                vec![],
+                Provenance::new("t", "ancestor"),
+            )
+            .unwrap();
+        let head = store
+            .create_delta(
+                Some("head"),
+                vec![ancestor.id.clone()],
+                base,
+                vec![],
+                Provenance::new("t", "head"),
+            )
+            .unwrap();
+        let replace = |id: &DeltaId, json: &str| {
+            store
+                .conn
+                .execute(
+                    "UPDATE deltas SET ops_json = ?1 WHERE id = ?2",
+                    params![format!("{json}{}", " ".repeat(512)), id.as_str()],
+                )
+                .unwrap();
+        };
+        let patch = |id: &DeltaId| {
+            serde_json::json!({"base":id.as_str(),"depth":1,"set":{},"del":[]}).to_string()
+        };
+        let count = |cache: &mut InventoryCache| {
+            let mut rows = store.list_ref_summaries_with_cache(Some(cache)).unwrap();
+            assert_eq!(rows.len(), 1);
+            rows.pop().unwrap().summary.map(|s| s.ops)
+        };
+        let mut cache = InventoryCache::default();
+        replace(&head.id, &patch(&ancestor.id));
+        replace(
+            &ancestor.id,
+            r#"[{"path":"a"},{"path":".vepo-slot-dirty"}]"#,
+        );
+        assert_eq!(count(&mut cache).unwrap(), 1);
+        assert_eq!(cache.cells.len(), 2);
+        assert_eq!(count(&mut cache).unwrap(), 1);
+        // Same bytes with a different SQLite type use a distinct cache entry.
+        store
+            .conn
+            .execute(
+                "UPDATE deltas SET ops_json = CAST(ops_json AS BLOB) WHERE id = ?1",
+                params![ancestor.id.as_str()],
+            )
+            .unwrap();
+        assert_eq!(count(&mut cache).unwrap(), 1);
+        assert_eq!(cache.cells.len(), 3);
+        replace(&ancestor.id, r#"[{"path":"a"},{"path":"a"}]"#);
+        assert_eq!(count(&mut cache).unwrap(), 2);
+        replace(&ancestor.id, "[");
+        assert!(count(&mut cache).is_err());
+        replace(&ancestor.id, &patch(&head.id));
+        for _ in 0..2 {
+            assert!(count(&mut cache).unwrap_err().to_string().contains("cycle"));
+        }
+        replace(&head.id, r#"[{"path":"../invalid"}]"#);
+        for _ in 0..2 {
+            assert!(matches!(count(&mut cache), Err(StoreError::InvalidPath(_))));
+        }
+        replace(&head.id, "[]");
+        assert_eq!(count(&mut cache).unwrap(), 0);
+        replace(&head.id, "[");
+        assert!(count(&mut cache).is_err());
     }
 
     #[test]
