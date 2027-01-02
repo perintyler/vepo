@@ -422,7 +422,7 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
                 .push(routed);
         }
     }
-    compose_paths(deltas, conflicts, by_path, lca_by_path)
+    compose_paths(deltas, conflicts, by_path, lca_by_path, None)
 }
 
 fn compose_paths(
@@ -430,6 +430,7 @@ fn compose_paths(
     mut conflicts: Vec<Conflict>,
     mut by_path: BTreeMap<String, Vec<(DeltaId, DeltaOp)>>,
     lca_by_path: BTreeMap<String, Vec<DeltaOp>>,
+    radar: Option<[&RadarInput<'_>; 2]>,
 ) -> ComposeResult {
     let mut merged_ops: Vec<DeltaOp> = Vec::new();
 
@@ -1022,9 +1023,17 @@ fn compose_paths(
                 // N-way base-relative diff3 fallback inside same-key `ReplaceDecl` (commutative & associative!):
                 // If all distinct ops are `ReplaceDecl` against the same `base_hash` + `base_text`,
                 // merge disjoint, non-adjacent line hunks cleanly (matching/beating `git merge`).
-                if let Some(merged_decl) = try_merge_replace_decls_nway(&distinct) {
-                    merged_ops.push(merged_decl);
-                    continue;
+                // Only a keys-only radar query can discard a clean merge here.
+                // No later conflict decision reads merged_ops.
+                match radar.and_then(|[a, b]| a.cached_conflict(b, &distinct)) {
+                    Some(false) => continue,
+                    Some(true) => {}
+                    None => {
+                        if let Some(merged_decl) = try_merge_replace_decls_nway(&distinct) {
+                            merged_ops.push(merged_decl);
+                            continue;
+                        }
+                    }
                 }
                 let reason = match (&distinct[0].1.op, &distinct[1].1.op) {
                     (OpKind::ReplaceDecl { symbol, .. }, OpKind::ReplaceDecl { .. }) => {

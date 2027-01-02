@@ -6,15 +6,42 @@ use std::sync::OnceLock;
 
 type LineHunk = (usize, usize, String);
 
-#[derive(Default)]
 struct PathOps<'a> {
     ops: Vec<&'a DeltaOp>,
-    // Only initialized for a single declaration replacement. Its base and
-    // replacement text belong to this immutable operation, never its peer.
+    declarations: Declarations<'a>,
+}
+
+// Single replacements keep their hunk cache inline. Multi-op paths get
+// one sorted index per input, independent of the number of peers.
+enum Declarations<'a> {
+    One(Declaration<'a>),
+    Many(Box<[Declaration<'a>]>),
+    Unsupported,
+}
+
+struct Declaration<'a> {
+    op: &'a DeltaOp,
     hunks: OnceLock<Vec<LineHunk>>,
 }
 
-impl PathOps<'_> {
+impl<'a> PathOps<'a> {
+    fn declarations(&self) -> Option<&[Declaration<'a>]> {
+        match &self.declarations {
+            Declarations::One(op) => Some(std::slice::from_ref(op)),
+            Declarations::Many(ops) => Some(ops),
+            Declarations::Unsupported => None,
+        }
+    }
+}
+
+impl<'a> Declaration<'a> {
+    fn new(op: &'a DeltaOp) -> Self {
+        Self {
+            op,
+            hunks: OnceLock::new(),
+        }
+    }
+
     fn declaration_hunks(&self, base: &str, text: &str) -> &[LineHunk] {
         self.hunks.get_or_init(|| {
             let diff = similar::TextDiff::from_lines(base, text);
@@ -27,9 +54,7 @@ impl PathOps<'_> {
     }
 
     fn declaration_conflict(&self, other: &Self) -> Option<bool> {
-        let ([a], [b]) = (self.ops.as_slice(), other.ops.as_slice()) else {
-            return None;
-        };
+        let (a, b) = (self.op, other.op);
         if a == b {
             return Some(false);
         }
@@ -82,13 +107,77 @@ impl<'a> RadarInput<'a> {
         let mut routed = false;
         for op in &delta.ops {
             routed |= matches!(op.op, OpKind::RenameFile { .. });
-            paths.entry(&op.path).or_default().ops.push(op);
+            let entry = paths.entry(&op.path).or_insert_with(|| PathOps {
+                ops: Vec::new(),
+                declarations: Declarations::One(Declaration::new(op)),
+            });
+            entry.ops.push(op);
+        }
+        // Keep borrowed operations outside OnceLock so RadarInput stays
+        // covariant in the lifetime of the input Delta.
+        if paths.len() < delta.ops.len() {
+            for entry in paths.values_mut().filter(|entry| entry.ops.len() > 1) {
+                if routed
+                    || delta.has_conflicts()
+                    || !entry.ops.iter().any(|op| {
+                        matches!(
+                            op.op,
+                            OpKind::ReplaceDecl {
+                                base_text: Some(_),
+                                ..
+                            }
+                        )
+                    })
+                {
+                    entry.declarations = Declarations::Unsupported;
+                    continue;
+                }
+                let mut sorted: Vec<_> = entry.ops.iter().copied().map(Declaration::new).collect();
+                sorted.sort_unstable_by(|a, b| a.op.key.cmp(&b.op.key));
+                entry.declarations = if sorted
+                    .windows(2)
+                    .any(|pair| pair[0].op.key == pair[1].op.key)
+                {
+                    Declarations::Unsupported
+                } else {
+                    Declarations::Many(sorted.into_boxed_slice())
+                };
+            }
         }
         Self {
             delta,
             paths,
             routed,
         }
+    }
+
+    // The full composer may also encounter a matching pair on a path
+    // ineligible for the all-declarations shortcut. Only reuse an unchanged
+    // operation with a unique key in the original immutable input.
+    fn declaration(&self, op: &DeltaOp) -> Option<&Declaration<'a>> {
+        let items = self.paths.get(op.path.as_str())?.declarations()?;
+        let i = items
+            .binary_search_by(|item| item.op.key.cmp(&op.key))
+            .ok()?;
+        (items[i].op == op).then_some(&items[i])
+    }
+
+    pub(super) fn cached_conflict(
+        &self,
+        other: &Self,
+        distinct: &[(crate::DeltaId, DeltaOp)],
+    ) -> Option<bool> {
+        let [(left, a), (right, b)] = distinct else {
+            return None;
+        };
+        if left != &self.delta.id
+            || right != &other.delta.id
+            || !matches!(a.op, OpKind::ReplaceDecl { .. })
+        {
+            return None;
+        }
+        self.declaration(a)?
+            .declaration_conflict(other.declaration(b)?)
     }
 
     fn ops(&self, path: &str) -> &[&DeltaOp] {
@@ -132,14 +221,17 @@ impl<'a> RadarInput<'a> {
         {
             return None;
         }
-        self.paths
-            .values()
-            .next()?
-            .declaration_conflict(other.paths.values().next()?)
+        let (Declarations::One(left), Declarations::One(right)) = (
+            &self.paths.values().next()?.declarations,
+            &other.paths.values().next()?.declarations,
+        ) else {
+            return None;
+        };
+        left.declaration_conflict(right)
     }
 
     /// Status warnings only. Do not construct merged text or conflict IDs
-    /// when a pair has only independent single-declaration comparisons.
+    /// when a pair has only independent declaration comparisons.
     pub fn new_conflict_keys(&self, other: &Self, ancestor: Option<&Self>) -> Vec<String> {
         if let Some(keys) = self.declaration_keys(other, ancestor) {
             return keys;
@@ -151,7 +243,7 @@ impl<'a> RadarInput<'a> {
             .chain(&other.delta.conflicts)
             .map(|c| c.id.as_str())
             .collect();
-        self.conflicts(other, ancestor)
+        self.pair_conflicts(other, ancestor, true)
             .into_iter()
             .filter(|c| !existing.contains(c.id.as_str()))
             .map(|c| format!("{}::{}", c.path, c.key))
@@ -185,9 +277,44 @@ impl<'a> RadarInput<'a> {
                 continue;
             }
             // Without inherited edits a single writer always wins.
-            if let Some(right) = other.paths.get(path) {
-                if left.declaration_conflict(right)? {
-                    keys.push((path, left.ops[0].key.as_str()));
+            let Some(right) = other.paths.get(path) else {
+                continue;
+            };
+            let (left, right) = (left.declarations()?, right.declarations()?);
+            if let ([a], [b]) = (left, right) {
+                if a.declaration_conflict(b)? {
+                    keys.push((path, a.op.key.as_str()));
+                }
+                continue;
+            }
+            // A container replacement can conflict with a member under a
+            // different key. Leave mixed top-level/member paths to compose.
+            let mut member = None;
+            for decl in left.iter().chain(right) {
+                let OpKind::ReplaceDecl {
+                    symbol,
+                    base_text: Some(_),
+                    ..
+                } = &decl.op.op
+                else {
+                    return None;
+                };
+                let is_member = symbol.contains("::");
+                if decl.op.tier != crate::OpTier::Structural
+                    || member
+                        .replace(is_member)
+                        .is_some_and(|prev| prev != is_member)
+                {
+                    return None;
+                }
+            }
+            let mut peers = right.iter().peekable();
+            for a in left {
+                while peers.next_if(|b| b.op.key < a.op.key).is_some() {}
+                if let Some(b) = peers.next_if(|b| b.op.key == a.op.key) {
+                    if a.declaration_conflict(b)? {
+                        keys.push((path, a.op.key.as_str()));
+                    }
                 }
             }
         }
@@ -202,6 +329,15 @@ impl<'a> RadarInput<'a> {
     /// Identical to composing these two heads and discarding the merged operations.
     /// This result cannot authorize publication or produce a merged Delta.
     pub fn conflicts(&self, other: &Self, ancestor: Option<&RadarInput<'_>>) -> Vec<Conflict> {
+        self.pair_conflicts(other, ancestor, false)
+    }
+
+    fn pair_conflicts(
+        &self,
+        other: &Self,
+        ancestor: Option<&RadarInput<'_>>,
+        keys_only: bool,
+    ) -> Vec<Conflict> {
         let heads = [self.delta, other.delta];
         // Renames can reroute edits across paths. Prior conflicts can suppress
         // the single-writer shortcut or acquire new sides. Preserve both cases.
@@ -254,7 +390,14 @@ impl<'a> RadarInput<'a> {
         if by_path.is_empty() {
             return Vec::new();
         }
-        compose_paths(&heads, Vec::new(), by_path, inherited).conflicts
+        compose_paths(
+            &heads,
+            Vec::new(),
+            by_path,
+            inherited,
+            keys_only.then_some([self, other]),
+        )
+        .conflicts
     }
 }
 
@@ -287,6 +430,41 @@ mod tests {
             vec![],
             Provenance::new("test", "radar"),
         )
+    }
+
+    #[test]
+    fn fallback_reuses_each_declarations_own_hunks() {
+        let edit = |name: &str, text: &str| DeltaOp {
+            path: "src.rs".into(),
+            key: format!("decl:{name}#body"),
+            tier: OpTier::Structural,
+            op: OpKind::ReplaceDecl {
+                symbol: name.into(),
+                base_text: Some("a\rb\rc\rd\re\r".into()),
+                base_hash: "base".into(),
+                text: text.into(),
+            },
+        };
+        let a = make(
+            vec![
+                edit("x", "A\rb\rc\rd\re\r"),
+                edit("y::inner", "a\rb\rc\rd\rE\r"),
+            ],
+            None,
+        );
+        let left = RadarInput::new(&a);
+        for text in ["X\rb\rc\rd\re\r", "a\rb\rc\rd\rY\r"] {
+            let b = make(vec![edit("x", text), edit("y::inner", text)], None);
+            let expected: Vec<_> = compose_deltas_with_lca(&[&a, &b], None)
+                .conflicts
+                .into_iter()
+                .map(|c| format!("{}::{}", c.path, c.key))
+                .collect();
+            assert_eq!(left.new_conflict_keys(&RadarInput::new(&b), None), expected);
+        }
+        for op in &a.ops {
+            assert!(left.declaration(op).unwrap().hunks.get().is_some());
+        }
     }
 
     #[test]
