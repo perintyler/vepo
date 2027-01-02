@@ -30,21 +30,29 @@ pub(super) fn cancellation() -> Result<&'static AtomicBool> {
 }
 
 #[cfg(not(unix))]
-pub(super) fn stream(_: &Path, _: u8, _: Option<&str>) -> Result<()> {
+pub(super) fn stream(_: &Path, _: u8, _: Option<&str>, _: vepo_core::VepoConfig) -> Result<()> {
     anyhow::bail!("live streaming requires Unix")
 }
 
 #[cfg(unix)]
-pub(super) fn stream(root: &Path, jobs: u8, artifact_dir: Option<&str>) -> Result<()> {
+pub(super) fn stream(
+    root: &Path,
+    jobs: u8,
+    artifact_dir: Option<&str>,
+    cfg: vepo_core::VepoConfig,
+) -> Result<()> {
     let cancel = cancellation()?;
     let store = vepo_core::VepoStore::open(root)?;
     let emit = event_writer()?;
-    let ok = match artifact_dir {
-        Some(dir) => {
-            vepo_project::live::artifact_batch(root, &store, jobs.into(), Some(cancel), dir, emit)?
-        }
-        None => vepo_project::live::stream(root, &store, jobs.into(), Some(cancel), emit)?,
-    };
+    let ok = vepo_project::live::stream_configured(
+        root,
+        &store,
+        jobs.into(),
+        Some(cancel),
+        artifact_dir,
+        cfg,
+        emit,
+    )?;
     finish(if ok { 0 } else { 1 })
 }
 

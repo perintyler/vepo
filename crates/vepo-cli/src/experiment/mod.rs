@@ -53,12 +53,11 @@ pub struct Args {
     command: Vec<String>,
 }
 
-pub fn run(root: &Path, args: Args) -> Result<()> {
+pub fn run(root: &Path, args: Args, cfg: VepoConfig) -> Result<()> {
     ensure!(
         !args.command[0].is_empty() && args.probe.as_deref() != Some(""),
         "empty executable"
     );
-    let cfg = VepoConfig::load(root);
     vepo_project::require_private_backend(&cfg.backend)?;
     let store = VepoStore::open(root)?;
     let names: Vec<_> = args

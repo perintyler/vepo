@@ -45,8 +45,17 @@ fn server_digest() -> Result<&'static str, String> {
     .map_err(String::clone)
 }
 
-pub(super) fn run(repo: &Path, store: &VepoStore, call: ToolCall<'_>) -> Result<Value, String> {
-    verify(repo, store, call, None)
+pub(super) fn checked_config(repo: &Path) -> Result<vepo_core::VepoConfig, String> {
+    vepo_core::VepoConfig::load_checked(repo).map_err(|e| e.to_string())
+}
+
+pub(super) fn run(
+    repo: &Path,
+    store: &VepoStore,
+    call: ToolCall<'_>,
+    cfg: vepo_core::VepoConfig,
+) -> Result<Value, String> {
+    verify(repo, store, call, cfg, None)
 }
 
 // One entry per integration session. Never keep Merkle trees for an
@@ -149,6 +158,7 @@ pub(super) fn integrate(
         repo,
         store,
         call,
+        checked_config(repo)?,
         Some(Integration {
             ids,
             target,
@@ -380,6 +390,7 @@ fn verify(
     repo: &Path,
     store: &VepoStore,
     call: ToolCall<'_>,
+    cfg: vepo_core::VepoConfig,
     integration: Option<Integration<'_>>,
 ) -> Result<Value, String> {
     let ToolCall {
@@ -389,7 +400,6 @@ fn verify(
         cancellation,
     } = call;
     let started = std::time::Instant::now();
-    let cfg = vepo_core::VepoConfig::load(repo);
     let check = name == "vepo_check";
     let Request {
         deltas,
@@ -617,14 +627,12 @@ fn verify(
     // A deleted or newly ambiguous input is also stale. Read a fresh snapshot
     // of the entire selection while the publication guard protects against GC.
     let current = || -> Result<bool, String> {
-        Ok(
-            digest(vepo_core::VepoConfig::load(repo))? == config_digest && {
-                let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
-                store
-                    .pin_inputs(&refs)
-                    .is_ok_and(|now| now.iter().map(|d| &d.id.0).eq(pinned.iter()))
-            },
-        )
+        Ok(digest(checked_config(repo)?)? == config_digest && {
+            let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
+            store
+                .pin_inputs(&refs)
+                .is_ok_and(|now| now.iter().map(|d| &d.id.0).eq(pinned.iter()))
+        })
     };
     if let Some(plan) = compute {
         // Share only the compute engine. Each call resolves

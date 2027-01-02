@@ -104,7 +104,9 @@ reruns_on_flaky = 1                    # planned: parsed, not applied
 timeout_sec = 300                      # planned: parsed, not applied
 ```
 
-The binary also reads keys this spec does not describe (`check_cmd`, `preview_cmd`, `backend`, `[services.*]`, `[remote]`, `[hooks] on_mount/on_teardown`, `sandbox`, `merge_fallback`, `[cache]` limits). `schema_version` is accepted and ignored. A `vepo.toml` that cannot be read or parsed in full stops every command that runs or verifies something: `run`, `check`, `verify`, `compare`, `queue`, `experiment`, `review`, `compute`, `live`, `serve` and `try`, and the MCP tools `vepo_run`, `vepo_check`, `vepo_verify` and `vepo_live`. They fail before doing anything (CLI exit `1`) with ``INVALID_CONFIG: <path>/vepo.toml line <n>, key `<dotted.key>`: <problem>`` (line and key when known). Every other command replaces the file with the defaults and prints a warning on `stderr`. `vepo init --detect` writes a starter file.
+The binary also reads keys this spec does not describe (`check_cmd`, `preview_cmd`, `backend`, `[services.*]`, `[remote]`, `[hooks] on_mount/on_teardown`, `sandbox`, `merge_fallback`, `[cache]` limits). `schema_version` is accepted and ignored. A malformed or unreadable `vepo.toml` stops `run`, `check`, `verify`, `compare`, `variant-group compare`, `queue`, `experiment`, `review`, `compute`, `live`, `serve` and `try` before execution (exit `1`). MCP tools `vepo_run`, `vepo_check`, `vepo_verify` and `vepo_live` report the same `INVALID_CONFIG` error. Diagnostics include the file path and, when available, the line number and dotted key.
+
+Commands that use repository execution settings pass the validated snapshot to their workers. A missing file selects defaults. When inline verification during `land` encounters a malformed configuration at admission or at the final freshness check, it refuses publication (exit `6`). Other operations using permissive configuration loading warn on stderr and use defaults. `vepo init --detect` writes a starter file.
 
 #### Local / user overrides: `.vepo/config.toml` or `~/.config/vepo/config.toml`
 ```toml
@@ -172,7 +174,7 @@ In the proposed design a `Verdict` may be reused for `--require-verified` ONLY w
 
 ### 3.2 Exit Codes
 
-> **Status today:** any error without a dedicated exit path exits `1`, including errors whose message starts with a code this table assigns to `2` or `7` (`POLICY_REQUIRED`, `UNRESOLVED_CONFLICTS`, `UNKNOWN_REF`, `LOCK_BUSY`, `STALE_READ` from `edit`, and `DIRTY_WORKSPACE` from `switch`). Exceptions are listed per row. `NEW_FILES_UNCONFIRMED` (from `land`) and `INVALID_CONFIG` (an unusable `vepo.toml`, §2.1), neither in this table's design, exit `1`. Clap usage errors exit `2`.
+> **Status today:** any error without a dedicated exit path exits `1`, including errors whose message starts with a code this table assigns to `2` or `7` (`POLICY_REQUIRED`, `UNRESOLVED_CONFLICTS`, `UNKNOWN_REF`, `LOCK_BUSY`, `STALE_READ` from `edit`, and `DIRTY_WORKSPACE` from `switch`). Exceptions are listed per row. `NEW_FILES_UNCONFIRMED` (from `land`) and `INVALID_CONFIG` (an unusable `vepo.toml`, §2.1), neither in this table's design, exit `1`. Inline verification failures during `land` exit `6`, including configuration errors. Clap usage errors exit `2`.
 
 | Code | Name | Meaning | Status |
 |---:|---|---|---|

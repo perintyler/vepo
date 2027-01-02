@@ -86,7 +86,7 @@ fn hash_python_inputs(repo: &Path, hash: &mut blake3::Hasher) -> io::Result<()> 
 pub(super) fn identity(repo: &Path, plan: &Plan) -> Result<String, String> {
     let mut hash = blake3::Hasher::new();
     let tool = if let Some(compute) = &plan.virtual_compute {
-        let cfg = vepo_core::VepoConfig::load(repo);
+        let cfg = crate::verify::checked_config(repo)?;
         // Frozen packages belong to the plan. Host installations play
         // no part in virtual execution or its feedback identity.
         hash.update(
@@ -105,7 +105,7 @@ pub(super) fn identity(repo: &Path, plan: &Plan) -> Result<String, String> {
     } else if let Some(compute) = &plan.selected_compute {
         use vepo_project::compute::key::{recipe_digest, resolve_toolchain_with_env};
 
-        let cfg = vepo_core::VepoConfig::load(repo);
+        let cfg = crate::verify::checked_config(repo)?;
         hash.update(
             &serde_json::to_vec(&("selected", compute, &plan.inputs, &cfg))
                 .map_err(|e| e.to_string())?,
@@ -171,7 +171,7 @@ pub(super) fn identity(repo: &Path, plan: &Plan) -> Result<String, String> {
 }
 
 fn hash_private_inputs(repo: &Path, plan: &Plan, hash: &mut blake3::Hasher) -> Result<(), String> {
-    let cfg = vepo_core::VepoConfig::load(repo);
+    let cfg = crate::verify::checked_config(repo)?;
     // Match the two dependency keys checked by verify::integrate. These
     // read known manifests and lockfiles, without walking node_modules.
     let installed =
@@ -437,6 +437,10 @@ mod tests {
             .insert("OPT".into(), "1".into());
         let env = identity(&dir, &plan).unwrap();
         assert_ne!(env, bytes);
+        // An invalid edit must never recover the original defaults-based identity.
+        fs::write(dir.join("vepo.toml"), "check_cmd = 5").unwrap();
+        let err = identity(&dir, &plan).unwrap_err();
+        assert!(err.starts_with("INVALID_CONFIG: "), "{err}");
         fs::write(dir.join("vepo.toml"), "check_cmd = 'unused'").unwrap();
         assert_ne!(identity(&dir, &plan).unwrap(), env);
         fs::remove_file(&second).unwrap();
@@ -486,6 +490,10 @@ mod tests {
         fs::write(&input, "d").unwrap();
         let updated = identity(&dir, &plan).unwrap();
         assert_ne!(updated, changed);
+        // An invalid edit must never recover the original defaults-based identity.
+        fs::write(dir.join("vepo.toml"), "check_cmd = 5").unwrap();
+        let err = identity(&dir, &plan).unwrap_err();
+        assert!(err.starts_with("INVALID_CONFIG: "), "{err}");
         fs::write(dir.join("vepo.toml"), "check_cmd = 'unused'").unwrap();
         assert_ne!(identity(&dir, &plan).unwrap(), updated);
         plan.inputs = vec![dir.clone()];

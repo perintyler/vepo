@@ -56,9 +56,33 @@ pub fn finite(
     snapshot: Snapshot,
     emit: impl FnMut(&Event) -> Result<()>,
 ) -> Result<bool> {
-    run(
+    finite_configured(
         root,
         store,
+        jobs,
+        cancellation,
+        snapshot,
+        VepoConfig::load_checked(root)?,
+        emit,
+    )
+}
+
+/// Run a finite snapshot with the host policy admitted by the caller.
+pub fn finite_configured(
+    root: &Path,
+    store: &VepoStore,
+    jobs: usize,
+    cancellation: Option<&AtomicBool>,
+    snapshot: Snapshot,
+    config: VepoConfig,
+    emit: impl FnMut(&Event) -> Result<()>,
+) -> Result<bool> {
+    run(
+        Session {
+            root,
+            store,
+            config,
+        },
         jobs,
         cancellation,
         Feed::Once(snapshot),
@@ -74,13 +98,13 @@ pub fn stream(
     cancellation: Option<&AtomicBool>,
     emit: impl FnMut(&Event) -> Result<()>,
 ) -> Result<bool> {
-    run(
+    stream_configured(
         root,
         store,
         jobs,
         cancellation,
-        Feed::Stdin(Vec::new()),
         None,
+        VepoConfig::load_checked(root)?,
         emit,
     )
 }
@@ -95,35 +119,64 @@ pub fn artifact_batch(
     dir: &str,
     emit: impl FnMut(&Event) -> Result<()>,
 ) -> Result<bool> {
-    validate_jobs(jobs)?;
-    ensure!(
-        vepo_core::validate_rel_path(dir)? == dir,
-        "expected a canonical artifact directory"
-    );
-    let mut feed = Feed::Stdin(Vec::new());
-    let mut batch = None;
-    while !matches!(feed, Feed::Closed) {
-        ensure!(
-            !cancellation.is_some_and(|flag| flag.load(Ordering::Acquire)),
-            "live session cancelled"
-        );
-        if let Some(snapshot) = feed.next(true)? {
-            ensure!(
-                batch.is_none(),
-                "artifact mode requires exactly one snapshot"
-            );
-            validate_artifact(&snapshot)?;
-            batch = Some(snapshot);
-        }
-    }
-    let snapshot = batch.ok_or_else(|| anyhow!("missing artifact snapshot"))?;
-    run(
+    stream_configured(
         root,
         store,
         jobs,
         cancellation,
-        Feed::Once(snapshot),
         Some(dir),
+        VepoConfig::load_checked(root)?,
+        emit,
+    )
+}
+
+/// Keep the admitted policy across input framing and all worker generations.
+pub fn stream_configured(
+    root: &Path,
+    store: &VepoStore,
+    jobs: usize,
+    cancellation: Option<&AtomicBool>,
+    artifact_dir: Option<&str>,
+    config: VepoConfig,
+    emit: impl FnMut(&Event) -> Result<()>,
+) -> Result<bool> {
+    let feed = match artifact_dir {
+        Some(dir) => {
+            validate_jobs(jobs)?;
+            ensure!(
+                vepo_core::validate_rel_path(dir)? == dir,
+                "expected a canonical artifact directory"
+            );
+            let mut feed = Feed::Stdin(Vec::new());
+            let mut batch = None;
+            while !matches!(feed, Feed::Closed) {
+                ensure!(
+                    !cancellation.is_some_and(|flag| flag.load(Ordering::Acquire)),
+                    "live session cancelled"
+                );
+                if let Some(snapshot) = feed.next(true)? {
+                    ensure!(
+                        batch.is_none(),
+                        "artifact mode requires exactly one snapshot"
+                    );
+                    validate_artifact(&snapshot)?;
+                    batch = Some(snapshot);
+                }
+            }
+            Feed::Once(batch.ok_or_else(|| anyhow!("missing artifact snapshot"))?)
+        }
+        None => Feed::Stdin(Vec::new()),
+    };
+    run(
+        Session {
+            root,
+            store,
+            config,
+        },
+        jobs,
+        cancellation,
+        feed,
+        artifact_dir,
         emit,
     )
 }
@@ -174,8 +227,11 @@ pub fn follow(
     emit: impl FnMut(&Event) -> Result<()>,
 ) -> Result<bool> {
     run(
-        root,
-        store,
+        Session {
+            root,
+            store,
+            config: VepoConfig::load_checked(root)?,
+        },
         jobs,
         Some(cancel),
         Feed::Poll(&mut poll),
@@ -421,9 +477,18 @@ fn launch<'a>(
     })
 }
 
+struct Session<'a> {
+    root: &'a Path,
+    store: &'a VepoStore,
+    config: VepoConfig,
+}
+
 fn run(
-    root: &Path,
-    store: &VepoStore,
+    Session {
+        root,
+        store,
+        config,
+    }: Session<'_>,
     jobs: usize,
     cancellation: Option<&AtomicBool>,
     mut feed: Feed<'_>,
@@ -433,7 +498,7 @@ fn run(
     validate_jobs(jobs)?;
     // Pin the host execution policy, including configured readonly paths,
     // across every generation of this stream.
-    let config = Arc::new(VepoConfig::load(root));
+    let config = Arc::new(config);
     #[cfg(unix)]
     let streaming = matches!(feed, Feed::Stdin(_) | Feed::Poll(_)) || artifact_dir.is_some();
     let check_cancelled = || {

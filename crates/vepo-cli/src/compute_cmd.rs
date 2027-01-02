@@ -176,11 +176,15 @@ fn run_single(
     print_single(&reports, json, execution.virtual_run)
 }
 
-pub(super) fn run_diagnostic_plan(repo_root: &Path, target: &str, plan_path: &Path) -> Result<()> {
+pub(super) fn run_diagnostic_plan(
+    repo_root: &Path,
+    target: &str,
+    plan_path: &Path,
+    cfg: &vepo_core::VepoConfig,
+) -> Result<()> {
     let mut plan = load_plan(repo_root, plan_path)?;
     let store = VepoStore::open(repo_root)?;
-    let cfg = vepo_core::VepoConfig::load(repo_root);
-    let admit = || vepo_project::pnpm::admit_diagnostic_plan(repo_root, target, &cfg);
+    let admit = || vepo_project::pnpm::admit_diagnostic_plan(repo_root, target, cfg);
     let readonly = admit()?;
     for step in &mut plan.steps {
         step.readonly_paths.extend_from_slice(&readonly);

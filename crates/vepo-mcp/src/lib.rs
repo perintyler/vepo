@@ -1225,15 +1225,6 @@ fn dispatch_tool<'a>(
         op_id,
         cancellation,
     } = call;
-    // Like the CLI commands of the same names: a tool that runs a command or produces a
-    // verification result refuses a `vepo.toml` it cannot read in full, instead of running with
-    // the defaults `VepoConfig::load` falls back to.
-    if matches!(
-        name,
-        "vepo_run" | "vepo_check" | "vepo_verify" | "vepo_live"
-    ) {
-        vepo_core::VepoConfig::validate_repo_file(repo_root).map_err(|e| e.to_string())?;
-    }
     match name {
         "vepo_delta" => {
             let action = args["action"].as_str().ok_or("missing `action`")?;
@@ -1848,13 +1839,18 @@ fn dispatch_tool<'a>(
         }
         "vepo_team_submit" => team::retry(ensure_writable_store(repo_root, store)?, args),
         "vepo_team_status" => team::status(ensure_writable_store(repo_root, store)?, args),
-        "vepo_live" => live::run(
-            repo_root,
-            maybe_open_existing_store(repo_root, store)?.ok_or("missing Vepo store")?,
-            args,
-            cancellation,
-        ),
+        "vepo_live" => {
+            let cfg = verify::checked_config(repo_root)?;
+            live::run(
+                repo_root,
+                maybe_open_existing_store(repo_root, store)?.ok_or("missing Vepo store")?,
+                args,
+                cancellation,
+                cfg,
+            )
+        }
         "vepo_run" => {
+            let cfg = verify::checked_config(repo_root)?;
             let virtual_run = args
                 .get("virtual")
                 .map(|v| v.as_bool().ok_or("virtual must be a boolean"))
@@ -1931,13 +1927,9 @@ fn dispatch_tool<'a>(
                     capture,
                     readonly: readonly_paths,
                 };
-                let result = vepo_project::diagnostic::run_configured(
-                    repo_root,
-                    store,
-                    request,
-                    &vepo_core::VepoConfig::load(repo_root),
-                )
-                .map_err(|e| format!("{e:#}"))?;
+                let result =
+                    vepo_project::diagnostic::run_configured(repo_root, store, request, &cfg)
+                        .map_err(|e| format!("{e:#}"))?;
                 return serde_json::to_value(result).map_err(|e| e.to_string());
             }
             run_in_delta_slot(
@@ -1952,7 +1944,7 @@ fn dispatch_tool<'a>(
                     RunIntent::Build
                 },
                 readonly_paths,
-                &vepo_core::VepoConfig::load(repo_root),
+                &cfg,
             )
         }
         "vepo_export" => {
@@ -2208,7 +2200,13 @@ fn dispatch_tool<'a>(
             }))
         }
         "vepo_verify" | "vepo_check" => {
-            verify::run(repo_root, ensure_writable_store(repo_root, store)?, call)
+            let cfg = verify::checked_config(repo_root)?;
+            verify::run(
+                repo_root,
+                ensure_writable_store(repo_root, store)?,
+                call,
+                cfg,
+            )
         }
         "vepo_rm" => {
             let path = args["path"].as_str().ok_or("missing `path`")?;
@@ -3369,6 +3367,25 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         assert_eq!(mutated["status"], "mutated");
         assert_eq!(mutated["exit_code"], 0);
         assert_eq!(mutated["passed"], false);
+
+        // Simulate an invalid edit immediately after admission. The admitted
+        // command remains available, but freshness must reject the broken file.
+        std::fs::write(dir.join("vepo.toml"), "check_cmd = 'true'").unwrap();
+        let cfg = verify::checked_config(&dir).unwrap();
+        std::fs::write(dir.join("vepo.toml"), "check_cmd = 5").unwrap();
+        let err = verify::run(
+            &dir,
+            store.as_ref().unwrap(),
+            ToolCall {
+                name: "vepo_check",
+                args: &json!({"delta":"d1"}),
+                op_id: "test-op",
+                cancellation: None,
+            },
+            cfg,
+        )
+        .unwrap_err();
+        assert!(err.starts_with("INVALID_CONFIG: "), "{err}");
 
         // Source writes made by the check command are not lifted into the Delta.
         let d = store.as_ref().unwrap().resolve("d1").unwrap();
@@ -4710,6 +4727,10 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
 
         for (tool, args) in [
             ("vepo_run", json!({"delta": "work", "command": ["true"]})),
+            (
+                "vepo_run",
+                json!({"delta": "work", "command": ["true"], "virtual":true, "capture":false}),
+            ),
             ("vepo_check", json!({"delta": "work"})),
             ("vepo_verify", json!({"delta": "work"})),
             ("vepo_live", json!({"delta": "work"})),

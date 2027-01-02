@@ -128,3 +128,56 @@ fn verified_group_rejects_nonprimary_ref_movement_before_cas() {
     assert_eq!(f.read("src/lib.ts").unwrap(), "new owner\n");
     assert!(f.store().get_ref_id("first").unwrap().is_some());
 }
+
+fn refuse_invalid_config(after_check: bool) {
+    let f = Fixture::new();
+    f.edit("src/lib.ts", "checked\n");
+    let before = f.store().resolve("work").unwrap();
+    let cmd = [
+        "land",
+        "work",
+        "--require-verified",
+        "--verify-cmd",
+        "true",
+        "--delete",
+    ];
+    // A malformed replacement must not compare equal to the defaults that
+    // were in force when verification started with no config file.
+    let paused = after_check.then(|| f.pause_writer(&cmd, SITE));
+    fs::write(f.repo.join("vepo.toml"), "check_cmd = 5\n").unwrap();
+    let out = match paused {
+        Some(child) => f.resume_writer(child, SITE),
+        None => f.run(&cmd),
+    };
+    assert_eq!(out.status.code(), Some(6), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("INVALID_CONFIG:"),
+        "{out:?}"
+    );
+    assert_eq!(
+        vepo_git::current_head(&f.repo).unwrap(),
+        before.base.git_oid
+    );
+    assert_eq!(f.store().resolve("work").unwrap().id, before.id);
+    let logs = f.repo.join(".vepo/logs");
+    let attempted = logs.exists()
+        && fs::read_dir(logs).unwrap().any(|e| {
+            e.unwrap()
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".attempt.json")
+        });
+    assert_eq!(attempted, after_check);
+}
+
+#[test]
+fn invalid_config_refuses_verified_land_before_launch() {
+    refuse_invalid_config(false);
+}
+
+#[test]
+fn invalid_config_after_success_refuses_verified_land() {
+    if !runtime::unavailable() {
+        refuse_invalid_config(true);
+    }
+}

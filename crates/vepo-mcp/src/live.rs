@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{path::Path, sync::atomic::AtomicBool};
 use vepo_core::VepoStore;
-use vepo_project::live::{finite, parse_snapshot, validate_jobs, Snapshot};
+use vepo_project::live::{finite_configured, parse_snapshot, validate_jobs, Snapshot};
 
 pub(super) fn definition() -> Value {
     let id = json!({"type":"string","pattern":"^[0-9a-f]{64}$"});
@@ -53,11 +53,12 @@ pub(super) fn run(
     store: &VepoStore,
     args: &Value,
     cancellation: Option<&AtomicBool>,
+    cfg: vepo_core::VepoConfig,
 ) -> Result<Value, String> {
     let (jobs, snapshot) = parse(args)?;
     let mut events = Vec::new();
     let mut remaining = 16 * 1024 * 1024usize;
-    let passed = finite(root, store, jobs, cancellation, snapshot, |event| {
+    let passed = finite_configured(root, store, jobs, cancellation, snapshot, cfg, |event| {
         let bytes = serde_json::to_vec(event)?;
         remaining = remaining
             .checked_sub(bytes.len() + 1)
