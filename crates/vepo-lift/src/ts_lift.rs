@@ -902,7 +902,10 @@ fn parse_with(
 
 pub fn extract_file(lang: LangKind, src: &[u8]) -> Option<ExtractedFile> {
     let tree = parse_with_cached_parser(lang, src)?;
-    let root = tree.root_node();
+    extract_root(lang, src, tree.root_node())
+}
+
+fn extract_root(lang: LangKind, src: &[u8], root: Node<'_>) -> Option<ExtractedFile> {
     if root.has_error() {
         return None;
     }
@@ -1283,11 +1286,25 @@ pub fn lift_and_verify_source_cached(
     edited: &[u8],
     cache_dir: Option<&std::path::Path>,
 ) -> SourceLiftOutcome {
-    let b = match cache_dir {
-        Some(dir) => load_or_extract_base(lang, base, dir),
-        None => extract_file(lang, base),
+    // On a cold append the base parse is already paid for. Keep its tree
+    // only until we have parsed the edited file, never in the disk cache.
+    let mut append_tree = None;
+    let mut extract = || {
+        let tree = parse_with_cached_parser(lang, base)?;
+        let b = extract_root(lang, base, tree.root_node())?;
+        if edited.len() > base.len()
+            && edited.starts_with(base)
+            && tree.root_node().end_byte() == base.len()
+        {
+            append_tree = Some(tree);
+        }
+        Some(b)
     };
-    if cache_dir.is_some() {
+    let b = match cache_dir {
+        Some(dir) => load_or_extract_base(lang, base, dir, extract),
+        None => extract(),
+    };
+    if cache_dir.is_some() && append_tree.is_none() {
         if let Some(b) = &b {
             if let Some(e) = extract_edited_single_decl(lang, base, edited, b) {
                 let fast = lift_from_extracted_pair(lang, path, base, edited, b, &e);
@@ -1297,7 +1314,31 @@ pub fn lift_and_verify_source_cached(
             }
         }
     }
-    let e = extract_file(lang, edited);
+    let e = append_tree
+        .and_then(|mut tree| {
+            let start = tree.root_node().end_position();
+            let mut end = start;
+            // Tree-sitter columns count bytes. Only LF advances the row.
+            for &byte in &edited[base.len()..] {
+                if byte == b'\n' {
+                    end.row += 1;
+                    end.column = 0;
+                } else {
+                    end.column += 1;
+                }
+            }
+            tree.edit(&tree_sitter::InputEdit {
+                start_byte: base.len(),
+                old_end_byte: base.len(),
+                new_end_byte: edited.len(),
+                start_position: start,
+                old_end_position: start,
+                new_end_position: end,
+            });
+            let parsed = parse_with(lang, |parser| parser.parse(edited, Some(&tree)))?;
+            extract_root(lang, edited, parsed.root_node())
+        })
+        .or_else(|| extract_file(lang, edited));
     let (base_valid, edit_valid) = (b.is_some(), e.is_some());
     let (Some(b), Some(e)) = (b, e) else {
         return SourceLiftOutcome::SyntaxError {
@@ -1361,6 +1402,7 @@ fn load_or_extract_base(
     lang: LangKind,
     base: &[u8],
     dir: &std::path::Path,
+    extract: impl FnOnce() -> Option<ExtractedFile>,
 ) -> Option<ExtractedFile> {
     let mut h = blake3::Hasher::new();
     h.update(EXTRACT_CACHE_VERSION.as_bytes());
@@ -1373,7 +1415,7 @@ fn load_or_extract_base(
             return Some(b);
         }
     }
-    let b = extract_file(lang, base)?;
+    let b = extract()?;
     // Only write into an existing store (`.vepo/`); never create one as a side effect.
     if dir.parent().is_some_and(|p| p.is_dir()) && std::fs::create_dir_all(dir).is_ok() {
         if let Ok(raw) = serde_json::to_vec(&b) {
@@ -2010,7 +2052,7 @@ pub fn project_source_cached(
     cache_dir: Option<&std::path::Path>,
 ) -> Option<Vec<u8>> {
     let extracted = match cache_dir {
-        Some(dir) => load_or_extract_base(lang, base, dir)?,
+        Some(dir) => load_or_extract_base(lang, base, dir, || extract_file(lang, base))?,
         None => extract_file(lang, base)?,
     };
     project_source_with_base(lang, base, &extracted, ops)
@@ -2741,5 +2783,117 @@ mod fast_lift_tests {
             fast_hits >= 6,
             "fast path should apply to most body edits, applied {fast_hits}"
         );
+    }
+}
+
+#[cfg(test)]
+mod append_tests {
+    use super::*;
+    use SourceLiftOutcome::*;
+
+    fn check_append(path: &str, base: &str, suffix: &str, require_valid: bool) {
+        let lang = LangKind::from_path(path).unwrap();
+        let edited = format!("{base}{suffix}");
+        let (base, edited) = (base.as_bytes(), edited.as_bytes());
+        // Build the oracle from two independent parses, never a reused base tree.
+        let expected = match (extract_file(lang, base), extract_file(lang, edited)) {
+            (Some(b), Some(e)) => lift_from_extracted_pair(lang, path, base, edited, &b, &e),
+            (b, e) => SyntaxError {
+                base_valid: b.is_some(),
+                edit_valid: e.is_some(),
+            },
+        };
+        if require_valid {
+            assert!(!matches!(expected, SyntaxError { .. }), "{path}");
+            let tree = parse_with_cached_parser(lang, base).unwrap();
+            assert_eq!(tree.root_node().end_byte(), base.len(), "{path}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        for cache in [None, Some(dir.path())] {
+            let actual = lift_and_verify_source_cached(lang, path, base, edited, cache);
+            let case = format!("{path} + {suffix:?}, cache={cache:?}");
+            match (&expected, actual) {
+                (ExactTier1(want), ExactTier1(got)) => {
+                    assert_eq!(want, &got, "{case}");
+                    assert_eq!(
+                        project_source(lang, base, &got).as_deref(),
+                        Some(edited),
+                        "{case}"
+                    );
+                }
+                (
+                    PartialTier1 { ops, mid_bytes },
+                    PartialTier1 {
+                        ops: got,
+                        mid_bytes: mid,
+                    },
+                ) => {
+                    assert_eq!(ops, &got, "{case}");
+                    assert_eq!(mid_bytes, &mid, "{case}");
+                }
+                (
+                    SyntaxError {
+                        base_valid,
+                        edit_valid,
+                    },
+                    SyntaxError {
+                        base_valid: b,
+                        edit_valid: e,
+                    },
+                ) => {
+                    assert_eq!((*base_valid, *edit_valid), (b, e), "{case}");
+                }
+                (ValidSyntaxNoTier1, ValidSyntaxNoTier1) => {}
+                _ => panic!("lift outcome differed from fresh extraction: {case}"),
+            }
+        }
+    }
+
+    #[test]
+    fn cold_eof_appends_match_fresh_extraction_in_every_language() {
+        for (path, base, suffix) in [
+            ("m.ts", "function f(): void {}", "\nfunction g(): void {}"),
+            ("m.tsx", "const x = <div />;", "\nconst y = <span />;"),
+            ("m.js", "function f() {}", "\nfunction g() {}"),
+            ("m.rs", "fn f() {}", "\nfn g() {}"),
+            ("m.py", "def f():\n    pass", "\n\ndef g():\n    pass\n"),
+            ("m.go", "package m\n\nfunc f() {}\n", "\nfunc g() {}\n"),
+            ("m.rb", "def f\n  1\nend", "\ndef g\n  2\nend"),
+            ("m.swift", "func f() {}", "\nfunc g() {}"),
+        ] {
+            check_append(path, base, suffix, true);
+        }
+    }
+
+    #[test]
+    fn cold_python_eof_appends_match_fresh_full_extractions() {
+        let prefix = (0..128)
+            .map(|n| format!("def prior_{n}():\n    return {n}\n\n"))
+            .collect::<String>();
+        for (tail, suffix) in [
+            ("def f():\n    return 1\n", "\ndef g():\n    return 2\n"),
+            ("def f():\n    return 1", "0  # extended token\n"),
+            (
+                "def f():\n    return 'π🦀'",
+                "\n\ndef café():\n    return '茶'",
+            ),
+            ("# trailing comment", " continued\n\ndef g():\n    pass\n"),
+            (
+                "def f():\n    pass\n",
+                "\n# docs\ndef g():\n    pass\n# end\n",
+            ),
+            (
+                "class C:\n    pass\n",
+                "    def method(self):\n        return 1\n",
+            ),
+            ("def f():\n    pass\n", "\ndef broken(:\n"),
+            ("def f(", "x):\n    return x\n"),
+            ("def f(", "bad(\n"),
+        ] {
+            for newline in ["\n", "\r\n"] {
+                let base = format!("{prefix}{tail}").replace('\n', newline);
+                check_append("m.py", &base, &suffix.replace('\n', newline), false);
+            }
+        }
     }
 }
