@@ -71,6 +71,30 @@ def _run(argv: Sequence[str], repo: Path, env: dict | None) -> tuple[int, str, s
     return p.returncode, p.stdout, p.stderr, (time.perf_counter() - t0) * 1000.0
 
 
+def _outcomes_match(report: dict, deltas: Sequence[str], expected: dict[str, int]) -> bool:
+    """Require the expected failures and one outcome per requested input."""
+    failed = report.get("solo_failed")
+    details = report.get("solo_failures")
+    conflicts = report.get("incompatible")
+    if (not isinstance(failed, list) or not all(isinstance(name, str) for name in failed)
+            or set(failed) != set(expected) or not isinstance(details, dict)
+            or details.keys() != expected.keys() or not isinstance(conflicts, list)):
+        return False
+    for name, code in expected.items():
+        row = details[name]
+        if (type(code) is not int or not isinstance(row, dict)
+                or type(row.get("exit_code")) is not int or row["exit_code"] != code):
+            return False
+    outcomes = report["accepted"] + failed
+    for row in conflicts:
+        # Only structural conflicts have an explicit null exit code.
+        if (not isinstance(row, dict) or not isinstance(row.get("delta"), str)
+                or "exit_code" not in row or row["exit_code"] is not None):
+            return False
+        outcomes.append(row["delta"])
+    return len(set(outcomes)) == len(outcomes) == len(deltas) and set(outcomes) == set(deltas)
+
+
 def queue_then_land(
     vepo: str | Path,
     deltas: Sequence[str],
@@ -81,14 +105,27 @@ def queue_then_land(
     strict: bool = False,
     include_new: bool = False,
     message: str = DEFAULT_MESSAGE,
+    jobs: int | None = None,
+    expected_pins: dict[str, str] | None = None,
+    expected_solo_exits: dict[str, int] | None = None,
 ) -> QueueLand:
     """Run `vepo queue` over `deltas` with `command`, then land what it accepted as one commit.
 
     `strict` refuses a partial accept (queue exit 3, nothing landed). `include_new` passes
     `--include-new` to `vepo land` (needed when a Delta holds files captured from a Slot).
+    `jobs` limits queue workers. Omit it to use the CLI default.
+    `expected_pins` requires the queue to confirm every input, including
+    rejections, and the exact ordered subset selected for publication.
+    `expected_solo_exits` maps each expected solo failure to its exit code.
+    Use an empty map to require no failures. Only structural conflicts are allowed.
     """
     vepo = str(vepo)
-    argv = [vepo, "queue", "--json", *(["--strict"] if strict else []), *deltas, "--", *command]
+    argv = [vepo, "queue", "--json"]
+    if strict:
+        argv.append("--strict")
+    if jobs is not None:
+        argv.extend(["--jobs", str(jobs)])
+    argv.extend([*deltas, "--", *command])
     rc, out, err, queue_ms = _run(argv, repo, env)
     res = QueueLand(rc=rc, stage="queue", stdout=out, stderr=err, queue_ms=queue_ms)
     try:
@@ -108,6 +145,20 @@ def queue_then_land(
         res.stderr += "\n[queue_land] invalid accepted names"
         return res
     res.accepted = accepted
+    if expected_pins is not None:
+        selected = set(accepted)
+        if (len(expected_pins) != len(deltas) or set(expected_pins) != set(deltas)
+                or not all(isinstance(pin, str) and DELTA_ID.fullmatch(pin) for pin in expected_pins.values())
+                or accepted != [name for name in deltas if name in selected]
+                or report.get("input_delta_ids") != expected_pins
+                or report.get("accepted_delta_ids") != [expected_pins[name] for name in accepted]):
+            res.rc = rc or 1
+            res.stderr += "\n[queue_land] queue pins differ from expected input or accepted Delta IDs"
+            return res
+    if expected_solo_exits is not None and not _outcomes_match(report, deltas, expected_solo_exits):
+        res.rc = rc or 1
+        res.stderr += "\n[queue_land] unexpected queue outcomes, refusing to land"
+        return res
     if rc != 0 or not accepted:
         return res
 

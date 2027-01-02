@@ -839,6 +839,10 @@ fn queue_reports_selected_ids_in_input_order_after_rebase_and_concurrent_edit() 
     let verdict: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(verdict["accepted"], serde_json::json!(["work", "alpha"]));
     assert_eq!(
+        verdict["input_delta_ids"],
+        serde_json::json!({"work":before_rebase.as_str(),"alpha":alpha.as_str()})
+    );
+    assert_eq!(
         verdict["accepted_delta_ids"],
         serde_json::json!([selected.as_str(), alpha.as_str()])
     );

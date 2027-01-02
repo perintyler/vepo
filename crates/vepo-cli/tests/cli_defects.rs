@@ -838,3 +838,71 @@ fn grep_truncation_notice_is_worded_the_same_with_and_without_def() {
         "[vepo grep] truncated at 1 matches of 3 — pass a path filter or --max <N> for more"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn queue_jobs_one_serializes_solo_checks_and_preserves_input_order() {
+    let f = Fixture::new(&[
+        ("vepo.toml", "backend = \"mac-skeleton\"\n"),
+        ("a", "0"),
+        ("b", "0"),
+        ("c", "0"),
+    ]);
+    for name in ["a", "b", "c"] {
+        f.ok(&["new", name]);
+        f.edit(name, name, "1");
+    }
+    // Fail the full batch to force all three solo checks. Each runs in a
+    // private checkout, so use a shared directory outside the repository.
+    let state = TempDir::new().unwrap();
+    let check = r#"
+set -eu
+flags=$(cat a b c)
+echo "$flags" >> "$1/log"
+case "$flags" in
+  111) exit 1 ;;
+  101) exit 0 ;;
+  001|010|100)
+    mkdir "$1/running" || { touch "$1/overlap"; exit 2; }
+    sleep 0.15
+    rmdir "$1/running"
+    test "$flags" != 010 ;;
+  *) exit 2 ;;
+esac
+"#;
+    let mut args = [
+        "queue",
+        "--jobs",
+        "0",
+        "--json",
+        "c",
+        "a",
+        "b",
+        "--",
+        "sh",
+        "-c",
+        check,
+        "check",
+        state.path().to_str().unwrap(),
+    ];
+    let (rc, err) = f.fails(&args);
+    assert_eq!(rc, 2, "{err}");
+    let log = state.path().join("log");
+    assert!(!log.exists());
+
+    let store = vepo_core::VepoStore::open_readonly(f.path()).unwrap();
+    let [a, b, c] = ["a", "b", "c"].map(|name| store.resolve(name).unwrap().id);
+    args[2] = "1";
+    let result: serde_json::Value = serde_json::from_str(&f.ok(&args)).unwrap();
+    let runs = fs::read_to_string(log).unwrap();
+    assert!(!state.path().join("overlap").exists(), "{runs}");
+    let mut checks: Vec<_> = runs.lines().collect();
+    checks.sort_unstable();
+    assert_eq!(checks, ["001", "010", "100", "101", "111"]);
+    assert_eq!(result["accepted"], serde_json::json!(["c", "a"]));
+    assert_eq!(result["solo_failed"], serde_json::json!(["b"]));
+    assert_eq!(
+        result["input_delta_ids"],
+        serde_json::json!({"a":a,"b":b,"c":c})
+    );
+}

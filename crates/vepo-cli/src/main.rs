@@ -1036,6 +1036,9 @@ enum Cmd {
     Queue {
         #[arg(required = true)]
         deltas: Vec<String>,
+        /// Limit concurrent solo checks after a failed batch (default: available parallelism).
+        #[arg(long, value_name = "N")]
+        jobs: Option<std::num::NonZeroUsize>,
         /// On failure, spend at most N extra subset checks to isolate minimal failures (2–16 inputs, exit 1 for assertions).
         #[arg(long, value_parser = clap::value_parser!(u16).range(1..=256), conflicts_with_all = ["auto_rebase", "regen_lockfiles"])]
         isolate_budget: Option<u16>,
@@ -6599,6 +6602,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         }
         Cmd::Queue {
             deltas,
+            jobs,
             isolate_budget,
             verify,
             auto_rebase,
@@ -6672,7 +6676,13 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 bail!("duplicate queue input: {name}");
             }
             let names: Vec<_> = deltas.iter().map(String::as_str).collect();
-            let (inputs,pins) = store.retain_inputs(&names)?;
+            let (inputs, pins) = store.retain_inputs(&names)?;
+            // Record the original selection before rebase can move or reject a ref.
+            let input_delta_ids = json.then(|| {
+                deltas.iter().zip(&inputs)
+                    .map(|(name, delta)| (name.as_str(), delta.id.0.clone()))
+                    .collect::<BTreeMap<_, _>>()
+            });
             if isolate_budget.is_some() {
                 for (i, d) in inputs.iter().enumerate() {
                     let name = names[i];
@@ -6906,11 +6916,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                 (0..eligible_deltas.len())
                                     .map(|_| std::sync::Mutex::new(None))
                                     .collect();
-                            let num_workers = std::thread::available_parallelism()
+                            let available = std::thread::available_parallelism()
                                 .map(|n| n.get())
-                                .unwrap_or(4)
-                                .min(eligible_deltas.len())
-                                .max(1);
+                                .unwrap_or(4);
+                            let num_workers = jobs
+                                .map_or(available, |n| n.get().min(available))
+                                .min(eligible_deltas.len());
                             std::thread::scope(|scope| {
                                 for _ in 0..num_workers {
                                     scope.spawn(|| {
@@ -7112,8 +7123,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
 
             let is_partial =
                 !accepted.is_empty() && (!solo_failed.is_empty() || !incompatible.is_empty());
-            if json {
+            if let Some(input_delta_ids) = input_delta_ids {
                 let mut report = serde_json::json!({
+                    "input_delta_ids": input_delta_ids,
                     "pinned_head": pinned_head,
                     "pinned_branch": host.symbolic_branch_ref,
                     "accepted": accepted,

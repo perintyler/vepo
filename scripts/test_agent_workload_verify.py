@@ -239,6 +239,101 @@ class WorkloadResult(unittest.TestCase):
 
 
 
+class DirectVariants(unittest.TestCase):
+    def setUp(self):
+        import agent_workload_bench as bench
+        self.bench = bench
+        named = os.environ.get("VEPO_BIN")
+        root = Path(__file__).resolve().parent.parent
+        choices = [Path(named)] if named else [root / "target" / mode / "vepo" for mode in ("debug", "release")]
+        binary = next((path for path in choices if path.is_file()), None)
+        if binary is None:
+            if named or os.environ.get("VEPO_BENCH_REQUIRE_BINARY") == "1":
+                self.fail("missing vepo binary")
+            self.skipTest("set VEPO_BIN or build vepo")
+        self.binary = binary.resolve()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name) / "fixture"
+        create_fixture_repo(self.repo, 1, bench.clean_env(Path(tmp.name)))
+
+    def measure(self, tasks):
+        return self.bench.bench_vepo_workload(self.binary, self.repo, tasks, 2, direct_variants=True)
+
+    def test_direct_setup_is_exclusive(self):
+        for option in ("batch_fork", "recheck_failures"):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                self.bench.bench_vepo_workload(
+                    self.binary, self.repo, build_tasks(1), 2, direct_variants=True, **{option: True}
+                )
+
+    def test_mixed_and_disjoint_variants_land_only_passing_edits(self):
+        for builder in (build_tasks, self.bench.disjoint_tasks):
+            with self.subTest(builder=builder.__name__):
+                tasks = builder(11)
+                result = self.measure([tasks[i] for i in (0, 8, 1, 9, 10)])
+                self.assertTrue(result["complete"])
+                self.assertEqual(result["accepted_ids"], ["cand-00", "cand-01", "cand-10"])
+                self.assertEqual(result["solo_failed_ids"], ["cand-08", "cand-09"])
+                self.assertEqual(result["verified_present"], 3)
+                self.assertFalse(result["publication_verified"])
+
+    def test_wrong_fork_receipt_stops_before_queue(self):
+        from unittest.mock import patch
+        run = subprocess.run
+
+        def corrupt(cmd, **kwargs):
+            result = run(cmd, **kwargs)
+            if "fork" in cmd and "--variants" in cmd:
+                receipt = json.loads(result.stdout)
+                receipt["variants"].reverse()
+                result.stdout = json.dumps(receipt)
+            return result
+
+        with patch.object(subprocess, "run", corrupt), patch.object(self.bench, "queue_then_land") as queue:
+            with self.assertRaisesRegex(RuntimeError, "fork receipt"):
+                self.measure(build_tasks(2))
+            queue.assert_not_called()
+
+    def test_wrong_queue_pin_or_worker_exit_stops_before_land(self):
+        import queue_land
+        from unittest.mock import patch
+        run = queue_land._run
+
+        def corrupt(argv, repo, env):
+            self.assertEqual(argv[1], "queue", "invalid receipt reached compose or land")
+            self.assertEqual(argv[argv.index("--jobs") + 1], "2")
+            rc, out, err, ms = run(argv, repo, env)
+            self.assertEqual(rc, 0, err)
+            report = json.loads(out)
+            if case == "pin":
+                report["accepted_delta_ids"][0] = "0" * 64
+            else:
+                report["solo_failures"]["cand-08"]["exit_code"] = 127
+            return rc, json.dumps(report), err, ms
+
+        tasks = build_tasks(9)
+        for case, reason in (("pin", "queue pins differ"), ("worker", "unexpected queue outcomes")):
+            with self.subTest(case=case), patch.object(queue_land, "_run", corrupt):
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    self.measure([tasks[0], tasks[8]])
+
+    def test_worker_modes_expect_only_queued_failures(self):
+        from unittest.mock import patch
+        tasks = build_tasks(9)
+        for recheck in (False, True):
+            with self.subTest(recheck=recheck), patch.object(
+                self.bench, "queue_then_land", wraps=self.bench.queue_then_land
+            ) as queue:
+                result = self.bench.bench_vepo_workload(
+                    self.binary, self.repo, [tasks[0], tasks[8]], 2, recheck_failures=recheck
+                )
+                self.assertEqual(result["accepted_ids"], ["cand-00"])
+                self.assertEqual(result["solo_failed_ids"], ["cand-08"])
+                self.assertEqual(queue.call_args.kwargs["expected_solo_exits"],
+                                 {"cand-08": 23} if recheck else {})
+
+
 class WorkloadAccounting(unittest.TestCase):
     def test_distinguishes_worker_errors_from_fixture_failures(self):
         from agent_workload_bench import solo_passed
@@ -279,6 +374,45 @@ class WorkloadAccounting(unittest.TestCase):
             self.assertFalse(result["complete"])
             self.assertFalse(result["publication_verified"])
             self.assertAlmostEqual(result["attempts_per_min"], result["verified_per_min"] * 3, delta=0.21)
+
+    def test_inprocess_git_checks_every_candidate_without_python_workers(self):
+        from unittest.mock import patch
+        import agent_workload_bench as bench
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            create_fixture_repo(repo, 1, bench.clean_env(Path(tmp)))
+            tasks = bench.disjoint_tasks(11)
+            with patch.object(bench, "solo_passed", wraps=bench.solo_passed) as checks:
+                result = bench.bench_pooled_worktree_workload(
+                    repo, tasks, 2, "shared-clones", "batch", inprocess=True
+                )
+        self.assertCountEqual(
+            [(call.args[0]["id"], call.args[1].args) for call in checks.call_args_list],
+            [(t["id"], ["sh", "test.sh"]) for t in tasks],
+        )
+        self.assertEqual(result["backend"], "pooled-git-shared-clones-inprocess")
+        self.assertEqual(result["accepted_ids"], [t["id"] for t in tasks if not t["should_fail"]])
+        self.assertEqual(result["solo_failed_ids"], ["cand-08", "cand-09"])
+        self.assertTrue(result["complete"])
+        self.assertFalse(result["publication_verified"])
+
+    def test_inprocess_git_rejects_unmatched_controls(self):
+        import agent_workload_bench as bench
+
+        tasks = bench.disjoint_tasks(2)
+        altered = [tasks[0], dict(tasks[1], text="different edit")]
+        for candidates, slots, pool, integration in (
+            ([], 1, "shared-clones", "batch"),
+            (tasks, 0, "shared-clones", "batch"),
+            (tasks, 1, "worktrees", "batch"),
+            (tasks, 1, "shared-clones", "sequential"),
+            (altered, 1, "shared-clones", "batch"),
+        ):
+            with self.subTest(case=(candidates, slots, pool, integration)), self.assertRaises(ValueError):
+                bench.bench_pooled_worktree_workload(
+                    Path("unused"), candidates, slots, pool, integration, inprocess=True
+                )
 
 
 if __name__ == "__main__":
