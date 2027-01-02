@@ -45,6 +45,9 @@ pub struct BatchExecutionArgs {
     /// steps, but artifacts may persist. Observed inputs are unsupported.
     #[arg(long, value_name = "STEP", num_args = 1)]
     batch_only: Vec<String>,
+    /// Apply --batch-only to every cacheable step. Noncacheable steps still run independently.
+    #[arg(long, conflicts_with = "batch_only")]
+    batch_only_all: bool,
     /// Run STEP using a verified stable copy of the standalone ./NAME
     /// executable from its sole dependency. Requires macOS Seatbelt.
     /// Repeat for multiple steps.
@@ -308,8 +311,17 @@ fn run_batch(
         }
     };
     let plan = load_plan(repo_root, plan_path)?;
+    let batch_only = if args.batch_only_all {
+        plan.steps
+            .iter()
+            .filter(|step| step.cacheable)
+            .map(|step| step.name.clone())
+            .collect()
+    } else {
+        args.batch_only
+    };
     let engine = open_engine(repo_root, &args.execution)?
-        .with_batch_only_steps(args.batch_only)
+        .with_batch_only_steps(batch_only)
         .with_warm_program_steps(args.warm_program);
 
     let worker_jobs = jobs
