@@ -133,7 +133,10 @@ def create_fixture_repo(repo: Path, dep_files: int, env: dict[str, str], modules
         (nm / f"dep_{i}.js").write_text(payload)
 
     run(["git", "add", "."], repo, env)
-    run(["git", "commit", "-q", "-m", "base"], repo, env)
+    # Every backend copies this fixture immediately. Keep Git from starting
+    # background maintenance that can remove objects/maintenance.lock mid-copy.
+    # Scope this to setup so measured commits retain their normal settings.
+    run(["git", "-c", "maintenance.auto=false", "commit", "-q", "-m", "base"], repo, env)
 
 
 def build_tasks(n_candidates: int) -> list[dict]:
