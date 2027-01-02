@@ -56,6 +56,7 @@ struct Integration<'a> {
     profile: &'a str,
     isolate_budget: Option<usize>,
     fresh: &'a dyn Fn() -> Result<(), String>,
+    active: &'a dyn Fn() -> bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -68,6 +69,7 @@ pub(super) fn integrate(
     plan: &flow::Plan,
     profile: &str,
     fresh: &dyn Fn() -> Result<(), String>,
+    active: &dyn Fn() -> bool,
 ) -> Result<Value, String> {
     blake3::Hash::from_hex(profile).map_err(|_| "invalid integration profile")?;
     let args = match &plan.virtual_compute {
@@ -90,6 +92,7 @@ pub(super) fn integrate(
             profile,
             isolate_budget: plan.isolate_budget,
             fresh,
+            active,
         }),
     )
 }
@@ -649,7 +652,9 @@ fn verify(
                 || {
                     cancelled()
                         || superseded.get()
-                        || session_changed()
+                        // Check shutdown and replacement before preparation.
+                        // Revalidate the target and profile just before execution.
+                        || integration.is_some_and(|i| !(i.active)())
                         || !current().unwrap_or(false)
                 },
             );
