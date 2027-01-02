@@ -313,6 +313,147 @@ fn native_compute_run_and_batch_accept_hexadecimal_ref_names() {
 }
 
 #[test]
+fn batch_only_steps_share_results_within_one_invocation_and_leave_persistent_cache_alone() {
+    let dir = setup_repo();
+    let p = dir.path();
+    let run = |args: &[&str]| {
+        let (rc, out, err) = vepo(p, args);
+        assert_eq!(rc, 0, "{args:?}: {out} {err}");
+        out
+    };
+    run(&["fork", "cand-ok", "peer"]);
+    run(&["edit", "peer", "unrelated.txt", "--file", "core.txt"]);
+    let ordinary = ["compute", "run", "cand-ok", "--plan", "plan.json", "--json"];
+    // Warm build and test, then add a step that has never had a persistent record.
+    let warm: Vec<Value> = serde_json::from_str(&run(&ordinary)).unwrap();
+    let store = vepo_project::compute::ComputeStore::open(p).unwrap();
+    let test_records = || {
+        store
+            .lookup_by_recipe(warm[1]["recipe_digest"].as_str().unwrap(), 2)
+            .unwrap()
+    };
+    let original = test_records();
+    assert_eq!(original.len(), 1);
+    let path = p.join("plan.json");
+    let mut plan: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut lint = plan["steps"][1].clone();
+    lint["name"] = "lint".into();
+    lint["command"][2] = "cat out/core.out app.txt".into();
+    plan["steps"].as_array_mut().unwrap().push(lint);
+    fs::write(path, plan.to_string()).unwrap();
+
+    for format in ["--json", "--jsonl"] {
+        let out = run(&[
+            "compute",
+            "batch",
+            "cand-ok",
+            "peer",
+            "--plan",
+            "plan.json",
+            "--jobs",
+            "1",
+            "--batch-only",
+            "test",
+            "--batch-only",
+            "lint",
+            format,
+        ]);
+        let batch: Value = if format == "--jsonl" {
+            let events: Vec<Value> = out
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            let (complete, steps) = events.split_last().unwrap();
+            assert_eq!(complete["type"], "complete");
+            assert_eq!(steps.len(), 6);
+            assert_eq!(
+                steps
+                    .iter()
+                    .filter(|e| e["report"]["status"] == "BatchHit")
+                    .count(),
+                2
+            );
+            complete["batch"].clone()
+        } else {
+            serde_json::from_str(&out).unwrap()
+        };
+        assert_eq!(batch["failed_count"], 0);
+        assert_eq!(batch["executed_count"], 2);
+        assert_eq!(batch["cache_hit_count"], 4);
+        for name in ["build", "test", "lint"] {
+            let [a, b] = ["cand-ok", "peer"].map(|label| {
+                batch["reports"][label]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|step| step["step_name"] == name)
+                    .unwrap()
+            });
+            assert_ne!(a["delta_id"], b["delta_id"]);
+            assert_eq!(a["compute_key"], b["compute_key"]);
+            assert_eq!(a["stdout"], b["stdout"]);
+            if name == "lint" {
+                assert_eq!(a["stdout"], "core-v1\napp-ok\n");
+            }
+            let statuses = [a["status"].as_str().unwrap(), b["status"].as_str().unwrap()];
+            if name == "build" {
+                assert_eq!(statuses, ["CacheHit", "CacheHit"]);
+            } else {
+                assert_eq!(statuses, ["Executed", "BatchHit"], "{name}: {batch}");
+            }
+        }
+        let stats: Value = serde_json::from_str(&run(&["compute", "stats", "--json"])).unwrap();
+        assert_eq!(stats["action_count"], 2);
+        assert_eq!(test_records(), original);
+    }
+    let normal: Vec<Value> = serde_json::from_str(&run(&ordinary)).unwrap();
+    for step in normal {
+        assert_eq!(
+            step["status"],
+            if step["step_name"] == "lint" {
+                "Executed"
+            } else {
+                "CacheHit"
+            }
+        );
+    }
+}
+
+#[test]
+fn batch_only_rejects_unknown_uncacheable_and_observed_steps() {
+    let dir = setup_repo();
+    let p = dir.path();
+    let path = p.join("plan.json");
+    let original: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut uncacheable = original.clone();
+    uncacheable["steps"][1]["cacheable"] = false.into();
+    let mut observed = original.clone();
+    observed["steps"][1]["inputs"] =
+        serde_json::json!({"Observed":{"always_keyed":["app.txt"],"ignored":[]}});
+    for (name, plan) in [
+        ("missing", original),
+        ("test", uncacheable),
+        ("test", observed),
+    ] {
+        fs::write(&path, plan.to_string()).unwrap();
+        let (rc, out, err) = vepo(
+            p,
+            &[
+                "compute",
+                "batch",
+                "cand-ok",
+                "--plan",
+                "plan.json",
+                "--batch-only",
+                name,
+                "--json",
+            ],
+        );
+        assert_ne!(rc, 0, "{out} {err}");
+    }
+}
+
+#[test]
 fn batch_jsonl_preserves_aliases_and_dependency_order_across_workers() {
     let dir = setup_repo();
     let p = dir.path();

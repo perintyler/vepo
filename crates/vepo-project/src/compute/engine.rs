@@ -24,6 +24,8 @@ use vepo_direct::VirtualView;
 pub enum StepStatus {
     Executed,
     CacheHit,
+    /// A completed success in this invocation, never a persistent action hit.
+    BatchHit,
     InflightCoalesced,
     EarlyCutoff,
     SkippedFailedDep,
@@ -146,6 +148,7 @@ pub struct ComputeEngine {
     singleflight: Singleflight<FlightOutcome>,
     executor: Executor,
     merkle_cache: BaseMerkleCache,
+    batch_only: HashSet<String>,
 }
 
 type Task = (usize, usize);
@@ -157,8 +160,9 @@ enum Progress {
 
 struct Queue {
     ready: VecDeque<Task>,
-    deliveries: VecDeque<(Task, Arc<StepReport>)>,
+    deliveries: VecDeque<(Task, Arc<StepReport>, StepStatus)>,
     flights: HashMap<String, Vec<Task>>,
+    batch_success: HashMap<String, Arc<StepReport>>,
     remaining: Vec<Vec<usize>>,
     unfinished: usize,
     error: Option<ComputeError>,
@@ -173,8 +177,16 @@ struct Dispatch<'a> {
 }
 
 impl Dispatch<'_> {
-    fn defer_duplicate(&self, key: &str) -> bool {
+    fn defer_duplicate(&self, key: &str, batch_only: bool) -> bool {
         let mut queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        if batch_only {
+            if let Some(hit) = queue.batch_success.get(key).cloned() {
+                queue
+                    .deliveries
+                    .push_back((self.task, hit, StepStatus::BatchHit));
+                return true;
+            }
+        }
         if let Some(waiters) = queue.flights.get_mut(key) {
             waiters.push(self.task);
             return true;
@@ -183,22 +195,28 @@ impl Dispatch<'_> {
         false
     }
 
-    fn release(&self, report: &StepReport) {
+    fn release(&self, key: &str, report: &StepReport, batch_only: bool) {
+        // Admit future matches and detach existing waiters in one critical section.
+        let success = (batch_only && report.exit_code == 0).then(|| Arc::new(report.clone()));
         let mut queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
-        let waiters = queue
-            .flights
-            .remove(&report.compute_key)
-            .expect("registered flight");
+        let waiters = queue.flights.remove(key).expect("registered flight");
+        if let Some(hit) = &success {
+            queue.batch_success.insert(key.to_owned(), hit.clone());
+        }
         drop(queue);
         if !waiters.is_empty() {
             // Observers may wait for another label's successor. Make its
             // delivery runnable before invoking even the leader's observer.
-            let shared = Arc::new(report.clone());
+            let shared = success.unwrap_or_else(|| Arc::new(report.clone()));
             self.queue
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .deliveries
-                .extend(waiters.into_iter().map(|task| (task, shared.clone())));
+                .extend(
+                    waiters
+                        .into_iter()
+                        .map(|task| (task, shared.clone(), StepStatus::InflightCoalesced)),
+                );
             self.wake.notify_all();
         }
     }
@@ -211,7 +229,8 @@ fn run_ready(
     graph: &StepGraph,
     deltas: usize,
     jobs: usize,
-    run: impl Fn(Dispatch<'_>, Option<Arc<StepReport>>) -> Result<Progress, ComputeError> + Sync,
+    run: impl Fn(Dispatch<'_>, Option<(Arc<StepReport>, StepStatus)>) -> Result<Progress, ComputeError>
+        + Sync,
 ) -> Result<(), ComputeError> {
     let roots: Vec<_> = graph
         .order
@@ -229,6 +248,7 @@ fn run_ready(
             .flat_map(|d| roots.iter().map(move |&s| (d, s)))
             .collect(),
         flights: HashMap::new(),
+        batch_success: HashMap::new(),
         deliveries: VecDeque::new(),
         remaining: vec![graph.dependencies.clone(); deltas],
         unfinished: deltas * graph.order.len(),
@@ -254,14 +274,15 @@ fn run_ready(
                 let _guard = WakeOnPanic(&queue, &wake);
                 let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
                 while q.unfinished > 0 && q.error.is_none() {
-                    let ((d, s), shared) = if let Some((task, report)) = q.deliveries.pop_front() {
-                        (task, Some(report))
-                    } else if let Some(task) = q.ready.pop_front() {
-                        (task, None)
-                    } else {
-                        q = wake.wait(q).unwrap_or_else(|e| e.into_inner());
-                        continue;
-                    };
+                    let ((d, s), shared) =
+                        if let Some((task, report, status)) = q.deliveries.pop_front() {
+                            (task, Some((report, status)))
+                        } else if let Some(task) = q.ready.pop_front() {
+                            (task, None)
+                        } else {
+                            q = wake.wait(q).unwrap_or_else(|e| e.into_inner());
+                            continue;
+                        };
                     drop(q);
                     let result = run(
                         Dispatch {
@@ -363,7 +384,16 @@ impl ComputeEngine {
             singleflight,
             executor,
             merkle_cache,
+            batch_only: HashSet::new(),
         })
+    }
+
+    /// Limit named deterministic steps to reuse within one invocation.
+    /// Each batch has its own queue, including concurrent calls on this engine.
+    /// Declared output files still go through the normal artifact store.
+    pub fn with_batch_only_steps(mut self, names: Vec<String>) -> Self {
+        self.batch_only = names.into_iter().collect();
+        self
     }
 
     pub fn store(&self) -> &ComputeStore {
@@ -507,6 +537,17 @@ impl ComputeEngine {
             .map(|s| (s.name.as_str(), self.executor.cacheable(s)))
             .collect();
 
+        for name in &self.batch_only {
+            let step = plan.steps.iter().find(|s| &s.name == name).ok_or_else(|| {
+                ComputeError::InvalidPlan(format!("unknown batch-only step {name:?}"))
+            })?;
+            if !self.executor.cacheable(step) || matches!(step.inputs, InputSpec::Observed { .. }) {
+                return Err(ComputeError::InvalidPlan(format!(
+                    "batch-only step {name:?} requires a cacheable action with explicit inputs"
+                )));
+            }
+        }
+
         // Pre-resolve toolchains and recipe digests once per step using a fresh
         // per-batch binary hash cache and each step's own environment PATH.
         let mut tc_batch_cache: HashMap<PathBuf, String> = HashMap::new();
@@ -583,18 +624,24 @@ impl ComputeEngine {
             let (d_idx, s_idx) = dispatch.task;
             let (label, delta) = &deltas[d_idx];
             let step = &plan.steps[s_idx];
-            let report = if let Some(shared) = shared {
+            let report = if let Some((shared, status)) = shared {
+                if self.batch_only.contains(&step.name) {
+                    if let Some(digest) = &shared.artifact_digest {
+                        self.store.cas().verify_artifact(digest)?;
+                    }
+                }
                 // Names and revision IDs are not part of the action key.
                 StepReport {
                     delta_id: delta.id.0.clone(),
                     step_name: step.name.clone(),
-                    status: StepStatus::InflightCoalesced,
+                    status,
                     duration_ms: 0,
                     cpu_ms: 0,
                     ..Arc::unwrap_or_clone(shared)
                 }
             } else if let Some(report) = self.run_single_step(
-                (worker_count > 1 && cancel.is_none()).then_some(&dispatch),
+                ((worker_count > 1 && cancel.is_none()) || self.batch_only.contains(&step.name))
+                    .then_some(&dispatch),
                 cancel,
                 verification,
                 vepo_cas,
@@ -641,7 +688,7 @@ impl ComputeEngine {
                     total_cpu_ms += rep.cpu_ms;
                     match rep.status {
                         StepStatus::Executed => executed_count += 1,
-                        StepStatus::CacheHit => cache_hit_count += 1,
+                        StepStatus::CacheHit | StepStatus::BatchHit => cache_hit_count += 1,
                         StepStatus::InflightCoalesced => coalesced_count += 1,
                         StepStatus::EarlyCutoff => early_cutoff_count += 1,
                         StepStatus::SkippedFailedDep => {}
@@ -826,9 +873,23 @@ impl ComputeEngine {
                 }
             }
         };
-        if !step_cacheable[spec.name.as_str()] {
+        // Action keys omit step names. A separate flight namespace keeps a
+        // persistent lookup from satisfying a request for a fresh observation.
+        let local_key = self
+            .batch_only
+            .contains(&spec.name)
+            .then(|| format!("batch:{c_key}"));
+        if !step_cacheable[spec.name.as_str()] || local_key.is_some() {
+            if let Some(key) = &local_key {
+                if dispatch
+                    .expect("batch dispatcher")
+                    .defer_duplicate(key, true)
+                {
+                    return Ok(None);
+                }
+            }
             let out = execute()?;
-            return Ok(Some(StepReport {
+            let report = StepReport {
                 delta_id: delta.id.0.clone(),
                 step_name: spec.name.clone(),
                 compute_key: c_key,
@@ -841,7 +902,13 @@ impl ComputeEngine {
                 duration_ms: out.duration_ms,
                 cpu_ms: out.cpu_ms,
                 artifact_digest: out.artifact_digest,
-            }));
+            };
+            if let Some(key) = &local_key {
+                dispatch
+                    .expect("batch dispatcher")
+                    .release(key, &report, true);
+            }
+            return Ok(Some(report));
         }
 
         // Lock-free fast path: check SQLite WAL cache before touching singleflight.
@@ -867,7 +934,7 @@ impl ComputeEngine {
             }));
         }
 
-        if dispatch.is_some_and(|d| d.defer_duplicate(&c_key)) {
+        if dispatch.is_some_and(|d| d.defer_duplicate(&c_key, false)) {
             return Ok(None);
         }
 
@@ -948,7 +1015,7 @@ impl ComputeEngine {
             artifact_digest: sf_res.value.artifact_digest,
         };
         if let Some(dispatch) = dispatch {
-            dispatch.release(&report);
+            dispatch.release(&report.compute_key, &report, false);
         }
         Ok(Some(report))
     }

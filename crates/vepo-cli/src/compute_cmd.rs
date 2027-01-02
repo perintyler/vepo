@@ -30,6 +30,17 @@ pub struct ExecutionArgs {
     selected_inputs: bool,
 }
 
+#[derive(Debug, Args)]
+pub struct BatchExecutionArgs {
+    #[command(flatten)]
+    execution: ExecutionArgs,
+    /// Reuse a cacheable step's successful results only within this batch.
+    /// Repeat for multiple steps. Skips persistent action records for these
+    /// steps, but artifacts may persist. Observed inputs are unsupported.
+    #[arg(long, value_name = "STEP", num_args = 1)]
+    batch_only: Vec<String>,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum ComputeSubcommand {
     /// Execute a compute plan on a single immutable Delta
@@ -57,7 +68,7 @@ pub enum ComputeSubcommand {
         #[arg(long)]
         plan: PathBuf,
         #[command(flatten)]
-        execution: ExecutionArgs,
+        execution: BatchExecutionArgs,
         /// Maximum concurrent worker threads (defaults to available parallelism or 4)
         #[arg(long)]
         jobs: Option<usize>,
@@ -104,7 +115,7 @@ pub fn run(repo_root: &Path, args: ComputeArgs) -> Result<i32> {
             jobs,
             json,
             jsonl,
-        } => run_batch(repo_root, &deltas, &plan, jobs, json, jsonl, &execution),
+        } => run_batch(repo_root, &deltas, &plan, jobs, json, jsonl, execution),
         ComputeSubcommand::Stats { json } => run_stats(repo_root, json),
         ComputeSubcommand::Prune { max_mb, json } => run_prune(repo_root, max_mb, json),
     }
@@ -269,13 +280,13 @@ fn run_batch(
     jobs: Option<usize>,
     json: bool,
     jsonl: bool,
-    execution: &ExecutionArgs,
+    args: BatchExecutionArgs,
 ) -> Result<i32> {
     let store = VepoStore::open(repo_root)?;
     let inputs =
         PinnedBatch::resolve(&store, deltas).context("failed to resolve immutable deltas")?;
     let plan = load_plan(repo_root, plan_path)?;
-    let engine = open_engine(repo_root, execution)?;
+    let engine = open_engine(repo_root, &args.execution)?.with_batch_only_steps(args.batch_only);
 
     let worker_jobs = jobs
         .unwrap_or_else(|| {
@@ -339,6 +350,7 @@ fn status_label(status: StepStatus) -> &'static str {
     match status {
         StepStatus::Executed => "executed",
         StepStatus::CacheHit => "cache_hit",
+        StepStatus::BatchHit => "batch-hit",
         StepStatus::InflightCoalesced => "coalesced",
         StepStatus::EarlyCutoff => "early_cutoff",
         StepStatus::SkippedFailedDep => "skipped",

@@ -15,6 +15,20 @@ On a cache miss, Vepo materializes only the source paths in the step’s input M
 
 This option controls workspace contents. Native commands and symlinks can still access host paths subject to the usual platform permissions. Use trusted plans and tools, and disable caching for steps that depend on mutable host state.
 
+## Reuse a step only within one batch
+
+Suppose a plan has a `compile` step and a `test` step that consumes its outputs. To reuse a warm build and run fresh tests once per distinct action key, use `--batch-only test`.
+
+```sh
+vepo compute batch left right --plan plan.json --selected-inputs --batch-only test --jobs 2 --json
+```
+
+Repeat `--batch-only STEP` to select more steps. Each selected step ignores persistent action cache hits and writes no persistent action record. Declared outputs still go to the content-addressed store for downstream steps. All other steps keep their usual cache behavior.
+
+A later request for a successful result in the same batch reports `BatchHit` and contributes to `cache_hit_count`. Concurrent followers report `InflightCoalesced` and can share a failure. A request made after a failure runs the step again.
+
+Choose only deterministic, cacheable steps. Vepo rejects unknown step names, noncacheable steps, `Observed` inputs and virtual steps that fail the usual cache eligibility checks. Vepo cannot infer whether sharing is safe. For mutable inputs, set `"cacheable": false` and omit the step from `--batch-only`.
+
 ## Shared virtual execution on Linux
 
 Use a saved Git-based Delta and a JSON plan. Each action runs from `/work` in its own Bubblewrap namespace with a private FUSE view. The executor requires Linux, access to `/dev/fuse`, `/usr/bin/fusermount3`, `/usr/bin/bwrap` and working user namespaces. An explicit virtual request fails on unsupported hosts. Omitting `--virtual` from compute selects the existing physical executor.
