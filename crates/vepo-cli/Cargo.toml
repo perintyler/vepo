@@ -20,6 +20,9 @@ workspace = true
 [dependencies.notify]
 workspace = true
 
+[dependencies.rayon]
+workspace = true
+
 [dependencies.regex]
 workspace = true
 

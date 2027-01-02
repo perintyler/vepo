@@ -263,6 +263,19 @@ Repeat each command with `--git-first` to reverse the order and retain the load 
 
 Check `both_complete`, compare `accepted_ids`, `solo_failed_ids` and `conflict_ids`, and review noise flags before comparing throughput. Report partial integrations separately. CPU totals include the harness and waited-for children, excluding detached services. The simulation excludes model time and token costs. The post-run `du` figure covers the whole fixture and may double count shared extents.
 
+### Replaying edits on Vepo’s own source
+
+Point `$REPO` at a local Git repository containing commit `7c7561cca55d6a483f6675031c96b66eb0ffb3d5` and `$VEPO` at the executable under test. Each command runs Vepo and both Git controls in disposable copies of that snapshot, then repeats in reverse order.
+
+```sh
+python3 -B scripts/vepo_workload_bench.py --vepo "$VEPO" --repo "$REPO" --slots 4
+python3 -B scripts/vepo_workload_bench.py --vepo "$VEPO" --repo "$REPO" --slots 4 --all-pass
+```
+
+The default replay makes eight replacements in separate benchmark files. Two deliberately break the Python tests. `--all-pass` omits those two edits and keeps the same checks. Each workflow tests the combined change first. On failure, Git checks candidates serially in one writable checkout or concurrently in a pool of detached worktrees. Vepo checks them in private Slots and revalidates the sources.
+
+Compare accepted and rejected candidates and final tree IDs before comparing times. Timing pairs report wall and CPU milliseconds. `total_ms` excludes fixture import and the initial copy, but includes pool setup when needed, editing, integration, the final test and the independent commit and checkout audit (`audit_ms`). This diagnostic uses scripted edits and trusted tests with different checkout isolation. It measures neither model work nor verified publication. The audit runs after landing in the fixture.
+
 ### Previewing retained alternatives
 
 Compare individual `variant-group read` calls with one `variant-group read-batch` request against the same retained group. This example needs a local Vepo repository containing the specified Git commit and a binary that supports both commands.

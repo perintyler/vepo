@@ -1,7 +1,7 @@
 //! Install Git and Delta inputs into vacant roots. Jobs own a temporary
 //! directory. A live owner retains the numbered lock through release.
 use super::*;
-use crate::reconcile::native::{working, Base, Leaf};
+use crate::reconcile::native::{inputs_changed_chunk, working, Base, Leaf};
 use crate::RunOutcome;
 use vepo_core::{Delta, VepoStore};
 
@@ -1112,9 +1112,13 @@ impl Job<'_> {
             Use::Build | Use::Diagnostic => ModuleLifetime::Disposable,
             Use::Lease => ModuleLifetime::Reusable,
         };
+        let scan = match self.purpose {
+            Use::Diagnostic => WorkspaceScan::FreshDiagnostic(expected),
+            Use::Build | Use::Lease => WorkspaceScan::Discover,
+        };
         with_dep_progress(deps.startup_progress_path.as_deref(), || {
             self.native
-                .prepare_modules(root, view, &deps, None, Some(&target), lifetime)
+                .prepare_modules(root, view, &deps, scan, Some(&target), lifetime)
         })?;
         Ok(())
     }
@@ -1316,11 +1320,12 @@ impl Projector for Job<'_> {
         }
         let changed = std::sync::atomic::AtomicBool::new(false);
         let entries: Vec<(&String, &Entry)> = checkout.pre_snapshot.iter().collect();
-        entries.into_par_iter().try_for_each(|(path, expected)| {
+        let batch = (entries.len() / rayon::current_num_threads() / 4).clamp(1, 32);
+        entries.par_chunks(batch).try_for_each(|chunk| {
             if changed.load(std::sync::atomic::Ordering::Relaxed) {
                 return Ok(());
             }
-            if working(&checkout.mount_path, path)? != *expected {
+            if inputs_changed_chunk(&checkout.mount_path, chunk)? {
                 changed.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             Ok::<(), ProjectError>(())
@@ -1363,6 +1368,35 @@ mod tests {
         fn drop(&mut self) {
             TEST_BASE_CACHE_HOME.with(|home| *home.borrow_mut() = None);
             let _ = remove_dir_all_one_fs(self.0.path());
+        }
+    }
+
+    #[test]
+    fn fresh_diagnostic_skips_only_a_known_package_free_tree() {
+        let host = Path::new("host");
+        let tree = Path::new("job");
+        let roots = |scan: WorkspaceScan<'_>| scan.refresh_roots(host, tree).collect::<Vec<_>>();
+        let mut entries =
+            BTreeMap::from([("app/main.ts".to_owned(), Leaf::File(vec![], false).entry())]);
+        assert_eq!(roots(WorkspaceScan::FreshDiagnostic(&entries)), [host]);
+        assert_eq!(roots(WorkspaceScan::Discover), [host, tree]);
+        for (path, entry) in [
+            (
+                "app/node_modules/pkg/file",
+                Leaf::File(vec![], false).entry(),
+            ),
+            (
+                "app/node_modules",
+                Leaf::Link(b"elsewhere".to_vec()).entry(),
+            ),
+            ("nested/app/node_modules/removed", Entry::Absent),
+        ] {
+            entries.insert(path.into(), entry);
+            assert_eq!(
+                roots(WorkspaceScan::FreshDiagnostic(&entries)),
+                [host, tree]
+            );
+            entries.remove(path);
         }
     }
 

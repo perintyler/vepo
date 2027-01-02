@@ -236,13 +236,47 @@ fn verify_parent(slot: &Path, path: &str, pinned: &File) -> Result<()> {
     Ok(())
 }
 
+fn split_leaf(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
+}
+
+/// Compare only declared inputs. Deleted paths can legitimately be absent,
+/// including their parents. Never cache a missing directory across siblings.
+pub(crate) fn inputs_changed_chunk(slot: &Path, chunk: &[(&String, &Entry)]) -> Result<bool> {
+    for siblings in chunk.chunk_by(|a, b| split_leaf(a.0).0 == split_leaf(b.0).0) {
+        let first = siblings[0].0;
+        // Sharing only saves traversals when the final recheck costs less
+        // than resolving the remaining siblings individually.
+        if siblings.len() > 2 {
+            if let Some((dir, leaf)) = parent(slot, first, false)? {
+                if observe(&dir, &leaf)? != *siblings[0].1 {
+                    return Ok(true);
+                }
+                for &(path, expected) in &siblings[1..] {
+                    if !valid_path(path) {
+                        return Err(refuse(format!("invalid Slot path {path:?}")));
+                    }
+                    if observe(&dir, &name(split_leaf(path).1)?)? != *expected {
+                        return Ok(true);
+                    }
+                }
+                verify_parent(slot, first, &dir)?;
+                continue;
+            }
+        }
+        for &(path, expected) in siblings {
+            if working(slot, path)? != *expected {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// Reuse a directory descriptor only for adjacent siblings in this scan.
 /// The caller discards the entire snapshot on any error.
 pub(crate) fn snapshot_chunk(slot: &Path, chunk: &mut [(String, Entry)]) -> Result<()> {
-    fn split(path: &str) -> (&str, &str) {
-        path.rsplit_once('/').unwrap_or(("", path))
-    }
-    for siblings in chunk.chunk_by_mut(|a, b| split(&a.0).0 == split(&b.0).0) {
+    for siblings in chunk.chunk_by_mut(|a, b| split_leaf(&a.0).0 == split_leaf(&b.0).0) {
         let shared = siblings.len() > 1;
         let ((first, entry), rest) = siblings.split_first_mut().expect("nonempty group");
         let first = first.as_str();
@@ -256,7 +290,7 @@ pub(crate) fn snapshot_chunk(slot: &Path, chunk: &mut [(String, Entry)]) -> Resu
             if !valid_path(path) {
                 return Err(refuse(format!("invalid Slot path {path:?}")));
             }
-            *entry = observe(&dir, &name(split(path).1)?)?;
+            *entry = observe(&dir, &name(split_leaf(path).1)?)?;
             if *entry == Entry::Absent {
                 return Err(ProjectError::ObservationChanged(path.clone()));
             }
@@ -1066,6 +1100,46 @@ mod tests {
             let mut pair = ["top", invalid].map(|p| (p.to_owned(), Entry::Absent));
             assert!(snapshot_chunk(root, &mut pair).is_err());
         }
+    }
+
+    #[test]
+    fn diagnostic_siblings_check_content_modes_links_and_absence() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir(root.join("src")).unwrap();
+        let file = root.join("src/b");
+        let link = root.join("src/c");
+        fs::write(&file, b"one").unwrap();
+        symlink("b", &link).unwrap();
+        let paths = ["src/a", "src/b", "src/c"].map(String::from);
+        let expected = paths.each_ref().map(|p| working(root, p).unwrap());
+        let inputs = paths.iter().zip(&expected).collect::<Vec<_>>();
+        let changed = || inputs_changed_chunk(root, &inputs).unwrap();
+        assert!(!changed());
+        let invalid = String::from("src/..");
+        assert!(
+            inputs_changed_chunk(root, &[inputs[0], inputs[1], (&invalid, &Entry::Absent)])
+                .is_err()
+        );
+        fs::write(&file, b"two").unwrap();
+        assert!(changed());
+        fs::write(&file, b"one").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(changed());
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(!changed());
+        fs::remove_file(&link).unwrap();
+        symlink("a", &link).unwrap();
+        assert!(changed());
+        fs::rename(root.join("src"), root.join("old")).unwrap();
+        assert!(changed());
+        let deleted = paths
+            .iter()
+            .map(|p| (p, &Entry::Absent))
+            .collect::<Vec<_>>();
+        assert!(!inputs_changed_chunk(root, &deleted).unwrap());
+        symlink("old", root.join("src")).unwrap();
+        assert!(inputs_changed_chunk(root, &deleted).is_err());
     }
 
     #[test]

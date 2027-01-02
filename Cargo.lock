@@ -2272,6 +2272,7 @@ dependencies = [
  "clap",
  "libc",
  "notify",
+ "rayon",
  "regex",
  "serde",
  "serde_json",

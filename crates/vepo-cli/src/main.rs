@@ -1866,6 +1866,17 @@ fn capture_open_returns(
     Ok(returned)
 }
 
+// Solo checks already run on separate workers. Share a smaller process-wide
+// pool for projection and scanning, independent of the queue's --jobs limit.
+// If either override is present, leave parsing and precedence to Rayon.
+fn queue_rayon_threads(available: usize, defined: impl Fn(&str) -> bool) -> Option<usize> {
+    if defined("RAYON_NUM_THREADS") || defined("RAYON_RS_NUM_CPUS") {
+        None
+    } else {
+        Some(available.min(4))
+    }
+}
+
 fn main() -> Result<()> {
     #[cfg(unix)]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(strict::WORKER)) {
@@ -1900,6 +1911,18 @@ fn main() -> Result<()> {
     }
     let t0 = std::time::Instant::now();
     let cli = Cli::parse();
+    if cfg!(target_os = "macos")
+        && matches!(&cli.cmd, Cmd::Queue { verify, command, .. } if verify.is_some() || !command.is_empty())
+    {
+        let available = std::thread::available_parallelism().map_or(1, usize::from);
+        if let Some(threads) = queue_rayon_threads(available, |key| std::env::var_os(key).is_some())
+        {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build_global()
+                .context("initializing the queue worker pool")?;
+        }
+    }
     // Diagnostic commands can include private draft tokens and arbitrary argv.
     let diagnostic = matches!(
         cli.cmd,
@@ -8722,3 +8745,23 @@ mod setup;
 mod stats;
 mod verify_engine;
 mod workspace_mgr;
+
+#[cfg(test)]
+mod queue_parallelism_tests {
+    use super::queue_rayon_threads;
+
+    #[test]
+    fn queue_caps_internal_workers_at_available_parallelism_or_four() {
+        for (available, expected) in [(1, 1), (2, 2), (4, 4), (12, 4), (128, 4)] {
+            assert_eq!(queue_rayon_threads(available, |_| false), Some(expected));
+        }
+    }
+
+    #[test]
+    fn queue_defers_to_both_rayon_overrides() {
+        for key in ["RAYON_NUM_THREADS", "RAYON_RS_NUM_CPUS"] {
+            assert_eq!(queue_rayon_threads(12, |name| name == key), None);
+        }
+        assert_eq!(queue_rayon_threads(12, |_| true), None);
+    }
+}
