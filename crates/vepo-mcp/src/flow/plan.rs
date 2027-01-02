@@ -17,6 +17,9 @@ pub(crate) struct Plan {
     pub(super) target_oid: Option<String>,
     #[serde(default)]
     pub(super) watch_refs: bool,
+    /// Only changes the response shape, never the check or its identity.
+    #[serde(default)]
+    pub(super) compact_reports: bool,
     /// Extra private checks allowed for each failing combination.
     #[serde(default, deserialize_with = "present")]
     pub(crate) isolate_budget: Option<usize>,
@@ -273,6 +276,23 @@ mod tests {
         p.as_object_mut().unwrap().remove("command");
         p["virtual_compute"] = json!({"steps":[{"name":"test","command":["/bin/true"]}]});
         assert!(parse(&p).is_err());
+    }
+
+    #[test]
+    fn compact_reports_requires_an_explicit_boolean() {
+        let mut input = json!({
+            "groups":[["a"]], "target_ref":"refs/heads/main", "command":["/bin/true"]
+        });
+        let parse = |v: &serde_json::Value| read_plan(v.to_string().as_bytes());
+        assert!(!parse(&input).unwrap().compact_reports);
+        for flag in [true, false] {
+            input["compact_reports"] = json!(flag);
+            assert_eq!(parse(&input).unwrap().compact_reports, flag);
+        }
+        for invalid in [json!(null), json!(1), json!("true")] {
+            input["compact_reports"] = invalid;
+            assert!(parse(&input).is_err());
+        }
     }
 
     #[test]

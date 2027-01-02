@@ -8,7 +8,13 @@ The manual controller memoizes by pin pair (fixed target, inputs and command).
 A fresh pool per arm starts cold. Repeat and revision events use the warm pool.
 Timings cover the common author read through receiving the complete matrix,
 including a deliberate stale-write race on refresh. They exclude fixture and
-server setup. RPC counts measure controller work, not human or model effort.
+server setup. RPC counts and UTF-8 line sizes measure controller work. They exclude model
+usage, the independent author and fixture setup. Timed RPCs exclude warmup
+and final audits. Session counts include both. Waited child CPU covers the
+whole session from server launch through shutdown including background
+authors and CLI calls. It may omit detached descendants. No tokens or model
+costs are estimated. Integration telemetry is read after shutdown and may be
+absent on older builds. Subset reuse and matrix reuse count different things.
 
 With --author-edits N both arms also allow another author to read, edit and
 confirm N saves on an unplanned Delta during each non-repeat window.
@@ -31,6 +37,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import resource
 import select
 import shutil
 import statistics
@@ -75,7 +82,12 @@ def checker(root):
     return int((left, right) in FAILURES)
 
 
-def exercise(root, binary, order, author_edits, integration_only, advance_author):
+def waited_cpu():
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
+
+
+def exercise(root, binary, order, author_edits, integration_only, advance_author, compact_reports=False):
     repo = root / "repo"
     repo.mkdir()
     env = dict(PATH=os.environ["PATH"], HOME=str(root), TMPDIR=str(root),
@@ -121,8 +133,10 @@ def exercise(root, binary, order, author_edits, integration_only, advance_author
     script.write_bytes(Path(__file__).read_bytes())
     command = [str(Path(sys.executable).resolve()), "-IB", str(script), "--check"]
     plan = root / "plan.json"
-    plan.write_text(json.dumps(dict(groups=GROUPS, target_ref="refs/heads/main",
-                                    command=command, inputs=[str(script)])))
+    config = dict(groups=GROUPS, target_ref="refs/heads/main", command=command, inputs=[str(script)])
+    if compact_reports:
+        config["compact_reports"] = True
+    plan.write_text(json.dumps(config))
 
     def race():
         wait(root / "running")
@@ -168,18 +182,28 @@ def exercise(root, binary, order, author_edits, integration_only, advance_author
         load = os.getloadavg()
         shutil.copytree(snapshot, repo, symlinks=True)
         args = [binary, "mcp"] + (["--integrate", str(plan)] if automatic else [])
-        proc = sp.Popen(args, cwd=repo, env=env, stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+        cpu_start = waited_cpu()
+        proc = sp.Popen(args, cwd=repo, env=env, stdin=sp.PIPE, stdout=sp.PIPE, encoding="utf-8")
         calls = []
+        sizes = []
 
         def call(tool, **arguments):
             calls.append(tool)
             req = dict(jsonrpc="2.0", id=len(calls), method="tools/call",
                        params=dict(name=tool, arguments=arguments))
-            print(json.dumps(req), file=proc.stdin, flush=True)
+            request = json.dumps(req)
+            print(request, file=proc.stdin, flush=True)
             require(select.select([proc.stdout], [], [], 60)[0], "MCP timeout " + tool)
-            response = json.loads(proc.stdout.readline())
+            line = proc.stdout.readline()
+            sizes.append((len(request.encode()) + 1, len(line.encode())))
+            response = json.loads(line)
             require(response["id"] == len(calls) and not response["result"].get("isError"), response)
-            return response["result"]["structuredContent"]
+            body = response["result"]["structuredContent"]
+            if automatic and compact_reports and body.get("integration", {}).get("candidates"):
+                require(body["integration"].get("compact_reports") is True, "missing compact report")
+                for row in body["integration"]["candidates"]:
+                    require("build_inputs" not in row and "pinned_delta_ids" not in row, row)
+            return body
 
         pins = initial.copy()
         wip = pins["oak"]
@@ -245,6 +269,7 @@ def exercise(root, binary, order, author_edits, integration_only, advance_author
                             matrix.append(cache[key])
                     elapsed = (time.monotonic_ns() - start) / 1e6
                     timed_calls = calls[requests:]
+                    timed_sizes = sizes[requests:]
                     if event == "advance":
                         movement["save_to_matrix_ms"] = elapsed - movement["saved_ms"]
                     if event == "refresh":
@@ -297,6 +322,8 @@ def exercise(root, binary, order, author_edits, integration_only, advance_author
                     require(sorted(executed[movement.get("superseded_checks", 0):]) == sorted(expected),
                             (matrix, executed))
                     rows.append(dict(event=event, feedback_ms=elapsed, rpcs=timed_calls,
+                                     request_bytes=sum(x for x, _ in timed_sizes),
+                                     response_bytes=sum(y for _, y in timed_sizes),
                                      saves=saves, author_done_ms=author_done, overlap_ms=overlap,
                                      exposed_wait_ms=max(0, elapsed - author_done),
                                      critical_path_ms=max(elapsed, author_done),
@@ -310,11 +337,13 @@ def exercise(root, binary, order, author_edits, integration_only, advance_author
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(timeout=5)
+        cpu = waited_cpu() - cpu_start
         status = json.loads(run(binary, "status", "--json"))
         if author_edits:
             pins["wip"] = wip
         require(status["head"] == target and {d["name"]: d["id"] for d in status["deltas"]}
                 == dict(pins, **extra), status)
+        telemetry = json.loads(run(binary, "stats", "--json")).get("integration")
         for path in (repo, root / "pool", root / "data", root / "cache"):
             if path.exists():
                 path.rename(root / (name + "-" + path.name))
@@ -328,7 +357,11 @@ def exercise(root, binary, order, author_edits, integration_only, advance_author
         successes = 6 if advance_author else 5
         seconds = sum(r["feedback_ms"] for r in rows) / 1000
         critical = sum(r["critical_path_ms"] for r in rows) / 1000
-        return dict(events=rows, start_load=load, feedback_seconds=seconds, diagnostic_outcomes_per_s=outcomes / seconds,
+        return dict(events=rows, start_load=load, feedback_seconds=seconds,
+                    session_request_bytes=sum(x for x, _ in sizes),
+                    session_response_bytes=sum(y for _, y in sizes),
+                    session_rpcs=len(calls), session_waited_cpu_seconds=cpu,
+                    integration=telemetry, diagnostic_outcomes_per_s=outcomes / seconds,
                     critical_path_seconds=critical, combined_outcomes_per_s=outcomes / critical,
                     exposed_wait_ms=sum(r["exposed_wait_ms"] for r in rows),
                     overlap_ms=sum(r["overlap_ms"] for r in rows),
@@ -344,6 +377,8 @@ def main():
     parser.add_argument("--rounds", type=int, default=4)
     parser.add_argument("--author-edits", type=int, default=0,
                         help="independent guarded saves per active window per arm (default 0)")
+    parser.add_argument("--compact-reports", action="store_true",
+                        help="request compact integration rows while preserving the outcome oracle")
     parser.add_argument("--integration-only", action="store_true",
                         help="ask compatible servers to skip full status on automatic barriers")
     parser.add_argument("--advance-author", action="store_true",
@@ -352,19 +387,22 @@ def main():
     require(args.author_edits >= 0, "author-edits cannot be negative")
     require(args.rounds > 0, "rounds must be positive")
     binary = args.vepo.resolve(strict=True)
+    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
     trials = []
     for i in range(args.rounds):
         order = ["manual", "automatic"]
         with tempfile.TemporaryDirectory(suffix=".noindex") as tmp:
             trials.append(exercise(Path(tmp).resolve(), binary, order[::-1] if i % 2 else order,
-                                   args.author_edits, args.integration_only, args.advance_author))
+                                   args.author_edits, args.integration_only, args.advance_author,
+                                   args.compact_reports))
     ratios = [t["arms"]["manual"]["feedback_seconds"] / t["arms"]["automatic"]["feedback_seconds"]
               for t in trials]
     critical_ratios = [t["arms"]["manual"]["critical_path_seconds"] /
                        t["arms"]["automatic"]["critical_path_seconds"] for t in trials]
-    print(json.dumps(dict(vepo=sp.check_output([binary, "--version"], text=True).strip(),
-                          sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), platform=platform.platform(),
-                          advance_author=args.advance_author,
+    version = sp.check_output([binary, "--version"], text=True).strip()
+    require(hashlib.sha256(binary.read_bytes()).hexdigest() == digest, "binary changed during trial")
+    print(json.dumps(dict(vepo=version, sha256=digest, platform=platform.platform(),
+                          advance_author=args.advance_author, compact_reports=args.compact_reports,
                           author_edits=args.author_edits, integration_only=args.integration_only,
                           median_paired_critical_speedup=statistics.median(critical_ratios),
                           pairs=PAIRS, python=platform.python_version(),

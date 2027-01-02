@@ -254,6 +254,7 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             watch_refs: false,
+            compact_reports: false,
             isolate_budget: None,
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
@@ -286,6 +287,7 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             watch_refs: false,
+            compact_reports: false,
             isolate_budget: None,
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
@@ -319,6 +321,7 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             watch_refs: false,
+            compact_reports: false,
             isolate_budget: None,
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
@@ -361,6 +364,7 @@ mod tests {
         let mut plan = Plan {
             groups: vec![],
             watch_refs: false,
+            compact_reports: false,
             isolate_budget: None,
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
@@ -371,6 +375,9 @@ mod tests {
         fs::write(&tool, "a").unwrap();
         fs::write(&input, "b").unwrap();
         let original = identity(&dir, &plan).unwrap();
+        plan.compact_reports = true;
+        assert_eq!(identity(&dir, &plan).unwrap(), original);
+        plan.compact_reports = false;
         plan.isolate_budget = Some(1);
         let isolated = identity(&dir, &plan).unwrap();
         assert_ne!(isolated, original);
