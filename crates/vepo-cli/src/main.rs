@@ -2114,9 +2114,6 @@ fn stream_syntax(root: &Path) -> Result<()> {
 
 fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
     let is_try_cmd = matches!(&cli.cmd, Cmd::Try { .. });
-    if needs_config_preflight(&cli.cmd) {
-        VepoConfig::validate_repo_file(&repo_root)?;
-    }
     match cli.cmd {
         Cmd::Init { detect } => {
             VepoStore::init(&repo_root)?;
@@ -4739,7 +4736,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             println!("{id}");
         }
         Cmd::Team { action } => return team::run(&repo_root,action),
-        Cmd::Live { jobs, artifact_dir } => return live::stream(&repo_root, jobs, artifact_dir.as_deref()),
+        Cmd::Live { jobs, artifact_dir } => {
+            let cfg = VepoConfig::load_checked(&repo_root)?;
+            return live::stream(&repo_root, jobs, artifact_dir.as_deref(), cfg);
+        }
         Cmd::Run {
             target,
             virtual_run,
@@ -4764,12 +4764,13 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             manifest,
             command,
         } => {
+            let cfg = VepoConfig::load_checked(&repo_root)?;
             if virtual_run || installation.is_some() {
                 if backend != "auto" {
                     bail!("virtual execution does not accept a different backend");
                 }
                 if let Some(path) = plan {
-                    return compute_cmd::run_diagnostic_plan(&repo_root, &target, &path);
+                    return compute_cmd::run_diagnostic_plan(&repo_root, &target, &path, &cfg);
                 }
                 let store = VepoStore::open(&repo_root)?;
                 let request = vepo_project::diagnostic::Request {
@@ -4785,14 +4786,14 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     &repo_root,
                     &store,
                     request,
-                    &VepoConfig::load(&repo_root),
+                    &cfg,
                 )?;
                 return live::report(result);
             }
             let code = run_in_slot(
                 &repo_root,
                 op_id,
-                &VepoConfig::load(&repo_root),
+                &cfg,
                 RunArgs {
                     target,
                     backend,
@@ -4819,7 +4820,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             }
         }
         Cmd::Check { delta, args } => {
-            let cfg = VepoConfig::load(&repo_root);
+            let cfg = VepoConfig::load_checked(&repo_root)?;
             let Some(command) = cfg.check_argv(&args) else {
                 bail!(
                     "no `check_cmd` configured: add e.g. `check_cmd = \"scripts/check.sh\"` to {}",
@@ -5548,9 +5549,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             poll_ms,
             command,
         } => {
+            let cfg = VepoConfig::load_checked(&repo_root)?;
             let is_try = is_try_cmd;
             let store = VepoStore::open(&repo_root)?;
-            let cfg = VepoConfig::load(&repo_root);
             let eff_command: Vec<String> = if !command.is_empty() {
                 command
             } else if let Some(ref pcmd) = cfg.preview_cmd {
@@ -5937,8 +5938,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             manifest,
             command,
         } => {
+            let cfg = VepoConfig::load_checked(&repo_root)?;
             let store = VepoStore::open(&repo_root)?;
-            let cfg = VepoConfig::load(&repo_root);
             let (effective_cmd, effective_mode, policy_digest) = if let Some(ref pname) = policy {
                 let pol = named_policy(&cfg, pname)?;
                 let cmd = if !command.is_empty() {
@@ -6117,7 +6118,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 }
             }
         }
-        Cmd::Experiment(args) => experiment::run(&repo_root, args)?,
+        Cmd::Experiment(args) => {
+            let cfg = VepoConfig::load_checked(&repo_root)?;
+            experiment::run(&repo_root, args, cfg)?;
+        }
         Cmd::Review(args) => review::run(&repo_root, args)?,
         Cmd::Compare {
             deltas,
@@ -6610,6 +6614,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 error_tail: Option<String>,
                 observation: Option<serde_json::Value>,
             }
+            let cfg = VepoConfig::load_checked(&repo_root)?;
             let mut isolation = None;
             let has_shell_meta = |s: &str| -> bool {
                 s.chars().any(|c| {
@@ -6648,7 +6653,6 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 anyhow::ensure!((2..=16).contains(&deltas.len()), "--isolate-budget requires 2 to 16 Deltas");
             }
             let store = VepoStore::open(&repo_root)?;
-            let cfg = VepoConfig::load(&repo_root);
             let lockfiles = cfg.effective_lockfiles();
             let host = vepo_git::pin_host_head(&repo_root)?;
             let pinned_head = host.head_oid;
@@ -7455,6 +7459,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             }
         }
         Cmd::Compute(args) => {
+            // Compute validates the repository but takes its settings from the plan.
+            VepoConfig::validate_repo_file(&repo_root)?;
             let code = compute_cmd::run(&repo_root, args)?;
             if code != 0 {
                 return Err(CliExit::new(code, vepo_core::events::Outcome::CommandFailed).into());
@@ -7557,24 +7563,6 @@ fn resolve_effective_base(
             .with_context(|| format!("failed to resolve vepo.toml default_base `{rev}`"));
     }
     Ok(current_head(repo_root)?)
-}
-
-/// Commands still relying on separate repository config validation. Both compare
-/// paths use VepoConfig::load_checked directly so they consume the validated snapshot.
-fn needs_config_preflight(cmd: &Cmd) -> bool {
-    matches!(
-        cmd,
-        Cmd::Run { .. }
-            | Cmd::Check { .. }
-            | Cmd::Verify { .. }
-            | Cmd::Queue { .. }
-            | Cmd::Experiment(..)
-            | Cmd::Review(..)
-            | Cmd::Compute(..)
-            | Cmd::Live { .. }
-            | Cmd::Serve { .. }
-            | Cmd::Try { .. }
-    )
 }
 
 /// True for commands listed in `slot_guidance::HOST_SIDE_COMMANDS`.

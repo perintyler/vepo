@@ -159,7 +159,7 @@ pub fn check(
         directory_identity(store.vepo_dir())?,
         directory_identity(&repo.join(".git"))?,
     );
-    let cfg = VepoConfig::load(repo);
+    let cfg = VepoConfig::load_checked(repo)?;
     vepo_project::require_private_backend(&cfg.backend)?;
     ensure!(
         cfg.setup_cmd.is_none() && cfg.sync_files.is_empty() && cfg.services.is_empty()
@@ -245,7 +245,7 @@ pub fn check(
             && hash(fs::read(runtime)?) == launcher_id
             && hash(fs::read(SHELL)?) == shell
             && hash(fs::read(exe)?) == runner
-            && hash(serde_json::to_vec(&VepoConfig::load(repo))?) == config,
+            && hash(serde_json::to_vec(&VepoConfig::load_checked(repo)?)?) == config,
         "verification environment changed"
     );
     check_logs(repo, &log, &output.stdout, &output.stderr)?;

@@ -133,3 +133,88 @@ fn check_accepts_a_git_rev() {
     assert_eq!(code, 0, "{err}");
     assert!(err.contains("[vepo check] passed in "), "{err}");
 }
+
+#[cfg(unix)]
+#[test]
+fn check_uses_the_config_it_validated() {
+    assert_admitted_config(
+        &["check", "d1"],
+        "check_cmd = 'exit 17'",
+        "check_cmd = 'exit 23'",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn run_uses_the_config_it_validated() {
+    assert_admitted_config(
+        &[
+            "run",
+            "d1",
+            "--no-capture",
+            "--",
+            "sh",
+            "-c",
+            r#". ./.env && exit "$ADMITTED_CODE""#,
+        ],
+        "[env]\nADMITTED_CODE = '17'",
+        "[env]\nADMITTED_CODE = '23'",
+    );
+}
+
+#[cfg(unix)]
+fn assert_admitted_config(args: &[&str], admitted: &str, changed: &str) {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::time::{Duration, Instant};
+
+    let dir = setup(None);
+    let config = dir.path().join("vepo.toml");
+    let replacement = dir.path().join("replacement");
+    fs::write(&replacement, changed).unwrap();
+    assert!(Command::new("mkfifo")
+        .arg(&config)
+        .status()
+        .unwrap()
+        .success());
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_vepo"));
+    common::clear_slot_environment(&mut cmd);
+    let mut child = cmd.current_dir(dir.path()).args(args).spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut supplied = false;
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(
+                supplied,
+                "{args:?} exited before reading its config: {status}"
+            );
+            assert_eq!(status.code(), Some(17));
+            break;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{args:?} timed out (supplied config: {supplied})");
+        }
+        if !supplied {
+            // A successful nonblocking open proves the first reader has opened
+            // the FIFO. Replace its path before sending any bytes, so a second
+            // open would always see the other valid config.
+            match fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&config)
+            {
+                Ok(mut pipe) => {
+                    fs::rename(&replacement, &config).unwrap();
+                    pipe.write_all(admitted.as_bytes()).unwrap();
+                    supplied = true;
+                }
+                Err(e) if e.raw_os_error() == Some(libc::ENXIO) => {}
+                Err(e) => panic!("opening config pipe: {e}"),
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

@@ -247,6 +247,7 @@ fn compute_coverage(rows: &[EvidenceRow]) -> Coverage {
 }
 
 pub fn execute_review(root: &Path, args: &Args) -> Result<ReviewReport> {
+    let cfg = VepoConfig::load_checked(root)?;
     ensure!(!args.command[0].is_empty(), "empty oracle command");
     for value in args
         .command
@@ -260,7 +261,6 @@ pub fn execute_review(root: &Path, args: &Args) -> Result<ReviewReport> {
             "review arguments are recorded verbatim. Remove sensitive values"
         );
     }
-    let cfg = VepoConfig::load(root);
     vepo_project::require_private_backend(&cfg.backend)?;
     let store = VepoStore::open(root)?;
     let names: Vec<_> = std::iter::once(&args.head)
