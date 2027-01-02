@@ -3120,7 +3120,13 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
     .unwrap();
     fs::write(
         p.join("server.js"),
-        "const http = require('http');\nconst pkg = require('demo-pkg');\nconst port = Number(process.env.PORT || 3000);\nhttp.createServer((req, res) => { res.end(pkg.version); }).listen(port, '127.0.0.1');\n",
+        r#"const http = require('http');
+const pkg = require('demo-pkg');
+const server = http.createServer((req, res) => res.end(pkg.version));
+server.listen(Number(process.env.PORT), '127.0.0.1', () => {
+    console.log('READY', server.address().port);
+});
+"#,
     )
     .unwrap();
     fs::write(p.join(".gitignore"), "node_modules/\n").unwrap();
@@ -3198,158 +3204,97 @@ fn phase3a_streaming_apply_try_and_cross_slot_dep_identity_acceptance() {
             0
         );
 
+        use std::time::{Duration, Instant};
+
+        // Let Node bind an ephemeral port. Reserving and dropping a listener
+        // before startup races other tests, especially for the second preview.
+        let serve = |target: &str| {
+            let log = tempfile::NamedTempFile::new().unwrap();
+            let child = Command::new(vepo_bin())
+                .current_dir(p)
+                .args([
+                    "serve",
+                    target,
+                    "--port",
+                    "0",
+                    "--poll-ms",
+                    "50",
+                    "--",
+                    "node",
+                    "server.js",
+                ])
+                .stdout(log.as_file().try_clone().unwrap())
+                .stderr(log.as_file().try_clone().unwrap())
+                .spawn()
+                .unwrap();
+            (ChildGuard(child, false), log)
+        };
+
         let fetch_http = |port: u16| -> Option<String> {
             use std::io::{Read, Write};
             use std::net::TcpStream;
-            let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
-            s.set_read_timeout(Some(std::time::Duration::from_secs(2)))
-                .ok()?;
+            let timeout = Duration::from_millis(500);
+            let addr = ([127, 0, 0, 1], port).into();
+            let mut s = TcpStream::connect_timeout(&addr, timeout).ok()?;
+            s.set_read_timeout(Some(timeout)).ok()?;
+            s.set_write_timeout(Some(timeout)).ok()?;
             s.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
                 .ok()?;
             let mut buf = String::new();
             s.read_to_string(&mut buf).ok()?;
-            buf.split("\r\n\r\n").nth(1).map(|b| b.trim().to_string())
+            buf.split_once("\r\n\r\n")
+                .map(|(_, body)| body.trim().to_owned())
         };
-        let wait_http = |port: u16, expected: &str| -> String {
-            for _ in 0..80 {
-                if let Some(body) = fetch_http(port) {
-                    if body == expected {
-                        return body;
+
+        let wait_http = |child: &mut ChildGuard, log: &tempfile::NamedTempFile, expected: &str| {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            let mut last = None;
+            loop {
+                let output = fs::read_to_string(log.path()).unwrap();
+                if let Some(status) = child.0.try_wait().unwrap() {
+                    child.1 = true;
+                    panic!("serve exited with {status} waiting for {expected}: {output}");
+                }
+                // Rewind restarts Node, which gets a new port. Only use complete lines.
+                let port = output.rsplit_once('\n').and_then(|(lines, _)| {
+                    lines
+                        .lines()
+                        .rev()
+                        .find_map(|line| line.strip_prefix("READY ")?.parse().ok())
+                });
+                if let Some(port) = port {
+                    last = fetch_http(port);
+                    if last.as_deref() == Some(expected) {
+                        return;
                     }
                 }
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                assert!(
+                    Instant::now() < deadline,
+                    "expected HTTP body {expected}, last response {last:?}: {output}"
+                );
+                std::thread::sleep(Duration::from_millis(50));
             }
-            fetch_http(port).unwrap_or_else(|| "<no response>".into())
         };
 
-        let free_port = || -> u16 {
-            std::net::TcpListener::bind("127.0.0.1:0")
-                .unwrap()
-                .local_addr()
-                .unwrap()
-                .port()
-        };
-        let port_a = free_port();
-        let port_b = free_port();
+        // Round 1: feat runs v2 alongside sibling's v1.
+        let (mut feat, feat_log) = serve("feat");
+        wait_http(&mut feat, &feat_log, "2.0.0");
+        let (mut sibling, sibling_log) = serve("sibling");
+        wait_http(&mut sibling, &sibling_log, "1.0.0");
+        feat.stop();
+        sibling.stop();
 
-        // Round 1: `feat` gets slot-0 (v2), `sibling` gets slot-1 (v1)
-        let mut srv_feat = ChildGuard(
-            Command::new(vepo_bin())
-                .current_dir(p)
-                .args([
-                    "serve",
-                    "feat",
-                    "--port",
-                    &port_a.to_string(),
-                    "--poll-ms",
-                    "50",
-                    "--",
-                    "node",
-                    "server.js",
-                ])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-            false,
-        );
-        assert_eq!(wait_http(port_a, "2.0.0"), "2.0.0", "feat should load v2");
+        // Reverse startup order to exercise cross-slot dependency reuse.
+        let (mut sibling, sibling_log) = serve("sibling");
+        wait_http(&mut sibling, &sibling_log, "1.0.0");
+        let (mut feat, feat_log) = serve("feat");
+        wait_http(&mut feat, &feat_log, "2.0.0");
 
-        let mut srv_sib = ChildGuard(
-            Command::new(vepo_bin())
-                .current_dir(p)
-                .args([
-                    "serve",
-                    "sibling",
-                    "--port",
-                    &port_b.to_string(),
-                    "--poll-ms",
-                    "50",
-                    "--",
-                    "node",
-                    "server.js",
-                ])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-            false,
-        );
-        assert_eq!(
-            wait_http(port_b, "1.0.0"),
-            "1.0.0",
-            "sibling should load v1"
-        );
-
-        // Stop both so we can swap slots!
-        srv_feat.stop();
-        srv_sib.stop();
-
-        // Round 2: Start `sibling` FIRST (lands in slot-0 where feat ran v2!) and `feat` SECOND (slot-1)!
-        let port_a2 = free_port();
-        let port_b2 = free_port();
-        let mut srv_sib2 = ChildGuard(
-            Command::new(vepo_bin())
-                .current_dir(p)
-                .args([
-                    "serve",
-                    "sibling",
-                    "--port",
-                    &port_b2.to_string(),
-                    "--poll-ms",
-                    "50",
-                    "--",
-                    "node",
-                    "server.js",
-                ])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-            false,
-        );
-        assert_eq!(
-            wait_http(port_b2, "1.0.0"),
-            "1.0.0",
-            "sibling in slot-0 was contaminated by feat's v2!"
-        );
-
-        let mut srv_feat2 = ChildGuard(
-            Command::new(vepo_bin())
-                .current_dir(p)
-                .args([
-                    "serve",
-                    "feat",
-                    "--port",
-                    &port_a2.to_string(),
-                    "--poll-ms",
-                    "50",
-                    "--",
-                    "node",
-                    "server.js",
-                ])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-            false,
-        );
-        assert_eq!(
-            wait_http(port_a2, "2.0.0"),
-            "2.0.0",
-            "feat in slot-1 failed to load v2 from keyed dep cache!"
-        );
-
-        // Round 3: Rewind `feat` back to v1 while preview is LIVE -> serve must reload deps and return 1.0.0!
+        // A live rewind must restart feat using v1.
         assert_eq!(run_cmd(p, vepo_bin(), &["rewind", "feat", "1"], None).0, 0);
-        assert_eq!(
-            wait_http(port_a2, "1.0.0"),
-            "1.0.0",
-            "live serve did not reload deps to v1 after rewind!"
-        );
-
-        srv_sib2.stop();
-        srv_feat2.stop();
+        wait_http(&mut feat, &feat_log, "1.0.0");
+        sibling.stop();
+        feat.stop();
 
         // Host must still have v1 untouched
         assert!(
