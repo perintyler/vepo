@@ -580,7 +580,7 @@ impl Flow {
         }
         if flow.session.plan.watch_refs {
             let watch = flow.session.clone();
-            let reader = VepoStore::open_readonly(repo.join(".vepo")).map_err(io::Error::other)?;
+            let reader = VepoStore::open_repo_readonly(repo).map_err(io::Error::other)?;
             flow.watcher = Some(
                 thread::Builder::new()
                     .name("vepo-watch-refs".into())
@@ -607,7 +607,7 @@ impl Flow {
             // Watched sessions sample now rather than waiting for the next tick.
             // Keep Git and input hashing outside the session mutex.
             // The status response will take its own final observation.
-            let observed = VepoStore::open_readonly(session.repo.join(".vepo"))
+            let observed = VepoStore::open_repo_readonly(&session.repo)
                 .map_err(|e| e.to_string())
                 .and_then(|store| session.observe(&store))
                 .unwrap_or_default();

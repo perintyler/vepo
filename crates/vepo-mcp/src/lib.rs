@@ -212,6 +212,9 @@ fn serve_connection(
     client: &Arc<Client>,
 ) -> io::Result<()> {
     let connection = &client.connection;
+    // The synchronous request loop owns this cache. Independent workers
+    // never borrow it and disconnect drops all retained path counts.
+    let mut inventory = vepo_core::store::InventoryCache::default();
     let mut store = VepoStore::open(repo_root).ok();
     let cas = CasStore::open_readonly(repo_root.join(".vepo").join("objects"));
     let mut cached_view: Option<CachedView<'_>> = None;
@@ -314,7 +317,7 @@ fn serve_connection(
                     }
                 }
                 let mut bg_store = if wait && params["arguments"]["integration_only"] == true {
-                    VepoStore::open_readonly(repo_bg.join(".vepo")).ok()
+                    VepoStore::open_repo_readonly(&repo_bg).ok()
                 } else {
                     VepoStore::open(&repo_bg).ok()
                 };
@@ -331,6 +334,7 @@ fn serve_connection(
                         params: &params,
                         cancellation: Some(&flag),
                         integration: flow.as_deref(),
+                        inventory: None,
                     },
                 );
                 let _ = out_bg.respond(&resp);
@@ -358,6 +362,7 @@ fn serve_connection(
                 params: &req.params,
                 cancellation: None,
                 integration: integration.as_deref(),
+                inventory: Some(&mut inventory),
             },
         );
         if let Err(e) = client.respond(&resp) {
@@ -1209,6 +1214,7 @@ fn dispatch_tool<'a>(
     store: &mut Option<VepoStore>,
     cas: &'a CasStore,
     cached_view: &mut Option<CachedView<'a>>,
+    inventory: Option<&mut vepo_core::store::InventoryCache>,
     call: ToolCall<'_>,
 ) -> Result<Value, String> {
     let ToolCall {
@@ -1248,6 +1254,7 @@ fn dispatch_tool<'a>(
                 store,
                 cas,
                 cached_view,
+                inventory,
                 ToolCall {
                     name: delegated,
                     args,
@@ -1359,7 +1366,9 @@ fn dispatch_tool<'a>(
             let Some(store) = maybe_open_existing_store(repo_root, store)? else {
                 return Ok(without_store(repo_root, json!({ "deltas": [] })));
             };
-            let refs = store.list_ref_summaries().map_err(|e| e.to_string())?;
+            let refs = store
+                .list_ref_summaries_with_cache(inventory)
+                .map_err(|e| e.to_string())?;
             // Like `vepo list`, a ref whose Delta cannot be loaded fails the listing: leaving it
             // out would tell the caller that the name is free and its work is gone.
             let items = refs
@@ -1681,6 +1690,7 @@ fn dispatch_tool<'a>(
                         store,
                         cas,
                         cached_view,
+                        inventory,
                         ToolCall {
                             name: "vepo_splice",
                             args: &splice_args,
@@ -2028,13 +2038,14 @@ fn dispatch_tool<'a>(
                 return Err("summary must be boolean".into());
             }
             if args["summary"] == true {
-                let store = VepoStore::open_readonly(repo_root).map_err(|e| e.to_string())?;
-                let report = vepo_core::status_summary::StatusSummary::load(
+                let store = VepoStore::open_repo_readonly(repo_root).map_err(|e| e.to_string())?;
+                let report = vepo_core::status_summary::StatusSummary::load_with_cache(
                     repo_root,
                     &store,
                     current_head(repo_root).map_err(|e| e.to_string())?,
                     target.reference,
                     target.oid,
+                    inventory,
                 )
                 .map_err(|e| e.to_string())?;
                 return serde_json::to_value(report).map_err(|e| e.to_string());
@@ -2357,7 +2368,7 @@ fn resolve_writable_delta(repo_root: &Path, args: &Value) -> Result<String, Stri
 
 fn is_existing_ref(repo_root: &Path, name: &str) -> Result<bool, String> {
     use vepo_core::StoreError;
-    match VepoStore::open_readonly(repo_root) {
+    match VepoStore::open_repo_readonly(repo_root) {
         Ok(store) => store
             .get_ref_id(name)
             .map(|id| id.is_some())
@@ -2480,6 +2491,7 @@ fn get_or_load_view<'a, 'b>(
 }
 
 struct RpcCall<'a> {
+    inventory: Option<&'a mut vepo_core::store::InventoryCache>,
     id: Value,
     method: &'a str,
     params: &'a Value,
@@ -2494,6 +2506,7 @@ fn handle_rpc_request<'a>(
     call: RpcCall<'_>,
 ) -> JsonRpcResp {
     let RpcCall {
+        inventory,
         id,
         method,
         params,
@@ -2622,6 +2635,7 @@ fn handle_rpc_request<'a>(
                     store,
                     cas,
                     cached_view,
+                    inventory,
                     ToolCall {
                         name,
                         args,
@@ -2792,6 +2806,7 @@ mod tests {
                 params,
                 cancellation: None,
                 integration: None,
+                inventory: None,
             },
         )
     }
@@ -2809,6 +2824,7 @@ mod tests {
             store,
             cas,
             cached_view,
+            None,
             ToolCall {
                 name,
                 args,

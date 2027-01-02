@@ -215,7 +215,7 @@ pub enum Command {
 pub fn run(root: &Path, command: Command) -> Result<()> {
     match command {
         Command::List { after, limit, json } => {
-            let store = VepoStore::open_readonly(root)?;
+            let store = VepoStore::open_repo_readonly(root)?;
             let limit = usize::from(limit);
             let rows = store.list_variant_groups(after.as_deref(), limit)?;
             if json {
@@ -245,7 +245,7 @@ pub fn run(root: &Path, command: Command) -> Result<()> {
             json,
         } => {
             use std::io::Write;
-            let store = VepoStore::open_readonly(root)?;
+            let store = VepoStore::open_repo_readonly(root)?;
             let (id, bytes, executable) = {
                 // Keep the parent and its blobs live through projection, even
                 // if a concurrent drop releases the group's pin.
@@ -279,7 +279,7 @@ pub fn run(root: &Path, command: Command) -> Result<()> {
             command,
         } => compare(root, group, names, command)?,
         Command::Show { group, json } => {
-            let store = VepoStore::open_readonly(root)?;
+            let store = VepoStore::open_repo_readonly(root)?;
             let (parent, children) = {
                 let _guard = store.acquire_pub_lock()?;
                 store.load_variant_group(&group)?

@@ -32,7 +32,18 @@ impl StatusSummary {
         target_ref: String,
         target_oid: Option<String>,
     ) -> Result<Self, StoreError> {
-        let refs = store.list_ref_summaries()?;
+        Self::load_with_cache(root, store, head, target_ref, target_oid, None)
+    }
+
+    pub fn load_with_cache(
+        root: &Path,
+        store: &VepoStore,
+        head: String,
+        target_ref: String,
+        target_oid: Option<String>,
+        cache: Option<&mut crate::store::InventoryCache>,
+    ) -> Result<Self, StoreError> {
+        let refs = store.list_ref_summaries_with_cache(cache)?;
         let mut deltas = Vec::with_capacity(refs.len());
         for row in refs {
             let delta = row.summary?;

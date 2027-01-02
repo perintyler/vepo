@@ -509,7 +509,7 @@ fn bind_request(root: &Path, request: Request) -> Result<Vec<Result<Input, Outco
         paths.push((path, lang));
     }
     let inputs = {
-        let store = VepoStore::open_readonly(root.join(".vepo")).map_err(|e| e.to_string())?;
+        let store = VepoStore::open_repo_readonly(root).map_err(|e| e.to_string())?;
         let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
         let repo = PinnedRepo::open(root).map_err(|e| e.to_string())?;
         request

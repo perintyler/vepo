@@ -1217,7 +1217,7 @@ fn resolve_read_target(repo_root: &Path, target: &str) -> Result<(ReadCas, vepo_
     use vepo_git::read_target::ResolvedReadTarget;
     // An unreadable store may have a Delta shadowing a branch. Only a born
     // Git HEAD has unconditional precedence over Delta names.
-    let store_opt = match VepoStore::open_readonly(repo_root) {
+    let store_opt = match VepoStore::open_repo_readonly(repo_root) {
         Ok(store) => Some(store),
         Err(StoreError::NotInitialized(_) | StoreError::NotInitializedLinkedWorktree { .. }) => {
             None
@@ -2226,7 +2226,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         }
         Cmd::Status { json, target_ref, watch_target, summary } => report_status(&repo_root, target_ref.as_deref(), watch_target, |mut target| {
             let started = std::time::Instant::now();
-            let store = VepoStore::open_readonly(&repo_root)?;
+            let store = VepoStore::open_repo_readonly(&repo_root)?;
             let head = current_head(&repo_root)?;
             if summary {
                 let report = vepo_core::status_summary::StatusSummary::load(
@@ -3571,7 +3571,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let _ = vepo_project::cargo_target::seed_in_background(&repo, slot);
         }
         Cmd::List => {
-            let store = VepoStore::open_readonly(&repo_root)?;
+            let store = VepoStore::open_repo_readonly(&repo_root)?;
             let refs = store.list_ref_summaries()?;
             if refs.is_empty() {
                 println!("(no deltas)");
@@ -4430,7 +4430,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             integration,
             tool,
         } => {
-            let store = VepoStore::open_readonly(&repo_root)?;
+            let store = VepoStore::open_repo_readonly(&repo_root)?;
             let d = store.resolve(&target)?;
             if integration {
                 let review = assumptions::compute_integration_review(&store, &d);
@@ -6910,7 +6910,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             std::thread::scope(|scope| {
                                 for _ in 0..num_workers {
                                     scope.spawn(|| {
-                                        let worker_store = VepoStore::open_readonly(&repo_root);
+                                        let worker_store = VepoStore::open_repo_readonly(&repo_root);
                                         loop {
                                             let idx = next_idx.fetch_add(
                                                 1,

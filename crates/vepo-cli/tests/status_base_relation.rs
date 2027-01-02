@@ -354,6 +354,29 @@ fn mcp_status_with(fx: &Fixture, arguments: Value) -> Value {
 }
 
 #[test]
+fn tracked_database_name_does_not_redirect_cli_or_mcp_reads() {
+    let fx = Fixture::new();
+    let content = "ordinary tracked project content\n";
+    fx.commit("vepo.db", content);
+    fx.vepo_ok(&["init"]);
+    fx.vepo_ok(&["new", "saved"]);
+    let summary: Value =
+        serde_json::from_str(&fx.vepo_ok(&["status", "--summary", "--json"])).unwrap();
+    let mcp = mcp_status_with(&fx, serde_json::json!({"summary": true}));
+    assert_eq!(mcp, summary);
+    let saved = Fixture::delta_json(&summary, "saved");
+    assert!(!saved["delta_id"].as_str().unwrap().is_empty());
+    assert_eq!(fx.vepo_ok(&["read", "saved", "vepo.db"]), content);
+    assert_eq!(
+        fs::read_to_string(fx.repo.join("vepo.db")).unwrap(),
+        content
+    );
+    for sidecar in ["vepo.db-shm", "vepo.db-wal", "vepo.db-journal"] {
+        assert!(!fx.repo.join(sidecar).exists());
+    }
+}
+
+#[test]
 fn status_summary_matches_saved_counts_and_marks_skipped_checks() {
     let fx = ancestry_fixture();
     let target = "refs/heads/unavailable";

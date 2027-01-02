@@ -49,7 +49,7 @@ fn open(root: &Path, paths: &[String]) -> Result<VepoStore> {
             "invalid source path: {path:?}"
         );
     }
-    Ok(VepoStore::open_readonly(root.join(".vepo"))?)
+    Ok(VepoStore::open_repo_readonly(root)?)
 }
 
 // Saved revisions carry their own guard through projection. Retained children
