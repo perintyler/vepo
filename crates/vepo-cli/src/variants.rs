@@ -82,18 +82,26 @@ pub fn fork(
         let _guard = store.acquire_pub_lock()?;
         let parent = literal::resolve(&store, from, Some(expected.as_str()))?;
         ensure!(!parent.has_conflicts(), "unresolved conflicts in {from}");
-        let mut children = Vec::with_capacity(requests.len());
-        for Object(Variant { name, edits }) in requests {
-            let child = literal::prepare_variant(
-                &store,
-                root,
-                &parent,
-                edits.into_iter().map(|Object(edit)| edit).collect(),
-                Provenance::new("cli", format!("fork variant {name}")),
-            )
-            .with_context(|| format!("preparing variant {name}"))?;
-            children.push((name, child));
-        }
+        let prepare = || -> Result<_> {
+            let mut children = Vec::with_capacity(requests.len());
+            for Object(Variant { name, edits }) in requests {
+                let child = literal::prepare_variant(
+                    &store,
+                    root,
+                    &parent,
+                    edits.into_iter().map(|Object(edit)| edit).collect(),
+                    Provenance::new("cli", format!("fork variant {name}")),
+                )
+                .with_context(|| format!("preparing variant {name}"))?;
+                children.push((name, child));
+            }
+            Ok(children)
+        };
+        let children = if retain_group {
+            vepo_lift::ts_lift::with_variant_cache(prepare)
+        } else {
+            prepare()
+        }?;
         super::test_publish_barrier("fork-variants");
         if retain_group {
             let group = store.store_variant_group(from, expected, &children)?;
@@ -154,6 +162,16 @@ pub enum Command {
         /// Include the full child ID, UTF-8 content and executable bit.
         #[arg(long)]
         json: bool,
+    },
+    /// Read regular files from retained choices as JSON, sending identical content once.
+    ReadBatch {
+        group: String,
+        /// Retained name. Repeat to compare choices in the requested order.
+        #[arg(long = "name", value_name = "NAME", required = true)]
+        names: Vec<String>,
+        /// Canonical repository-relative file names shared by all choices.
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<String>,
     },
     /// List retained names and IDs. These IDs become ordinary revisions on promotion.
     Show {
@@ -224,10 +242,10 @@ pub fn run(root: &Path, command: Command) -> Result<()> {
                 // Keep the parent and its blobs live through projection, even
                 // if a concurrent drop releases the group's pin.
                 let _guard = store.acquire_pub_lock()?;
-                let (_, rows) = store.load_variant_group(&group)?;
+                let (_, rows) = store.load_variant_group_matching(&group, |n| n == name)?;
                 let (_, child) = rows
                     .into_iter()
-                    .find(|(n, _)| n == &name)
+                    .next()
                     .with_context(|| format!("unknown variant: {name}"))?;
                 let view = vepo_direct::VirtualView::for_delta(root, &child, store.cas());
                 let (bytes, executable) = view.read_file(&path)?.context("file not found")?;
@@ -242,6 +260,11 @@ pub fn run(root: &Path, command: Command) -> Result<()> {
                 io::stdout().lock().write_all(&bytes)?;
             }
         }
+        Command::ReadBatch {
+            group,
+            names,
+            paths,
+        } => crate::read_batch::run_group(root, group, names, paths)?,
         Command::Show { group, json } => {
             let store = VepoStore::open_readonly(root)?;
             let (parent, children) = {

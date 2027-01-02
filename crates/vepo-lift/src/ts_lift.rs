@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use tree_sitter::{Language, Node, Parser};
 use vepo_core::{DeltaOp, HashId, OpKind, OpTier};
 
@@ -1302,7 +1303,7 @@ pub fn lift_and_verify_source_cached(
     };
     let b = match cache_dir {
         Some(dir) => load_or_extract_base(lang, base, dir, extract),
-        None => extract(),
+        None => extract().map(Rc::new),
     };
     if cache_dir.is_some() && append_tree.is_none() {
         if let Some(b) = &b {
@@ -1397,13 +1398,82 @@ fn lang_tag(lang: LangKind) -> &'static str {
     }
 }
 
+// Each extraction owns spans, symbols, and maps as well as the source key.
+// Bound aggregate source independently of entry count and skip oversized bases.
+const VARIANT_CACHE_BYTES: usize = 256 * 1024;
+const VARIANT_CACHE_FILES: usize = 4;
+
+struct CachedBase {
+    lang: LangKind,
+    source: Box<[u8]>,
+    file: Rc<ExtractedFile>,
+}
+
+enum BaseCache {
+    Disk,
+    Local(Vec<CachedBase>),
+}
+
+thread_local! {
+    static BASE_CACHE: std::cell::RefCell<BaseCache> = const { std::cell::RefCell::new(BaseCache::Disk) };
+}
+
+/// During retained variant preparation, share the first fitting base
+/// extractions on this thread. Nested batches get their own independent cache.
+pub fn with_variant_cache<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(BaseCache);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            BASE_CACHE.replace(std::mem::replace(&mut self.0, BaseCache::Disk));
+        }
+    }
+    let _restore = Restore(BASE_CACHE.replace(BaseCache::Local(Vec::new())));
+    run()
+}
+
 /// Extract `base`, reusing a cached extraction keyed by (extractor version, language, content).
 fn load_or_extract_base(
     lang: LangKind,
     base: &[u8],
     dir: &std::path::Path,
     extract: impl FnOnce() -> Option<ExtractedFile>,
-) -> Option<ExtractedFile> {
+) -> Option<Rc<ExtractedFile>> {
+    // Keep the first fitting bases for the whole batch. Cycling over one
+    // more file than fits should use disk for that file, not reparse them all.
+    let fits = |entries: &[CachedBase]| {
+        entries.len() < VARIANT_CACHE_FILES
+            && base.len()
+                <= VARIANT_CACHE_BYTES - entries.iter().map(|e| e.source.len()).sum::<usize>()
+    };
+    let matches = |entry: &CachedBase| entry.lang == lang && entry.source.as_ref() == base;
+    let local = BASE_CACHE.with_borrow(|cache| {
+        let BaseCache::Local(entries) = cache else {
+            return None;
+        };
+        if let Some(entry) = entries.iter().find(|e| matches(e)) {
+            return Some(Some(Rc::clone(&entry.file)));
+        }
+        fits(entries).then_some(None)
+    });
+    if let Some(hit) = local {
+        return hit.or_else(|| {
+            let file = Rc::new(extract()?);
+            BASE_CACHE.with_borrow_mut(|cache| {
+                let BaseCache::Local(entries) = cache else {
+                    return;
+                };
+                // A reentrant extraction may have populated the cache.
+                if fits(entries) && !entries.iter().any(matches) {
+                    entries.push(CachedBase {
+                        lang,
+                        source: base.into(),
+                        file: Rc::clone(&file),
+                    });
+                }
+            });
+            Some(file)
+        });
+    }
     let mut h = blake3::Hasher::new();
     h.update(EXTRACT_CACHE_VERSION.as_bytes());
     h.update(lang_tag(lang).as_bytes());
@@ -1412,7 +1482,7 @@ fn load_or_extract_base(
     let file = dir.join(&key[..32]);
     if let Ok(raw) = std::fs::read(&file) {
         if let Ok(b) = serde_json::from_slice::<ExtractedFile>(&raw) {
-            return Some(b);
+            return Some(Rc::new(b));
         }
     }
     let b = extract()?;
@@ -1425,7 +1495,7 @@ fn load_or_extract_base(
             }
         }
     }
-    Some(b)
+    Some(Rc::new(b))
 }
 
 fn shift_span(s: &mut Span, delta: isize) {
@@ -2053,7 +2123,7 @@ pub fn project_source_cached(
 ) -> Option<Vec<u8>> {
     let extracted = match cache_dir {
         Some(dir) => load_or_extract_base(lang, base, dir, || extract_file(lang, base))?,
-        None => extract_file(lang, base)?,
+        None => Rc::new(extract_file(lang, base)?),
     };
     project_source_with_base(lang, base, &extracted, ops)
 }
@@ -2700,6 +2770,84 @@ pub fn has_valid_syntax(lang: LangKind, src: &[u8]) -> bool {
 #[cfg(test)]
 mod fast_lift_tests {
     use super::*;
+
+    #[test]
+    fn variant_cache_parses_five_alternating_bases_once_each() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("cache");
+        let mut parses = [0; 5];
+        with_variant_cache(|| {
+            for _ in 0..3 {
+                for (i, count) in parses.iter_mut().enumerate() {
+                    let base = format!("const x = {i};");
+                    let lang = LangKind::TypeScript;
+                    load_or_extract_base(lang, base.as_bytes(), &dir, || {
+                        *count += 1;
+                        extract_file(lang, base.as_bytes())
+                    })
+                    .unwrap();
+                }
+            }
+        });
+        assert_eq!(parses, [1; 5]);
+        assert_eq!(dir.read_dir().unwrap().count(), 1);
+    }
+
+    #[test]
+    fn variant_cache_limits_total_source_and_uses_disk_for_oversize_bases() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("cache");
+        let load = |lang, base: &[u8]| {
+            load_or_extract_base(lang, base, &dir, || extract_file(lang, base)).unwrap()
+        };
+        let bytes = vec![b' '; VARIANT_CACHE_BYTES + 1];
+        let ts = LangKind::TypeScript;
+        let small = b"const x = 1;";
+        with_variant_cache(|| {
+            let first = load(ts, small);
+            let other = load(LangKind::Tsx, small);
+            assert!(!Rc::ptr_eq(&first, &other));
+            let remaining = &bytes[1 + 2 * small.len()..];
+            let fill = load(ts, remaining);
+            assert!(!dir.exists());
+            let overflow = &bytes[1..];
+            load(ts, overflow);
+            assert!(load_or_extract_base(ts, overflow, &dir, || {
+                panic!("overflow should be available on disk")
+            })
+            .is_some());
+            assert!(Rc::ptr_eq(&first, &load(ts, small)));
+            assert!(Rc::ptr_eq(&fill, &load(ts, remaining)));
+        });
+        with_variant_cache(|| {
+            load(ts, &bytes);
+            assert!(load_or_extract_base(ts, &bytes, &dir, || None).is_some());
+        });
+        assert_eq!(dir.read_dir().unwrap().count(), 2);
+    }
+
+    #[test]
+    fn variant_cache_ignores_disk_and_restores_outer_cache_on_unwind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("cache");
+        let lang = LangKind::Rust;
+        let base = b"fn f() {}";
+        let load = || load_or_extract_base(lang, base, &dir, || extract_file(lang, base)).unwrap();
+        load();
+        with_variant_cache(|| {
+            assert!(load_or_extract_base(lang, base, &dir, || None).is_none());
+            let first = load();
+            let nested = std::panic::catch_unwind(|| {
+                with_variant_cache(|| {
+                    load();
+                    panic!("abort nested batch");
+                })
+            });
+            assert!(nested.is_err());
+            assert!(Rc::ptr_eq(&first, &load()));
+        });
+        assert!(load_or_extract_base(lang, base, &dir, || None).is_some());
+    }
 
     fn ops_of(o: SourceLiftOutcome) -> Option<Vec<DeltaOp>> {
         match o {

@@ -171,14 +171,28 @@ impl VepoStore {
     /// Load by full group ID, never by ref name or prefix. A caller that will
     /// promote these children holds the publication guard across both operations.
     pub fn load_variant_group(&self, group: &str) -> Result<(DeltaId, Variants), StoreError> {
+        self.load_variant_group_matching(group, |_| true)
+    }
+
+    /// Decode and validate the complete group in storage order, retaining only
+    /// matching children across pages. Keep the publication guard through
+    /// projection to protect the parent blobs against concurrent drop and GC.
+    pub fn load_variant_group_matching(
+        &self,
+        group: &str,
+        keep: impl Fn(&str) -> bool,
+    ) -> Result<(DeltaId, Variants), StoreError> {
         let tx = self.conn.unchecked_transaction()?;
         let (parent_id, frames) = read_group(&tx, group)?;
         let parent = self.get_delta(&parent_id)?;
         tx.commit()?;
+        // Page boundaries, limits and uniqueness apply to all decoded names,
+        // even if none of the children from a particular page are requested.
+        let mut names = Vec::new();
         let mut bytes = frames.as_slice();
         let mut rows = Vec::new();
         while !bytes.is_empty() {
-            if rows.len() >= MAX_ROWS || !rows.len().is_multiple_of(PAGE_ROWS) {
+            if names.len() >= MAX_ROWS || !names.len().is_multiple_of(PAGE_ROWS) {
                 return Err(invalid());
             }
             let (header, rest) = bytes.split_at_checked(4).ok_or_else(invalid)?;
@@ -188,10 +202,15 @@ impl VepoStore {
             if chunk.is_empty() || chunk.len() > PAGE_ROWS {
                 return Err(invalid());
             }
-            rows.extend(chunk);
+            for (name, child) in chunk {
+                if keep(&name) {
+                    rows.push((name.clone(), child));
+                }
+                names.push(name);
+            }
             bytes = rest;
         }
-        Self::validate_destinations(rows.iter().map(|(name, _)| name))?;
+        Self::validate_destinations(names.iter())?;
         Ok((parent_id, rows))
     }
 
