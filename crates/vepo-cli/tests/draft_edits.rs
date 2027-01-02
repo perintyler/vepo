@@ -464,6 +464,95 @@ fn literal_batches_guard_intermediate_bytes_and_publish_once() {
 }
 
 #[test]
+fn edit_json_receipts_chain_across_input_modes_and_reject_stale_guards() {
+    let r = Repo::new();
+    let store = VepoStore::open(r.0.path()).unwrap();
+    let initial = store.resolve("base").unwrap().id;
+    let mut guard = initial.clone();
+    for (args, stdin, expected) in [
+        (&["tool", "--file", "text"][..], "", "é\r\nsecond\n"),
+        (&["tool", "--stdin"], "from stdin\n", "from stdin\n"),
+        (
+            &["tool", "--replace", "stdin", "--with", "replace"],
+            "",
+            "from replace\n",
+        ),
+        (
+            &["--batch", "-"],
+            r#"[{"path":"tool","content":"one"},{"path":"tool","replace":"one","with":"two"},{"path":"extra","content":"three"}]"#,
+            "two",
+        ),
+    ] {
+        let mut cmd = vec![
+            "edit",
+            "base",
+            "--json",
+            "--expected-delta-id",
+            guard.as_str(),
+        ];
+        cmd.extend_from_slice(args);
+        let out = r.run(env!("CARGO_BIN_EXE_vepo"), &cmd, stdin, true);
+        let receipt: Value = serde_json::from_str(&out).unwrap();
+        let saved = store.resolve("base").unwrap();
+        assert_eq!(receipt["target"], "base");
+        assert_eq!(receipt["previous_delta_id"], guard.as_str());
+        assert_eq!(receipt["delta_id"], saved.id.as_str());
+        assert_eq!(receipt["ops_count"], saved.ops.len());
+        assert_eq!(saved.parents, [guard]);
+        let id = receipt["delta_id"].as_str().unwrap();
+        assert_eq!(r.cli(&["read", id, "tool", "--json"])["content"], expected);
+        guard = vepo_core::HashId(id.to_owned());
+    }
+    assert_eq!(
+        r.cli(&["read", guard.as_str(), "extra", "--json"])["content"],
+        "three"
+    );
+
+    let stale = r.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &[
+            "edit",
+            "base",
+            "tool",
+            "--file",
+            "text",
+            "--json",
+            "--expected-delta-id",
+            initial.as_str(),
+        ],
+        "",
+        false,
+    );
+    assert!(stale.contains("STALE_READ"), "{stale}");
+    assert_eq!(store.resolve("base").unwrap().id, guard);
+}
+
+#[test]
+fn edit_default_output_keeps_the_short_id_and_batch_summary() {
+    let r = Repo::new();
+    let store = VepoStore::open(r.0.path()).unwrap();
+    for (args, input, summary) in [
+        (&["edit", "base", "tool", "--stdin"][..], "updated", ""),
+        (
+            &["edit", "base", "--batch", "-"],
+            r#"[{"path":"tool","content":"again"}]"#,
+            "1 batch edit(s), ",
+        ),
+    ] {
+        let out = r.run(env!("CARGO_BIN_EXE_vepo"), args, input, true);
+        let saved = store.resolve("base").unwrap();
+        assert_eq!(
+            out,
+            format!(
+                "Updated `base` -> {} ({summary}{} total ops)\n",
+                saved.id.short(),
+                saved.ops.len()
+            )
+        );
+    }
+}
+
+#[test]
 fn literal_single_rejects_stale_and_malformed_guards() {
     let r = Repo::new();
     let original = r.cli(&["read", "base", "tool", "--json"]);
@@ -690,4 +779,68 @@ fn mcp_guarded_edits_return_lineage_and_reject_retries() {
         assert!(error.as_str().unwrap().contains("STALE_READ"), "{error}");
         assert_eq!(read(), after);
     }
+}
+
+#[test]
+fn edit_json_reports_saved_revision_when_submission_fails() {
+    let r = Repo::new();
+    let store = VepoStore::open(r.0.path()).unwrap();
+    let before = store.resolve("base").unwrap();
+    let error = r.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &[
+            "edit",
+            "base",
+            "tool",
+            "--stdin",
+            "--json",
+            "--submit",
+            "--expected-delta-id",
+            before.id.as_str(),
+        ],
+        "saved",
+        false,
+    );
+    let saved = store.resolve("base").unwrap();
+    assert_eq!(saved.parents, [before.id]);
+    assert!(
+        error.contains(&format!("edit saved as {}", saved.id.as_str())),
+        "{error}"
+    );
+    assert_eq!(r.ok(&["read", saved.id.as_str(), "tool"]), "saved");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn edit_json_includes_watcher_reply_for_the_saved_revision() {
+    use std::os::unix::net::UnixListener;
+
+    let r = Repo::new();
+    let store = VepoStore::open(r.0.path()).unwrap();
+    let before = store.resolve("base").unwrap();
+    let socket = UnixListener::bind(store.vepo_dir().join("team.sock")).unwrap();
+    let watcher = std::thread::spawn(move || {
+        let (mut client, _) = socket.accept().unwrap();
+        let request: Value = serde_json::from_reader(&client).unwrap();
+        client.write_all(br#"{"ok":{"generation":2}}"#).unwrap();
+        request
+    });
+    let receipt = r.cli(&[
+        "edit",
+        "base",
+        "tool",
+        "--file",
+        "text",
+        "--json",
+        "--submit",
+        "--expected-delta-id",
+        before.id.as_str(),
+    ]);
+    let saved = store.resolve("base").unwrap();
+    assert_eq!(receipt["submission"], json!({"generation":2}));
+    assert_eq!(receipt["delta_id"], saved.id.as_str());
+    assert_eq!(
+        watcher.join().unwrap(),
+        json!({"Submit":{"role":"base","id":saved.id}})
+    );
 }

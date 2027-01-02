@@ -226,3 +226,41 @@ fn mcp_new_and_fork_require_explicit_force() {
     );
     assert!(f.store().resolve("kept").unwrap().ops.is_empty());
 }
+
+#[test]
+fn edit_receipt_identifies_its_write_after_the_ref_advances() {
+    let f = Fixture::new();
+    let before = f.store().resolve("work").unwrap().id;
+    let original = f.read(FILE).unwrap();
+    let child = f.pause_writer(
+        &[
+            "edit",
+            "work",
+            FILE,
+            "--replace",
+            "a + b",
+            "--with",
+            "42",
+            "--expected-delta-id",
+            before.as_str(),
+            "--json",
+        ],
+        "edit-receipt",
+    );
+    let written = f.store().resolve("work").unwrap().id;
+    f.edit(FILE, "export const newer = true;\n");
+    let newer = f.store().resolve("work").unwrap().id;
+    let out = f.resume_writer(child, "edit-receipt");
+    assert!(out.status.success(), "{out:?}");
+    assert_ne!(written, before);
+    assert_ne!(newer, written);
+    let receipt: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(receipt["previous_delta_id"], before.as_str());
+    assert_eq!(receipt["delta_id"], written.as_str());
+    assert_eq!(
+        f.ok(&["read", written.as_str(), FILE]),
+        original.replace("a + b", "42")
+    );
+    assert_eq!(f.store().resolve("work").unwrap().id, newer);
+    assert_eq!(f.read(FILE).unwrap(), "export const newer = true;\n");
+}

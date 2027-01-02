@@ -484,6 +484,9 @@ enum Cmd {
     /// Zero-checkout file edit (auto-lifted into Tier-1 commutative ops; supports `--batch <file|->`)
     Edit {
         target: String,
+        /// Report the full input and saved Delta IDs, target and operation count.
+        #[arg(long)]
+        json: bool,
         /// Submit this saved revision to the current Linux team watcher.
         #[arg(long)]
         submit: bool,
@@ -3793,6 +3796,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         }
         Cmd::Edit {
             target,
+            json,
             submit,
             path,
             file,
@@ -3852,15 +3856,32 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     &store, &repo_root, &target, &d, items, Provenance::new("cli", message),
                 )?.0
             };
-            if submit {
-                return team::run(&repo_root,team::Action::Submit{role:target.clone(),id:next.id.0.clone()})
-                    .with_context(||format!("edit saved as {}. Check team status before retrying submission for {target}",next.id.as_str()));
+            let submission = if submit {
+                let action = team::Action::Submit { role: target.clone(), id: next.id.0.clone() };
+                Some(vepo_project::live::team_request(&store, action)
+                    .with_context(|| format!("edit saved as {}. Check team status before retrying submission for {target}", next.id.as_str()))?)
+            } else {
+                None
+            };
+            if json {
+                // The named ref may already have advanced. Report this write directly.
+                test_publish_barrier("edit-receipt");
+                println!("{}", serde_json::json!({
+                    "target": target,
+                    "previous_delta_id": d.id,
+                    "delta_id": next.id,
+                    "ops_count": next.ops.len(),
+                    "submission": submission,
+                }));
+            } else if let Some(response) = submission {
+                println!("{response}");
+            } else {
+                println!(
+                    "Updated `{target}` -> {} ({summary}{} total ops)",
+                    next.id.short(),
+                    next.ops.len()
+                );
             }
-            println!(
-                "Updated `{target}` -> {} ({summary}{} total ops)",
-                next.id.short(),
-                next.ops.len()
-            );
         }
         Cmd::Rm {
             target,

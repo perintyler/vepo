@@ -35,9 +35,13 @@ def exercise(root, binary):
         if name not in ids:
             run(binary, "new", name)
             ids[name] = json.loads(run(binary, "read", name, name, "--json"))["delta_id"]
-        run(binary, "edit", name, name, "--expected-delta-id", ids[name],
-            "--replace", before, "--with", after)
-        ids[name] = json.loads(run(binary, "read", name, name, "--json"))["delta_id"]
+        receipt = json.loads(run(
+            binary, "edit", name, name, "--expected-delta-id", ids[name],
+            "--replace", before, "--with", after, "--json"))
+        assert receipt["target"] == name and receipt["previous_delta_id"] == ids[name], receipt
+        assert receipt["ops_count"] > 0 and receipt["submission"] is None, receipt
+        assert len(receipt["delta_id"]) == 64 and receipt["delta_id"] != ids[name], receipt
+        ids[name] = receipt["delta_id"]
 
     save("left", "base", "first")
     log = root / "runs"

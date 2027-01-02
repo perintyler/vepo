@@ -41,9 +41,13 @@ def exercise(root, binary):
     run(binary, "init")
     run(binary, "new", "author")
     before = json.loads(run(binary, "read", "author", "item", "--json"))
-    run(binary, "edit", "author", "item", "--expected-delta-id", before["delta_id"],
-        "--replace", "base", "--with", "saved")
-    saved = json.loads(run(binary, "read", "author", "item", "--json"))["delta_id"]
+    receipt = json.loads(run(
+        binary, "edit", "author", "item", "--expected-delta-id", before["delta_id"],
+        "--replace", "base", "--with", "saved", "--json"))
+    assert receipt["target"] == "author" and receipt["previous_delta_id"] == before["delta_id"], receipt
+    assert receipt["ops_count"] > 0 and receipt["submission"] is None, receipt
+    assert len(receipt["delta_id"]) == 64 and receipt["delta_id"] != before["delta_id"], receipt
+    saved = receipt["delta_id"]
 
     plan, rule, runs = (root / name for name in ("plan.json", "rule", "runs"))
     rule.write_text("a\n")
