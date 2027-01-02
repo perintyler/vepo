@@ -1624,3 +1624,231 @@ fn retained_compare_keeps_parent_pinned_during_group_drop_and_gc() {
     r.ok(&["gc", "--json"]);
     assert!(store.resolve(parent).is_err());
 }
+
+#[test]
+fn mcp_variant_group_matches_cli_without_publishing_children() {
+    let r = Repo::new();
+    let (group, shown) = retained_comparison(&r);
+    r.ok(&["new", "blue"]);
+    let store = VepoStore::open_readonly(r.0.path()).unwrap();
+    let before = store.list_refs().unwrap();
+    let tool = "vepo_variant_group";
+    let page = r.cli(&["variant-group", "list", "--limit", "1", "--json"]);
+    assert_eq!(r.call(tool, json!({"action":"list","limit":1}), true), page);
+    assert_eq!(
+        r.call(tool, json!({"action":"list","after":group}), true),
+        r.cli(&["variant-group", "list", "--after", &group, "--json"])
+    );
+    let show = json!({"action":"show","group":group});
+    assert_eq!(r.call(tool, show.clone(), true), shown);
+    let batch = json!({"action":"read_batch","group":group,
+        "names":["blue","red"],"paths":["text","tool","text"]});
+    assert_eq!(
+        r.call(tool, batch.clone(), true),
+        r.cli(&[
+            "variant-group",
+            "read-batch",
+            &group,
+            "--name",
+            "blue",
+            "--name",
+            "red",
+            "text",
+            "tool",
+            "text"
+        ])
+    );
+
+    for args in [
+        json!({}),
+        json!({"action":"list","limit":0}),
+        json!({"action":"list","after":null}),
+        json!({"action":"list","limit":1001}),
+        json!({"action":"list","after":&group[..8]}),
+        json!({"action":"show"}),
+        json!({"action":"show","group":group,"limit":1}),
+        json!({"action":"show","group":"base"}),
+        json!({"action":"promote","group":group,"names":["red"]}),
+        json!({"action":"drop","group":group}),
+    ] {
+        r.call(tool, args, false);
+    }
+    for key in ["names", "paths", "group"] {
+        let mut invalid = batch.clone();
+        invalid.as_object_mut().unwrap().remove(key);
+        r.call(tool, invalid, false);
+    }
+    for (key, bad) in [
+        ("names", json!([])),
+        ("names", json!(["red", "red"])),
+        ("names", json!(["red", "missing"])),
+        ("paths", json!([])),
+        ("paths", json!(["tool", "missing"])),
+        ("paths", json!(["tool", "../text"])),
+        ("delta", json!("base")),
+    ] {
+        let mut invalid = batch.clone();
+        invalid[key] = bad;
+        r.call(tool, invalid, false);
+    }
+    assert_eq!(store.list_refs().unwrap(), before);
+    assert_eq!(r.cli(&["variant-group", "show", &group, "--json"]), shown);
+    for child in shown["variants"].as_array().unwrap() {
+        assert!(store.resolve(child["delta_id"].as_str().unwrap()).is_err());
+    }
+}
+
+#[test]
+fn mcp_invalid_variant_writes_do_not_initialize_a_store() {
+    let r = Repo(tempfile::tempdir().unwrap());
+    r.git(&["init", "-qb", "main"]);
+    r.git(&["commit", "--allow-empty", "-qm", "fixture"]);
+    for args in [
+        json!({"action":"retain","from":"base","variants":[
+            {"name":"red","edits":[{"path":"tool","content":"red"}]}
+        ]}),
+        json!({"action":"promote","from":"base","group":"a".repeat(64),
+            "expected_delta_id":"b".repeat(64),"names":["red"],"destination":null}),
+    ] {
+        r.call("vepo_variant_group", args, false);
+        assert!(!r.0.path().join(".vepo").exists());
+    }
+}
+
+#[test]
+fn mcp_variant_writes_guard_parent_and_publish_exact_choices_atomically() {
+    let r = Repo::new();
+    let store = VepoStore::open_readonly(r.0.path()).unwrap();
+    let pin = store.resolve("base").unwrap().id;
+    let tool = "vepo_variant_group";
+    let retain = json!({"action":"retain","from":"base","expected_delta_id":pin,"variants":[
+        {"name":"red","edits":[{"path":"tool","replace":"abc","with":"red"}]},
+        {"name":"blue","edits":[{"path":"tool","replace":"abc","with":"blue"}]},
+        {"name":"green","edits":[{"path":"tool","replace":"abc","with":"green"}]}
+    ]});
+    let before = store.list_refs().unwrap();
+    let mut bad = retain.clone();
+    bad["variants"][2]["edits"][0]["replace"] = json!("missing");
+    r.call(tool, bad, false);
+    for key in ["from", "expected_delta_id", "variants"] {
+        let mut missing = retain.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        r.call(tool, missing, false);
+    }
+    assert_eq!(
+        r.cli(&["variant-group", "list", "--json"])["groups"],
+        json!([])
+    );
+    let receipt = r.call(tool, retain.clone(), true);
+    let group = receipt["group"].as_str().unwrap();
+    assert_eq!(
+        receipt,
+        json!({"group":group,"from":"base","delta_id":pin,"count":3})
+    );
+    let shown = r.cli(&["variant-group", "show", group, "--json"]);
+    let variants = &shown["variants"];
+    assert_eq!(store.list_refs().unwrap(), before);
+    for variant in variants.as_array().unwrap() {
+        assert!(store
+            .resolve(variant["delta_id"].as_str().unwrap())
+            .is_err());
+    }
+
+    r.ok(&["new", "blue"]);
+    let occupied = store.list_refs().unwrap();
+    let mut promote = json!({"action":"promote","group":group,"from":"base",
+        "expected_delta_id":pin,"names":["green","red"]});
+    for key in ["from", "expected_delta_id", "names", "group"] {
+        let mut missing = promote.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        r.call(tool, missing, false);
+    }
+    for (key, bad) in [
+        ("names", json!(["red", "blue"])),
+        ("names", json!(["red", "red"])),
+        ("names", json!(["red", "missing"])),
+        ("destination", json!("backup")),
+        ("destination", Value::Null),
+        ("expected_delta_id", json!(&pin.as_str()[..8])),
+    ] {
+        let mut args = promote.clone();
+        args[key] = bad;
+        r.call(tool, args, false);
+        assert_eq!(store.list_refs().unwrap(), occupied);
+    }
+
+    // Move the source without changing the text matched by the edits.
+    r.ok(&[
+        "edit",
+        "base",
+        "text",
+        "--replace",
+        "second",
+        "--with",
+        "changed",
+    ]);
+    let moved = store.list_refs().unwrap();
+    let mut stale = retain;
+    stale["variants"][0]["name"] = json!("orange");
+    r.call(tool, stale, false);
+    r.call(tool, promote.clone(), false);
+    let mut wrong_parent = promote.clone();
+    wrong_parent["expected_delta_id"] = json!(store.resolve("base").unwrap().id);
+    r.call(tool, wrong_parent, false);
+    assert_eq!(store.list_refs().unwrap(), moved);
+    assert_eq!(
+        r.cli(&["variant-group", "list", "--json"])["groups"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    promote["from"] = json!(pin);
+    assert_eq!(
+        r.call(tool, promote.clone(), true),
+        json!({
+            "group":group,"from":pin,"delta_id":pin,"variants":[variants[2],variants[0]]
+        })
+    );
+    promote["names"] = json!(["blue"]);
+    promote["destination"] = json!("backup");
+    assert_eq!(
+        r.call(tool, promote, true),
+        json!({
+            "group":group,"from":pin,"delta_id":pin,
+            "variants":[{"name":"backup","delta_id":variants[1]["delta_id"]}]
+        })
+    );
+    for (i, name) in ["red", "backup", "green"].iter().enumerate() {
+        assert_eq!(
+            json!(store.resolve(name).unwrap().id),
+            variants[i]["delta_id"]
+        );
+    }
+    assert_eq!(r.ok(&["read", "blue", "tool"]), "abc\n");
+    assert_eq!(r.ok(&["read", "backup", "tool"]), "blue\n");
+}
+
+#[test]
+fn retained_group_reads_ignore_an_unrelated_project_database() {
+    let r = Repo::new();
+    let (group, shown) = retained_comparison(&r);
+    let unrelated = r.0.path().join("vepo.db");
+    fs::write(&unrelated, b"project data").unwrap();
+
+    let page = r.cli(&["variant-group", "list", "--json"]);
+    assert_eq!(page["groups"][0]["group"], group);
+    assert_eq!(r.cli(&["variant-group", "show", &group, "--json"]), shown);
+    assert_eq!(
+        r.ok(&["variant-group", "read", &group, "red", "tool"]),
+        "red\n"
+    );
+    let tool = "vepo_variant_group";
+    assert_eq!(r.call(tool, json!({"action":"list"}), true), page);
+    assert_eq!(
+        r.call(tool, json!({"action":"show","group":group}), true),
+        shown
+    );
+    assert_eq!(fs::read(unrelated).unwrap(), b"project data");
+}

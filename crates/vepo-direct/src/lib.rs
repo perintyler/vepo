@@ -7,6 +7,8 @@ mod namespace;
 pub mod source;
 pub use namespace::validate as validate_namespace;
 pub mod query_plan;
+pub mod read_batch;
+pub mod variants;
 mod vsym2;
 
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
