@@ -643,7 +643,9 @@ fn tool_definitions() -> Vec<Value> {
                 "required": ["action"],
                 "properties": {
                     "action": { "type": "string", "enum": ["create", "list", "drop", "rewind", "redo", "log"] },
-                    "name": { "type": "string", "description": "Delta name for action=create" },
+                    "name": { "type": "string", "description": "Single Delta name for action=create" },
+                    "names": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "For action=create, fork from one source into these new refs together. Requires from. Omit name, base and force. Returns from, delta_id and names." },
+                    "expected_delta_id": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "For action=create with from, require this full source Delta ID before creating any refs. Omit base and force." },
                     "delta": { "type": "string", "description": "Target Delta ref for drop/rewind/redo/log" },
                     "from": { "type": "string", "description": "Optional existing delta ref/ID to fork (action=create)" },
                     "base": { "type": "string", "description": "Optional Git ref/SHA to anchor at (action=create)" },
@@ -1056,6 +1058,46 @@ fn validate_output_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn fork_delta_refs(store: &VepoStore, args: &Value) -> Result<Value, String> {
+    let from = args["from"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("fork requires a nonempty `from`")?;
+    if args.get("base").is_some() || args.get("force").is_some() {
+        return Err("omit `base` and `force` when using `names` or `expected_delta_id`".into());
+    }
+    let expected = args
+        .get("expected_delta_id")
+        .map(|value| {
+            value
+                .as_str()
+                .filter(|id| is_delta_id(id) && !id.bytes().any(|b| b.is_ascii_uppercase()))
+                .map(|id| vepo_core::HashId(id.to_owned()))
+                .ok_or("expected_delta_id must be a full lowercase Delta ID")
+        })
+        .transpose()?;
+    let names = match (args.get("names"), args.get("name")) {
+        (Some(values), None) => serde_json::from_value::<Vec<String>>(values.clone())
+            .map_err(|_| "expected `names` to be an array of strings")?,
+        (None, Some(Value::String(name))) => vec![name.clone()],
+        _ => return Err("supply either `name` or `names`".into()),
+    };
+    if names.is_empty() {
+        return Err("`names` must not be empty".into());
+    }
+    for name in &names {
+        validate_output_name(name)?;
+    }
+    let d = store
+        .fork_many(from, &names, expected.as_ref())
+        .map_err(|e| e.to_string())?;
+    if args.get("names").is_some() {
+        Ok(json!({"from": from, "delta_id": d.id, "names": names}))
+    } else {
+        Ok(json!({"name": names[0], "delta_id": d.id}))
+    }
+}
+
 struct ToolCall<'a> {
     name: &'a str,
     args: &'a Value,
@@ -1087,6 +1129,11 @@ fn dispatch_tool<'a>(
     match name {
         "vepo_delta" => {
             let action = args["action"].as_str().ok_or("missing `action`")?;
+            if action != "create"
+                && (args.get("names").is_some() || args.get("expected_delta_id").is_some())
+            {
+                return Err("`names` and `expected_delta_id` require action=create".into());
+            }
             let delegated = match action {
                 "create" => "vepo_delta_create",
                 "list" => "vepo_delta_list",
@@ -1152,6 +1199,9 @@ fn dispatch_tool<'a>(
         }
         "vepo_delta_create" => {
             let store = ensure_writable_store(repo_root, store)?;
+            if args.get("names").is_some() || args.get("expected_delta_id").is_some() {
+                return fork_delta_refs(store, args);
+            }
             let dname = args["name"].as_str().ok_or("missing `name`")?;
             validate_output_name(dname)?;
             let force = args["force"].as_bool().unwrap_or(false);
@@ -2844,6 +2894,12 @@ mod tests {
             && t["inputSchema"]["properties"]["virtual"]["type"] == "boolean"
             && t["inputSchema"]["additionalProperties"] == false
             && t["inputSchema"]["properties"].get("sdk_build").is_none()));
+        let delta = tools.iter().find(|t| t["name"] == "vepo_delta").unwrap();
+        let props = &delta["inputSchema"]["properties"];
+        assert_eq!(props["names"]["items"]["type"], "string");
+        assert_eq!(props["names"]["uniqueItems"], true);
+        assert_eq!(props["expected_delta_id"]["pattern"], "^[0-9a-f]{64}$");
+        assert!(!tools.iter().any(|t| t["name"] == "vepo_delta_create"));
         for expected in ["vepo_live", "vepo_team", "vepo_delta", "vepo_resolve"] {
             assert!(
                 tools.iter().any(|t| t["name"] == expected),
@@ -3649,6 +3705,51 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         )
         .unwrap();
         assert_eq!(listed["deltas"].as_array().unwrap().len(), 1);
+
+        let mut delta =
+            |args: Value| dispatch_tool(p, &mut store, &cas, &mut cv, "vepo_delta", &args, "op");
+        let id = &created["delta_id"];
+        let stale = "0".repeat(64);
+        for mut args in [
+            json!({"from":"work","names":[]}),
+            json!({"from":"work","names":null}),
+            json!({"from":"work","names":"x"}),
+            json!({"from":"work","names":["x",42]}),
+            json!({"from":"work","names":["x","HEAD"]}),
+            json!({"from":"work","names":["x","x"]}),
+            json!({"from":"work","names":["x","work"]}),
+            json!({"from":"work","names":["x"],"name":"y"}),
+            json!({"from":"work","names":["x"],"base":"HEAD"}),
+            json!({"from":"work","names":["x"],"force":false}),
+            json!({"names":["x"]}),
+            json!({"name":"x","expected_delta_id":id}),
+            json!({"from":"work","name":"x","expected_delta_id":id,"force":true}),
+            json!({"from":"work","name":"x","expected_delta_id":null}),
+            json!({"from":"work","name":"x","expected_delta_id":stale}),
+            json!({"from":"work","names":["x"],"expected_delta_id":"short"}),
+            json!({"from":"work","names":["x"],"expected_delta_id":stale}),
+        ] {
+            args["action"] = json!("create");
+            assert!(delta(args.clone()).is_err(), "{args}");
+        }
+        assert!(delta(json!({"action":"list","names":["x"]})).is_err());
+        let listed = delta(json!({"action":"list"})).unwrap();
+        assert_eq!(listed["deltas"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            delta(
+                json!({"action":"create","from":"work","names":["y","x"],"expected_delta_id":id})
+            )
+            .unwrap(),
+            json!({"from":"work","delta_id":id,"names":["y","x"]})
+        );
+        assert_eq!(
+            delta(json!({"action":"create","from":"x","name":"z","expected_delta_id":id})).unwrap(),
+            json!({"name":"z","delta_id":id})
+        );
+        assert_eq!(
+            delta(json!({"action":"create","from":id,"names":["w"]})).unwrap(),
+            json!({"from":id,"delta_id":id,"names":["w"]})
+        );
 
         // vepo_edit rename_to & delete
         dispatch_tool(

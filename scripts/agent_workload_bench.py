@@ -38,6 +38,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import resource
 import shutil
 import subprocess
@@ -244,8 +245,26 @@ def score(backend, root, repo, env, base, tasks, slots, accepted, rejected, conf
     }
 
 
+def create_candidates(vepo_bin: Path, repo: Path, env: dict[str, str], names: list[str], batch_fork: bool) -> None:
+    for name in names[:1] if batch_fork else names:
+        run([str(vepo_bin), "new", name], repo, env)
+    if not batch_fork or len(names) < 2:
+        return
+
+    seed, *targets = names
+    log = run([str(vepo_bin), "op", "log", "--ref", seed, "-l", "1", "--json"], repo, env)
+    entry, = json.loads(log.stdout)
+    revision = entry["new_delta_id"]
+    if entry["ref_name"] != seed or not re.fullmatch(r"[0-9a-f]{64}", revision):
+        raise RuntimeError("invalid seed revision for batch fork")
+    result = run([str(vepo_bin), "fork", seed, *targets, "--expected-delta-id", revision, "--json"], repo, env)
+    receipt = json.loads(result.stdout)
+    if receipt["from"] != seed or receipt["names"] != targets or receipt["delta_id"] != revision:
+        raise RuntimeError("batch fork receipt does not match requested candidates")
+
+
 def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slots: int,
-                        recheck_failures: bool = False) -> dict:
+                        recheck_failures: bool = False, batch_fork: bool = False) -> dict:
     with tempfile.TemporaryDirectory(prefix="vepo-agent-wl-") as td:
         root = Path(td)
         home = root / "home"
@@ -257,8 +276,7 @@ def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slot
         base_sha = run(["git", "rev-parse", "HEAD"], repo, env).stdout.strip()
         start = (time.perf_counter(), cpu_seconds())
         run([str(vepo_bin), "init"], repo, env)
-        for t in tasks:
-            run([str(vepo_bin), "new", t["id"]], repo, env)
+        create_candidates(vepo_bin, repo, env, [t["id"] for t in tasks], batch_fork)
 
         # Limit concurrent commands. Vepo manages its own Slot pool.
         def worker(task: dict) -> bool:
@@ -398,6 +416,8 @@ def main() -> int:
                     help="Test after each merge or test disjoint changes together before committing")
     ap.add_argument("--workload", choices=("mixed", "disjoint"), default="mixed")
     ap.add_argument("--git-first", action="store_true", help="Reverse arm order for paired trials")
+    ap.add_argument("--batch-fork", action="store_true",
+                    help="Create one Vepo candidate and fork all other names from its pinned revision")
     ap.add_argument("--recheck-failures", action="store_true",
                     help="Send known failed workers to Vepo queue as an extra diagnostic")
     args = ap.parse_args()
@@ -419,13 +439,13 @@ def main() -> int:
 
         if args.git_first:
             g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool, args.git_integration)
-        v = bench_vepo_workload(vepo_bin, base_repo, tasks, args.slots, args.recheck_failures)
+        v = bench_vepo_workload(vepo_bin, base_repo, tasks, args.slots, args.recheck_failures, args.batch_fork)
         if not args.git_first:
             g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool, args.git_integration)
 
     if args.json:
         print(json.dumps({
-            "git_integration": args.git_integration,
+            "git_integration": args.git_integration, "batch_fork": args.batch_fork,
             "recheck_failures": args.recheck_failures, "workload": args.workload, "git_first": args.git_first,
             "vepo_version": subprocess.check_output([vepo_bin, "--version"], text=True).strip(),
             "vepo_sha256": hashlib.sha256(vepo_bin.read_bytes()).hexdigest(),
@@ -435,6 +455,8 @@ def main() -> int:
             "load": bench_guard.record(),
         }, indent=2))
     else:
+        if args.batch_fork:
+            print("Vepo candidate setup uses batch fork")
         print(f"=== {args.workload}, {args.git_pool}, {args.git_integration} ({args.candidates} candidates, {args.slots} workers, {args.dep_files} dep files) ===")
         print(f"{'Metric':38s} | {'Vepo':>14s} | {'Pooled Git':>14s}")
         print("-" * 72)

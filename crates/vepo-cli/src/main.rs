@@ -267,13 +267,21 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// O(1) fork an existing Delta ref/ID into a new named ref
+    /// Fork an existing Delta ref/ID into one or more new named refs
     Fork {
         from: String,
-        to: String,
-        /// Replace an existing Delta ref of the same name
-        #[arg(long)]
+        /// Destination names, created together from the same revision
+        #[arg(required = true, value_name = "TO")]
+        names: Vec<String>,
+        /// Require the source to match this full Delta ID
+        #[arg(long, value_name = "FULL")]
+        expected_delta_id: Option<String>,
+        /// Replace one existing ref on an unguarded fork
+        #[arg(long, conflicts_with = "expected_delta_id")]
         force: bool,
+        /// Report the full source ID and destination names in order
+        #[arg(long)]
+        json: bool,
     },
     /// Show Git HEAD, Delta bases relative to HEAD and a local target ref, and Slots
     Status {
@@ -1995,15 +2003,47 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 &base_oid[..base_oid.len().min(12)]
             );
         }
-        Cmd::Fork { from, to, force } => {
-            validate_delta_name(&to)?;
-            let store = VepoStore::open(&repo_root)?;
-            if !force && store.get_ref_id(&to)?.is_some() {
-                bail!("delta ref `{to}` already exists; pass --force to replace it");
+        Cmd::Fork {
+            from,
+            names,
+            expected_delta_id,
+            force,
+            json,
+        } => {
+            for name in &names {
+                validate_delta_name(name)?;
             }
-            test_publish_barrier("ref-create");
-            let d = store.fork_with_force(&from, &to, force)?;
-            println!("Forked `{from}` -> `{to}` ({})", d.id.short());
+            if force && names.len() != 1 {
+                bail!("--force requires a single destination");
+            }
+            let expected = expected_delta_id.map(vepo_core::HashId);
+            if let Some(id) = &expected {
+                let hex = id.as_str();
+                if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    bail!("--expected-delta-id requires a full 64-character hexadecimal Delta ID");
+                }
+            }
+            let store = VepoStore::open(&repo_root)?;
+            let d = if names.len() == 1 && expected.is_none() {
+                let to = &names[0];
+                if !force && store.get_ref_id(to)?.is_some() {
+                    bail!("delta ref `{to}` already exists; pass --force to replace it");
+                }
+                test_publish_barrier("ref-create");
+                store.fork_with_force(&from, to, force)?
+            } else {
+                test_publish_barrier("ref-create");
+                store.fork_many(&from, &names, expected.as_ref())?
+            };
+            if json {
+                println!("{}", serde_json::json!({
+                    "from": from, "delta_id": d.id.as_str(), "names": names,
+                }));
+            } else {
+                for to in &names {
+                    println!("Forked `{from}` -> `{to}` ({})", d.id.short());
+                }
+            }
         }
         Cmd::Status { json, target_ref, watch_target, summary } => report_status(&repo_root, target_ref.as_deref(), watch_target, |mut target| {
             let started = std::time::Instant::now();

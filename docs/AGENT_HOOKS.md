@@ -2,6 +2,18 @@
 
 Wire `vepo` into Claude Code or Codex via MCP so agents read, edit (with optimistic `expected_digest` concurrency), verify, and compose Deltas without ever dirtying your host working tree.
 
+## Start several writers from one revision
+
+Give each writer a different name. If `seed` is a moving name, use its last observed full Delta ID as a guard.
+
+```sh
+vepo fork seed parser-a parser-b tests --expected-delta-id "$seed_id" --json
+```
+
+The equivalent MCP request uses `vepo_delta` with `action: "create"`, `from: "seed"`, `names: ["parser-a", "parser-b", "tests"]` and `expected_delta_id` set to the full ID. You can also fork directly from an immutable ID.
+
+Vepo creates all names in one transaction. A stale source, invalid name, duplicate or occupied destination leaves every destination unchanged. Omit `force` for grouped or guarded forks. The response contains `from`, `names` and the shared starting `delta_id`. Pass that ID to each writer as the expected revision for its first edit. After the edit, use the new ID returned for that writer. If the fork response is interrupted, inspect each destination’s log before retrying.
+
 ## Integrating parallel work
 
 When the task calls for combining work, use `vepo_delta_list` to find the intended inputs and check their `base_oid`. Inspect each diff. A shared base alone does not imply that two tasks belong together.

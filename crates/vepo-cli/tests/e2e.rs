@@ -2446,6 +2446,91 @@ fn assessment_2018_linked_worktree_ref_guard_manifest_sync_and_gc() {
 }
 
 #[test]
+fn cli_guarded_fork_is_atomic_and_children_advance_independently() {
+    let dir = setup_repo();
+    let p = dir.path();
+    let ok = |args: &[&str], input: Option<&str>| {
+        let (rc, out, err) = run_cmd(p, vepo_bin(), args, input);
+        assert_eq!(rc, 0, "{args:?}: {err}");
+        out
+    };
+    ok(&["init"], None);
+    ok(&["new", "parent"], None);
+    let store = vepo_core::VepoStore::open_readonly(p).unwrap();
+    let stale = store.resolve("parent").unwrap().id.0;
+    ok(&["fork", "parent", "occupied"], None);
+    ok(&["edit", "parent", "flag.txt", "--stdin"], Some("shared\n"));
+    let head = store.resolve("parent").unwrap().id.0;
+    assert_ne!(head, stale);
+
+    // A bad later destination must leave even the first destination unpublished.
+    let before = store.list_refs().unwrap();
+    let reject = |args: &[&str]| {
+        let (rc, _, err) = run_cmd(p, vepo_bin(), args, None);
+        assert!(rc > 0, "expected failure for {args:?}: {err}");
+        assert_eq!(store.list_refs().unwrap(), before, "{args:?}");
+    };
+    reject(&["fork", "parent", "first", "occupied"]);
+    reject(&["fork", "parent", "first", "first"]);
+    reject(&["fork", "parent", "first", "../invalid"]);
+    reject(&[
+        "fork",
+        "parent",
+        "first",
+        "second",
+        "--expected-delta-id",
+        &stale,
+    ]);
+    reject(&["fork", "parent", "first", "second", "--force"]);
+    reject(&[
+        "fork",
+        "parent",
+        "occupied",
+        "--force",
+        "--expected-delta-id",
+        &head,
+    ]);
+
+    let out = ok(
+        &[
+            "fork",
+            "parent",
+            "zeta",
+            "alpha",
+            "--expected-delta-id",
+            &head,
+            "--json",
+        ],
+        None,
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&out).unwrap(),
+        serde_json::json!({"from": "parent", "delta_id": head, "names": ["zeta", "alpha"]})
+    );
+    for (name, content) in [("zeta", "one\n"), ("alpha", "two\n")] {
+        assert_eq!(store.resolve(name).unwrap().id.0, head);
+        ok(
+            &[
+                "edit",
+                name,
+                "flag.txt",
+                "--stdin",
+                "--expected-delta-id",
+                &head,
+            ],
+            Some(content),
+        );
+    }
+    for (name, content) in [
+        ("parent", "shared\n"),
+        ("zeta", "one\n"),
+        ("alpha", "two\n"),
+    ] {
+        assert_eq!(ok(&["read", name, "flag.txt"], None), content);
+    }
+}
+
+#[test]
 fn phase1_lca_sibling_revert_symmetry_and_selective_op_log_undo() {
     let tmp = setup_repo();
     let p = tmp.path();
