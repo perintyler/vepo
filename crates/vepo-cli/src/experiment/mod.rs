@@ -14,6 +14,7 @@ use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use vepo_core::{Delta, Provenance, VepoConfig, VepoStore};
+use vepo_project::isolation::observe;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -382,21 +383,6 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
         );
     }
     Ok(())
-}
-
-fn observe(rows: &[Value]) -> Vec<(u64, Option<bool>)> {
-    rows.iter()
-        .map(|row| {
-            (
-                row["mask"].as_u64().expect("validated mask"),
-                match row["check"]["outcome"].as_str() {
-                    Some("pass") => Some(true),
-                    Some("fail") => Some(false),
-                    _ => None,
-                },
-            )
-        })
-        .collect()
 }
 
 fn repair_gate(full: u64, observations: &[(u64, Option<bool>)]) -> bool {

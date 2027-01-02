@@ -1,4 +1,4 @@
-use crate::verify_engine::{parse_test_output, persist_bounded_log};
+use crate::verify_engine::persist_bounded_log;
 use serde_json::{json, Value};
 use std::path::Path;
 use vepo_core::{Delta, VepoConfig, VepoStore};
@@ -41,11 +41,10 @@ pub(super) fn run(
 pub(crate) fn classify(
     root: &Path,
     cfg: &VepoConfig,
-    command: &[String],
+    _command: &[String],
     res: &vepo_project::RunOutcome,
 ) -> Value {
     let exec = &res.exec;
-    let code = exec.exit_code;
     let (id, ..) = persist_bounded_log(root, &exec.stdout, &exec.stderr, MAX_STDOUT);
 
     // The shared log writer is best-effort. Missing or partial logs cannot
@@ -61,37 +60,10 @@ pub(crate) fn classify(
         path.metadata()
             .is_ok_and(|meta| meta.is_file() && meta.len() == *len as u64)
     });
-    let (outcome, reason) = match code {
-        _ if !complete => ("inconclusive", Some("incomplete log")),
-        _ if res.inputs_changed != Some(false) => {
-            ("inconclusive", Some("input integrity unknown or changed"))
-        }
-        // A successful probe may itself return a compiler diagnostic.
-        0 => ("pass", None),
-        _ if parse_test_output(command, &exec.stdout, &exec.stderr, code)
-            .setup_or_compile_error =>
-        {
-            ("inconclusive", Some("setup or compile error"))
-        }
-        // The readonly launcher can exit 1 before the check even starts.
-        1 if !cfg.readonly_paths.is_empty()
-            && exec.stderr.lines().any(|line| {
-                ["unshare:", "mount:", "vepo: --readonly", "sandbox-exec:"]
-                    .iter()
-                    .any(|prefix| line.starts_with(prefix))
-            }) =>
-        {
-            ("inconclusive", Some("readonly setup failed"))
-        }
-        1 => ("fail", None),
-        _ => ("inconclusive", Some("unexpected exit code")),
-    };
-    json!({
-        "outcome": outcome, "reason": reason,
-        "exit_code": code, "log_id": complete.then_some(id),
-        "input_digest": res.input_digest, "auxiliary_digest": res.auxiliary_digest,
-        "stdout": exact_stdout(&exec.stdout), "duration_ms": exec.duration_ms,
-    })
+    let mut check = vepo_project::isolation::classify(cfg, res, complete);
+    check["log_id"] = json!(complete.then_some(id));
+    check["stdout"] = json!(exact_stdout(&exec.stdout));
+    check
 }
 
 #[cfg(test)]

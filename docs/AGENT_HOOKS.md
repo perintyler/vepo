@@ -36,6 +36,16 @@ Only `status: "passed"` counts as a successful diagnostic. Both `vepo_verify` an
 
 The BLAKE3 `build_id` covers `build_inputs`, including the source IDs, tool, label, server binary, arguments, configuration and projected file manifest when available. These diagnostics cannot authorize publication. External tools, installed dependencies, per-Slot values and ambient environment remain unsealed. Host files synced into the projection can subsequently change. A check compares its original projected inputs at exit and cannot detect temporary changes that were restored. Rerun when inputs may have changed.
 
+### Isolate a failing combination
+
+Pass the individual revisions to `vepo_verify` so Vepo can test subsets. Use 2–16 distinct, conflict-free revisions from one repository and base commit. Choose a trusted, repeatable command that exits 0 on success and 1 on assertion failure.
+
+```js
+vepo_verify({ deltas: ["encoder", "decoder"], command: ["sh", "check-roundtrip.sh"], isolate_budget: 3 })
+```
+
+If the pair fails, three extra attempts cover the base and both individual changes. If all three pass, `isolation.minimal_failures` contains `["encoder", "decoder"]` as a group. Check `isolation.complete` before treating the list as exhaustive. A passing pair costs one check. The budget accepts integers from 1 to 256 and cannot be combined with `virtual_compute`.
+
 ## 1. MCP Server Registration
 
 The fastest way to register `vepo mcp` (plus hooks) is via `vepo setup`:
