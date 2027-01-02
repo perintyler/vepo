@@ -848,3 +848,54 @@ fn queue_reports_selected_ids_in_input_order_after_rebase_and_concurrent_edit() 
     );
     assert_eq!(verdict["publication_eligible"], false);
 }
+
+#[test]
+#[cfg(debug_assertions)]
+fn guarded_rebase_rejects_an_edit_after_selection_even_on_noop() {
+    for advance in [false, true] {
+        let f = Fixture::new();
+        f.edit("selected.txt", "original\n");
+        let selected = f.store().resolve("work").unwrap().id;
+        if advance {
+            let commit = Command::new("git")
+                .current_dir(&f.repo)
+                .args(["commit", "--allow-empty", "-qm", "advance"])
+                .output()
+                .unwrap();
+            assert!(commit.status.success(), "{commit:?}");
+        }
+
+        // A no-op skips the final compare-and-swap. Both paths must still
+        // detect this writer and withhold the success receipt.
+        let site = "rebase-selected";
+        let rebase = f.pause_writer(
+            &[
+                "rebase",
+                "work",
+                "--expected-delta-id",
+                selected.as_str(),
+                "--json",
+            ],
+            site,
+        );
+        f.edit("selected.txt", "replacement\n");
+        let winner = f.store().resolve("work").unwrap().id;
+        let history = f.history_ids("work");
+        let out = f.resume_writer(rebase, site);
+        assert_ne!(selected, winner);
+        assert!(!out.status.success(), "advance={advance}: {out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains(selected.as_str()) && error.contains(winner.as_str()),
+            "{error}"
+        );
+        assert_eq!(f.history_ids("work"), history);
+        assert_eq!(f.store().resolve("work").unwrap().id, winner);
+        assert_eq!(f.read("selected.txt").unwrap(), "replacement\n");
+        assert_eq!(
+            f.ok(&["read", selected.as_str(), "selected.txt"]),
+            "original\n"
+        );
+    }
+}

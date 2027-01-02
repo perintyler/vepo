@@ -314,6 +314,222 @@ fn rebase_refuses_when_base_is_ahead_diverged_or_unrelated_and_keeps_the_edit() 
 }
 
 #[test]
+fn guarded_rebase_receipts_preserve_exact_bytes_and_noop_history() {
+    let fx = Fixture::new();
+    let base = fx.commit("a.txt", "initial\n");
+    let head = fx.commit("b.txt", "upstream\n");
+    fx.vepo_ok(&["init"]);
+    fx.vepo_ok(&["new", "work", "--base", &base]);
+    fx.vepo_ok(&[
+        "edit",
+        "work",
+        "a.txt",
+        "--replace",
+        "initial",
+        "--with",
+        "edited",
+    ]);
+    let history = || -> Value {
+        serde_json::from_str(&fx.vepo_ok(&["op", "log", "--ref", "work", "--json"])).unwrap()
+    };
+    let rebase = |pin: &str| -> Value {
+        serde_json::from_str(&fx.vepo_ok(&["rebase", "work", "--expected-delta-id", pin, "--json"]))
+            .unwrap()
+    };
+    let before = history();
+    let old = before[0]["new_delta_id"].as_str().unwrap();
+    assert_eq!(old.len(), 64);
+    let receipt = rebase(old);
+    let after = history();
+    let current = after[0]["new_delta_id"].as_str().unwrap();
+    assert_eq!(current.len(), 64);
+    assert_ne!(old, current);
+    assert_eq!(
+        receipt,
+        serde_json::json!({
+            "target":"work","previous_delta_id":old,"delta_id":current,
+            "base_oid":head,"changed":true,"conflicts":0
+        })
+    );
+    assert_eq!(fx.vepo_ok(&["read", current, "a.txt"]), "edited\n");
+    assert_eq!(fx.vepo_ok(&["read", current, "b.txt"]), "upstream\n");
+
+    // The stale caller must fail even though the new head already matches,
+    // and even when explicitly overriding ancestry checks.
+    let reject = |target: &str, pin: &str, extra: &[&str], code: i32, reason: &str| {
+        let mut args = vec!["rebase", target, "--expected-delta-id", pin, "--json"];
+        args.extend_from_slice(extra);
+        let (rc, out, err) = fx.vepo(&args);
+        assert_eq!(rc, code, "{args:?}: {out} {err}");
+        assert!(
+            out.is_empty() && err.contains(reason),
+            "{args:?}: {out} {err}"
+        );
+    };
+    reject("work", old, &[], 1, "STALE_READ");
+    reject("work", old, &["--force", "--onto", &base], 1, "STALE_READ");
+    reject("work", &current[..8], &[], 1, "STALE_READ");
+    reject(current, current, &[], 2, "IMMUTABLE_TARGET");
+    assert_eq!(
+        rebase(current),
+        serde_json::json!({
+            "target":"work","previous_delta_id":current,"delta_id":current,
+            "base_oid":head,"changed":false,"conflicts":0
+        })
+    );
+    assert_eq!(history(), after);
+    assert_eq!(
+        Fixture::delta_json(&fx.status_json(), "work")["id"],
+        current
+    );
+}
+
+#[test]
+fn rebase_landed_requires_the_exact_ancestor_tree_and_preserves_the_remaining_work() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = Fixture::new();
+    for path in ["tool", "reverted", "independent", "unrelated"] {
+        fs::write(fx.repo.join(path), "original\n").unwrap();
+    }
+    fs::set_permissions(fx.repo.join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
+    fx.git(&["add", "."]);
+    fx.git(&["commit", "-qm", "base"]);
+    fx.vepo_ok(&["init"]);
+    let edit = |name: &str, path: &str, from: &str, to: &str| {
+        fx.vepo_ok(&["edit", name, path, "--replace", from, "--with", to]);
+    };
+    let id = |name: &str| {
+        vepo_core::VepoStore::open_readonly(&fx.repo)
+            .unwrap()
+            .resolve(name)
+            .unwrap()
+            .id
+            .0
+    };
+    // A sibling produces exactly the same tree by editing in reverse order.
+    for (name, paths) in [
+        ("work", ["tool", "reverted"]),
+        ("sibling", ["reverted", "tool"]),
+    ] {
+        fx.vepo_ok(&["new", name]);
+        for path in paths {
+            edit(name, path, "original", "landed");
+        }
+    }
+    let parent = id("work");
+    let sibling = id("sibling");
+    assert_ne!(parent, sibling);
+    edit("work", "tool", "landed", "child");
+    edit("work", "reverted", "landed", "original");
+    edit("work", "independent", "original", "new");
+    let child = id("work");
+
+    // Land only the earlier revision while work still points at its descendant.
+    fx.vepo_ok(&[
+        "land",
+        &parent,
+        "--expected-delta-id",
+        &parent,
+        "-m",
+        "partial",
+    ]);
+    let landed = fx.git(&["rev-parse", "HEAD"]);
+    assert_eq!(fx.git(&["show", "HEAD:tool"]), "landed");
+    assert_eq!(fx.git(&["show", "HEAD:reverted"]), "landed");
+    assert!(fx.git(&["ls-tree", "HEAD", "tool"]).starts_with("100755 "));
+
+    let history = || fx.vepo_ok(&["op", "log", "--ref", "work", "--json"]);
+    let before = history();
+    let reject = |ancestor: &str, onto: &str, extra: &[&str]| {
+        let mut args = vec![
+            "rebase", "work", "--landed", ancestor, "--onto", onto, "--json",
+        ];
+        args.extend_from_slice(extra);
+        let (rc, out, err) = fx.vepo(&args);
+        assert_ne!(rc, 0, "{args:?}: {out}");
+        assert!(out.is_empty(), "{args:?}: {out} {err}");
+        assert_eq!(id("work"), child);
+        assert_eq!(history(), before);
+    };
+    let guard = ["--expected-delta-id", child.as_str()];
+    reject(&parent, &landed, &[]);
+    reject(
+        &parent,
+        &landed,
+        &["--expected-delta-id", &child, "--force"],
+    );
+    reject(&parent, &landed, &["--expected-delta-id", &parent]);
+    reject(&parent[..8], &landed, &guard);
+    reject(&sibling, &landed, &guard);
+
+    // This root has the landed tree but no parents. A local replacement makes
+    // ordinary Git traversal report the original base as its parent.
+    let tree = fx.git(&["rev-parse", "HEAD^{tree}"]);
+    let orphan = fx.git(&["commit-tree", &tree, "-m", "unrelated root"]);
+    fx.git(&["replace", &orphan, &landed]);
+    assert_eq!(
+        fx.git(&[
+            "--no-replace-objects",
+            "rev-list",
+            "--parents",
+            "-1",
+            &orphan
+        ]),
+        orphan
+    );
+    fx.git(&["merge-base", "--is-ancestor", "HEAD^", &orphan]);
+    reject(&parent, &orphan, &guard);
+    fx.git(&["replace", "-d", &orphan]);
+
+    // A mode-only difference or an unrelated edit invalidates tree equality.
+    fx.git(&["update-index", "--chmod=-x", "tool"]);
+    fx.git(&["commit", "-qm", "mode only"]);
+    assert!(fx.git(&["ls-tree", "HEAD", "tool"]).starts_with("100644 "));
+    reject(&parent, "HEAD", &guard);
+    fx.git(&["update-index", "--chmod=+x", "tool"]);
+    let drift = fx.commit("unrelated", "upstream\n");
+    assert_eq!(
+        fx.git(&["diff", "--name-only", &landed, &drift]),
+        "unrelated"
+    );
+    reject(&parent, &drift, &guard);
+
+    let out = fx.vepo_ok(&[
+        "rebase",
+        "work",
+        "--landed",
+        &parent,
+        "--onto",
+        &landed,
+        "--expected-delta-id",
+        &child,
+        "--json",
+    ]);
+    let receipt: Value = serde_json::from_str(&out).unwrap();
+    let saved = id("work");
+    assert_ne!(saved, child);
+    assert_eq!(
+        receipt,
+        serde_json::json!({
+            "target":"work","previous_delta_id":child,"delta_id":saved,
+            "base_oid":landed,"changed":true,"conflicts":0,"landed_delta_id":parent
+        })
+    );
+    for (path, bytes) in [
+        ("tool", "child\n"),
+        ("reverted", "original\n"),
+        ("independent", "new\n"),
+        ("unrelated", "original\n"),
+    ] {
+        let file: Value =
+            serde_json::from_str(&fx.vepo_ok(&["read", &saved, path, "--json"])).unwrap();
+        assert_eq!(file["content"], bytes, "{path}");
+        assert_eq!(file["executable"], path == "tool", "{path}");
+    }
+    assert_eq!(fx.git(&["rev-parse", "HEAD"]), drift);
+}
+
+#[test]
 fn land_explains_a_base_ahead_of_head_instead_of_advising_rebase() {
     let fx = ancestry_fixture();
     let (rc, _, err) = fx.vepo(&["land", "ahead", "-m", "x"]);

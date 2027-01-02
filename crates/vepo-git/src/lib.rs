@@ -620,6 +620,65 @@ pub fn resolve_commit(repo_root: &Path, rev: &str) -> Result<String, GitError> {
     run_git(repo_root, &["rev-parse", "--verify", &spec])
 }
 
+/// Project the exact Git tree for a pinned view. This can write blobs and trees
+/// to the object database, but never creates a commit or updates a ref.
+pub fn delta_tree_id(view: &VirtualView<'_>) -> Result<String, GitError> {
+    let base = view
+        .base_oid()
+        .ok_or_else(|| GitError::GitCmd("tree projection requires a pinned base".into()))?;
+    let repo = publication_repo(view.repo_root())?;
+    Ok(tree::build(&repo, view, tree::Basis::Delta(base))?.to_string())
+}
+
+/// Read a full commit OID's tree without following local replacement refs.
+pub fn commit_tree_id(repo_root: &Path, commit_oid: &str) -> Result<String, GitError> {
+    let repo = publication_repo(repo_root)?;
+    let id = gix::ObjectId::from_hex(commit_oid.as_bytes()).map_err(tree::error)?;
+    let commit = repo.find_commit(id).map_err(tree::error)?;
+    Ok(commit.tree_id().map_err(tree::error)?.detach().to_string())
+}
+
+/// Require a strict path from the pinned tip back to the pinned base.
+/// Read actual parent headers, ignoring replacement refs and Git grafts.
+/// Stop on missing objects or an inconclusive bounded search.
+pub fn require_commit_descendant(repo_root: &Path, base: &str, tip: &str) -> Result<(), GitError> {
+    use std::collections::{HashSet, VecDeque};
+
+    let base = gix::ObjectId::from_hex(base.as_bytes()).map_err(tree::error)?;
+    let tip = gix::ObjectId::from_hex(tip.as_bytes()).map_err(tree::error)?;
+    if tip == base {
+        return Err(GitError::GitCmd("tip equals the pinned base".into()));
+    }
+    let repo = publication_repo(repo_root)?;
+    repo.find_commit(base).map_err(tree::error)?;
+
+    // Count edges so even a very wide merge cannot grow the queue without bound.
+    let mut remaining = 16_384;
+    let mut seen = HashSet::from([tip]);
+    let mut pending = VecDeque::from([tip]);
+    while let Some(id) = pending.pop_front() {
+        let commit = repo.find_commit(id).map_err(tree::error)?;
+        for parent in commit.parent_ids() {
+            if remaining == 0 {
+                return Err(GitError::GitCmd(
+                    "commit ancestry search limit reached".into(),
+                ));
+            }
+            remaining -= 1;
+            let parent = parent.detach();
+            if parent == base {
+                return Ok(());
+            }
+            if seen.insert(parent) {
+                pending.push_back(parent);
+            }
+        }
+    }
+    Err(GitError::GitCmd(
+        "tip does not descend from the pinned base".into(),
+    ))
+}
+
 /// Write a single-parent commit for `view` on top of `base_oid` entirely in-process (gitoxide),
 /// without touching any ref, index or working tree. Returns the new commit's hex OID.
 pub fn write_commit_in_process(
@@ -713,9 +772,21 @@ mod tests {
         .unwrap();
 
         let view = VirtualView::for_delta(root, &d1, store.cas());
+        let before = run_git(root, &["show-ref"]).unwrap();
+        let projected = delta_tree_id(&view).unwrap();
+        assert_ne!(projected, commit_tree_id(root, &head).unwrap());
+        assert_eq!(before, run_git(root, &["show-ref"]).unwrap());
+        assert!(delta_tree_id(&VirtualView::new(root, &[], store.cas())).is_err());
+        assert!(commit_tree_id(root, &projected).is_err());
+
         let commit_oid =
             export_to_branch(root, &view, &head, "vepo/feat", "Add two()", false).unwrap();
         assert_eq!(commit_oid.len(), 40);
+        assert_eq!(projected, commit_tree_id(root, &commit_oid).unwrap());
+        assert_eq!(
+            projected,
+            run_git(root, &["rev-parse", "vepo/feat^{tree}"]).unwrap()
+        );
 
         // Exported branch has two() AND does NOT contain SECRET LOCAL WIP!
         let exported = run_git(root, &["show", "vepo/feat:lib.ts"]).unwrap();
@@ -734,6 +805,37 @@ mod tests {
         run_git(root, &["commit", "-m", "initial"]).unwrap();
         let base_oid = current_head(root).unwrap();
         (dir, base_oid)
+    }
+
+    #[test]
+    fn strict_ancestry_follows_raw_merge_parents_only() {
+        let (dir, base) = init_test_repo();
+        let root = dir.path();
+        let tree = commit_tree_id(root, &base).unwrap();
+        let other = run_git(root, &["commit-tree", &tree, "-m", "other root"]).unwrap();
+        let child = run_git(root, &["commit-tree", &tree, "-p", &base, "-m", "child"]).unwrap();
+        let merge = run_git(
+            root,
+            &[
+                "commit-tree",
+                &tree,
+                "-p",
+                &other,
+                "-p",
+                &child,
+                "-m",
+                "merge",
+            ],
+        )
+        .unwrap();
+
+        require_commit_descendant(root, &base, &merge).unwrap();
+        assert!(require_commit_descendant(root, &merge, &base).is_err());
+        assert!(require_commit_descendant(root, &base, &base).is_err());
+        assert!(require_commit_descendant(root, &base[..8], &merge).is_err());
+        assert!(require_commit_descendant(root, &base, &tree).is_err());
+        run_git(root, &["replace", &other, &child]).unwrap();
+        assert!(require_commit_descendant(root, &base, &other).is_err());
     }
 
     fn commit_parents(root: &Path, oid: &str) -> Vec<String> {
