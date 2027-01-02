@@ -28,7 +28,7 @@ pub(super) fn run_host_git(root: &Path, args: &[&str]) -> Result<String, GitErro
     Ok(String::from_utf8_lossy(&out.stdout).trim().into())
 }
 
-pub(super) fn require_host(root: &Path) -> Result<(), GitError> {
+fn host_probe(root: &Path) -> Result<Command, GitError> {
     for key in [
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -44,15 +44,53 @@ pub(super) fn require_host(root: &Path) -> Result<(), GitError> {
             )));
         }
     }
-    let out = host_git(root)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()?;
-    if !out.status.success() || git_path(&out.stdout)?.canonicalize()? != root.canonicalize()? {
+    let mut cmd = host_git(root);
+    cmd.args(["rev-parse", "--show-toplevel"]);
+    Ok(cmd)
+}
+
+fn check_root(root: &Path, top: &[u8]) -> Result<(), GitError> {
+    if git_path(top)?.canonicalize()? != root.canonicalize()? {
         return Err(GitError::GitCmd(
             "publication must use the requested host checkout".into(),
         ));
     }
     Ok(())
+}
+
+fn require_host(root: &Path) -> Result<(), GitError> {
+    let out = host_probe(root)?.output()?;
+    if !out.status.success() {
+        return Err(GitError::GitCmd(
+            "publication must use the requested host checkout".into(),
+        ));
+    }
+    check_root(root, &out.stdout)
+}
+
+pub(super) fn host_head(root: &Path) -> Result<String, GitError> {
+    let out = host_probe(root)?
+        .args(["--verify", "HEAD^{commit}"])
+        .output()?;
+    if !out.status.success() {
+        return Err(GitError::GitCmd(
+            String::from_utf8_lossy(&out.stderr).trim().into(),
+        ));
+    }
+    // Only the final line is an OID. Keep the checkout path byte-for-byte,
+    // including Git's LF delimiter, for the same validation as the index.
+    let invalid = || GitError::GitCmd("expected checkout path and full HEAD object ID".into());
+    let bytes = out.stdout.strip_suffix(b"\n").ok_or_else(invalid)?;
+    let sep = bytes
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .ok_or_else(invalid)?;
+    check_root(root, &bytes[..=sep])?;
+    let oid = std::str::from_utf8(&bytes[sep + 1..]).map_err(|_| invalid())?;
+    if !is_hex_oid(oid) {
+        return Err(invalid());
+    }
+    Ok(oid.to_owned())
 }
 
 fn check_pin(root: &Path, expected: &PublishTargetPin) -> Result<(), PublishCasError> {
