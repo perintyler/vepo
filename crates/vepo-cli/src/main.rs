@@ -295,7 +295,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Inspect retained alternatives, promote selected names, or release a group.
+    /// Inspect or compare retained alternatives, promote selected names, or release a group.
     VariantGroup {
         #[command(subcommand)]
         sub: variants::Command,
@@ -1741,6 +1741,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
             | variants::Command::Show { .. }
             | variants::Command::Read { .. }
             | variants::Command::ReadBatch { .. } => C::Read,
+            variants::Command::Compare { .. } => return None,
             variants::Command::Promote { .. } => C::Fork,
             variants::Command::Drop { .. } => C::Drop,
         },
@@ -2113,7 +2114,7 @@ fn stream_syntax(root: &Path) -> Result<()> {
 
 fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
     let is_try_cmd = matches!(&cli.cmd, Cmd::Try { .. });
-    if runs_or_verifies(&cli.cmd) {
+    if needs_config_preflight(&cli.cmd) {
         VepoConfig::validate_repo_file(&repo_root)?;
     }
     match cli.cmd {
@@ -6126,8 +6127,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             json,
             command,
         } => {
+            let cfg = VepoConfig::load_checked(&repo_root)?;
             let store = VepoStore::open(&repo_root)?;
-            let cfg = VepoConfig::load(&repo_root);
             let effective_cmd = if let Some(ref pname) = policy {
                 let pol = named_policy(&cfg, pname)?;
                 if !command.is_empty() {
@@ -7558,17 +7559,14 @@ fn resolve_effective_base(
     Ok(current_head(repo_root)?)
 }
 
-/// Commands that execute a command or produce a verification result, and so must not fall back
-/// to the default configuration when `vepo.toml` cannot be read: that would silently drop
-/// `check_cmd`, `setup_cmd`, `[env]`, services and `[verify.<name>]` policies. Every other
-/// command keeps the warning printed by `VepoConfig::load`.
-fn runs_or_verifies(cmd: &Cmd) -> bool {
+/// Commands still relying on separate repository config validation. Both compare
+/// paths use VepoConfig::load_checked directly so they consume the validated snapshot.
+fn needs_config_preflight(cmd: &Cmd) -> bool {
     matches!(
         cmd,
         Cmd::Run { .. }
             | Cmd::Check { .. }
             | Cmd::Verify { .. }
-            | Cmd::Compare { .. }
             | Cmd::Queue { .. }
             | Cmd::Experiment(..)
             | Cmd::Review(..)

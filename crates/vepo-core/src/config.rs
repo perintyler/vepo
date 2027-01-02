@@ -403,6 +403,19 @@ impl VepoConfig {
                 }
             }
         }
+        Self::with_overrides(repo_root, cfg)
+    }
+
+    /// Load the same layers as [`Self::load`], rejecting an unreadable or invalid
+    /// repository file. Use this snapshot for both command admission and execution.
+    pub fn load_checked(repo_root: &Path) -> Result<Self, ConfigFileError> {
+        Ok(Self::with_overrides(
+            repo_root,
+            Self::read_repo_file(repo_root)?,
+        ))
+    }
+
+    fn with_overrides(repo_root: &Path, mut cfg: Self) -> Self {
         // User-global overrides: ~/.config/vepo/config.toml
         if let Some(home) = std::env::var_os("HOME") {
             let user_cfg = Path::new(&home).join(".config/vepo/config.toml");
@@ -424,16 +437,16 @@ impl VepoConfig {
 
     /// Check that `<repo>/vepo.toml`, if present, can be read in full.
     ///
-    /// [`VepoConfig::load`] replaces a file it cannot parse with the defaults and prints a
-    /// warning, which drops `check_cmd`, `setup_cmd` and every `[verify.<name>]` policy. That is
-    /// acceptable for commands that only read the repository. A command that runs or verifies
-    /// something must call this first and stop on an error, so it never runs with a
-    /// configuration other than the one written in the file.
+    /// Call [`Self::load_checked`] instead when the caller needs the parsed settings.
     pub fn validate_repo_file(repo_root: &Path) -> Result<(), ConfigFileError> {
+        Self::read_repo_file(repo_root).map(|_| ())
+    }
+
+    fn read_repo_file(repo_root: &Path) -> Result<Self, ConfigFileError> {
         let path = repo_root.join("vepo.toml");
         let raw = match fs::read_to_string(&path) {
             Ok(raw) => raw,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(e) => {
                 return Err(ConfigFileError {
                     path,
@@ -444,7 +457,7 @@ impl VepoConfig {
             }
         };
         match toml::from_str::<VepoConfig>(&raw) {
-            Ok(_) => Ok(()),
+            Ok(parsed) => Ok(parsed),
             Err(e) => {
                 let offset = e.span().map(|span| span.start.min(raw.len()));
                 Err(ConfigFileError {
@@ -834,6 +847,30 @@ mod tests {
         let err = validation_error("check_cmd = \"make\"\nbackend = = \"auto\"\n");
         assert_eq!(err.line, Some(2));
         assert!(!err.problem.is_empty());
+    }
+
+    #[test]
+    fn checked_config_preserves_the_admitted_settings_and_rejects_a_bad_reload() {
+        let tmp = TempDir::new().unwrap();
+        let repo = tmp.path();
+        VepoConfig::load_checked(repo).unwrap();
+        std::fs::create_dir(repo.join(".vepo")).unwrap();
+        std::fs::write(repo.join(".vepo/config.toml"), r#"backend = "auto""#).unwrap();
+        let path = repo.join("vepo.toml");
+        std::fs::write(
+            &path,
+            r#"check_cmd = "make"
+backend = "copy""#,
+        )
+        .unwrap();
+        let cfg = VepoConfig::load_checked(repo).unwrap();
+        std::fs::write(&path, "check_cmd = 5").unwrap();
+        assert_eq!(cfg.check_cmd.as_deref(), Some("make"));
+        assert_eq!(cfg.backend, "auto");
+        assert_eq!(
+            VepoConfig::load_checked(repo).unwrap_err(),
+            VepoConfig::validate_repo_file(repo).unwrap_err()
+        );
     }
 
     #[test]

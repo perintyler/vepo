@@ -235,6 +235,7 @@ Add `--retain-group` to the guarded `fork --variants` command to store a set of 
 - `vepo variant-group show GROUP --json` returns the parent ID and the ordered `variants` array. Use the full group ID for all operations. Retained child IDs become available to ordinary commands on promotion.
 - `vepo variant-group read GROUP small config.py` prints the retained file before promotion. Add `--json` for the child ID, UTF-8 content and executable bit. A ref with the same name has no effect on the result.
 - `vepo variant-group read-batch GROUP --name small --name large config.py lib.py` reads both paths from both choices without creating refs. Use each name once. The JSON response adds `group`, `parent_delta_id` and `names` to the `read-batch` format below. Match `names` to `revisions` by position in request order. The same file restrictions and limits apply. An unknown name fails the entire request.
+- `vepo variant-group compare GROUP --name small --name large -- python3 -m unittest` runs an explicit trusted command on the selected choices before promotion. Supply each name once. The JSON response includes `group`, `parent_delta_id`, the requested `names`, the ordinary `comparison` result and execution `stats`. Inspect the candidate results to decide which to promote. A completed comparison is diagnostic only. It creates no refs and grants no publication approval.
 - `vepo variant-group promote GROUP --from base --expected-delta-id "$source_id" small large --json` creates the selected refs together. Supply the original source ref to reject intervening source changes. Supplying its immutable ID instead checks that specific parent. If one choice's name is occupied, promote that choice alone with `--as FRESH` to keep the original child ID under a new name.
 - `vepo variant-group drop GROUP` releases the group and parent pin. This discards unpromoted choices. Already promoted refs and their history survive.
 
@@ -964,6 +965,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo variant-group show` | `--json` | implemented | Inspect retained names and IDs. |
 | `vepo variant-group read` | `--json` | implemented | Read one file from a retained choice. |
 | `vepo variant-group read-batch` | `--name` (repeatable) | implemented | Read the same paths across retained choices in one JSON response. |
+| `vepo variant-group compare` | `--name` (repeatable) | implemented | Compare retained alternatives on private workers with an explicit command after `--`. |
 | `vepo variant-group promote` | `--from`, `--expected-delta-id`, `--as`, `--json` | implemented | Create active refs for selected choices. |
 | `vepo variant-group drop` | `--json` | implemented | Release unpromoted choices. |
 | `vepo switch` | `--detached`, `--create`, `--save-as`, `--json` | partial | D1–D4, D11, D12 fixed by #29; refusals exit 1, no dependency sync. |
