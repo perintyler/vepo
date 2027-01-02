@@ -464,6 +464,135 @@ fn literal_batches_guard_intermediate_bytes_and_publish_once() {
 }
 
 #[test]
+fn read_batch_preserves_revision_and_path_order_and_shares_exact_bytes() {
+    let r = Repo::new();
+    let root = r.0.path();
+    let binary = [0, 255, 13, 10, 128];
+    fs::create_dir(root.join("data")).unwrap();
+    fs::write(root.join("data/raw"), binary).unwrap();
+    r.git(&["add", "data/raw"]);
+    r.git(&["commit", "-qm", "binary fixture"]);
+    r.ok(&["new", "matrix"]);
+    let store = VepoStore::open(root).unwrap();
+    let old = store.resolve("matrix").unwrap();
+    vepo_direct::VirtualView::edit_file(
+        &store,
+        root,
+        &old,
+        Some("matrix"),
+        "tool",
+        Some(b"abc\n"),
+        Some(false),
+        "fixture",
+        "remove executable mode",
+    )
+    .unwrap();
+    r.ok(&[
+        "edit",
+        "matrix",
+        "text",
+        "--replace",
+        "second",
+        "--with",
+        "changed",
+    ]);
+    let new = store.resolve("matrix").unwrap().id;
+    // Both requested revisions must remain readable after the ref moves again.
+    r.ok(&[
+        "edit",
+        "matrix",
+        "text",
+        "--replace",
+        "changed",
+        "--with",
+        "later",
+    ]);
+    let actual = r.cli(&[
+        "read-batch",
+        "--delta",
+        new.as_str(),
+        "--delta",
+        old.id.as_str(),
+        "--delta",
+        new.as_str(),
+        "text",
+        "tool",
+        "data/raw",
+        "text",
+    ]);
+    let digest = |bytes: &[u8]| blake3::hash(bytes).to_hex().to_string();
+    let before = "é\r\nsecond\n";
+    let after = "é\r\nchanged\n";
+    let row = |id: &str, text: &str, executable: bool| {
+        let text_file = json!({"digest":digest(text.as_bytes()),"executable":false});
+        json!({"delta_id":id, "files":[
+            text_file,
+            {"digest":digest(b"abc\n"),"executable":executable},
+            {"digest":digest(&binary),"executable":false},
+            text_file
+        ]})
+    };
+    let latest = row(new.as_str(), after, false);
+    assert_eq!(
+        actual,
+        json!({
+            "paths":["text","tool","data/raw","text"],
+            "revisions":[latest,row(old.id.as_str(), before, true),latest],
+            "blobs":{
+                (digest(before.as_bytes())):before,
+                (digest(after.as_bytes())):after,
+                (digest(b"abc\n")):"abc\n",
+                (digest(&binary)):binary
+            }
+        })
+    );
+}
+
+#[test]
+fn read_batch_rejects_unpinned_revisions_and_invalid_files() {
+    let r = Repo::new();
+    // Track the marker so rejection cannot pass merely because the file is absent.
+    fs::write(r.0.path().join(".vepo-slot-cookie"), "fixture").unwrap();
+    r.git(&["add", "-f", ".vepo-slot-cookie"]);
+    r.git(&["commit", "-qm", "tracked marker"]);
+    r.ok(&["new", "matrix"]);
+    let id = VepoStore::open(r.0.path())
+        .unwrap()
+        .resolve("matrix")
+        .unwrap()
+        .id;
+    r.cli(&["read-batch", "--delta", id.as_str(), "text", "tool"]);
+    let bin = env!("CARGO_BIN_EXE_vepo");
+    for bad in [
+        "matrix",
+        &id.as_str()[..12],
+        &id.as_str().to_ascii_uppercase(),
+    ] {
+        r.run(
+            bin,
+            &["read-batch", "--delta", id.as_str(), "--delta", bad, "tool"],
+            "",
+            false,
+        );
+    }
+    for bad in [
+        "tool/",
+        "./tool",
+        "../tool",
+        ".vepo-slot-cookie",
+        "link",
+        "missing",
+    ] {
+        r.run(
+            bin,
+            &["read-batch", "--delta", id.as_str(), "text", bad],
+            "",
+            false,
+        );
+    }
+}
+
+#[test]
 fn edit_json_receipts_chain_across_input_modes_and_reject_stale_guards() {
     let r = Repo::new();
     let store = VepoStore::open(r.0.path()).unwrap();
@@ -843,4 +972,37 @@ fn edit_json_includes_watcher_reply_for_the_saved_revision() {
         watcher.join().unwrap(),
         json!({"Submit":{"role":"base","id":saved.id}})
     );
+}
+
+#[test]
+fn read_batch_bounds_duplicates_before_emitting_any_output() {
+    let r = Repo::new();
+    fs::write(r.0.path().join("large"), vec![0; 1024 * 1024]).unwrap();
+    r.git(&["add", "large"]);
+    r.git(&["commit", "-qm", "bounded input"]);
+    r.ok(&["new", "bounded"]);
+    let id = VepoStore::open(r.0.path())
+        .unwrap()
+        .resolve("bounded")
+        .unwrap()
+        .id;
+    for (file, count, reason) in [
+        ("text", 4096, "4096"),
+        ("large", 64, "64 MiB"),
+        ("missing", 1, "regular file"),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_vepo"))
+            .current_dir(r.0.path())
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", r.0.path())
+            .args(["read-batch", "--delta", id.as_str(), "tool"])
+            .args(vec![file; count])
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(reason), "{err}");
+    }
 }
