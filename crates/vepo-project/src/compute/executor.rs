@@ -3,6 +3,7 @@
 //! - Caches immutable base trees under `.vepo/compute/bases/<base_oid>/` (populated once per OID).
 //! - Clones per-job workspaces via APFS `clonefile` (macOS) with recursive copy fallback.
 //! - Overlays ONLY the Delta's touched files + deletes tombstones (with symlink-ancestor checks).
+//! - Selected jobs hydrate only the Merkle input tree and check each leaf before writing.
 //! - Materializes upstream cached artifacts as read-only via `clonefile` / copy.
 //! - Executes commands with macOS Seatbelt isolation (probed once via `/usr/bin/true`, never
 //!   child-spoofable) and `PYTHONDONTWRITEBYTECODE=1`.
@@ -109,26 +110,80 @@ impl ComputeExecutor {
         upstream_artifacts: &BTreeMap<String, String>,
         cas: &ArtifactCas,
     ) -> Result<ExecOutcome, ComputeError> {
-        let job_id = format!(
-            "job-{}-{}",
-            std::process::id(),
-            JOB_SEQ.fetch_add(1, Ordering::Relaxed)
-        );
-        let job_root = self.jobs_dir.join(&job_id);
-        fs::create_dir_all(&job_root)?;
-        let _cleanup = TempJobDir {
-            path: job_root.clone(),
-        };
-        let job_dir = job_root.join("ws");
-        fs::create_dir_all(job_root.join("home"))?;
-        fs::create_dir_all(job_root.join("tmp"))?;
+        self.run_job(spec, upstream_artifacts, cas, |dir| {
+            self.materialize_native(view, dir)
+        })
+    }
 
+    /// Install only keyed leaves. Never merge an existing entry, even when
+    /// different spellings alias on the host filesystem.
+    pub(super) fn execute_selected_step(
+        &self,
+        view: &mut vepo_direct::PinnedView<'_>,
+        source: &super::key::MerkleNode,
+        spec: &ComputeSpec,
+        upstream_artifacts: &BTreeMap<String, String>,
+        cas: &ArtifactCas,
+    ) -> Result<ExecOutcome, ComputeError> {
+        self.run_job(spec, upstream_artifacts, cas, |dir| {
+            fs::create_dir(dir)?;
+            let mut pending = vec![(String::new(), source)];
+            while let Some((prefix, node)) = pending.pop() {
+                let child = |name: &str| -> Result<String, ComputeError> {
+                    let rel = format!("{prefix}{name}");
+                    if name.contains('/') || validate_rel_path(&rel)? != rel {
+                        return Err(ComputeError::Execution(format!(
+                            "noncanonical selected path: {rel:?}"
+                        )));
+                    }
+                    Ok(rel)
+                };
+                for (name, subtree) in &node.dirs {
+                    let mut rel = child(name)?;
+                    fs::create_dir(dir.join(&rel))?;
+                    rel.push('/');
+                    pending.push((rel, subtree.as_ref()));
+                }
+                for (name, expected) in &node.files {
+                    let rel = child(name)?;
+                    let leaf = view.leaf(&rel)?;
+                    if super::key::hash_leaf(&rel, &leaf).as_ref() != Some(expected) {
+                        return Err(ComputeError::Execution(format!(
+                            "selected source differs from its input digest: {rel:?}"
+                        )));
+                    }
+                    let dst = dir.join(rel);
+                    match leaf {
+                        Leaf::File(bytes, executable) => {
+                            let mut file = File::create_new(dst)?;
+                            file.write_all(&bytes)?;
+                            #[cfg(unix)]
+                            {
+                                use std::os::unix::fs::PermissionsExt;
+                                let mode = if executable { 0o755 } else { 0o644 };
+                                file.set_permissions(fs::Permissions::from_mode(mode))?;
+                            }
+                        }
+                        Leaf::Link(target) => create_symlink(&bytes_to_path(&target)?, &dst)?,
+                        Leaf::Absent => unreachable!("absent leaves have no digest"),
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn materialize_native(
+        &self,
+        view: &VirtualView<'_>,
+        job_dir: &Path,
+    ) -> Result<(), ComputeError> {
         // 1. Clone immutable base tree (or copy working tree for UNBORN repos).
         if let Some(base_oid) = pinned_git_oid(view.base_oid()) {
             let base_dir = self.ensure_base_tree(base_oid)?;
-            clone_tree_cow(&base_dir, &job_dir)?;
+            clone_tree_cow(&base_dir, job_dir)?;
         } else {
-            materialize_unborn_base(&self.repo_root, &job_dir)?;
+            materialize_unborn_base(&self.repo_root, job_dir)?;
         }
 
         // 2. Overlay ONLY Delta's touched paths in two passes so tombstones under a replaced
@@ -151,7 +206,7 @@ impl ComputeExecutor {
             depth_b.cmp(&depth_a).then_with(|| b.cmp(a))
         });
         for rel in deletions {
-            ensure_no_symlink_ancestors(&job_dir, &rel)?;
+            ensure_no_symlink_ancestors(job_dir, &rel)?;
             let dst = job_dir.join(&rel);
             match fs::symlink_metadata(&dst) {
                 Ok(meta) => {
@@ -166,7 +221,7 @@ impl ComputeExecutor {
                             return Err(ComputeError::Io(e));
                         }
                     }
-                    prune_empty_ancestors(&job_dir, dst.parent())?;
+                    prune_empty_ancestors(job_dir, dst.parent())?;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(ComputeError::Io(e)),
@@ -175,7 +230,7 @@ impl ComputeExecutor {
 
         // Pass 2: apply all Leaf::File and Leaf::Link creations.
         for (rel, leaf) in creations {
-            ensure_no_symlink_ancestors(&job_dir, &rel)?;
+            ensure_no_symlink_ancestors(job_dir, &rel)?;
             let dst = job_dir.join(&rel);
             match leaf {
                 Leaf::File(bytes, executable) => {
@@ -217,6 +272,27 @@ impl ComputeExecutor {
                 Leaf::Absent => unreachable!("absent leaves handled in pass 1"),
             }
         }
+
+        Ok(())
+    }
+
+    fn run_job(
+        &self,
+        spec: &ComputeSpec,
+        upstream_artifacts: &BTreeMap<String, String>,
+        cas: &ArtifactCas,
+        materialize: impl FnOnce(&Path) -> Result<(), ComputeError>,
+    ) -> Result<ExecOutcome, ComputeError> {
+        let job = TempJobDir {
+            path: tempfile::Builder::new()
+                .prefix("job-")
+                .tempdir_in(&self.jobs_dir)?
+                .keep(),
+        };
+        let job_dir = job.path.join("ws");
+        fs::create_dir(job.path.join("home"))?;
+        fs::create_dir(job.path.join("tmp"))?;
+        materialize(&job_dir)?;
 
         // 3. Materialize upstream cached artifacts (read-only) via clonefile / copy.
         for artifact_digest in upstream_artifacts.values() {

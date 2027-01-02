@@ -17,6 +17,19 @@ pub struct ComputeArgs {
     pub command: ComputeSubcommand,
 }
 
+#[derive(Debug, Args)]
+pub struct ExecutionArgs {
+    /// Require private Linux FUSE views with no checkout fallback.
+    /// Reuse requires a deterministic step with env.VEPO_FROZEN_HOST_ID
+    /// set to the SHA-256 of its immutable execution image.
+    #[arg(long = "virtual")]
+    virtual_run: bool,
+    /// Populate each native workspace with only the step's selected inputs
+    /// and upstream artifacts. This does not sandbox the command.
+    #[arg(long, conflicts_with = "virtual_run")]
+    selected_inputs: bool,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum ComputeSubcommand {
     /// Execute a compute plan on a single immutable Delta
@@ -26,11 +39,8 @@ pub enum ComputeSubcommand {
         /// Path to the JSON compute plan file
         #[arg(long)]
         plan: PathBuf,
-        /// Require private Linux FUSE views with no checkout fallback.
-        /// Reuse requires a deterministic step with env.VEPO_FROZEN_HOST_ID
-        /// set to the SHA-256 of its immutable execution image.
-        #[arg(long = "virtual")]
-        virtual_run: bool,
+        #[command(flatten)]
+        execution: ExecutionArgs,
         /// Maximum concurrent worker threads (defaults to 1)
         #[arg(long, default_value_t = 1)]
         jobs: usize,
@@ -46,11 +56,8 @@ pub enum ComputeSubcommand {
         /// Path to the JSON compute plan file
         #[arg(long)]
         plan: PathBuf,
-        /// Require private Linux FUSE views with no checkout fallback.
-        /// Reuse requires a deterministic step with env.VEPO_FROZEN_HOST_ID
-        /// set to the SHA-256 of its immutable execution image.
-        #[arg(long = "virtual")]
-        virtual_run: bool,
+        #[command(flatten)]
+        execution: ExecutionArgs,
         /// Maximum concurrent worker threads (defaults to available parallelism or 4)
         #[arg(long)]
         jobs: Option<usize>,
@@ -86,18 +93,18 @@ pub fn run(repo_root: &Path, args: ComputeArgs) -> Result<i32> {
         ComputeSubcommand::Run {
             delta,
             plan,
-            virtual_run,
+            execution,
             jobs,
             json,
-        } => run_single(repo_root, &delta, &plan, jobs, json, virtual_run),
+        } => run_single(repo_root, &delta, &plan, jobs, json, &execution),
         ComputeSubcommand::Batch {
             deltas,
             plan,
-            virtual_run,
+            execution,
             jobs,
             json,
             jsonl,
-        } => run_batch(repo_root, &deltas, &plan, jobs, json, jsonl, virtual_run),
+        } => run_batch(repo_root, &deltas, &plan, jobs, json, jsonl, &execution),
         ComputeSubcommand::Stats { json } => run_stats(repo_root, json),
         ComputeSubcommand::Prune { max_mb, json } => run_prune(repo_root, max_mb, json),
     }
@@ -121,9 +128,11 @@ fn load_plan(repo_root: &Path, plan_path: &Path) -> Result<ComputePlan> {
     Ok(plan)
 }
 
-fn open_engine(repo_root: &Path, virtual_run: bool) -> Result<ComputeEngine> {
-    Ok(if virtual_run {
+fn open_engine(repo_root: &Path, execution: &ExecutionArgs) -> Result<ComputeEngine> {
+    Ok(if execution.virtual_run {
         ComputeEngine::open_virtual(repo_root)?
+    } else if execution.selected_inputs {
+        ComputeEngine::open_selected(repo_root)?
     } else {
         ComputeEngine::open(repo_root)?
     })
@@ -135,20 +144,20 @@ fn run_single(
     plan_path: &Path,
     jobs: usize,
     json: bool,
-    virtual_run: bool,
+    execution: &ExecutionArgs,
 ) -> Result<i32> {
     let store = VepoStore::open(repo_root)?;
     let inputs = PinnedBatch::resolve(&store, &[delta.to_owned()])
         .with_context(|| format!("failed to resolve immutable delta `{delta}`"))?;
     let plan = load_plan(repo_root, plan_path)?;
-    let engine = open_engine(repo_root, virtual_run)?;
+    let engine = open_engine(repo_root, execution)?;
     let batch = engine.run_pinned(&inputs, &plan, jobs)?;
     let reports = batch
         .reports
         .into_values()
         .next()
         .context("missing compute report")?;
-    print_single(&reports, json, virtual_run)
+    print_single(&reports, json, execution.virtual_run)
 }
 
 pub(super) fn run_diagnostic_plan(repo_root: &Path, target: &str, plan_path: &Path) -> Result<()> {
@@ -260,13 +269,13 @@ fn run_batch(
     jobs: Option<usize>,
     json: bool,
     jsonl: bool,
-    virtual_run: bool,
+    execution: &ExecutionArgs,
 ) -> Result<i32> {
     let store = VepoStore::open(repo_root)?;
     let inputs =
         PinnedBatch::resolve(&store, deltas).context("failed to resolve immutable deltas")?;
     let plan = load_plan(repo_root, plan_path)?;
-    let engine = open_engine(repo_root, virtual_run)?;
+    let engine = open_engine(repo_root, execution)?;
 
     let worker_jobs = jobs
         .unwrap_or_else(|| {

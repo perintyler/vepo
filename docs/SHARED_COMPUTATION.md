@@ -1,5 +1,20 @@
 # Vepo Shared Computation Architecture
 
+## Select source files for trusted native commands
+
+By default, native compute gives each step the full source tree. Use `--selected-inputs` when each step declares all the source files it needs and you want to avoid copying unrelated files.
+
+```sh
+vepo compute run left --plan plan.json --selected-inputs
+vepo compute batch left right --plan plan.json --selected-inputs --jobs 2 --json
+```
+
+Each Delta must have a pinned Git base. Use `PathPrefixes`, `Globs` or `FullTree` for every step. Vepo rejects `Observed` and the combination of `--selected-inputs` with `--virtual`. Selected runs and batches share a separate action cache namespace, even for `FullTree`.
+
+On a cache miss, Vepo materializes only the source paths in the step’s input Merkle tree, preserving executable bits and symbolic links. Select a link’s target separately if the command needs it. Vepo then overlays read-only upstream artifacts as usual. In the package example below, the `check` step receives `client/expected` and the generated `dist/value`. Its workspace omits `lib/value`.
+
+This option controls workspace contents. Native commands and symlinks can still access host paths subject to the usual platform permissions. Use trusted plans and tools, and disable caching for steps that depend on mutable host state.
+
 ## Shared virtual execution on Linux
 
 Use a saved Git-based Delta and a JSON plan. Each action runs from `/work` in its own Bubblewrap namespace with a private FUSE view. The executor requires Linux, access to `/dev/fuse`, `/usr/bin/fusermount3`, `/usr/bin/bwrap` and working user namespaces. An explicit virtual request fails on unsupported hosts. Omitting `--virtual` from compute selects the existing physical executor.
