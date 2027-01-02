@@ -231,6 +231,7 @@ enum OpCmd {
 mod drafts;
 mod experiment;
 mod live;
+mod read_batch;
 mod review;
 mod team;
 
@@ -434,6 +435,15 @@ enum Cmd {
         paths: Vec<String>,
         #[arg(long)]
         json: bool,
+    },
+    /// Read regular files from pinned revisions as JSON, sending identical content once.
+    ReadBatch {
+        /// Full lowercase saved Delta ID. Repeat to compare revisions.
+        #[arg(long = "delta", value_name = "ID", required = true)]
+        deltas: Vec<String>,
+        /// Canonical repository-relative file names shared by all revisions.
+        #[arg(required = true)]
+        paths: Vec<String>,
     },
     /// Zero-checkout read of a file in Base ⊕ Delta (supports --lines, --symbol, --outline, and --line-numbers / -N)
     Read {
@@ -1666,7 +1676,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Undo { .. } => C::Undo,
         Cmd::Rewind { .. } => C::Rewind,
         Cmd::Unrecord { .. } => C::Unrecord,
-        Cmd::Read { .. } | Cmd::Syntax { .. } => C::Read,
+        Cmd::Read { .. } | Cmd::ReadBatch { .. } | Cmd::Syntax { .. } => C::Read,
         Cmd::Grep { .. } => C::Grep,
         Cmd::Symbols { .. } => C::Symbols,
         Cmd::Ls { .. } => C::Ls,
@@ -3555,6 +3565,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 return Err(CliExit::new(code, vepo_core::events::Outcome::CommandFailed).into());
             }
         }
+        Cmd::ReadBatch { deltas, paths } => read_batch::run(&repo_root, deltas, paths)?,
         Cmd::Read {
             target,
             path,

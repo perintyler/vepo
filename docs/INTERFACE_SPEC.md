@@ -276,6 +276,7 @@ All commands in this section are normatively **checkout-free**. Every read/searc
 | Command | Signature | Notes | Status |
 |---|---|---|---|
 | `read` | `vepo read [-t <read_target>] <path> [--lines <start:end>] [--symbol <name>] [--watch]` | Prints file or symbol content; `--json` includes `digest`, `observed_view`, `binary`, `mode`, `symlink_target?`. | `partial`: `vepo read <target> <path>` with `-n/--lines`, `--symbol`, `--outline`, `-N`. `--json` exists but returns `delta_id`, `path`, `content` and `executable`, not the fields listed here. Missing `-t`, `--watch`. |
+| `read-batch` | `vepo read-batch --delta <id> [--delta <id> ...] <path>...` | Read the same paths across saved revisions in one JSON response. | `implemented` |
 | `grep` | `vepo grep [-t <read_target>] <pattern> [--path <glob>...] [--fixed] [-i] [-w] [-C <n>] [--limit <n>] [--watch]` | Exit `0`/`1`/`2` (§3.2). Rust `regex` dialect; skips binary/invalid-UTF-8 by default; does not follow symlinks; respects `.gitignore`. `complete: true` guarantees exhaustive equivalence (§9 #2). | `partial`: `vepo grep <target> <pattern> [paths...]` with `-m/--max` (default 100), `--def`. Exit codes implemented. Missing `-t`, `--path`, `--fixed`, `-i`, `-w`, context lines, `--limit`, `--watch`, `complete`. Note: `-C` is already the global `--repo` flag, so the context flag needs another name. |
 | `find-files` | `vepo find-files [-t <read_target>] [--glob <pattern>...] [--limit <n>]` | Lists paths in Delta view. | `planned` in the CLI (`vepo ls <target> [dir]` lists paths); MCP `vepo_find_files` exists with different parameters. |
 | `find-symbol` | `vepo find-symbol [-t <read_target>] <name> [--path <glob>...]` | Locates symbol definitions across the Delta. | `planned` in the CLI (`vepo grep <target> <name> --def` does this); MCP `vepo_find_symbol` exists. |
@@ -291,6 +292,16 @@ All commands in this section are normatively **checkout-free**. Every read/searc
 | `rewind` | `vepo rewind [write_target] <delta_id>` | Repoints ref to an earlier immutable `delta_id`. | `partial`: `vepo rewind <ref> [N]` / `--steps N` moves back N first-parent steps; no `<delta_id>` form. Asking for more steps than the ref has earlier revisions fails (exit `1`, ``cannot rewind `<ref>` by N: ...; nothing changed``) instead of stopping at the root. A Delta ID is `IMMUTABLE_TARGET` (exit `2`) and creates no ref. The move is recorded in the op log as `rewind` and can be reversed with `vepo redo`. `vepo unrecord <ref> <path> <key>` follows the same target rule and fails, writing nothing, when the Delta has no such operation. |
 | `assumptions` | `vepo assumptions <list [read_target] \| drop <assumption_id> \| ack <assumption_id> [--for <delta_id>]>` | Manages recorded assumptions; `ack` suppresses repeat warnings for `(assumption_id, candidate_delta_id)`. | `partial`: all three subcommands exist; nothing records assumptions, so the list is always empty in practice. `vepo assumptions list` says so in a note on `stderr` (not with `--json`): an empty list is not evidence that nothing was assumed. |
 | `logs` | `vepo logs <log_id> [--offset <bytes>] [--limit <bytes>] [--stream <stdout\|stderr\|combined>]` | Retrieves full bounded logs emitted by `run`, `verify`, `compare`, or `queue`. | `implemented` (plus `--json`). `--stream` accepts only `stdout`, `stderr` and `combined` (default); any other value is a usage error, exit `2`. |
+
+#### `vepo read-batch`
+
+```sh
+vepo read-batch --delta "$left" --delta "$right" src/main.rs src/lib.rs
+```
+
+Supply full lowercase 64-hex saved Delta IDs with pinned Git bases and canonical repository-relative paths to regular files. A missing revision or file, unresolved conflict, marker path, symlink or other invalid input fails the entire request. The limits are 4,096 revision–path pairs and 64 MiB of cumulative file bytes before deduplication.
+
+Success always returns one JSON object. The `paths` and `revisions` arrays preserve input order and duplicates. Each revision contains its `delta_id` and a `files` array aligned with `paths`. Each file records `executable` and `digest`. Use the BLAKE3 hex digest to look up `blobs[digest]`. Encode a JSON string as UTF-8 or take the integer array as raw bytes. Identical bytes share one blob. Check results can still depend on the path, mode, dependencies and toolchain.
 
 #### `vepo edit --json`
 
@@ -910,6 +921,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo syntax` | `--delta`, `--draft`, `--json` | implemented | [Syntax only](AGENT_DRAFTS.md#compare-syntax-before-publishing). Accepts one or more paths. |
 | `vepo read` | `--lines`, `--symbol`, `--json` | partial | Target is positional. `--json` returns `delta_id`, `path`, `content`, `executable`. |
 | `vepo read` | `--target`, `-t`, `--watch` | planned | |
+| `vepo read-batch` | `--delta` | implemented | Repeat the flag for multiple full saved IDs. Always returns JSON on success. |
 | `vepo grep` | `--json` | partial | Exit codes 0/1/2 and `GrepResult` `--json` implemented. |
 | `vepo grep` | `--target`, `-t`, `--path`, `--fixed`, `-i`, `-w`, `--limit`, `--watch`, `--context` | planned | Spec's `-C <n>` collides with the global `-C, --repo`. |
 | `vepo find-files` | | planned | `vepo ls <target> [dir]` lists files. |
