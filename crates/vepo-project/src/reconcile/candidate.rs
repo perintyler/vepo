@@ -2,7 +2,7 @@
 //! of its index stat cache, and match the proposed objects to the pinned Delta.
 use super::{
     native::working,
-    source::{open_tree, read_leaf, Base, Leaf},
+    source::{open_tree, Base, Leaf},
     Entry,
 };
 use crate::reconcile::source::LeafEntry as _;
@@ -12,7 +12,8 @@ use std::{
     fs,
     path::Path,
 };
-use vepo_core::{Delta, VepoStore};
+use vepo_core::{Delta, DeltaOp, VepoStore};
+use vepo_direct::source::{selected_leaf_ids, LeafId};
 
 type Result<T> = std::result::Result<T, ProjectError>;
 pub type Manifest = BTreeMap<String, Entry>;
@@ -86,32 +87,70 @@ fn derive(
     if git(root, &["write-tree"])?.trim() != old.id().to_string() {
         return Err(refuse("host index differs from base"));
     }
-    let mut paths = BTreeMap::<String, Vec<_>>::new();
-    for rev in [oid.as_str(), commit] {
-        for rel in git(root, &["ls-tree", "-r", "-z", "--name-only", rev])?.split_terminator('\0') {
-            if !super::valid_path(rel)
-                || rel
+    // Build both inventories afresh on each side of the check. Repeated
+    // path lookups would decode and hash a wide directory once per sibling.
+    #[derive(Default)]
+    struct Inputs {
+        old: Option<LeafId>,
+        proposed: Option<LeafId>,
+        ops: Vec<DeltaOp>,
+    }
+    let tree = proposed.id().to_string();
+    let mut paths = BTreeMap::<String, Inputs>::new();
+    for (is_base, revision) in [(true, old), (false, proposed)] {
+        for (path, id) in selected_leaf_ids(revision, |_| true)? {
+            if !super::valid_path(&path)
+                || path
                     .split('/')
                     .any(|s| s.eq_ignore_ascii_case(".gitattributes"))
             {
-                return Err(refuse(format!("unsupported strict path {rel:?}")));
+                return Err(refuse(format!("unsupported strict path {path:?}")));
             }
-            paths.entry(rel.into()).or_default();
+            let input = paths.entry(path).or_default();
+            if is_base {
+                input.old = Some(id);
+            } else {
+                input.proposed = Some(id);
+            }
         }
     }
     for op in &delta.ops {
-        paths.entry(op.path.clone()).or_default().push(op.clone());
+        if !super::valid_path(&op.path) {
+            return Err(refuse(format!("invalid source path {:?}", op.path)));
+        }
+        paths
+            .entry(op.path.clone())
+            .or_default()
+            .ops
+            .push(op.clone());
     }
     let mut files = Manifest::new();
-    for (name, ops) in paths {
-        let before = read_leaf(&old, &name)?;
+    for (name, Inputs { old, proposed, ops }) in paths {
+        let read = |id: Option<LeafId>| -> Result<Leaf> {
+            Ok(match id {
+                Some(id) => id.read(&repo, &name)?,
+                None => Leaf::Absent,
+            })
+        };
+        let before = read(old)?;
         if working(root, &name)? != before.entry() {
             return Err(refuse(format!(
                 "host content differs from pinned base at {name:?}"
             )));
         }
-        let actual = read_leaf(&proposed, &name)?;
-        if actual != base.project(&name, &ops)? {
+        // Equal typed IDs need only one authenticated blob read. Still
+        // replay every edited path, including edits that restore the base.
+        let actual = if old == proposed {
+            before
+        } else {
+            read(proposed)?
+        };
+        let matches = if ops.is_empty() {
+            old == proposed
+        } else {
+            actual == base.project(&name, &ops)?
+        };
+        if !matches {
             return Err(refuse(format!(
                 "Git candidate differs from Delta at {name:?}"
             )));
@@ -132,7 +171,7 @@ fn derive(
         }
         files.insert(name, actual.entry());
     }
-    Ok((proposed.id().to_string(), files))
+    Ok((tree, files))
 }
 
 /// Run inside the final execution namespace, without trusting any index.

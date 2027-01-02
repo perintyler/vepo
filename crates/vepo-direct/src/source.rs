@@ -345,18 +345,28 @@ fn decode_leaf(
     }
 }
 
-/// Walk the authenticated namespace once, then decode only selected blobs.
-/// Each worker holds one leaf at a time. Return compact results such as digests.
-pub fn map_selected_leaves<T: Send>(
-    root: &Path,
-    oid: &str,
+/// Mode and object identity from an authenticated Git tree walk. Defer
+/// decoding the blob so callers can merge inventories without buffering files.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct LeafId {
+    kind: Kind,
+    id: gix::ObjectId,
+}
+
+impl LeafId {
+    pub fn read(self, repo: &gix::Repository, path: &str) -> Result<Leaf> {
+        decode_leaf(repo, path, self.kind, Some(self.id))
+    }
+}
+
+/// Enumerate selected leaves under the caller's tree. Visit every directory
+/// before returning so missing trees can never imply absent paths.
+pub fn selected_leaf_ids(
+    mut dir: gix::Tree<'_>,
     select: impl Fn(&str) -> bool,
-    map: impl Fn(String, &Leaf) -> T + Sync,
-) -> Result<Vec<T>> {
-    use rayon::prelude::*;
-    let repo = repo(root)?;
+) -> Result<Vec<(String, LeafId)>> {
+    let repo = dir.repo;
     let mut selected = Vec::new();
-    let mut dir = open_tree(&repo, oid)?;
     let mut prefix = String::new();
     let mut pending = Vec::new();
     loop {
@@ -380,19 +390,37 @@ pub fn map_selected_leaves<T: Send>(
                     return Err(refuse(format!("invalid source path {path:?}")));
                 }
                 let kind = entry_kind(entry.mode, &path)?;
-                selected.push((path, kind, entry.oid.to_owned()));
+                selected.push((
+                    path,
+                    LeafId {
+                        kind,
+                        id: entry.oid.to_owned(),
+                    },
+                ));
             }
         }
         let Some((next, id)) = pending.pop() else {
             break;
         };
         prefix = next;
-        dir = tree(&repo, id)?;
+        dir = tree(repo, id)?;
     }
-    drop(dir);
+    Ok(selected)
+}
 
-    let decode = |local: &gix::Repository, (path, kind, id): (String, Kind, gix::ObjectId)| {
-        let leaf = decode_leaf(local, &path, kind, Some(id))?;
+/// Walk the authenticated namespace once, then decode only selected blobs.
+/// Each worker holds one leaf at a time. Return compact results such as digests.
+pub fn map_selected_leaves<T: Send>(
+    root: &Path,
+    oid: &str,
+    select: impl Fn(&str) -> bool,
+    map: impl Fn(String, &Leaf) -> T + Sync,
+) -> Result<Vec<T>> {
+    use rayon::prelude::*;
+    let repo = repo(root)?;
+    let selected = selected_leaf_ids(open_tree(&repo, oid)?, select)?;
+    let decode = |local: &gix::Repository, (path, id): (String, LeafId)| {
+        let leaf = id.read(local, &path)?;
         Ok::<_, DirectError>(map(path, &leaf))
     };
     // A nested Rayon caller may be holding the Merkle initializer lock.
