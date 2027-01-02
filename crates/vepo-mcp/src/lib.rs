@@ -735,8 +735,8 @@ fn tool_definitions() -> Vec<Value> {
                     "delete": { "type": "boolean", "description": "Mark `path` deleted in the Delta" },
                     "rename_to": { "type": "string", "description": "Rename/move `path` to this destination path" },
                     "splices": splice_schema(),
-                    "expected_digest": { "type": "string" },
-                    "submit": { "type": "boolean", "description": "After saving, submit to the Linux team watcher. Requires expected_delta_id." },
+                    "expected_digest": { "type": "string", "description": "Require these source bytes at path (BLAKE3 digest or <missing>), including for delete and rename_to. Omit for splices." },
+                    "submit": { "type": "boolean", "description": "After a literal edit, submit to the Linux team watcher. Requires expected_delta_id. Unsupported for delete, rename_to and splices." },
                     "expected_delta_id": { "type": "string", "description": "Full delta_id from vepo_read." },
                     "message": { "type": "string" }
                 }
@@ -1098,6 +1098,102 @@ fn fork_delta_refs(store: &VepoStore, args: &Value) -> Result<Value, String> {
     }
 }
 
+fn edit_error(error: vepo_direct::DirectError) -> String {
+    // A competing writer can win after resolve but before publication.
+    match error {
+        vepo_direct::DirectError::Store(vepo_core::StoreError::ConcurrentUpdate { .. }) => {
+            format!("STALE_READ: {error}")
+        }
+        _ => error.to_string(),
+    }
+}
+
+fn edit_target(repo_root: &Path, args: &Value) -> Result<String, String> {
+    // Invalid explicit targets must never fall back to a Slot or env ref.
+    if args
+        .get("delta")
+        .is_some_and(|v| v.as_str().is_none_or(|s| s.trim().is_empty()))
+    {
+        return Err("TARGET_REQUIRED: delta must be a nonblank name".into());
+    }
+    let dref = resolve_writable_delta(repo_root, args)?;
+    if is_delta_id(&dref) {
+        return Err("IMMUTABLE_TARGET: fork the revision into a named Delta before editing".into());
+    }
+    Ok(dref)
+}
+
+// Consolidated and legacy calls check the source against the same parent
+// that edit_file and rename_file use for their conditional ref update.
+fn remove_or_rename(
+    repo_root: &Path,
+    store: &mut Option<VepoStore>,
+    args: &Value,
+    source: &str,
+    destination: Option<&str>,
+) -> Result<Value, String> {
+    use vepo_direct::literal;
+    let string = |key: &str| {
+        args.get(key)
+            .map(|v| v.as_str().ok_or_else(|| format!("{key} must be a string")))
+            .transpose()
+    };
+    let expected = string("expected_delta_id")?;
+    let digest = string("expected_digest")?;
+    let message = string("message")?;
+    match args.get("submit") {
+        None | Some(Value::Bool(false)) => {}
+        Some(Value::Bool(true)) => {
+            return Err("submit is unsupported for delete and rename_to".into())
+        }
+        _ => return Err("submit must be a boolean".into()),
+    }
+    let dref = edit_target(repo_root, args)?;
+    let path = vepo_core::validate_rel_path(source).map_err(|e| e.to_string())?;
+    let store = ensure_writable_store(repo_root, store)?;
+    let parent = literal::resolve(store, &dref, expected).map_err(edit_error)?;
+    if let Some(digest) = digest {
+        let root = if destination.is_some() {
+            Path::new(&parent.base.repo_root)
+        } else {
+            repo_root
+        };
+        let current = VirtualView::for_delta(root, &parent, store.cas())
+            .read_file(&path)
+            .map_err(edit_error)?;
+        literal::check_digest(
+            &path,
+            current.as_ref().map(|(bytes, _)| bytes.as_slice()),
+            digest,
+        )
+        .map_err(edit_error)?;
+    }
+    let next = match destination {
+        Some(to) => VirtualView::rename_file(
+            store,
+            &parent,
+            Some(&dref),
+            &path,
+            to,
+            "mcp",
+            message.unwrap_or("mcp mv"),
+        ),
+        None => VirtualView::edit_file(
+            store,
+            repo_root,
+            &parent,
+            Some(&dref),
+            &path,
+            None,
+            None,
+            "mcp",
+            message.unwrap_or("mcp rm"),
+        ),
+    }
+    .map_err(edit_error)?;
+    Ok(json!({ "delta_id": next.id.0, "ops_count": next.ops.len() }))
+}
+
 struct ToolCall<'a> {
     name: &'a str,
     args: &'a Value,
@@ -1182,19 +1278,28 @@ fn dispatch_tool<'a>(
             serde_json::to_value(response).map_err(|e| e.to_string())
         }
         "vepo_splice" => {
-            let target = args["delta"].as_str().ok_or("missing delta")?;
-            let expected = args["expected_delta_id"]
-                .as_str()
-                .ok_or("missing expected_delta_id")?;
-            let edits = serde_json::from_value(args["edits"].clone()).map_err(|e| e.to_string())?;
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Request {
+                delta: String,
+                expected_delta_id: String,
+                edits: Vec<vepo_direct::drafts::Splice>,
+            }
+            let req = Request::deserialize(args).map_err(|e| e.to_string())?;
+            if req.delta.trim().is_empty() {
+                return Err("TARGET_REQUIRED: delta must be a nonblank name".into());
+            }
+            if is_delta_id(&req.delta) || req.delta == "HEAD" {
+                return Err("IMMUTABLE_TARGET: splice requires a named Delta".into());
+            }
             let next = vepo_direct::drafts::splice(
                 ensure_writable_store(repo_root, store)?,
                 repo_root,
-                target,
-                expected,
-                edits,
+                &req.delta,
+                &req.expected_delta_id,
+                req.edits,
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(edit_error)?;
             Ok(json!({"delta_id":next.id}))
         }
         "vepo_delta_create" => {
@@ -1537,47 +1642,37 @@ fn dispatch_tool<'a>(
         }
         "vepo_edit" | "vepo_batch_edit" => {
             if name == "vepo_edit" {
-                if args.get("delete") == Some(&Value::Bool(true)) {
-                    return dispatch_tool(
-                        repo_root,
-                        store,
-                        cas,
-                        cached_view,
-                        ToolCall {
-                            name: "vepo_rm",
-                            args,
-                            op_id,
-                            cancellation,
-                        },
-                    );
-                }
-                if let Some(to) = args.get("rename_to").and_then(Value::as_str) {
-                    let from = args["path"]
-                        .as_str()
-                        .ok_or("missing `path` for rename_to")?;
-                    let mv_args = json!({
-                        "delta": args.get("delta").cloned().unwrap_or(Value::Null),
-                        "from": from,
-                        "to": to,
-                        "message": args.get("message").cloned().unwrap_or(Value::Null),
-                    });
-                    return dispatch_tool(
-                        repo_root,
-                        store,
-                        cas,
-                        cached_view,
-                        ToolCall {
-                            name: "vepo_mv",
-                            args: &mv_args,
-                            op_id,
-                            cancellation,
-                        },
-                    );
+                let delete = match args.get("delete") {
+                    Some(v) => v.as_bool().ok_or("delete must be a boolean")?,
+                    None => false,
+                };
+                let to = args
+                    .get("rename_to")
+                    .map(|v| v.as_str().ok_or("rename_to must be a string"))
+                    .transpose()?;
+                if delete || to.is_some() {
+                    if (delete && to.is_some())
+                        || ["content", "replace", "with", "splices"]
+                            .iter()
+                            .any(|k| args.get(*k).is_some())
+                    {
+                        return Err("choose exactly one edit mode".into());
+                    }
+                    let path = args["path"].as_str().ok_or("missing `path`")?;
+                    return remove_or_rename(repo_root, store, args, path, to);
                 }
                 if let Some(splices) = args.get("splices") {
+                    for (key, value) in args.as_object().ok_or("missing arguments")? {
+                        match key.as_str() {
+                            "delta" | "expected_delta_id" | "splices" => {}
+                            "delete" | "submit" if value.as_bool() == Some(false) => {}
+                            _ => return Err(format!("unsupported splice field: {key}")),
+                        }
+                    }
+                    let delta = edit_target(repo_root, args)?;
                     let splice_args = json!({
-                        "delta": args.get("delta").cloned().unwrap_or(Value::Null),
-                        "expected_delta_id": args.get("expected_delta_id").cloned().unwrap_or(Value::Null),
+                        "delta": delta,
+                        "expected_delta_id": args["expected_delta_id"],
                         "edits": splices.clone(),
                     });
                     return dispatch_tool(
@@ -1614,12 +1709,7 @@ fn dispatch_tool<'a>(
                 body: T,
             }
 
-            // Explicit but invalid targets must never fall back to a Slot or env ref.
-            if let Some(delta) = args.get("delta") {
-                if delta.as_str().is_none_or(|s| s.trim().is_empty()) {
-                    return Err("TARGET_REQUIRED: delta must be a nonblank name".into());
-                }
-            }
+            let dref = edit_target(repo_root, args)?;
             // A null guard must not turn into an unconditional write.
             if args.get("expected_delta_id").is_some_and(Value::is_null) {
                 return Err("expected_delta_id must be a string".into());
@@ -1646,16 +1736,8 @@ fn dispatch_tool<'a>(
             if submit && expected.is_none() {
                 return Err("submit requires expected_delta_id".into());
             }
-            let dref = resolve_writable_delta(repo_root, args)?;
-            // Even a pre-existing name that shadows an immutable ID is not an edit target.
-            if is_delta_id(&dref) {
-                return Err(
-                    "IMMUTABLE_TARGET: fork the revision into a named Delta before editing".into(),
-                );
-            }
             let store = ensure_writable_store(repo_root, store)?;
-            let parent =
-                literal::resolve(store, &dref, expected.as_deref()).map_err(|e| e.to_string())?;
+            let parent = literal::resolve(store, &dref, expected.as_deref()).map_err(edit_error)?;
             let count = items.len();
             let default = if batch { "mcp batch edit" } else { "mcp edit" };
             let (next, files) = literal::apply(
@@ -1666,15 +1748,7 @@ fn dispatch_tool<'a>(
                 items,
                 Provenance::new("mcp", message.as_deref().unwrap_or(default)),
             )
-            .map_err(|error| match error {
-                // A competing writer can win after resolve but before publication.
-                vepo_direct::DirectError::Store(vepo_core::StoreError::ConcurrentUpdate {
-                    ..
-                }) => {
-                    format!("STALE_READ: {error}")
-                }
-                _ => error.to_string(),
-            })?;
+            .map_err(edit_error)?;
 
             let mut digests = files
                 .into_iter()
@@ -2122,35 +2196,13 @@ fn dispatch_tool<'a>(
             verify::run(repo_root, ensure_writable_store(repo_root, store)?, call)
         }
         "vepo_rm" => {
-            let dref = resolve_writable_delta(repo_root, args)?;
-            let store = ensure_writable_store(repo_root, store)?;
             let path = args["path"].as_str().ok_or("missing `path`")?;
-            let msg = args["message"].as_str().unwrap_or("mcp rm");
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
-            let next = VirtualView::edit_file(
-                store,
-                repo_root,
-                &d,
-                Some(&dref),
-                path,
-                None,
-                None,
-                "mcp",
-                msg,
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(json!({ "delta_id": next.id.0, "ops_count": next.ops.len() }))
+            remove_or_rename(repo_root, store, args, path, None)
         }
         "vepo_mv" => {
-            let dref = resolve_writable_delta(repo_root, args)?;
-            let store = ensure_writable_store(repo_root, store)?;
             let from = args["from"].as_str().ok_or("missing `from`")?;
             let to = args["to"].as_str().ok_or("missing `to`")?;
-            let msg = args["message"].as_str().unwrap_or("mcp mv");
-            let d = store.resolve(&dref).map_err(|e| e.to_string())?;
-            let next = VirtualView::rename_file(store, &d, Some(&dref), from, to, "mcp", msg)
-                .map_err(|e| e.to_string())?;
-            Ok(json!({ "delta_id": next.id.0, "ops_count": next.ops.len() }))
+            remove_or_rename(repo_root, store, args, from, Some(to))
         }
         "vepo_rewind" => {
             let dref = resolve_writable_delta(repo_root, args)?;
@@ -3631,6 +3683,170 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
         .unwrap();
         assert_eq!(sha_body["content"], "from git head\n");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn edit_guard_repo() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "vepo-mcp-edit-guards-{}",
+            vepo_core::events::new_op_id()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        std::fs::write(dir.join("a.txt"), "original\n").unwrap();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["add", "a.txt"],
+            &["commit", "-qm", "init"],
+        ] {
+            assert!(Command::new("git")
+                .current_dir(&dir)
+                .args(["-c", "user.email=t@e.com", "-c", "user.name=t"])
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        }
+        dir
+    }
+
+    #[test]
+    fn splice_guards_reject_unsupported_fields_and_stale_replays() {
+        let dir = edit_guard_repo();
+        let mut store = Some(VepoStore::init(&dir).unwrap());
+        let cas = CasStore::open_readonly(dir.join(".vepo/objects"));
+        let mut call = |name: &str, args: &Value| {
+            handle_rpc_request(
+                &dir,
+                &mut store,
+                &cas,
+                &mut None,
+                json!(1),
+                "tools/call",
+                &json!({"name":name,"arguments":args}),
+            )
+            .result
+            .unwrap()
+        };
+        for (tool, field) in [("vepo_edit", "splices"), ("vepo_splice", "edits")] {
+            let source = json!({"delta":field,"path":"a.txt"});
+            let created = call("vepo_delta", &json!({"action":"create","name":field}));
+            let before = call("vepo_read", &source);
+            let current = &before["structuredContent"];
+            assert_eq!(current["content"], "original\n");
+            assert_eq!(
+                current["delta_id"],
+                created["structuredContent"]["delta_id"]
+            );
+            let mut edit = json!({"delta":field,"expected_delta_id":current["delta_id"]});
+            edit[field] =
+                json!([{"path":"a.txt","start_byte":0,"end_byte":8,"content":"amended!"}]);
+            // Even a matching digest must not silently enable an unsupported guard.
+            for (key, value) in [
+                ("expected_digest", current["digest"].clone()),
+                ("expected_digest", json!(null)),
+                ("submit", json!(true)),
+                ("delta", json!(null)),
+                ("delta", json!("")),
+                ("path", json!("a.txt")),
+                ("content", json!("overwrite")),
+                (
+                    if field == "edits" { "splices" } else { "edits" },
+                    edit[field].clone(),
+                ),
+            ] {
+                let mut bad = edit.clone();
+                bad[key] = value;
+                let rejected = call(tool, &bad);
+                assert_eq!(rejected["isError"], true, "{tool} {bad}: {rejected}");
+                assert_eq!(call("vepo_read", &source), before, "{tool} {bad}");
+            }
+            let saved = call(tool, &edit);
+            assert!(saved.get("isError").is_none(), "{tool}: {saved}");
+            let after = call("vepo_read", &source);
+            assert_eq!(after["structuredContent"]["content"], "amended!\n");
+            assert_eq!(
+                after["structuredContent"]["delta_id"],
+                saved["structuredContent"]["delta_id"]
+            );
+            assert_ne!(after["structuredContent"]["delta_id"], current["delta_id"]);
+
+            edit[field][0]["content"] = json!("replayed");
+            let stale = call(tool, &edit);
+            assert_eq!(stale["isError"], true, "{tool}: {stale}");
+            assert_eq!(
+                stale["structuredContent"]["code"], "STALE_READ",
+                "{tool}: {stale}"
+            );
+            assert_eq!(call("vepo_read", &source), after);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn edit_delete_and_rename_check_guards_before_publication() {
+        let dir = edit_guard_repo();
+        let mut store = Some(VepoStore::init(&dir).unwrap());
+        let cas = CasStore::open_readonly(dir.join(".vepo/objects"));
+        let mut call = |name: &str, args: &Value| {
+            dispatch_tool(&dir, &mut store, &cas, &mut None, name, args, "test-op")
+        };
+        for (delta, mut edit) in [
+            ("remove", json!({"delete":true})),
+            ("move", json!({"rename_to":"b.txt"})),
+        ] {
+            call("vepo_delta", &json!({"action":"create","name":delta})).unwrap();
+            let source = json!({"delta":delta,"path":"a.txt"});
+            let dest = json!({"delta":delta,"path":"b.txt"});
+            let old = call("vepo_read", &source).unwrap();
+            call(
+                "vepo_edit",
+                &json!({"delta":delta,"path":"a.txt","content":"current\n"}),
+            )
+            .unwrap();
+            let current = call("vepo_read", &source).unwrap();
+            assert_eq!(current["content"], "current\n");
+            let absent = call("vepo_read", &dest).unwrap();
+            assert_eq!(absent["exists"], false);
+            edit["delta"] = json!(delta);
+            edit["path"] = json!("a.txt");
+            edit["expected_delta_id"] = current["delta_id"].clone();
+            edit["expected_digest"] = current["digest"].clone();
+
+            // Change one precondition at a time. A stale file digest matters
+            // even when the caller has refreshed the revision (and vice versa).
+            for (field, invalid) in [
+                ("expected_delta_id", old["delta_id"].clone()),
+                ("expected_digest", old["digest"].clone()),
+                ("expected_delta_id", json!(null)),
+                ("expected_digest", json!(null)),
+                ("expected_delta_id", json!(42)),
+                ("expected_digest", json!(42)),
+                ("expected_delta_id", json!("short")),
+                ("expected_digest", json!("short")),
+                ("submit", json!(true)),
+            ] {
+                let mut bad = edit.clone();
+                bad[field] = invalid;
+                assert!(call("vepo_edit", &bad).is_err(), "{bad}");
+                // Fresh reads include the current full revision ID.
+                assert_eq!(call("vepo_read", &source).unwrap(), current, "{bad}");
+                assert_eq!(call("vepo_read", &dest).unwrap(), absent, "{bad}");
+            }
+            let saved = call("vepo_edit", &edit).unwrap();
+            assert_ne!(saved["delta_id"], current["delta_id"]);
+            let removed = call("vepo_read", &source).unwrap();
+            assert_eq!(removed["delta_id"], saved["delta_id"]);
+            assert_eq!(removed["exists"], false);
+            let target = call("vepo_read", &dest).unwrap();
+            assert_eq!(target["delta_id"], saved["delta_id"]);
+            if edit.get("rename_to").is_some() {
+                assert_eq!(target["content"], current["content"]);
+                assert_eq!(target["digest"], current["digest"]);
+            } else {
+                assert_eq!(target["exists"], false);
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

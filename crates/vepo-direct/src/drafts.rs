@@ -167,7 +167,7 @@ pub fn splice(
     let _pin = store.acquire_pub_lock()?;
     let base = store.resolve(target)?;
     if base.id.as_str() != expected {
-        return Err(invalid("STALE_READ: Delta moved"));
+        return Err(DirectError::InvalidEdit("STALE_READ: Delta moved".into()));
     }
     checked_base(root, &base)?;
     let view = VirtualView::for_delta(root, &base, store.cas());
