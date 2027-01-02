@@ -29,6 +29,12 @@ A later request for a successful result in the same batch reports `BatchHit` and
 
 Choose only deterministic, cacheable steps. Vepo rejects unknown step names, noncacheable steps, `Observed` inputs and virtual steps that fail the usual cache eligibility checks. Vepo cannot infer whether sharing is safe. For mutable inputs, set `"cacheable": false` and omit the step from `--batch-only`.
 
+To start each batch with fresh results and share repeated work inside it, use `--batch-only-all`. This applies to every cacheable step, including steps added to the plan later. Steps marked `"cacheable": false` still run independently. The same eligibility checks apply. Choose either `--batch-only-all` or one or more `--batch-only STEP` flags.
+
+```sh
+vepo compute batch left right --plan plan.json --batch-only-all --jobs 2 --json
+```
+
 ## Test retained alternatives before promotion
 
 Set `FULL_GROUP_ID` to the full `group` value from the [retained fork receipt](INTERFACE_SPEC.md#retain-alternatives-before-choosing-active-refs). For a group containing `small` and `large`, use a native plan that declares all required inputs and has a deterministic, cacheable `test` step.

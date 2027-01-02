@@ -103,6 +103,8 @@ class Diagnostic(unittest.TestCase):
             self.assertEqual(normal["keys_sha256"], retained["keys_sha256"])
             for arm, refs in ((normal, 3), (retained, 1)):
                 self.assertEqual(arm["counts"]["executed_count"], 3)
+                self.assertEqual(arm["counts"]["cache_hit_count"], 1)
+                self.assertEqual(arm["persistent"], dict(action_count=0, artifact_count=0, artifact_bytes=0))
                 self.assertEqual(arm["ledger"], dict(refs=refs, deltas=refs, operations=refs, parents=refs - 1))
 
 

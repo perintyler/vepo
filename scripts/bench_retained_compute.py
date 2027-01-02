@@ -185,7 +185,7 @@ def vepo_arm(repo, env, binary, seed, requests, contents, html, group_mode, jobs
         budget(repo.parent.parent)
         before = ledger(db, seed, pins, group)
         data = cmd("compute", "batch", *(["--variant-group", group] if group else []), *pins,
-                   "--selected-inputs", "--batch-only", "common", "--batch-only", "changed",
+                   "--selected-inputs", "--batch-only-all",
                    "--plan", path, "--jobs", str(jobs))
         checked = snapshot(repo, db)
         metrics = validate(data, pins, html, contents)
@@ -193,8 +193,13 @@ def vepo_arm(repo, env, binary, seed, requests, contents, html, group_mode, jobs
             require(cmd("variant-group", "show", group) == result, "retained choices changed")
         require(before == ledger(db, seed, pins, group), "ledger changed")
     closed = sizes(store)
+    # Query only after the final sample. Opening the compute store can create files.
+    stats = cmd("compute", "stats")
+    persistent = {key: stats[key] for key in ("action_count", "artifact_count", "artifact_bytes")}
+    require(all(type(n) is int and n == 0 for n in persistent.values()), "persistent cache populated")
     budget(repo.parent.parent)
-    return dict(group=group, seed=seed, child_ids_sha256=digest(pins), ledger=before,
+    return dict(group=group, seed=seed, persistent=persistent,
+                child_ids_sha256=digest(pins), ledger=before,
                 initial=initial, created=created, checked=checked, closed=closed,
                 creation_bytes=created["checkpointed"]["bytes"] - initial["checkpointed"]["bytes"],
                 checked_bytes=checked["checkpointed"]["bytes"] - initial["checkpointed"]["bytes"],

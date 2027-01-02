@@ -664,6 +664,74 @@ fn warm_program_uses_a_protected_stable_executable_and_separate_recipe() {
 }
 
 #[test]
+fn batch_only_all_bypasses_warm_actions_and_runs_uncacheable_steps_per_candidate() {
+    let dir = setup_repo();
+    let p = dir.path();
+    let run = |args: &[&str]| {
+        let (rc, out, err) = vepo(p, args);
+        assert_eq!(rc, 0, "{args:?}: {out} {err}");
+        out
+    };
+    run(&["fork", "cand-ok", "peer"]);
+    run(&["edit", "peer", "unrelated.txt", "--file", "core.txt"]);
+    let path = p.join("plan.json");
+    let mut plan: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let steps = plan["steps"].as_array_mut().unwrap();
+    let mut test = steps.pop().unwrap();
+    fs::write(&path, plan.to_string()).unwrap();
+
+    // Warm just the producer. Comparing the entire record also detects a hit-count update.
+    let ordinary = ["compute", "run", "cand-ok", "--plan", "plan.json", "--json"];
+    let warm: Value = serde_json::from_str(&run(&ordinary)).unwrap();
+    let store = vepo_project::compute::ComputeStore::open(p).unwrap();
+    let records = |step: &Value| {
+        store
+            .lookup_by_recipe(step["recipe_digest"].as_str().unwrap(), 2)
+            .unwrap()
+    };
+    let original = records(&warm[0]);
+    assert_eq!(original.len(), 1);
+
+    test["command"][2] = "cat out/core.out app.txt".into();
+    let mut probe = test.clone();
+    probe["name"] = "probe".into();
+    probe["cacheable"] = false.into();
+    probe["command"][2] = "cat app.txt".into();
+    plan["steps"].as_array_mut().unwrap().extend([test, probe]);
+    fs::write(&path, plan.to_string()).unwrap();
+
+    let mut args = vec!["compute", "batch", "cand-ok", "peer", "--plan", "plan.json"];
+    args.extend(["--jobs", "1", "--batch-only-all", "--json"]);
+    let batch: Value = serde_json::from_str(&run(&args)).unwrap();
+    assert_eq!(batch["failed_count"], 0, "{batch}");
+    for (label, status) in [("cand-ok", "Executed"), ("peer", "BatchHit")] {
+        let steps = batch["reports"][label].as_array().unwrap();
+        assert_eq!(steps.len(), 3);
+        let find = |name: &str| steps.iter().find(|s| s["step_name"] == name).unwrap();
+        assert_eq!(find("build")["status"], status);
+        assert_eq!(find("build")["compute_key"], warm[0]["compute_key"]);
+        assert_eq!(find("test")["status"], status);
+        assert_eq!(find("test")["stdout"], "core-v1\napp-ok\n");
+        assert_eq!(find("probe")["status"], "Executed");
+        assert_eq!(find("probe")["stdout"], "app-ok\n");
+        assert!(records(find("test")).is_empty());
+        assert!(records(find("probe")).is_empty());
+    }
+    assert_eq!(records(&warm[0]), original);
+
+    args.extend(["--batch-only", "build"]);
+    let (rc, out, err) = vepo(p, &args);
+    assert_eq!(rc, 2, "{out} {err}");
+    args.truncate(args.len() - 2);
+    plan["steps"][1]["inputs"] =
+        serde_json::json!({"Observed":{"always_keyed":["app.txt"],"ignored":[]}});
+    fs::write(path, plan.to_string()).unwrap();
+    let (rc, out, err) = vepo(p, &args);
+    assert_ne!(rc, 0, "{out} {err}");
+    assert!(err.contains("explicit inputs"), "{err}");
+}
+
+#[test]
 fn batch_only_rejects_unknown_uncacheable_and_observed_steps() {
     let dir = setup_repo();
     let p = dir.path();
