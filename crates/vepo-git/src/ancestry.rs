@@ -5,7 +5,7 @@
 //! (the Delta already contains `HEAD`; rebasing would drop the base's own commits), diverged,
 //! from an unrelated history, or not present in the repository at all.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::process::Command;
 
@@ -140,11 +140,11 @@ impl RelationCache {
         }
         // This miss always grows the map, even if the walk fails, so try it once.
         if self.by_base.len() == 4 && super::is_hex_oid(target) && super::is_hex_oid(base) {
-            if let Some(prefix) = linear_ancestors(root, target) {
-                for (n, oid) in prefix.into_iter().enumerate() {
+            if let Some(prefix) = recent_ancestors(root, target) {
+                for (oid, behind) in prefix {
                     self.by_base
                         .entry(oid)
-                        .or_insert(BaseRelation::Behind { behind: n + 1 });
+                        .or_insert(BaseRelation::Behind { behind });
                 }
             }
         }
@@ -155,17 +155,114 @@ impl RelationCache {
     }
 }
 
-fn linear_ancestors(root: &Path, target: &str) -> Option<Vec<String>> {
+const MAX_COMMITS: usize = 1024;
+
+fn recent_ancestors(root: &Path, target: &str) -> Option<Vec<(String, usize)>> {
     let commit = format!("{target}^{{commit}}");
     let out = git(
         root,
-        &["rev-list", "--parents", "--max-count=257", &commit, "--"],
+        &[
+            "rev-list",
+            "--parents",
+            &format!("--max-count={MAX_COMMITS}"),
+            &commit,
+            "--",
+        ],
     )
     .ok()?;
     if !out.status.success() || !out.stderr.is_empty() {
         return None;
     }
-    linear_prefix(target, std::str::from_utf8(&out.stdout).ok()?)
+    let text = std::str::from_utf8(&out.stdout).ok()?;
+    let linear = linear_prefix(target, text)?;
+    if text.lines().count() > linear.len() + 1 {
+        if let Some(counts) = merge_counts(target, text) {
+            return Some(counts);
+        }
+    }
+    Some(
+        linear
+            .into_iter()
+            .enumerate()
+            .map(|(i, id)| (id, i + 1))
+            .collect(),
+    )
+}
+
+// Git's ordinary walk need not be topological. A parent outside the prefix
+// may lead back to a visible commit via a path we cannot see. Avoid asking
+// Git to sort an arbitrarily deep history just to exclude this case.
+fn merge_counts(target: &str, text: &str) -> Option<Vec<(String, usize)>> {
+    let mut index = HashMap::new();
+    let mut rows = Vec::new();
+    for line in text.lines() {
+        let mut fields = line.split(' ');
+        let id = fields.next()?;
+        if rows.len() == MAX_COMMITS
+            || id.len() != target.len()
+            || !super::is_hex_oid(id)
+            || index.insert(id, rows.len()).is_some()
+        {
+            return None;
+        }
+        rows.push((id, fields));
+    }
+    if rows.first()?.0 != target {
+        return None;
+    }
+
+    // Index all visible rows first, then their distinct unseen parents.
+    let n = rows.len();
+    let mut edges = vec![Vec::new(); n];
+    let mut budget = 4 * MAX_COMMITS;
+    for (i, (_, fields)) in rows.iter().enumerate() {
+        for parent in fields.clone() {
+            budget = budget.checked_sub(1)?;
+            if parent.len() != target.len() || !super::is_hex_oid(parent) {
+                return None;
+            }
+            let next = index.len();
+            edges[i].push(*index.entry(parent).or_insert(next));
+        }
+    }
+    // Each row marks its visible ancestors and the first unseen parents.
+    // Limit both dimensions even for octopus merges. Fall back on cycles.
+    let mut reach: Vec<Vec<bool>> = Vec::with_capacity(n);
+    let mut stack = Vec::new();
+    for i in 0..n {
+        let mut seen = vec![false; index.len()];
+        stack.push(i);
+        while let Some(j) = stack.pop() {
+            if !seen[j] {
+                seen[j] = true;
+                if j < n {
+                    if edges[j].contains(&i) {
+                        return None;
+                    }
+                    stack.extend_from_slice(&edges[j]);
+                }
+            }
+        }
+        if i == 0 && seen.contains(&false) {
+            return None;
+        }
+        reach.push(seen);
+    }
+
+    // A candidate must reach the entire frontier, hence every unseen commit.
+    // Also require it to reach any visible node that misses a frontier parent.
+    // Every remaining visible node reaches every frontier parent, so no unseen
+    // path can return to it without a cycle. Those nodes are exactly base..tip.
+    let required: Vec<_> = (0..n).filter(|&i| reach[i][n..].contains(&false)).collect();
+    let mut counts = Vec::new();
+    for i in 1..n {
+        let seen = &reach[i];
+        if !seen[n..].contains(&false) && required.iter().all(|&j| seen[j]) {
+            let behind = seen[..n].iter().filter(|&&v| !v).count();
+            counts.push((rows[i].0.to_owned(), behind));
+        }
+    }
+    Some(counts)
 }
 
 // Along single-parent edges, every step removes exactly one reachable commit.
@@ -359,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn linear_status_stops_at_merge_and_counts_both_histories_before_it() {
+    fn linear_status_counts_both_histories_across_a_merge() {
         let tmp = tempfile::TempDir::new().unwrap();
         let d = tmp.path();
         run(d, &["init", "-q", "-b", "main"]);
@@ -386,7 +483,14 @@ mod tests {
             Some(&BaseRelation::Behind { behind: 7 })
         );
         for parent in [main, side] {
-            assert!(!cache.by_base.contains_key(&parent));
+            assert_eq!(
+                cache.by_base.get(&parent),
+                Some(&BaseRelation::Behind { behind: 9 })
+            );
+            assert_eq!(
+                cache.relation(d, &parent, tip),
+                base_relation(d, &parent, tip)
+            );
             assert_eq!(
                 cache.relation(d, &parent, tip),
                 BaseRelation::Behind { behind: 9 }
@@ -396,6 +500,110 @@ mod tests {
             cache.relation(d, &root, tip),
             BaseRelation::Behind { behind: 10 }
         );
+    }
+
+    #[test]
+    fn bounded_merge_counts_require_a_closed_frontier() {
+        let [m, a, b, p, f, g] = ["a", "b", "c", "d", "e", "f"].map(|s| s.repeat(40));
+        // Commit dates can put the common parent before one of its children.
+        let text = format!("{m} {a} {b}\n{a} {p}\n{p} {f} {g}\n{b} {p}");
+        assert_eq!(
+            merge_counts(&m, &text),
+            Some(vec![(a.clone(), 2), (p.clone(), 3), (b.clone(), 2)])
+        );
+        // a reaches both boundaries, but f could have b as an unseen parent.
+        // The behind count for a could therefore be one or two.
+        let open = format!("{m} {a} {b}\n{a} {f} {g}\n{b} {g}");
+        assert_eq!(merge_counts(&m, &open), Some(vec![]));
+        // A visible root can also be re-entered through an unseen edge.
+        assert_eq!(
+            merge_counts(&m, &format!("{m} {a} {b}\n{a} {f}\n{b}")),
+            Some(vec![])
+        );
+        for bad in [
+            format!("{m} {a} {b}\n{a} {m}\n{b}"),
+            format!("{m} {a} {b}\n{a} {b}\n{b} {a}"),
+            format!("{m} {a} {b}\n{a} bad\n{b}"),
+            format!("{m} {a} {b}\n{a}\n{a}"),
+            format!("{m} {a} {b}\n{a}\n{g}"),
+        ] {
+            assert_eq!(merge_counts(&m, &bad), None);
+        }
+    }
+
+    #[test]
+    fn cached_relations_match_git_across_overlapping_merges_and_side_branches() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let d = tmp.path();
+        run(d, &["init", "-q", "-b", "main"]);
+        let root = commit(d, "file", "root");
+        let tree = run(d, &["rev-parse", "HEAD^{tree}"]);
+        let node = |name: &str, parents: &[&str]| {
+            let mut args = vec!["commit-tree", &tree, "-m", name];
+            for &parent in parents {
+                args.extend(["-p", parent]);
+            }
+            run(d, &args)
+        };
+
+        // Two independent merges share both parents. Their descendants merge
+        // again, so neither first-parent distance nor summed path counts suffice.
+        let left = node("left", &[&root]);
+        let right = node("right", &[&root]);
+        let lr = node("left merge", &[&left, &right]);
+        let rl = node("right merge", &[&right, &left]);
+        let a = node("a", &[&lr]);
+        let b = node("b", &[&rl]);
+        let target = node("join", &[&a, &b]);
+        let ahead = node("ahead", &[&target]);
+        let side = node("side", &[&lr]);
+        let diverged = node("diverged", &[&side]);
+        let unrelated = node("unrelated", &[]);
+
+        let mut cache = RelationCache::default();
+        let mut check = |base: &str, expected: BaseRelation| {
+            let direct = base_relation(d, base, &target);
+            assert_eq!(direct, expected, "fixture base {base}");
+            assert_eq!(cache.relation(d, base, &target), direct, "base {base}");
+        };
+        use BaseRelation::*;
+        check(&target, Same);
+        check(&ahead, Ahead { ahead: 1 });
+        check(&unrelated, Unrelated);
+        check(
+            &side,
+            Diverged {
+                ahead: 1,
+                behind: 4,
+            },
+        );
+        check(
+            &diverged,
+            Diverged {
+                ahead: 2,
+                behind: 4,
+            },
+        );
+        for (base, behind) in [
+            (&a, 3),
+            (&right, 6),
+            (&lr, 4),
+            (&root, 7),
+            (&b, 3),
+            (&rl, 4),
+            (&left, 6),
+            (&a, 3),
+        ] {
+            check(base, Behind { behind });
+        }
+        check(
+            &diverged,
+            Diverged {
+                ahead: 2,
+                behind: 4,
+            },
+        );
+        check(&unrelated, Unrelated);
     }
 
     #[test]
@@ -456,7 +664,10 @@ mod tests {
             base_relation(&clone, &c1, &local),
             BaseRelation::Behind { behind: 1 }
         );
-        assert_eq!(linear_ancestors(&clone, &local), Some(vec![c1.clone()]));
+        assert_eq!(
+            recent_ancestors(&clone, &local),
+            Some(vec![(c1.clone(), 1)])
+        );
         let rel = base_relation(&clone, &c1, &c2);
         assert_eq!(
             rel,
@@ -469,6 +680,50 @@ mod tests {
             base_relation(&clone, &c1, &c2),
             BaseRelation::Behind { behind: 1 }
         );
+    }
+
+    #[test]
+    fn pruning_rechecks_ancestry_when_a_fetch_shortens_history() {
+        use crate::status::HeadStatus;
+        use vepo_core::{BaseRef, DeltaOp, OpKind, OpTier, Provenance, VepoStore};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let up = tmp.path().join("source");
+        std::fs::create_dir_all(&up).unwrap();
+        run(&up, &["init", "-q", "-b", "main"]);
+        let history: Vec<_> = (0..8)
+            .map(|i| commit(&up, "file", &i.to_string()))
+            .collect();
+        let url = format!("file://{}", up.display());
+        run(tmp.path(), &["clone", "-q", "--depth", "8", &url, "local"]);
+        let root = tmp.path().join("local");
+        let store = VepoStore::init(&root).unwrap();
+        let head = &history[7];
+        let mut gc = HeadStatus::new(&root, &store, head);
+        let make = |base: &str| {
+            vepo_core::Delta::new(
+                vec![],
+                BaseRef {
+                    repo_root: root.display().to_string(),
+                    git_oid: base.to_owned(),
+                },
+                vec![DeltaOp {
+                    path: "gone".into(),
+                    key: "file:*".into(),
+                    tier: OpTier::Blob,
+                    op: OpKind::DeleteFile,
+                }],
+                vec![],
+                Provenance::new("test", "delete"),
+            )
+        };
+        for base in &history[1..6] {
+            assert!(gc.classify(&make(base)).landed);
+        }
+        run(&root, &["fetch", "-q", "--depth", "1", "origin", "main"]);
+        assert!(is_shallow(&root));
+        assert!(!gc.classify(&make(&history[0])).landed);
+        let mut report = HeadStatus::for_report(&root, &store, head);
+        assert!(!report.classify(&make(&history[0])).landed);
     }
 
     #[test]

@@ -69,10 +69,10 @@ impl<'a> HeadStatus<'a> {
     }
 
     pub fn classify(&mut self, delta: &Delta) -> SavedStatus {
-        let relation = self
+        let mut relation = self
             .relations
             .relation(self.root, &delta.base.git_oid, self.head);
-        let landed = saved_matches_head(
+        let mut landed = saved_matches_head(
             self.root,
             self.store,
             delta,
@@ -80,6 +80,12 @@ impl<'a> HeadStatus<'a> {
             &relation,
             self.comparisons.as_mut(),
         );
+        // GC excludes Delta writers, but a fetch can still change Git's
+        // shallow boundary. Never prune on a speculative ancestry answer.
+        if landed && self.comparisons.is_none() {
+            relation = crate::ancestry::base_relation(self.root, &delta.base.git_oid, self.head);
+            landed = relation.is_behind();
+        }
         let behind_head = relation.is_behind() && !landed;
         SavedStatus {
             relation,
