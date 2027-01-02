@@ -112,6 +112,52 @@ fn stage(
     Ok(())
 }
 
+fn stage_all(
+    view: &VirtualView<'_>,
+    items: Vec<Edit>,
+) -> Result<BTreeMap<String, Vec<u8>>, DirectError> {
+    let mut staged = BTreeMap::new();
+    for (index, item) in items.into_iter().enumerate() {
+        stage(view, &mut staged, item).map_err(|e| match e {
+            DirectError::InvalidEdit(message) => {
+                DirectError::InvalidEdit(format!("{message} (edit[{index}])"))
+            }
+            other => other,
+        })?;
+    }
+    Ok(staged)
+}
+
+fn file_edits(staged: &BTreeMap<String, Vec<u8>>) -> impl Iterator<Item = FileEdit<'_>> {
+    staged.iter().map(|(path, bytes)| FileEdit {
+        path,
+        bytes: Some(bytes),
+        executable: None,
+    })
+}
+
+/// Prepare a validated child without saving a Delta or moving a ref.
+/// Lifting may write CAS blobs. Hold the store publication lock from
+/// before the first variant until the entire group is committed.
+pub fn prepare_variant(
+    store: &VepoStore,
+    repo: &Path,
+    parent: &Delta,
+    items: Vec<Edit>,
+    provenance: Provenance,
+) -> Result<Delta, DirectError> {
+    let view = VirtualView::for_delta(repo, parent, store.cas());
+    if super::source::pinned(view.base_oid()).is_none() {
+        return Err(DirectError::InvalidEdit(
+            "variants require a pinned Git commit".into(),
+        ));
+    }
+    let staged = stage_all(&view, items)?;
+    let next = view.lift_edits(store, parent, file_edits(&staged), provenance)?;
+    super::namespace::validate(repo, &next)?;
+    Ok(next)
+}
+
 /// Stage first, publish once against the originally resolved parent, and
 /// return the final buffers for callers that report digests.
 pub fn apply(
@@ -123,25 +169,13 @@ pub fn apply(
     provenance: Provenance,
 ) -> Result<(Delta, BTreeMap<String, Vec<u8>>), DirectError> {
     let view = VirtualView::for_delta(repo, parent, store.cas());
-    let mut staged = BTreeMap::new();
-    for (index, item) in items.into_iter().enumerate() {
-        stage(&view, &mut staged, item).map_err(|e| match e {
-            DirectError::InvalidEdit(message) => {
-                DirectError::InvalidEdit(format!("{message} (edit[{index}])"))
-            }
-            other => other,
-        })?;
-    }
+    let staged = stage_all(&view, items)?;
     let next = VirtualView::edit_files(
         store,
         repo,
         parent,
         Some(target),
-        staged.iter().map(|(path, bytes)| FileEdit {
-            path,
-            bytes: Some(bytes),
-            executable: None,
-        }),
+        file_edits(&staged),
         provenance,
     )?;
     Ok((next, staged))

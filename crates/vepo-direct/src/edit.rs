@@ -24,6 +24,19 @@ impl VirtualView<'_> {
     ) -> Result<Delta, DirectError> {
         let view = VirtualView::for_delta(repo, parent, store.cas());
         let _guard = store.acquire_pub_lock()?;
+        let next = view.lift_edits(store, parent, edits, provenance)?;
+        publish(store, repo, parent, target, next)
+    }
+
+    /// Lift under the caller's publication lock. Validate the resulting
+    /// namespace before publishing, even when staging multiple variants.
+    pub(super) fn lift_edits<'a>(
+        &self,
+        store: &VepoStore,
+        parent: &Delta,
+        edits: impl IntoIterator<Item = FileEdit<'a>>,
+        provenance: Provenance,
+    ) -> Result<Delta, DirectError> {
         let mut touched = BTreeSet::new();
         let mut additions = Vec::new();
         for edit in edits {
@@ -36,7 +49,7 @@ impl VirtualView<'_> {
             }
             let start = additions.len();
             let (origin, desired) = if let Some(data) = edit.bytes {
-                let current_mode = match view.leaf(&path)? {
+                let current_mode = match self.leaf(&path)? {
                     Leaf::Link(_) => {
                         return Err(invalid(format!(
                             "cannot edit symlink {path} as a regular file"
@@ -45,7 +58,7 @@ impl VirtualView<'_> {
                     Leaf::File(_, exec) => exec,
                     Leaf::Absent => false,
                 };
-                let origin = match source::rename(view.operations(&path), &path)? {
+                let origin = match source::rename(self.operations(&path), &path)? {
                     Some((op, original)) => {
                         additions.push(op.clone());
                         original
@@ -61,7 +74,7 @@ impl VirtualView<'_> {
                 // own Git entry (if any) must stay masked.
                 (path.as_str(), Leaf::Absent)
             };
-            let base = source::read_base(repo, view.base_oid(), origin)?;
+            let base = source::read_base(self.repo_root(), self.base_oid(), origin)?;
             additions.extend(desired.lift_from(&path, &base, store)?);
             let actual =
                 source::project_from(&path, &additions[start..], store.cas(), |_| Ok(base))?;
@@ -79,14 +92,13 @@ impl VirtualView<'_> {
             .cloned()
             .collect();
         ops.extend(additions);
-        let next = Delta::new(
+        Ok(Delta::new(
             vec![parent.id.clone()],
             parent.base.clone(),
             ops,
             parent.conflicts.clone(),
             provenance,
-        );
-        publish(store, repo, parent, target, next)
+        ))
     }
 
     pub(super) fn import_target(

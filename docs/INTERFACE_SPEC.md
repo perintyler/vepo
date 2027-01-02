@@ -207,6 +207,25 @@ Creates `<ref>` without materializing a directory (checkout-free). *(`implemente
 
 Creation of a new name checks absence in the same transaction that binds the ref and records history. This applies to `new`, `fork`, MCP Delta creation, `split --into`, new Slot refs, workspace rescue and detached saves. Explicit force still permits replacement. A switch or Slot creation that initially finds an existing task may open it. If another creator wins after the command selected a free name, the losing command refuses. If a switch already saved outgoing edits, preserve the directory and use the reported workspace recovery command.
 
+#### `vepo fork <from> --expected-delta-id <full-id> --variants <file|-> [--json]`  (`implemented`)
+
+Use `--variants` to try independent edits to the same conflict-free source with a pinned Git commit. Supply a strict JSON array in a file or pass `-` to read stdin. Each object has a fresh `name` and an `edits` array in the format of `vepo edit --batch`. Edits within one variant run in order. Each variant starts from the original source revision.
+
+For example, if `config.py` contains `batch_size = 32`, compare two replacements using the full `delta_id` from `vepo read base config.py --json` as `$source_id`.
+
+```sh
+vepo fork base --expected-delta-id "$source_id" --variants - --json <<'JSON'
+[
+  {"name":"small","edits":[{"path":"config.py","replace":"batch_size = 32","with":"batch_size = 16"}]},
+  {"name":"large","edits":[{"path":"config.py","replace":"batch_size = 32","with":"batch_size = 64"}]}
+]
+JSON
+```
+
+The source guard is required. Omit positional destinations and `--force`. Vepo creates all the names atomically. A stale source, occupied name or failed edit leaves every destination unchanged.
+
+The JSON receipt contains `from`, the full source `delta_id` and a `variants` array in request order. Each entry has a `name` and the full `delta_id` of that edited child. Use the child IDs to compare the saved results even if a name moves.
+
 #### `vepo lease start <ref>` and `vepo slot create <ref>`
 
 On macOS and Linux, a daemon must own the task lock before mounting a Slot. It retains that lock through teardown in addition to the physical directory lock. A competing start joins a matching live owner or refuses. A client must match the responding process to its record before returning the directory or releasing that owner. A timeout does not make a lease stale. Running older daemons can be joined. Avoid concurrent starts with older binaries that do not take the task lock. Leave the persistent `.owner` file in place even when no lease is running.
@@ -908,7 +927,8 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo init` | `--detect` | implemented | |
 | `vepo new` | `--base`, `--force` | implemented | |
 | `vepo new` | `--from`, `--reuse`, `--switch` | planned | `vepo fork <from> <to>` covers `--from`. |
-| `vepo fork` | `--force` | implemented | Not in the design; §8 lists it as an alias. |
+| `vepo fork` | `--force`, `--expected-delta-id`, `--json` | implemented | `--force` applies only to one unguarded destination. |
+| `vepo fork` | `--variants` | implemented | Requires `--expected-delta-id`. Supply fresh names and edits as JSON instead of positional destinations. |
 | `vepo switch` | `--detached`, `--create`, `--save-as`, `--json` | partial | D1–D4, D11, D12 fixed by #29; refusals exit 1, no dependency sync. |
 | `vepo status` | `--json`, `--target-ref`, `--watch-target`, `--summary` | partial | Base relation by ancestry and unsaved Slot edits since #30; missing workspaces, advisories, verification status. |
 | `vepo status` | `--all` | planned | |
