@@ -938,22 +938,26 @@ fn without_store(repo_root: &Path, mut result: Value) -> Value {
 fn maybe_open_existing_store<'s>(
     repo_root: &Path,
     store: &'s mut Option<VepoStore>,
-) -> Option<&'s VepoStore> {
-    if store.is_none() && repo_root.join(".vepo").join("vepo.db").exists() {
-        *store = VepoStore::open(repo_root).ok();
+) -> Result<Option<&'s VepoStore>, String> {
+    // The eager open at session startup is best effort. A tool that needs the
+    // store must distinguish an absent database from one it cannot interpret.
+    if store.is_none()
+        && repo_root
+            .join(".vepo/vepo.db")
+            .try_exists()
+            .map_err(|e| e.to_string())?
+    {
+        *store = Some(VepoStore::open(repo_root).map_err(|e| e.to_string())?);
     }
-    store.as_ref()
+    Ok(store.as_ref())
 }
 
 fn ensure_writable_store<'s>(
     repo_root: &Path,
     store: &'s mut Option<VepoStore>,
 ) -> Result<&'s VepoStore, String> {
-    if store.is_none() {
-        let s = VepoStore::open(repo_root)
-            .or_else(|_| VepoStore::init(repo_root))
-            .map_err(|e| e.to_string())?;
-        *store = Some(s);
+    if maybe_open_existing_store(repo_root, store)?.is_none() {
+        *store = Some(VepoStore::init(repo_root).map_err(|e| e.to_string())?);
     }
     Ok(store.as_ref().unwrap())
 }
@@ -1352,7 +1356,7 @@ fn dispatch_tool<'a>(
             Ok(json!({ "name": dname, "delta_id": d.id.0 }))
         }
         "vepo_delta_list" => {
-            let Some(store) = maybe_open_existing_store(repo_root, store) else {
+            let Some(store) = maybe_open_existing_store(repo_root, store)? else {
                 return Ok(without_store(repo_root, json!({ "deltas": [] })));
             };
             let refs = store.list_ref_summaries().map_err(|e| e.to_string())?;
@@ -1381,8 +1385,7 @@ fn dispatch_tool<'a>(
         "vepo_read" => {
             let dref = resolve_default_delta(repo_root, args);
             let path = args["path"].as_str().ok_or("missing `path`")?;
-            let store_opt = maybe_open_existing_store(repo_root, store);
-            let cv = get_or_load_cached(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
+            let cv = get_or_load_cached(repo_root, store, cas, cached_view, &dref, op_id)?;
             if args["outline"].as_bool().unwrap_or(false) {
                 let syms = cv.view.read_outline(path).map_err(|e| e.to_string())?;
                 return Ok(json!({
@@ -1519,8 +1522,7 @@ fn dispatch_tool<'a>(
             if let Some(pref) = args["path_prefix"].as_str().filter(|s| !s.is_empty()) {
                 paths.push(pref.to_string());
             }
-            let store_opt = maybe_open_existing_store(repo_root, store);
-            let cv = get_or_load_cached(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
+            let cv = get_or_load_cached(repo_root, store, cas, cached_view, &dref, op_id)?;
             let delta_id = cv.delta_id.clone();
             let view = &cv.view;
             if args["def_only"].as_bool().unwrap_or(false) {
@@ -1620,8 +1622,7 @@ fn dispatch_tool<'a>(
             let query = args["query"].as_str();
             let path_prefix = args["path_prefix"].as_str();
             let max_results = args["max_results"].as_u64().unwrap_or(100) as usize;
-            let store_opt = maybe_open_existing_store(repo_root, store);
-            let view = get_or_load_view(repo_root, store_opt, cas, cached_view, &dref, op_id)?;
+            let view = get_or_load_view(repo_root, store, cas, cached_view, &dref, op_id)?;
             let res = view
                 .find_files(glob, query, path_prefix, max_results)
                 .map_err(|e| e.to_string())?;
@@ -1836,7 +1837,7 @@ fn dispatch_tool<'a>(
         "vepo_team_status" => team::status(ensure_writable_store(repo_root, store)?, args),
         "vepo_live" => live::run(
             repo_root,
-            store.as_ref().ok_or("missing Vepo store")?,
+            maybe_open_existing_store(repo_root, store)?.ok_or("missing Vepo store")?,
             args,
             cancellation,
         ),
@@ -1877,7 +1878,7 @@ fn dispatch_tool<'a>(
                 _ => resolve_writable_delta(repo_root, args)?,
             };
             let store = if diagnostic {
-                store.as_ref().ok_or("missing Vepo store")?
+                maybe_open_existing_store(repo_root, store)?.ok_or("missing Vepo store")?
             } else {
                 ensure_writable_store(repo_root, store)?
             };
@@ -2039,7 +2040,7 @@ fn dispatch_tool<'a>(
                 return serde_json::to_value(report).map_err(|e| e.to_string());
             }
             let head = current_head(repo_root).unwrap_or_default();
-            let Some(store) = maybe_open_existing_store(repo_root, store) else {
+            let Some(store) = maybe_open_existing_store(repo_root, store)? else {
                 return Ok(without_store(
                     repo_root,
                     json!({
@@ -2092,7 +2093,7 @@ fn dispatch_tool<'a>(
         }
         "vepo_diff" => {
             let dref = resolve_writable_delta(repo_root, args)?;
-            let Some(store) = maybe_open_existing_store(repo_root, store) else {
+            let Some(store) = maybe_open_existing_store(repo_root, store)? else {
                 return Err(format!(
                     "delta `{dref}` not found ({})",
                     no_store_reason(repo_root)
@@ -2139,7 +2140,7 @@ fn dispatch_tool<'a>(
         }
         "vepo_conflicts" => {
             let dref = resolve_writable_delta(repo_root, args)?;
-            let Some(store) = maybe_open_existing_store(repo_root, store) else {
+            let Some(store) = maybe_open_existing_store(repo_root, store)? else {
                 return Err(format!(
                     "delta `{dref}` not found ({})",
                     no_store_reason(repo_root)
@@ -2151,7 +2152,7 @@ fn dispatch_tool<'a>(
         "vepo_resolve" => {
             let dref = resolve_writable_delta(repo_root, args)?;
             if args.get("conflict_id").and_then(Value::as_str).is_none() {
-                let Some(store) = maybe_open_existing_store(repo_root, store) else {
+                let Some(store) = maybe_open_existing_store(repo_root, store)? else {
                     return Err(format!(
                         "delta `{dref}` not found ({})",
                         no_store_reason(repo_root)
@@ -2269,7 +2270,7 @@ fn dispatch_tool<'a>(
             }))
         }
         "vepo_log" => {
-            let store = maybe_open_existing_store(repo_root, store)
+            let store = maybe_open_existing_store(repo_root, store)?
                 .ok_or("NOT_INITIALIZED: run `vepo init` first")?;
             let limit = args["limit"].as_u64().unwrap_or(20) as usize;
             if args["all_dangling"].as_bool().unwrap_or(false) {
@@ -2346,7 +2347,7 @@ fn resolve_writable_delta(repo_root: &Path, args: &Value) -> Result<String, Stri
     }
     // Delta ID syntax is refused unless a ref of exactly that name already exists (one made
     // before such names were reserved).
-    if vepo_core::looks_like_delta_id(&delta) && !is_existing_ref(repo_root, &delta) {
+    if vepo_core::looks_like_delta_id(&delta) && !is_existing_ref(repo_root, &delta)? {
         return Err(format!(
             "IMMUTABLE_TARGET: `{delta}` is an immutable delta_id; create a ref with `vepo fork {delta} <ref>` (MCP: vepo_delta_create with `from`)"
         ));
@@ -2354,16 +2355,23 @@ fn resolve_writable_delta(repo_root: &Path, args: &Value) -> Result<String, Stri
     Ok(delta)
 }
 
-fn is_existing_ref(repo_root: &Path, name: &str) -> bool {
-    VepoStore::open_readonly(repo_root)
-        .ok()
-        .and_then(|store| store.get_ref_id(name).ok().flatten())
-        .is_some()
+fn is_existing_ref(repo_root: &Path, name: &str) -> Result<bool, String> {
+    use vepo_core::StoreError;
+    match VepoStore::open_readonly(repo_root) {
+        Ok(store) => store
+            .get_ref_id(name)
+            .map(|id| id.is_some())
+            .map_err(|e| e.to_string()),
+        Err(StoreError::NotInitialized(_) | StoreError::NotInitializedLinkedWorktree { .. }) => {
+            Ok(false)
+        }
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 fn get_or_load_cached<'a, 'b>(
     repo_root: &Path,
-    store: Option<&VepoStore>,
+    store: &mut Option<VepoStore>,
     cas: &'a CasStore,
     cache: &'b mut Option<CachedView<'a>>,
     dref: &str,
@@ -2371,6 +2379,14 @@ fn get_or_load_cached<'a, 'b>(
 ) -> Result<&'b mut CachedView<'a>, String> {
     let is_born_git_head =
         dref == "HEAD" && matches!(current_head(repo_root), Ok(ref oid) if oid != "UNBORN");
+
+    // Only a born Git HEAD takes precedence over a Delta. Every other
+    // target needs a reliable store lookup before falling back to Git.
+    let store = if is_born_git_head {
+        None
+    } else {
+        maybe_open_existing_store(repo_root, store)?
+    };
 
     // Sync any dirty shell edits from an active leased slot before resolving non-Git-HEAD targets.
     if !is_born_git_head {
@@ -2454,7 +2470,7 @@ fn get_or_load_cached<'a, 'b>(
 
 fn get_or_load_view<'a, 'b>(
     repo_root: &Path,
-    store: Option<&VepoStore>,
+    store: &mut Option<VepoStore>,
     cas: &'a CasStore,
     cache: &'b mut Option<CachedView<'a>>,
     dref: &str,
@@ -3709,6 +3725,46 @@ CUSTOM_FROM_TOML = "slot-{{slot}}"
                 .success());
         }
         dir
+    }
+
+    #[test]
+    fn unsupported_store_is_not_empty_or_a_git_fallback() {
+        let dir = edit_guard_repo();
+        let cas = CasStore::open_readonly(dir.join(".vepo/objects"));
+        let mut store = None;
+        let mut cache = None;
+        let mut call = |name: &str, args: Value| {
+            dispatch_tool(&dir, &mut store, &cas, &mut cache, name, &args, "test-op")
+        };
+        let read = json!({"delta":"main","path":"a.txt"});
+        assert_eq!(
+            call("vepo_read", read.clone()).unwrap()["content"],
+            "original\n"
+        );
+        drop(VepoStore::init(&dir).unwrap());
+        rusqlite::Connection::open(dir.join(".vepo/vepo.db"))
+            .unwrap()
+            .pragma_update(None, "user_version", 4)
+            .unwrap();
+        // Even the previously cached Git view cannot answer for a name
+        // that might now refer to a Delta.
+        for (name, args) in [
+            ("vepo_read", read),
+            ("vepo_grep", json!({"delta":"main","pattern":"original"})),
+            ("vepo_find_files", json!({"delta":"main","glob":"*.txt"})),
+            ("vepo_status", json!({})),
+            ("vepo_delta_list", json!({})),
+            ("vepo_delta_create", json!({"name":"fresh"})),
+        ] {
+            let err = call(name, args).unwrap_err();
+            assert!(
+                err.contains("unsupported store schema version 4"),
+                "{name}: {err}"
+            );
+        }
+        let head = call("vepo_read", json!({"delta":"HEAD","path":"a.txt"})).unwrap();
+        assert_eq!(head["content"], "original\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1204,31 +1204,44 @@ impl ReadCas {
 // working even in repositories that have not run `vepo init`. Uses the shared `vepo_git::read_target`
 // resolver so CLI and MCP always agree on `HEAD` precedence.
 fn resolve_read_target(repo_root: &Path, target: &str) -> Result<(ReadCas, vepo_core::Delta)> {
-    let store_opt = VepoStore::open_readonly(repo_root).ok();
-    match vepo_git::read_target::resolve_read_target(repo_root, store_opt.as_ref(), target) {
-        Ok(vepo_git::read_target::ResolvedReadTarget::GitCommit(oid)) => {
-            let cas = vepo_core::CasStore::open_readonly(std::env::temp_dir().join("vepo-ro-cas"));
-            let d = vepo_core::Delta::new(
-                vec![],
-                BaseRef {
-                    repo_root: repo_root.display().to_string(),
-                    git_oid: oid,
-                },
-                vec![],
-                vec![],
-                Provenance::new("git-ro", format!("read-only git rev {target}")),
-            );
-            Ok((ReadCas::Standalone(cas), d))
+    use vepo_core::StoreError;
+    use vepo_git::read_target::ResolvedReadTarget;
+    // An unreadable store may have a Delta shadowing a branch. Only a born
+    // Git HEAD has unconditional precedence over Delta names.
+    let store_opt = match VepoStore::open_readonly(repo_root) {
+        Ok(store) => Some(store),
+        Err(StoreError::NotInitialized(_) | StoreError::NotInitializedLinkedWorktree { .. }) => {
+            None
         }
-        Ok(vepo_git::read_target::ResolvedReadTarget::Delta(d)) => {
-            let store = match store_opt {
-                Some(s) => s,
-                None => VepoStore::open_readonly(repo_root)?,
-            };
+        Err(err) if target == "HEAD" => match current_head(repo_root) {
+            Ok(oid) if oid != "UNBORN" => return Ok(git_read_target(repo_root, target, oid)),
+            _ => return Err(err.into()),
+        },
+        Err(err) => return Err(err.into()),
+    };
+    match vepo_git::read_target::resolve_read_target(repo_root, store_opt.as_ref(), target) {
+        Ok(ResolvedReadTarget::GitCommit(oid)) => Ok(git_read_target(repo_root, target, oid)),
+        Ok(ResolvedReadTarget::Delta(d)) => {
+            let store = store_opt.context("resolved Delta without a store")?;
             Ok((ReadCas::Store(store), d))
         }
         Err(msg) => bail!("{msg}"),
     }
+}
+
+fn git_read_target(repo_root: &Path, target: &str, oid: String) -> (ReadCas, vepo_core::Delta) {
+    let cas = vepo_core::CasStore::open_readonly(std::env::temp_dir().join("vepo-ro-cas"));
+    let d = vepo_core::Delta::new(
+        vec![],
+        BaseRef {
+            repo_root: repo_root.display().to_string(),
+            git_oid: oid,
+        },
+        vec![],
+        vec![],
+        Provenance::new("git-ro", format!("read-only git rev {target}")),
+    );
+    (ReadCas::Standalone(cas), d)
 }
 
 fn read_git_user_from_config(cfg_path: &Path) -> (Option<String>, Option<String>) {
