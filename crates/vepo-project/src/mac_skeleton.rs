@@ -2417,7 +2417,21 @@ impl MacWarmSkeletonProjector {
         if paths.len() <= 32 {
             paths.into_iter().map(observe).collect()
         } else {
-            paths.into_par_iter().map(observe).collect()
+            #[cfg(unix)]
+            {
+                let mut entries: Vec<_> = paths.into_iter().map(|p| (p, Entry::Absent)).collect();
+                // Leave enough batches for work stealing when some files are large.
+                // Bound how long siblings share one directory descriptor.
+                let batch = (entries.len() / rayon::current_num_threads() / 4).clamp(1, 32);
+                entries.par_chunks_mut(batch).try_for_each(|chunk| {
+                    crate::reconcile::native::snapshot_chunk(slot_dir, chunk)
+                })?;
+                Ok(entries.into_iter().collect())
+            }
+            #[cfg(not(unix))]
+            {
+                paths.into_par_iter().map(observe).collect()
+            }
         }
     }
 
@@ -5576,6 +5590,65 @@ mod tests {
         assert_eq!(small, large);
         let _socket = std::os::unix::net::UnixListener::bind(root.join("socket")).unwrap();
         assert!(scan().is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn large_nested_scan_matches_native_reads_after_parent_replacement() {
+        use crate::reconcile::native::working;
+        use std::collections::BTreeMap;
+        use std::fs;
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("slot");
+        let mut paths = Vec::new();
+        for group in 0..8 {
+            let dir = format!("src/pkg{group}/lib");
+            fs::create_dir_all(root.join(&dir)).unwrap();
+            for i in 0..32 {
+                let path = format!("{dir}/item{i}");
+                fs::write(root.join(&path), &path).unwrap();
+                if i == 0 {
+                    fs::set_permissions(root.join(&path), fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                }
+                paths.push(path);
+            }
+            let link = format!("{dir}/alias");
+            symlink("item0", root.join(&link)).unwrap();
+            paths.push(link);
+        }
+        let check = |paths: &[String]| {
+            let expected: BTreeMap<_, _> = paths
+                .iter()
+                .map(|path| (path.clone(), working(&root, path).unwrap()))
+                .collect();
+            let actual = super::MacWarmSkeletonProjector::scan_tree(&root, |_| false).unwrap();
+            assert_eq!(actual, expected);
+        };
+        check(&paths);
+
+        // The old directory still exists through the link, but only the link belongs in the scan.
+        let old = tmp.path().join("old");
+        fs::rename(root.join("src/pkg0"), &old).unwrap();
+        symlink(&old, root.join("src/pkg0")).unwrap();
+        paths.retain(|path| !path.starts_with("src/pkg0/"));
+        paths.push("src/pkg0".into());
+        let lib = root.join("src/pkg1/lib");
+        fs::set_permissions(lib.join("item0"), fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(lib.join("item1"), "changed").unwrap();
+        fs::remove_file(lib.join("alias")).unwrap();
+        symlink("missing", lib.join("alias")).unwrap();
+        check(&paths);
+
+        // A new directory at the same path must not reuse the old directory's observations.
+        fs::remove_file(root.join("src/pkg0")).unwrap();
+        fs::create_dir_all(root.join("src/pkg0/lib")).unwrap();
+        fs::write(root.join("src/pkg0/lib/item0"), "replacement").unwrap();
+        paths.retain(|path| path != "src/pkg0");
+        paths.push("src/pkg0/lib/item0".into());
+        check(&paths);
     }
 
     #[test]

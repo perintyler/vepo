@@ -211,6 +211,51 @@ pub fn working(slot: &Path, path: &str) -> Result<Entry> {
     }
 }
 
+// Resolve the parent again from the Slot while the original descriptor is
+// still open. Reject a parent that is missing, redirected or replaced at this point.
+fn verify_parent(slot: &Path, path: &str, pinned: &File) -> Result<()> {
+    let changed = || ProjectError::ObservationChanged(path.to_owned());
+    let (current, _) = parent(slot, path, false)?.ok_or_else(changed)?;
+    let before = pinned.metadata()?;
+    let after = current.metadata()?;
+    if (before.dev(), before.ino()) != (after.dev(), after.ino()) {
+        return Err(changed());
+    }
+    Ok(())
+}
+
+/// Reuse a directory descriptor only for adjacent siblings in this scan.
+/// The caller discards the entire snapshot on any error.
+pub(crate) fn snapshot_chunk(slot: &Path, chunk: &mut [(String, Entry)]) -> Result<()> {
+    fn split(path: &str) -> (&str, &str) {
+        path.rsplit_once('/').unwrap_or(("", path))
+    }
+    for siblings in chunk.chunk_by_mut(|a, b| split(&a.0).0 == split(&b.0).0) {
+        let shared = siblings.len() > 1;
+        let ((first, entry), rest) = siblings.split_first_mut().expect("nonempty group");
+        let first = first.as_str();
+        let changed = || ProjectError::ObservationChanged(first.to_owned());
+        let (dir, leaf) = parent(slot, first, false)?.ok_or_else(changed)?;
+        *entry = observe(&dir, &leaf)?;
+        if *entry == Entry::Absent {
+            return Err(changed());
+        }
+        for (path, entry) in rest {
+            if !valid_path(path) {
+                return Err(refuse(format!("invalid Slot path {path:?}")));
+            }
+            *entry = observe(&dir, &name(split(path).1)?)?;
+            if *entry == Entry::Absent {
+                return Err(ProjectError::ObservationChanged(path.clone()));
+            }
+        }
+        if shared {
+            verify_parent(slot, first, &dir)?;
+        }
+    }
+    Ok(())
+}
+
 /// A recursive watcher also reports existing directories. Only those hints
 /// return None. Never treat an unreadable file or a symlink as a directory.
 pub fn watch_entry(slot: &Path, path: &str) -> Result<Option<Entry>> {
@@ -952,6 +997,43 @@ mod tests {
             Leaf::Link(vec![0xfe, 0xff]).entry()
         );
         assert!(working(root, ".vepo-slot-dirty").is_err());
+    }
+
+    #[test]
+    fn snapshot_batch_matches_individual_reads_and_rejects_invalid_siblings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        fs::write(root.join("a/b/file"), b"hello").unwrap();
+        fs::write(root.join("top"), b"world").unwrap();
+        symlink(OsStr::from_bytes(&[0xff]), root.join("a/b/raw")).unwrap();
+        let mut batch = ["a/b/raw", "a/b/file", "top"].map(|p| (p.to_owned(), Entry::Absent));
+        snapshot_chunk(root, &mut batch).unwrap();
+        for (path, entry) in batch {
+            assert_eq!(entry, working(root, &path).unwrap());
+        }
+        fs::write(root.join(".vepo-slot-dirty"), b"metadata").unwrap();
+        for invalid in ["missing", ".vepo-slot-dirty"] {
+            let mut pair = ["top", invalid].map(|p| (p.to_owned(), Entry::Absent));
+            assert!(snapshot_chunk(root, &mut pair).is_err());
+        }
+    }
+
+    #[test]
+    fn snapshot_parent_must_be_reachable_without_aliases_after_the_group() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let path = "a/b/file";
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        let (pinned, _) = parent(root, path, false).unwrap().unwrap();
+        verify_parent(root, path, &pinned).unwrap();
+        fs::rename(root.join("a"), root.join("saved")).unwrap();
+        assert!(verify_parent(root, path, &pinned).is_err());
+        symlink("saved", root.join("a")).unwrap();
+        assert!(verify_parent(root, path, &pinned).is_err());
+        fs::remove_file(root.join("a")).unwrap();
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        assert!(verify_parent(root, path, &pinned).is_err());
     }
 
     #[test]
