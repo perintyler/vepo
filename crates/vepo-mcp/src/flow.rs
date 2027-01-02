@@ -30,7 +30,18 @@ struct Key {
 struct Entry {
     key: Key,
     queued: Instant,
+    claimed: OnceLock<()>,
     result: OnceLock<Value>,
+}
+
+// A claim cannot be taken over by another worker. Keep the normal completion
+// and notification path even if evaluation unwinds, without exposing its payload.
+fn evaluate_claim(evaluate: impl FnOnce() -> Result<Value, String>) -> Value {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(evaluate)) {
+        Ok(Ok(value)) => value,
+        Ok(Err(why)) => json!({"status":"unknown","reason":why}),
+        Err(_) => json!({"status":"unknown","reason":"integration worker panicked"}),
+    }
 }
 
 // Restrict telemetry to a fixed outcome and counts from completed reports.
@@ -83,6 +94,7 @@ fn integration_steps(report: &Value) -> Option<IntegrationSteps> {
 #[derive(Default)]
 struct State {
     entries: Vec<Arc<Entry>>,
+    workers: usize,
     stop: bool,
 }
 
@@ -111,17 +123,55 @@ impl State {
                 && !(retry_unknown && e.result.get().is_some_and(|v| v["status"] == "unknown"))
         });
         if schedule {
+            let retained = self.entries.len();
             for key in keys {
                 if !self.entries.iter().any(|e| e.key == key) {
                     self.entries.push(Arc::new(Entry {
                         key,
                         queued: Instant::now(),
+                        claimed: OnceLock::new(),
                         result: OnceLock::new(),
                     }));
                 }
             }
+            // Spread the first wave over distinct author revisions so workers
+            // are less likely to wait on the same computation. Only reorder
+            // new arrivals. Ties and the remaining queue keep plan order.
+            let new = &mut self.entries[retained..];
+            for i in 1..self.workers.min(new.len()) {
+                let (chosen, remaining) = new.split_at_mut(i);
+                let overlap = |entry: &Entry| {
+                    entry
+                        .key
+                        .ids
+                        .iter()
+                        .enumerate()
+                        .filter(|(group, id)| {
+                            chosen.iter().any(|e| e.key.ids.get(*group) == Some(*id))
+                        })
+                        .count()
+                };
+                let best = (0..remaining.len())
+                    .min_by_key(|&j| overlap(&remaining[j]))
+                    .unwrap();
+                remaining[..=best].rotate_right(1);
+            }
         }
     }
+
+    // Claim under the state lock in queue order. Keep the entry pending for
+    // barriers and reports until the owning worker installs its result.
+    // Retries and A -> B -> A replacements each get a fresh entry.
+    fn claim(&mut self) -> Option<Arc<Entry>> {
+        if self.stop {
+            return None;
+        }
+        self.entries
+            .iter()
+            .find(|e| e.result.get().is_none() && e.claimed.set(()).is_ok())
+            .cloned()
+    }
+
     fn contains(&self, entry: &Arc<Entry>) -> bool {
         self.entries.iter().any(|e| Arc::ptr_eq(e, entry))
     }
@@ -281,6 +331,7 @@ impl State {
 struct Session {
     repo: PathBuf,
     plan: Plan,
+    selected: verify::SelectedCache,
     state: Mutex<State>,
     wake: Condvar,
 }
@@ -362,7 +413,16 @@ impl Session {
         };
         fresh()?;
         let mut v = verify::integrate(
-            &self.repo, store, &k.names, &k.ids, &k.target, &self.plan, &k.profile, &fresh, &active,
+            &self.repo,
+            store,
+            &k.names,
+            &k.ids,
+            &k.target,
+            &self.plan,
+            &k.profile,
+            &self.selected,
+            &fresh,
+            &active,
         )?;
         // A superseded diagnostic must stay hidden, but its completed work
         // still counts. Capture only aggregate statuses before the freshness gates.
@@ -384,7 +444,7 @@ impl Session {
     }
 
     // The optional sampler never executes commands. It remains responsive
-    // to supersession while the single checker is busy. Avoid Git, decoding
+    // to supersession while checkers are busy. Avoid Git, decoding
     // Deltas or hashing the verifier on an unchanged set of planned refs.
     fn watch(&self, store: VepoStore) {
         let mut previous = None;
@@ -440,21 +500,19 @@ impl Session {
                         drop(retained.swap_remove(i));
                         continue 'work;
                     }
-                    if let Some(e) = state.entries.iter().find(|e| e.result.get().is_none()) {
-                        break Arc::clone(e);
+                    if let Some(entry) = state.claim() {
+                        break entry;
                     }
                     state = self.wake.wait(state).unwrap();
                 }
             };
             let start = Instant::now();
             let mut steps = None;
-            let result = match self.evaluate(&store, &entry, &mut steps) {
-                Ok((value, pins)) => {
-                    retained.push((Arc::clone(&entry), pins));
-                    value
-                }
-                Err(why) => json!({"status":"unknown","reason":why}),
-            };
+            let result = evaluate_claim(|| {
+                let (value, pins) = self.evaluate(&store, &entry, &mut steps)?;
+                retained.push((Arc::clone(&entry), pins));
+                Ok(value)
+            });
             let elapsed = start.elapsed();
             // A removed entry is detached forever, even across A -> B -> A.
             // Snapshot its membership at completion, then release waiters
@@ -482,7 +540,7 @@ impl Session {
 
 pub(super) struct Flow {
     session: Arc<Session>,
-    worker: Option<thread::JoinHandle<()>>,
+    workers: Vec<thread::JoinHandle<()>>,
     watcher: Option<thread::JoinHandle<()>>,
 }
 impl Flow {
@@ -493,22 +551,33 @@ impl Flow {
         if plan.target_oid.is_some() {
             identity::target(repo, &plan).map_err(io::Error::other)?;
         }
-        let store = VepoStore::open(repo).map_err(io::Error::other)?;
+        let workers = plan.worker_count();
         let session = Arc::new(Session {
             repo: repo.to_owned(),
             plan,
-            state: Mutex::default(),
+            selected: verify::SelectedCache::default(),
+            state: Mutex::new(State {
+                workers,
+                ..State::default()
+            }),
             wake: Condvar::new(),
         });
-        let work = session.clone();
-        let worker = thread::Builder::new()
-            .name("vepo-integrate".into())
-            .spawn(move || work.work(store))?;
+        // Own every thread immediately so a later open or spawn failure
+        // stops and joins the workers already waiting on the session.
         let mut flow = Self {
             session,
-            worker: Some(worker),
+            workers: Vec::with_capacity(workers),
             watcher: None,
         };
+        for _ in 0..workers {
+            let store = VepoStore::open(repo).map_err(io::Error::other)?;
+            let work = flow.session.clone();
+            flow.workers.push(
+                thread::Builder::new()
+                    .name("vepo-integrate".into())
+                    .spawn(move || work.work(store))?,
+            );
+        }
         if flow.session.plan.watch_refs {
             let watch = flow.session.clone();
             let reader = VepoStore::open_readonly(repo.join(".vepo")).map_err(io::Error::other)?;
@@ -650,7 +719,7 @@ impl Drop for Flow {
         if let Some(watcher) = self.watcher.take() {
             let _ = watcher.join();
         }
-        if let Some(worker) = self.worker.take() {
+        for worker in self.workers.drain(..) {
             let _ = worker.join();
         }
     }
@@ -872,6 +941,110 @@ mod tests {
     }
 
     #[test]
+    fn parallel_claims_spread_new_choices_without_overtaking_older_work() {
+        let plan: Plan = serde_json::from_value(json!({
+            "groups":[["a","b"],["x","y"]], "target_ref":"refs/heads/main",
+            "trusted_selected":true, "selected_jobs":2,
+            "selected_compute":{"steps":[{"name":"test","command":["/bin/true"]}]}
+        }))
+        .unwrap();
+        let keys = || {
+            plan.selections()
+                .into_iter()
+                .map(|names| Key {
+                    ids: names.clone(),
+                    names,
+                    target: "tip".into(),
+                    profile: "profile".into(),
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut state = State {
+            workers: plan.worker_count(),
+            ..State::default()
+        };
+        state.refresh(keys(), true);
+        assert_eq!(state.claim().unwrap().key.names, ["a", "x"]);
+        assert_eq!(state.claim().unwrap().key.names, ["b", "y"]);
+        let report = state.report(&plan, None);
+        assert_eq!(report["candidates"][1]["names"], json!(["a", "y"]));
+        let mut changed = keys();
+        for k in &mut changed[..2] {
+            k.ids[0] = "a2".into();
+        }
+        state.refresh(changed, true);
+        assert_eq!(state.claim().unwrap().key.names, ["b", "x"]);
+        let mut serial = State {
+            workers: 1,
+            ..State::default()
+        };
+        serial.refresh(keys(), true);
+        for names in plan.selections() {
+            assert_eq!(serial.claim().unwrap().key.names, names);
+        }
+    }
+
+    #[test]
+    fn claims_keep_pending_entries_visible_and_skip_busy_siblings() {
+        let mut state = State::default();
+        let keys = || vec![key("a", "1"), key("b", "2"), key("c", "3")];
+        state.refresh(keys(), true);
+        let first = state.claim().unwrap();
+        let second = state.claim().unwrap();
+        assert!(Arc::ptr_eq(&first, &state.entries[0]));
+        assert!(Arc::ptr_eq(&second, &state.entries[1]));
+        second.result.set(json!({"status":"passed"})).unwrap();
+        state.refresh(keys(), true);
+        assert!(state.active(&first) && first.result.get().is_none());
+        let third = state.claim().unwrap();
+        assert!(Arc::ptr_eq(&third, &state.entries[2]));
+        assert!(state.claim().is_none());
+    }
+
+    #[test]
+    fn evaluator_panic_completes_claim_and_allows_author_retry() {
+        let mut state = State::default();
+        let keys = || vec![key("a", "1"), key("b", "2")];
+        state.refresh(keys(), true);
+        let first = state.claim().unwrap();
+        let result = evaluate_claim(|| panic!("private data"));
+        assert_eq!(result["status"], "unknown");
+        assert!(!result.to_string().contains("private data"));
+        first.result.set(result).unwrap();
+        let sibling = state.claim().unwrap();
+        assert!(Arc::ptr_eq(&sibling, &state.entries[1]));
+        state.refresh(keys(), true);
+        let retry = state.claim().unwrap();
+        assert!(!state.active(&first));
+        assert!(state.active(&sibling));
+        assert_eq!(retry.key.names, ["a"]);
+        assert_eq!(
+            evaluate_claim(|| Ok(json!({"status":"passed"})))["status"],
+            "passed"
+        );
+    }
+
+    #[test]
+    fn claims_follow_entry_identity_across_replacements_and_retries() {
+        let mut state = State::default();
+        let keys = || vec![key("a", "1")];
+        state.refresh(keys(), true);
+        let old = state.claim().unwrap();
+        state.refresh(vec![], true);
+        state.refresh(keys(), true);
+        let current = state.claim().unwrap();
+        old.result.set(json!({"status":"passed"})).unwrap();
+        assert!(!state.active(&old));
+        assert!(state.active(&current) && current.result.get().is_none());
+        current.result.set(json!({"status":"unknown"})).unwrap();
+        state.refresh(keys(), true);
+        let retry = state.claim().unwrap();
+        assert!(!state.active(&current));
+        assert!(state.active(&retry));
+        assert!(state.claim().is_none());
+    }
+
+    #[test]
     fn shutdown_stops_subsets_even_for_a_retained_entry() {
         let mut state = State::default();
         state.refresh(vec![key("writer", "one")], true);
@@ -879,6 +1052,7 @@ mod tests {
         assert!(state.active(&entry));
         state.stop = true;
         assert!(!state.active(&entry));
+        assert!(state.claim().is_none());
     }
 
     #[test]

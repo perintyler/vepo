@@ -290,6 +290,7 @@ mod tests {
             target_oid: None,
             virtual_compute: None,
             selected_compute: None,
+            selected_jobs: None,
             trusted_selected: false,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![],
@@ -325,6 +326,7 @@ mod tests {
             target_oid: None,
             virtual_compute: None,
             selected_compute: None,
+            selected_jobs: None,
             trusted_selected: false,
             command: vec!["/bin/sh".into()],
             inputs: vec![],
@@ -361,6 +363,7 @@ mod tests {
             target_oid: None,
             virtual_compute: None,
             selected_compute: None,
+            selected_jobs: None,
             trusted_selected: false,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![],
@@ -415,6 +418,8 @@ mod tests {
         }))
         .unwrap();
         let original = identity(&dir, &plan).unwrap();
+        plan.selected_jobs = Some(4);
+        assert_eq!(identity(&dir, &plan).unwrap(), original);
         fs::write(dir.join("unrelated"), "ignored").unwrap();
         assert_eq!(identity(&dir, &plan).unwrap(), original);
         fs::remove_file(&link).unwrap();
@@ -454,6 +459,7 @@ mod tests {
             target_oid: None,
             virtual_compute: None,
             selected_compute: None,
+            selected_jobs: None,
             trusted_selected: false,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![input.clone()],

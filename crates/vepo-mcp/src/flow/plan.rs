@@ -29,6 +29,9 @@ pub(crate) struct Plan {
     pub(crate) virtual_compute: Option<ComputePlan>,
     #[serde(default, deserialize_with = "present")]
     pub(crate) selected_compute: Option<ComputePlan>,
+    /// Scheduling only. Independent candidates may share an execution profile.
+    #[serde(default, deserialize_with = "present")]
+    pub(super) selected_jobs: Option<usize>,
     /// Native commands can read the host. The plan author must trust them
     /// to depend only on the declared inputs and toolchain.
     #[serde(default)]
@@ -97,6 +100,14 @@ impl Plan {
         }
         if self.trusted_selected != self.selected_compute.is_some() {
             return Err("selected_compute requires trusted_selected: true and vice versa".into());
+        }
+        if self
+            .selected_jobs
+            .is_some_and(|jobs| !self.trusted_selected || !(1..=4).contains(&jobs))
+        {
+            return Err(
+                "selected_jobs requires trusted selected_compute and 1 to 4 workers".into(),
+            );
         }
         if self.virtual_compute.is_some() && self.selected_compute.is_some() {
             return Err("expected only one compute mode".into());
@@ -200,6 +211,12 @@ impl Plan {
             return Err("expected absolute integration input paths without NULs".into());
         }
         Ok(())
+    }
+
+    pub(super) fn worker_count(&self) -> usize {
+        // Validation bounds the product at 32 before the session starts.
+        let combinations = self.groups.iter().map(Vec::len).product::<usize>();
+        self.selected_jobs.unwrap_or(1).min(combinations)
     }
 
     pub(super) fn selections(&self) -> Vec<Vec<String>> {
@@ -306,6 +323,44 @@ mod tests {
                  "deps":["build"],"toolchain":{"binaries":["/bin/true"]}}
             ]}
         })
+    }
+
+    #[test]
+    fn selected_jobs_bound_parallelism_to_trusted_combinations() {
+        let parse = |v: &serde_json::Value| read_plan(v.to_string().as_bytes());
+        let mut p = selected();
+        p["groups"] = json!([["a", "b"], ["c", "d"]]);
+        assert_eq!(parse(&p).unwrap().worker_count(), 1);
+        for jobs in 1..=4 {
+            p["selected_jobs"] = json!(jobs);
+            assert_eq!(parse(&p).unwrap().worker_count(), jobs);
+        }
+        p["groups"] = json!([["a", "b"], ["c"]]);
+        assert_eq!(parse(&p).unwrap().worker_count(), 2);
+        for bad in [
+            json!(null),
+            json!(0),
+            json!(5),
+            json!("2"),
+            json!(1.5),
+            json!(false),
+        ] {
+            p["selected_jobs"] = bad;
+            assert!(parse(&p).is_err(), "{p}");
+        }
+        for mode in [
+            json!({"command":["/bin/true"]}),
+            json!({"virtual_compute":{"steps":[{"name":"test","command":["/bin/true"]}]}}),
+        ] {
+            let mut other = json!({"groups":[["a"]],"target_ref":"refs/heads/main"});
+            other
+                .as_object_mut()
+                .unwrap()
+                .extend(mode.as_object().unwrap().clone());
+            assert_eq!(parse(&other).unwrap().worker_count(), 1);
+            other["selected_jobs"] = json!(1);
+            assert!(parse(&other).is_err(), "{other}");
+        }
     }
 
     #[test]
