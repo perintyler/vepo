@@ -107,13 +107,15 @@ fn with_variants<T>(
     }
     ensure!(!parent.has_conflicts(), "unresolved conflicts in {from}");
     let prepare = || -> Result<_> {
+        let first = &requests[0].inner.0.name;
+        let context = || format!("preparing variant {first}");
+        let repo = literal::variant_repo(root, &parent).with_context(context)?;
+        let mut prepare_child =
+            literal::variant_preparer(&repo, &store, &parent).with_context(context)?;
         let mut children = Vec::with_capacity(requests.len());
         for request in requests {
             let Object(Request { name, edits }) = request.inner;
-            let child = literal::prepare_variant(
-                &store,
-                root,
-                &parent,
+            let child = prepare_child(
                 edits.into_iter().map(|Object(edit)| edit).collect(),
                 Provenance::new(actor, format!("fork variant {name}")),
             )

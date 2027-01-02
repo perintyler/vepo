@@ -190,7 +190,11 @@ pub fn group(
                 .with_context(|| format!("unknown variant: {name}"))?;
             Ok((child, None))
         });
-        (parent, project(root, &store, paths, revisions)?)
+        // Retained alternatives often project different edits onto the same
+        // source. Share only base extractions within this preview request.
+        let batch =
+            vepo_lift::ts_lift::with_variant_cache(|| project(root, &store, paths, revisions))?;
+        (parent, batch)
     };
     Ok(GroupBatch {
         group,

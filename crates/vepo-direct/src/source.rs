@@ -180,6 +180,10 @@ impl<'repo> PinnedTree<'repo> {
         }
     }
 
+    pub(crate) fn root(&self) -> &gix::Tree<'repo> {
+        &self.root
+    }
+
     pub(crate) fn read_leaf(&mut self, path: &str) -> Result<Leaf> {
         read_leaf_from(&self.root, path, Some(&mut self.descendants))
     }
