@@ -310,6 +310,20 @@ pub(super) fn publish(
         }
     }
     let directories = require_clean(root, paths, mode)?;
+    // Status with --no-optional-locks can verify a clean file without saving
+    // its new stat data (e.g. after an identical replacement). Refresh only
+    // the locked copy used by both read-tree checks. Ordinary publication
+    // permits unrelated edits, so -q leaves dirty entries alone.
+    let refresh = host_git(root)
+        .env("GIT_INDEX_FILE", &*index.lock)
+        .args(["update-index", "-q", "--refresh"])
+        .output()
+        .map_err(GitError::from)?;
+    if !refresh.status.success() {
+        return Err(
+            GitError::GitCmd(String::from_utf8_lossy(&refresh.stderr).trim().into()).into(),
+        );
+    }
     prepared(root, pin, Some((commit, mode)), || {
         index.checkout(root, &pin.head_oid, commit, true)
     })?;
@@ -383,6 +397,77 @@ mod tests {
         let commit = pin_host_head(root).unwrap().head_oid;
         run_git(root, &["checkout", "main"]).unwrap();
         (dir, pin, commit)
+    }
+
+    #[test]
+    fn both_modes_distinguish_stale_index_stat_from_dirty_content() {
+        for mode in [Checkout::Ordinary, Checkout::Strict] {
+            let (dir, pin, new) = fixture();
+            let root = dir.path();
+            let file = root.join("file");
+            let git = root.join(".git");
+            let paths = ["file".into(), "new".into()];
+            let index = fs::read(git.join("index")).unwrap();
+            let saved = tempfile::tempdir().unwrap();
+
+            // Retain the indexed inode outside the worktree so neither rewrite can reuse it.
+            fs::rename(&file, saved.path().join("original")).unwrap();
+            fs::write(&file, b"edited").unwrap();
+            assert!(matches!(
+                publish(root, &pin, &new, &paths, mode),
+                Err(PublishCasError::DirtyHost(_))
+            ));
+            assert_eq!(pin_host_head(root).unwrap(), pin);
+            assert_eq!(fs::read(&file).unwrap(), b"edited");
+            assert!(!root.join("new").exists());
+            assert_eq!(fs::read(git.join("index")).unwrap(), index);
+            assert!(!git.join("index.lock").exists());
+            assert!(!git.join("HEAD.lock").exists());
+
+            // Restore the original bytes without running Git to refresh the stat cache.
+            fs::write(&file, fs::read(saved.path().join("original")).unwrap()).unwrap();
+            assert_eq!(publish(root, &pin, &new, &paths, mode).unwrap(), new);
+            assert_eq!(
+                pin_host_head(root).unwrap(),
+                PublishTargetPin {
+                    head_oid: new,
+                    ..pin
+                }
+            );
+            assert_eq!(fs::read(&file).unwrap(), b"after");
+            assert_eq!(fs::read(root.join("new")).unwrap(), b"added");
+            assert!(!git.join("index.lock").exists());
+            assert!(!git.join("HEAD.lock").exists());
+            run_git(root, &["diff-index", "--cached", "--quiet", "HEAD", "--"]).unwrap();
+        }
+    }
+
+    #[test]
+    fn refresh_keeps_disjoint_staged_and_unstaged_versions_separate() {
+        let (dir, pin, new) = fixture();
+        let root = dir.path();
+        let other = root.join("other");
+        fs::write(&other, b"staged").unwrap();
+        run_git(root, &["add", "other"]).unwrap();
+        fs::write(&other, b"unstaged").unwrap();
+        let index = fs::read(root.join(".git/index")).unwrap();
+        let paths = ["file".into(), "new".into()];
+
+        assert!(matches!(
+            publish(root, &pin, &new, &paths, Checkout::Strict),
+            Err(PublishCasError::DirtyHost(_))
+        ));
+        assert_eq!(pin_host_head(root).unwrap(), pin);
+        assert_eq!(fs::read(root.join(".git/index")).unwrap(), index);
+        assert_eq!(fs::read(&other).unwrap(), b"unstaged");
+
+        assert_eq!(
+            publish(root, &pin, &new, &paths, Checkout::Ordinary).unwrap(),
+            new
+        );
+        assert_eq!(run_git(root, &["show", ":other"]).unwrap(), "staged");
+        assert_eq!(fs::read(&other).unwrap(), b"unstaged");
+        assert!(!root.join(".git/index.lock").exists());
     }
 
     #[test]
