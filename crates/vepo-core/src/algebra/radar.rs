@@ -1,7 +1,7 @@
 //! Conflict-only pair queries for status. Keep the full algebra's ordering and IDs.
 use super::{compose_deltas_with_lca, compose_paths, for_each_line_hunk, hunks_overlap, RadarKeys};
 use crate::{Conflict, Delta, DeltaOp, OpKind};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
 type LineHunk = (usize, usize, String);
@@ -92,6 +92,40 @@ impl<'a> Declaration<'a> {
             !left.contains(r) && left.iter().any(|l| hunks_overlap((l.0, l.1), (r.0, r.1)))
         }))
     }
+}
+
+// Both heads have changed this path differently. Mirror compose_paths' LCA
+// reduction on borrowed operations before cloning any payloads. A revert
+// conflict is ordered before ordinary path conflicts, so leave that entire
+// path to the composer. Non-structural paths only check for a full revert.
+fn resolved_keys<'p>(
+    prior: &[&'p DeltaOp],
+    left: &[&DeltaOp],
+    right: &[&DeltaOp],
+) -> Option<HashSet<&'p str>> {
+    if left.is_empty() || right.is_empty() {
+        return None;
+    }
+    let mut resolved = HashSet::new();
+    if prior
+        .iter()
+        .chain(left)
+        .chain(right)
+        .all(|op| op.tier == crate::OpTier::Structural)
+    {
+        for &old in prior {
+            // The composer looks up the first operation for each key, then
+            // removes every entry for a resolved key, including duplicates.
+            let a = left.iter().copied().find(|op| op.key == old.key);
+            let b = right.iter().copied().find(|op| op.key == old.key);
+            if a == b || a == Some(old) || b == Some(old) {
+                resolved.insert(old.key.as_str());
+            } else if a.is_none() || b.is_none() {
+                return None;
+            }
+        }
+    }
+    Some(resolved)
 }
 
 /// Group borrowed operations once per head. Reuse their original sequence on each path.
@@ -286,7 +320,11 @@ impl<'a> RadarInput<'a> {
             };
             let (left, right) = (left.declarations()?, right.declarations()?);
             if let ([a], [b]) = (left, right) {
-                if a.declaration_conflict(b)? {
+                if a.op.tier == crate::OpTier::Blob || b.op.tier == crate::OpTier::Blob {
+                    if a.op != b.op {
+                        keys.push((path, "file:*"));
+                    }
+                } else if a.declaration_conflict(b)? {
                     keys.push((path, a.op.key.as_str()));
                 }
                 continue;
@@ -356,13 +394,21 @@ impl<'a> RadarInput<'a> {
 
         let mut by_path = BTreeMap::new();
         let mut inherited = BTreeMap::new();
-        let mut include = |path: &str, left: &[&DeltaOp], right: &[&DeltaOp]| {
-            let mut entries = Vec::with_capacity(left.len() + right.len());
-            for (head, ops) in [(self.delta, left), (other.delta, right)] {
-                entries.extend(ops.iter().map(|op| (head.id.clone(), (*op).clone())));
-            }
-            by_path.insert(path.to_owned(), entries);
-        };
+        let empty = HashSet::new();
+        let mut include =
+            |path: &str, left: &[&DeltaOp], right: &[&DeltaOp], skip: &HashSet<&str>| {
+                let mut entries = Vec::with_capacity(left.len() + right.len());
+                for (head, ops) in [(self.delta, left), (other.delta, right)] {
+                    entries.extend(
+                        ops.iter()
+                            .filter(|op| skip.is_empty() || !skip.contains(op.key.as_str()))
+                            .map(|op| (head.id.clone(), (*op).clone())),
+                    );
+                }
+                if !entries.is_empty() {
+                    by_path.insert(path.to_owned(), entries);
+                }
+            };
         if let Some(base) = ancestor {
             // A sequence equal to its ancestor yields to the other head. Two
             // agreeing heads are also clean. Empty sequences matter here:
@@ -373,8 +419,12 @@ impl<'a> RadarInput<'a> {
                 if left == right || left == prior.as_slice() || right == prior.as_slice() {
                     continue;
                 }
-                include(path, left, right);
-                inherited.insert(path.to_owned(), prior.iter().copied().cloned().collect());
+                if let Some(resolved) = resolved_keys(prior, left, right) {
+                    include(path, left, right, &resolved);
+                } else {
+                    include(path, left, right, &empty);
+                    inherited.insert(path.to_owned(), prior.iter().copied().cloned().collect());
+                }
             }
         }
         // Outside the ancestor, the full composer accepts every single-writer
@@ -388,7 +438,7 @@ impl<'a> RadarInput<'a> {
                 if left.len() == 1 && left == right {
                     continue;
                 }
-                include(path, left, right);
+                include(path, left, right, &empty);
             }
         }
         if by_path.is_empty() {
@@ -496,6 +546,71 @@ mod tests {
                 RadarInput::new(a).conflicts(&RadarInput::new(b), Some(&RadarInput::new(&parent))),
                 expected
             );
+        }
+    }
+
+    #[test]
+    fn radar_matches_inherited_keys_reverts_and_whole_file_order() {
+        let set = |key: &str, value: &str| DeltaOp {
+            path: "config".into(),
+            key: key.into(),
+            tier: OpTier::Structural,
+            op: OpKind::SetKey {
+                key_path: format!("/{key}"),
+                value_json: value.into(),
+                base_value_json: None,
+                after_key: None,
+            },
+        };
+        let parent = make(vec![set("a", "0"), set("b", "0"), put("z", "base")], None);
+        let duplicate = make(
+            vec![
+                set("a", "0"),
+                set("a", "1"),
+                set("b", "0"),
+                put("z", "base"),
+            ],
+            None,
+        );
+        let repeated = RadarInput::new(&duplicate);
+        let variants = [
+            vec![],
+            vec![set("a", "1"), set("b", "0")],
+            vec![set("a", "0"), set("b", "1")],
+            vec![set("a", "1"), set("b", "2")],
+            vec![set("a", "2"), set("a", "0"), set("b", "2")],
+            vec![set("b", "1")],
+            vec![put("config", "whole")],
+            vec![set("a", "1"), put("config", "mixed")],
+        ];
+        for (i, left) in variants.iter().enumerate() {
+            for (j, right) in variants.iter().enumerate() {
+                let mut a = left.clone();
+                a.extend([put("first", "left"), put("z", "left")]);
+                let mut b = right.clone();
+                b.push(put("first", "right"));
+                if j % 2 == 0 {
+                    b.push(put("z", "right"));
+                }
+                let a = make(a, Some(&parent));
+                let b = make(b, Some(&parent));
+                let x = RadarInput::new(&a);
+                let y = RadarInput::new(&b);
+                let base = RadarInput::new(&parent);
+                for prior in [Some(&base), Some(&repeated), None] {
+                    let expected =
+                        compose_deltas_with_lca(&[&a, &b], prior.map(|p| p.delta)).conflicts;
+                    assert_eq!(x.conflicts(&y, prior), expected, "{i} {j}");
+                    assert_eq!(
+                        x.new_conflict_keys(&y, prior),
+                        expected
+                            .iter()
+                            .map(|c| format!("{}::{}", c.path, c.key))
+                            .collect::<Vec<_>>(),
+                        "{i} {j}"
+                    );
+                }
+            }
         }
     }
 

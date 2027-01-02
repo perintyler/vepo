@@ -19,7 +19,7 @@ impl Drop for Watch {
 
 // A stalled watcher or an unflushed JSON line must fail within a deadline.
 // The child guard also reaps the process if a fixture assertion panics.
-fn watch_target(mut command: Command, initial: &Value, advance: impl FnOnce() -> String) {
+fn watch_target(mut command: Command, initial: &Value, advance: impl FnOnce() -> String) -> Value {
     let mut watch = Watch(
         command
             .stdin(Stdio::null())
@@ -48,11 +48,7 @@ fn watch_target(mut command: Command, initial: &Value, advance: impl FnOnce() ->
     let changed = snapshot();
     assert_eq!(changed["target_ref"], UPSTREAM);
     assert_eq!(changed["target_oid"], tip);
-    assert_eq!(changed["head"], initial["head"]);
-    let delta = &changed["deltas"][0];
-    assert_eq!(delta["id"], initial["deltas"][0]["id"]);
-    assert_eq!(delta["target_relation"], "behind");
-    assert_eq!(delta["target_advanced"], true);
+    changed
 }
 
 #[test]
@@ -148,11 +144,16 @@ fn cached_main_motion_is_advisory_in_cli_and_mcp() {
             tip.clone()
         };
         if relation == "behind" {
-            watch_target(
+            let changed = watch_target(
                 command(VEPO, &["status", "--watch-target", "--json"]),
                 &initial,
                 advance,
             );
+            assert_eq!(changed["head"], initial["head"]);
+            let delta = &changed["deltas"][0];
+            assert_eq!(delta["id"], initial["deltas"][0]["id"]);
+            assert_eq!(delta["target_relation"], "behind");
+            assert_eq!(delta["target_advanced"], true);
         } else {
             advance();
         }
@@ -225,6 +226,48 @@ fn cached_main_motion_is_advisory_in_cli_and_mcp() {
     assert_eq!(landed["target_advanced"], false);
     assert_eq!(cli(&["read", "work", "a.txt"]), "private\n");
     assert_eq!(git(&["show-ref", "--head"]), refs);
+
+    // Keep one large operation warm while changing a different saved ref.
+    // The watcher should agree with a fresh one-shot summary after a target move.
+    let large = (0..500)
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join("-");
+    cli(&["new", "stable"]);
+    cli(&[
+        "edit",
+        "stable",
+        "a.txt",
+        "--replace",
+        "private",
+        "--with",
+        &large,
+    ]);
+    let summary =
+        || serde_json::from_str::<Value>(&cli(&["status", "--summary", "--json"])).unwrap();
+    let before = summary();
+    let after = watch_target(
+        command(VEPO, &["status", "--summary", "--watch-target", "--json"]),
+        &before,
+        || {
+            cli(&[
+                "edit",
+                "work",
+                "a.txt",
+                "--replace",
+                "private",
+                "--with",
+                "revised",
+            ]);
+            git(&["commit", "--allow-empty", "-qm", "new local head"]);
+            let next = git(&["rev-parse", "HEAD"]);
+            git(&["update-ref", UPSTREAM, &next]);
+            next
+        },
+    );
+    assert_ne!(before["head"], after["head"]);
+    assert_ne!(before["deltas"], after["deltas"]);
+    assert_eq!(after, summary());
 
     // A failed network attempt can still leave all refs unchanged.
     for line in fs::read_to_string(trace).unwrap().lines() {

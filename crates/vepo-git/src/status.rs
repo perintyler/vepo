@@ -107,6 +107,25 @@ impl<'a> HeadStatus<'a> {
     }
 }
 
+/// Compare inexpensive paths first in reports. A mismatch on any path
+/// rules out a match, but a positive result still needs every projection.
+/// Inserting declarations or imports can require several additional parses.
+fn order_report_paths(view: &VirtualView<'_>, touched: &mut [String]) {
+    use vepo_core::{OpKind, OpTier};
+    touched.sort_by_cached_key(|path| {
+        let mut cost = 0;
+        for op in view.operations(path) {
+            if op.tier == OpTier::Structural {
+                cost = 1;
+                if matches!(op.op, OpKind::AddDecl { .. } | OpKind::AddImport { .. }) {
+                    return 2;
+                }
+            }
+        }
+        cost
+    });
+}
+
 /// Status and explicit GC compare only saved edits with local HEAD.
 /// This cannot establish publication or account for unsaved work.
 fn saved_matches_head(
@@ -122,7 +141,10 @@ fn saved_matches_head(
         return false;
     }
     let view = VirtualView::for_delta(root, d, store.cas());
-    let touched = view.touched_paths();
+    let mut touched = view.touched_paths();
+    if comparisons.is_some() && touched.len() > 1 {
+        order_report_paths(&view, &mut touched);
+    }
     !touched.is_empty()
         && touched.iter().all(|rel| {
             let compare = || match view.leaf(rel).ok()? {
@@ -176,10 +198,14 @@ impl Comparisons {
         let Some(result) = compare() else {
             return false;
         };
-        if self.bytes + len <= TOTAL_LIMIT && self.entries.len() < 4096 {
-            self.entries.insert(key.into(), result);
-            self.bytes += len;
+        // Keep accepting repeated edits late in a large report. Once the
+        // budget fills, an eviction can only cause a fresh comparison.
+        if self.bytes + len > TOTAL_LIMIT || self.entries.len() >= 4096 {
+            self.entries.clear();
+            self.bytes = 0;
         }
+        self.entries.insert(key.into(), result);
+        self.bytes += len;
         result
     }
 }
@@ -216,6 +242,63 @@ mod tests {
         assert!(cache.matches(&base, &ops, || Some(true)));
         assert!(!cache.matches(&base, &ops, || Some(false)));
         assert_eq!(cache.entries.len(), 4);
+    }
+
+    #[test]
+    fn report_checks_whole_files_before_structural_edits_without_reordering_ops() {
+        use vepo_core::{OpKind, OpTier};
+        let dir = tempfile::tempdir().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let op = |path: &str, tier, op| DeltaOp {
+            path: path.into(),
+            tier,
+            key: "*".into(),
+            op,
+        };
+        let remove = OpKind::RemoveDecl {
+            symbol: "old".into(),
+            base_hash: "base".into(),
+        };
+        let ops = [
+            op("a.rs", OpTier::Structural, remove.clone()),
+            op("b.rs", OpTier::Structural, remove),
+            op(
+                "a.rs",
+                OpTier::Structural,
+                OpKind::AddDecl {
+                    symbol: "new".into(),
+                    text: "fn new() {}".into(),
+                    after_symbol: None,
+                },
+            ),
+            op("z", OpTier::Blob, OpKind::DeleteFile),
+        ];
+        let view = VirtualView::new(dir.path(), &ops, store.cas());
+        let mut paths = view.touched_paths();
+        order_report_paths(&view, &mut paths);
+        assert_eq!(paths, ["z", "b.rs", "a.rs"]);
+        assert_eq!(view.operations("a.rs"), &[ops[0].clone(), ops[2].clone()]);
+    }
+
+    #[test]
+    fn report_cache_admits_late_repetitions_after_filling_its_budget() {
+        use vepo_core::{OpKind, OpTier};
+        let mut cache = Comparisons::default();
+        let base = "a".repeat(40);
+        let mut ops = [DeltaOp {
+            path: "first".into(),
+            tier: OpTier::Blob,
+            key: "k".repeat(200_000),
+            op: OpKind::DeleteFile,
+        }];
+        for i in 0..45 {
+            ops[0].path = format!("file-{i}");
+            assert!(cache.matches(&base, &ops, || Some(true)));
+            assert!(cache.bytes <= 8 * 1024 * 1024);
+        }
+        assert!(cache.matches(&base, &ops, || unreachable!()));
+        ops[0].path = "file-0".into();
+        assert!(!cache.matches(&base, &ops, || Some(false)));
     }
 
     #[test]
