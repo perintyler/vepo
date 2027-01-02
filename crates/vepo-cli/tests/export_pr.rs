@@ -420,9 +420,10 @@ fn pid_alive(pid_file: &Path) -> bool {
             .unwrap()
             .status
             .success()
-            && fs::read_to_string(format!("/proc/{pid}/stat"))
-                .map(|st| !st.contains(") Z"))
-                .unwrap_or(false);
+            // Linux may retain a zombie until reaped. Without procfs (macOS),
+            // a successful kill -0 still means the child is present.
+            && !fs::read_to_string(format!("/proc/{pid}/stat"))
+                .is_ok_and(|st| st.contains(") Z"));
         if !alive {
             return false;
         }
@@ -597,6 +598,10 @@ fn export_via_daemon_by_delta_id_includes_unsaved_slot_edits() {
     fx.ok(&fx.repo, &["slot", "remove", "byid"]);
 }
 
+// The same per-command limit applies to the real local push before fake gh
+// starts. Allow for a busy runner while staying well below either 60s sleep.
+const PUBLISH_TIMEOUT: &str = "5";
+
 #[test]
 fn export_pr_gh_timeout_kills_child_and_reports() {
     let fx = Fx::new();
@@ -608,13 +613,13 @@ fn export_pr_gh_timeout_kills_child_and_reports() {
         &["export", "slow", "--pr"],
         &[
             ("VEPO_FAKE_GH_SLEEP", "60"),
-            ("VEPO_PUBLISH_TIMEOUT_SECS", "1"),
+            ("VEPO_PUBLISH_TIMEOUT_SECS", PUBLISH_TIMEOUT),
         ],
     );
     assert!(started.elapsed().as_secs() < 30);
     assert!(!o.status.success());
     let err = String::from_utf8_lossy(&o.stderr);
-    assert!(err.contains("timed out"), "{err}");
+    assert!(err.contains("gh timed out"), "{err}");
     assert_eq!(fx.remote_show("vepo/slow", "src/lib.txt"), "two");
     assert!(
         !pid_alive(&PathBuf::from(format!("{}.pid", fx.gh_log.display()))),
@@ -638,10 +643,11 @@ fn export_push_timeout_kills_git_hook_child() {
     let o = fx.vepo_env(
         &fx.repo,
         &["export", "slowpush", "--push"],
-        &[("VEPO_PUBLISH_TIMEOUT_SECS", "1")],
+        &[("VEPO_PUBLISH_TIMEOUT_SECS", PUBLISH_TIMEOUT)],
     );
     assert!(!o.status.success());
-    assert!(String::from_utf8_lossy(&o.stderr).contains("timed out"));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("git push timed out"), "{err}");
     assert!(!pid_alive(&pid), "git hook child still running");
 }
 
