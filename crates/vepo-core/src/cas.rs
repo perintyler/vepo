@@ -114,7 +114,17 @@ impl CasStore {
                 enc.write_all(data)?;
                 enc.finish()?;
             } else {
-                let compressed = zstd::encode_all(data, 3)?;
+                // Retry only when a modest improvement could save a 4 KiB
+                // allocation block. Both frames decode with existing readers.
+                let mut compressed = zstd::bulk::compress(data, 3)?;
+                let remainder = compressed.len() % 4096;
+                if remainder > 0 && remainder <= (compressed.len() / 20).min(1024) {
+                    if let Ok(smaller) = zstd::bulk::compress(data, 5) {
+                        if smaller.len() < compressed.len() {
+                            compressed = smaller;
+                        }
+                    }
+                }
                 f.write_all(&compressed)?;
             }
             Ok(())
@@ -382,6 +392,46 @@ mod tests {
         assert!(cas.contains(&text_id));
         assert!(!cas.contains(&rand_id));
         assert!(!cas.contains(&png_id));
+    }
+
+    #[test]
+    fn medium_blob_retry_saves_a_block_for_both_write_paths() {
+        // Find a boundary with the linked zstd version, since frame sizes
+        // can vary. Require an actual block saving so skipping the retry fails.
+        let mut data = Vec::new();
+        let expected_size = (0..2048)
+            .find_map(|i| {
+                writeln!(data, "export const item{i} = {};", (i * 7919) % 8191).unwrap();
+                if i % 16 != 15 || data.len() < 16 * 1024 {
+                    return None;
+                }
+                let first = zstd::bulk::compress(&data, 3).unwrap().len();
+                let excess = first % 4096;
+                if excess == 0 || excess > (first / 20).min(1024) {
+                    return None;
+                }
+                let retry = zstd::bulk::compress(&data, 5).unwrap().len();
+                (retry <= first - excess).then_some(retry)
+            })
+            .expect("fixture should cross a 4 KiB boundary on retry");
+        assert!(data.len() < ADAPTIVE_MIN_BYTES);
+
+        let dir = TempDir::new().unwrap();
+        let source = dir.path().join("fixture.ts");
+        fs::write(&source, &data).unwrap();
+        // Separate stores prevent deduplication from masking either writer.
+        let memory = CasStore::open(dir.path().join("memory")).unwrap();
+        let file = CasStore::open(dir.path().join("file")).unwrap();
+        for (store, id) in [
+            (&memory, memory.put(&data).unwrap()),
+            (&file, file.put_file(&source).unwrap()),
+        ] {
+            assert_eq!(id, HashId::from_bytes(&data));
+            let frame = fs::read(store.blob_path(&id)).unwrap();
+            assert_eq!(frame.len(), expected_size);
+            assert_eq!(zstd::decode_all(frame.as_slice()).unwrap(), data);
+            assert_eq!(store.get(&id).unwrap(), data);
+        }
     }
 
     #[test]

@@ -97,13 +97,23 @@ fn gc_unreadable(id: &str, column: &str, error: serde_json::Error) -> StoreError
 }
 
 const OPS_CHECKPOINT_INTERVAL: u8 = 32;
-const JSON_COMPRESS_THRESHOLD: usize = 8192;
+// Declaration edits often store both old and new bodies. Compress these before
+// a single edit pushes the Delta row onto SQLite overflow pages.
+const JSON_COMPRESS_MIN_BYTES: usize = 1024;
+const JSON_BULK_MAX_BYTES: usize = 8192;
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 
 fn encode_json_col(json: String) -> rusqlite::types::Value {
-    if json.len() > JSON_COMPRESS_THRESHOLD {
-        if let Ok(compressed) = zstd::encode_all(json.as_bytes(), 3) {
-            return rusqlite::types::Value::Blob(compressed);
+    if json.len() >= JSON_COMPRESS_MIN_BYTES {
+        let encoded = if json.len() <= JSON_BULK_MAX_BYTES {
+            zstd::bulk::compress(json.as_bytes(), 3)
+        } else {
+            zstd::encode_all(json.as_bytes(), 3)
+        };
+        if let Ok(compressed) = encoded {
+            if compressed.len() < json.len() {
+                return rusqlite::types::Value::Blob(compressed);
+            }
         }
     }
     rusqlite::types::Value::Text(json)
@@ -347,10 +357,9 @@ enum RefCondition<'a> {
     Any,
 }
 
-/// WAL size above which the next writable open rewinds the log. Half of what
-/// `wal_autocheckpoint = 1000` allows with 4 KiB pages, so a run of single-commit commands is
-/// rewound before every commit starts paying for a checkpoint.
-const WAL_RESTART_BYTES: u64 = 2 * 1024 * 1024;
+/// Bound retained log space across short-lived writers. Leave room for
+/// several commits between checkpoints even on a new store.
+const WAL_RESTART_BYTES: u64 = 256 * 1024;
 
 /// Persistent SQLite WAL + BLAKE3 CAS Delta Store living under `<repo>/.vepo/`.
 pub struct VepoStore {
@@ -562,20 +571,22 @@ impl VepoStore {
                 created_at  TEXT NOT NULL
             );
 
+            -- Store these small records in their primary key trees. Existing
+            -- rowid tables keep the same keys and need no rebuild.
             CREATE TABLE IF NOT EXISTS delta_parents (
                 delta_id    TEXT NOT NULL,
                 parent_id   TEXT NOT NULL,
                 ord         INTEGER NOT NULL,
                 PRIMARY KEY (delta_id, parent_id),
                 FOREIGN KEY (delta_id) REFERENCES deltas(id) ON DELETE CASCADE
-            );
+            ) WITHOUT ROWID;
 
             CREATE TABLE IF NOT EXISTS refs (
                 name        TEXT PRIMARY KEY,
                 delta_id    TEXT NOT NULL,
                 updated_at  TEXT NOT NULL,
                 FOREIGN KEY (delta_id) REFERENCES deltas(id) ON DELETE CASCADE
-            );
+            ) WITHOUT ROWID;
 
             CREATE TABLE IF NOT EXISTS artifact_cache (
                 cache_key   TEXT PRIMARY KEY,
@@ -2747,6 +2758,65 @@ mod tests {
     }
 
     #[test]
+    fn parent_order_and_refs_survive_reopening_both_store_layouts() {
+        for legacy in [false, true] {
+            let dir = TempDir::new().unwrap();
+            if legacy {
+                let root = dir.path().join(".vepo");
+                fs::create_dir(&root).unwrap();
+                Connection::open(root.join("vepo.db"))
+                    .unwrap()
+                    .execute_batch(
+                        "CREATE TABLE delta_parents (
+                             delta_id TEXT NOT NULL REFERENCES deltas(id) ON DELETE CASCADE,
+                             parent_id TEXT NOT NULL, ord INTEGER NOT NULL,
+                             PRIMARY KEY (delta_id, parent_id));
+                         CREATE TABLE refs (
+                             name TEXT PRIMARY KEY,
+                             delta_id TEXT NOT NULL REFERENCES deltas(id) ON DELETE CASCADE,
+                             updated_at TEXT NOT NULL);",
+                    )
+                    .unwrap();
+            }
+            let store = VepoStore::init(dir.path()).unwrap();
+            let create = |name, parents| {
+                store
+                    .create_delta(
+                        Some(name),
+                        parents,
+                        test_base(dir.path()),
+                        vec![],
+                        Provenance::new("t", name),
+                    )
+                    .unwrap()
+                    .id
+            };
+            // Deliberately disagree with primary key order.
+            let mut parents = vec![create("left", vec![]), create("right", vec![])];
+            parents.sort_unstable_by(|a, b| b.cmp(a));
+            let merged = create("merged", parents.clone());
+            // Exercise idempotent schema creation with populated tables.
+            VepoStore::migrate(&store.conn).unwrap();
+            drop(store);
+
+            let store = VepoStore::open(dir.path()).unwrap();
+            let compact: i64 = store
+                .conn
+                .query_row(
+                    "SELECT sum(wr) FROM pragma_table_list
+                     WHERE schema = 'main' AND name IN ('delta_parents', 'refs')",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(compact, if legacy { 0 } else { 2 });
+            assert_eq!(store.get_delta(&merged).unwrap().parents, parents);
+            assert_eq!(store.resolve("merged").unwrap().parents, parents);
+            assert_eq!(store.rewind("merged", 1).unwrap().id, parents[0]);
+        }
+    }
+
+    #[test]
     fn ref_creation_rolls_back_delta_parents_and_history_on_refusal() {
         let dir = TempDir::new().unwrap();
         let store = VepoStore::init(dir.path()).unwrap();
@@ -3976,6 +4046,73 @@ mod tests {
             Some(b.id.as_str())
         );
         assert_eq!(logs_after_del[0].new_delta_id, None);
+    }
+
+    #[test]
+    fn medium_declaration_ops_use_zstd_and_survive_gc() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let keep = store.put_blob(b"fixture").unwrap();
+        let orphan = store.put_blob(b"unused").unwrap();
+        let body = "    value += 1;\n".repeat(128);
+        let base = format!("export function total(value: number) {{\n{body}    return value;\n}}");
+        let ops = vec![
+            DeltaOp {
+                path: "src/math.ts".into(),
+                tier: OpTier::Structural,
+                key: "decl:total#body".into(),
+                op: OpKind::ReplaceDecl {
+                    symbol: "total".into(),
+                    base_hash: HashId::from_bytes(base.as_bytes()).0,
+                    text: base.replace("return value;", "return value + 1;"),
+                    base_text: Some(base),
+                },
+            },
+            DeltaOp {
+                path: "fixture.bin".into(),
+                tier: OpTier::Blob,
+                key: "file:*".into(),
+                op: OpKind::PutBlob {
+                    blob: keep.clone(),
+                    executable: false,
+                    base_hash: None,
+                },
+            },
+        ];
+        let raw = serde_json::to_vec(&ops).unwrap();
+        assert!((1024..8192).contains(&raw.len()));
+        let delta = store
+            .create_delta(
+                Some("medium"),
+                vec![],
+                test_base(dir.path()),
+                ops,
+                Provenance::new("test", "edit total"),
+            )
+            .unwrap();
+
+        let frame: Vec<u8> = store
+            .conn
+            .query_row(
+                "SELECT ops_json FROM deltas WHERE id = ?1",
+                [delta.id.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(frame.starts_with(&ZSTD_MAGIC));
+        assert!(frame.len() < raw.len() / 2);
+        assert_eq!(zstd::decode_all(frame.as_slice()).unwrap(), raw);
+        let refs = store.list_ref_summaries().unwrap();
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].summary.as_ref().unwrap().ops, 2);
+
+        let (deltas, blobs, _) = store.gc_prune_unreferenced(false).unwrap();
+        assert_eq!((deltas, blobs), (0, 1));
+        assert!(store.cas().contains(&keep));
+        assert!(!store.cas().contains(&orphan));
+        let loaded = store.resolve("medium").unwrap();
+        assert_eq!(loaded.id, delta.id);
+        assert_eq!(loaded.ops, delta.ops);
     }
 
     #[test]
