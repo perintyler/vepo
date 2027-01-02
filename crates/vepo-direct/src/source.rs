@@ -237,6 +237,20 @@ impl DescendantTrees {
     }
 }
 
+fn entry_kind(mode: gix::objs::tree::EntryMode, path: &str) -> Result<Kind> {
+    Ok(if mode.is_tree() {
+        Kind::Directory
+    } else if mode.is_link() {
+        Kind::Link
+    } else if mode.is_commit() {
+        Kind::Submodule
+    } else if mode.is_blob() {
+        Kind::File(mode.is_executable())
+    } else {
+        return Err(refuse(format!("unsupported Git mode at {path}")));
+    })
+}
+
 // Walk the exact components. Verify tree edges even for metadata-only reads.
 // A prefix leaf means no child in this base. The namespace check separately
 // requires deleting that leaf before introducing a child.
@@ -262,17 +276,7 @@ fn lookup<'repo, T>(
             return select(root.repo, Kind::Absent, None);
         };
         if tail.is_empty() {
-            let kind = if mode.is_tree() {
-                Kind::Directory
-            } else if mode.is_link() {
-                Kind::Link
-            } else if mode.is_commit() {
-                Kind::Submodule
-            } else if mode.is_blob() {
-                Kind::File(mode.is_executable())
-            } else {
-                return Err(refuse(format!("unsupported Git mode at {path}")));
-            };
+            let kind = entry_kind(mode, path)?;
             return select(root.repo, kind, Some(id));
         }
         if mode.is_commit() {
@@ -317,19 +321,101 @@ fn read_leaf_from<'repo>(
     descendants: Option<&mut DescendantTrees>,
 ) -> Result<Leaf> {
     lookup(root, path, descendants, |repo, kind, id| {
-        let bytes = || {
-            let blob = object(repo, id.ok_or_else(|| refuse("missing Git blob ID"))?)?
-                .try_into_blob()
-                .map_err(|_| refuse(format!("expected Git blob at {path}")))?;
-            Ok::<_, DirectError>(blob.data.to_vec())
-        };
-        match kind {
-            Kind::Absent | Kind::Directory => Ok(Leaf::Absent),
-            Kind::Submodule => Err(refuse(format!("unsupported Git entry at {path}"))),
-            Kind::Link => Leaf::link(bytes()?, path),
-            Kind::File(exec) => Ok(Leaf::File(bytes()?, exec)),
-        }
+        decode_leaf(repo, path, kind, id)
     })
+}
+
+fn decode_leaf(
+    repo: &gix::Repository,
+    path: &str,
+    kind: Kind,
+    id: Option<gix::ObjectId>,
+) -> Result<Leaf> {
+    let bytes = || {
+        let blob = object(repo, id.ok_or_else(|| refuse("missing Git blob ID"))?)?
+            .try_into_blob()
+            .map_err(|_| refuse(format!("expected Git blob at {path}")))?;
+        Ok::<_, DirectError>(blob.data.to_vec())
+    };
+    match kind {
+        Kind::Absent | Kind::Directory => Ok(Leaf::Absent),
+        Kind::Submodule => Err(refuse(format!("unsupported Git entry at {path}"))),
+        Kind::Link => Leaf::link(bytes()?, path),
+        Kind::File(exec) => Ok(Leaf::File(bytes()?, exec)),
+    }
+}
+
+/// Walk the authenticated namespace once, then decode only selected blobs.
+/// Each worker holds one leaf at a time. Return compact results such as digests.
+pub fn map_selected_leaves<T: Send>(
+    root: &Path,
+    oid: &str,
+    select: impl Fn(&str) -> bool,
+    map: impl Fn(String, &Leaf) -> T + Sync,
+) -> Result<Vec<T>> {
+    use rayon::prelude::*;
+    let repo = repo(root)?;
+    let mut selected = Vec::new();
+    let mut dir = open_tree(&repo, oid)?;
+    let mut prefix = String::new();
+    let mut pending = Vec::new();
+    loop {
+        let mut names = std::collections::HashSet::new();
+        for entry in gix::objs::TreeRefIter::from_bytes(&dir.data) {
+            let entry = entry.map_err(|e| refuse(e.to_string()))?;
+            let name =
+                std::str::from_utf8(entry.filename).map_err(|_| refuse("non-UTF-8 Git name"))?;
+            if name.is_empty()
+                || name.contains('/')
+                || matches!(name, "." | "..")
+                || !names.insert(name)
+            {
+                return Err(refuse(format!("invalid Git name {name:?}")));
+            }
+            let path = format!("{prefix}{name}");
+            if entry.mode.is_tree() {
+                pending.push((format!("{path}/"), entry.oid.to_owned()));
+            } else if select(&path) {
+                if !valid_path(&path) {
+                    return Err(refuse(format!("invalid source path {path:?}")));
+                }
+                let kind = entry_kind(entry.mode, &path)?;
+                selected.push((path, kind, entry.oid.to_owned()));
+            }
+        }
+        let Some((next, id)) = pending.pop() else {
+            break;
+        };
+        prefix = next;
+        dir = tree(&repo, id)?;
+    }
+    drop(dir);
+
+    let decode = |local: &gix::Repository, (path, kind, id): (String, Kind, gix::ObjectId)| {
+        let leaf = decode_leaf(local, &path, kind, Some(id))?;
+        Ok::<_, DirectError>(map(path, &leaf))
+    };
+    // A nested Rayon caller may be holding the Merkle initializer lock.
+    if selected.len() <= 64 || rayon::current_thread_index().is_some() {
+        return selected
+            .into_iter()
+            .map(|item| decode(&repo, item))
+            .collect();
+    }
+    let shared = repo.into_sync();
+    selected
+        .into_par_iter()
+        .with_min_len(16)
+        .with_max_len(64)
+        .map_init(
+            || {
+                let mut local = shared.to_thread_local();
+                local.objects.ignore_replacements = true;
+                local
+            },
+            |local, item| decode(local, item),
+        )
+        .collect()
 }
 
 /// Resolve a whole batch against one pin, preserving order. A missing object
@@ -513,6 +599,95 @@ mod tests {
         gix::init(dir.path()).unwrap();
         let repo = gix::open_opts(dir.path(), gix::open::Options::isolated()).unwrap();
         (dir, repo)
+    }
+
+    fn commit_tree(repo: &gix::Repository, tree: gix::ObjectId) -> String {
+        let identity = "test <test@example.com> 1234567890 +0000";
+        let commit = format!("tree {tree}\nauthor {identity}\ncommitter {identity}\n\ntest\n");
+        repo.objects
+            .write_buf(gix::objs::Kind::Commit, commit.as_bytes())
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn selected_walk_matches_point_reads_and_skips_unselected_objects() {
+        let (dir, repo) = fixture();
+        let blob = repo.write_blob(b"binary\xff").unwrap().detach();
+        let missing = gix::ObjectId::from_hex(b"1111111111111111111111111111111111111111").unwrap();
+        let mut data = Vec::new();
+        for (name, id) in [
+            ("100755 exec", blob),
+            ("120000 link", blob),
+            ("100644 missing", missing),
+            ("160000 module", missing),
+        ] {
+            data.extend_from_slice(name.as_bytes());
+            data.push(0);
+            data.extend_from_slice(id.as_bytes());
+        }
+        let child = repo
+            .objects
+            .write_buf(gix::objs::Kind::Tree, &data)
+            .unwrap();
+        let mut root = b"40000 nested\0".to_vec();
+        root.extend_from_slice(child.as_bytes());
+        let tree = repo
+            .objects
+            .write_buf(gix::objs::Kind::Tree, &root)
+            .unwrap();
+        let oid = commit_tree(&repo, tree);
+        let seen = map_selected_leaves(
+            dir.path(),
+            &oid,
+            |p| matches!(p, "nested/exec" | "nested/link"),
+            |path, leaf| (path, leaf.clone()),
+        )
+        .unwrap();
+        assert_eq!(seen.len(), 2);
+        for ((path, leaf), expected) in seen.into_iter().zip(["nested/exec", "nested/link"]) {
+            assert_eq!(path, expected);
+            assert_eq!(leaf, read_base_with_repo(&repo, &oid, &path).unwrap());
+        }
+        for selected in ["nested/missing", "nested/module"] {
+            assert!(map_selected_leaves::<()>(
+                dir.path(),
+                &oid,
+                |p| p == selected,
+                |_, _| unreachable!()
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn selected_walk_parallel_and_nested_match() {
+        let (dir, repo) = fixture();
+        let blob = repo.write_blob(b"data").unwrap().detach();
+        let names: Vec<_> = (0..129).map(|i| format!("file-{i:03}")).collect();
+        let (tree, _) = write_tree(&repo, blob, names.iter().cloned());
+        let oid = commit_tree(&repo, tree);
+        let walk = || {
+            map_selected_leaves(
+                dir.path(),
+                &oid,
+                |_| true,
+                |path, leaf| {
+                    assert!(matches!(leaf, Leaf::File(data, false) if data.as_slice() == b"data"));
+                    path
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(walk(), names);
+        assert_eq!(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .unwrap()
+                .install(walk),
+            names
+        );
     }
 
     /// Store a tree of regular files and return its ID and encoded length.
