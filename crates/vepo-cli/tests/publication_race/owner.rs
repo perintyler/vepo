@@ -310,3 +310,66 @@ fn fresh_owner_rejects_a_replaced_root_at_teardown() {
     );
     assert!(old.join(FILE).is_file());
 }
+
+#[test]
+fn slot_remove_keeps_a_newer_ref_even_if_empty() {
+    for flag in ["--drop", "--drop-empty"] {
+        let t = Task(Fixture::new());
+        let mut daemon = t.launch_with_interval("", "0");
+        assert!(t.ready(&mut daemon));
+        let child = t.0.pause_writer(
+            &["slot", "remove", "work", flag, "--no-capture", "--json"],
+            "slot-delete",
+        );
+        assert!(daemon.0.wait().unwrap().success());
+        let before = t.0.store().get_ref_id("work").unwrap().unwrap();
+        if flag == "--drop-empty" {
+            t.0.ok(&["new", "replacement"]);
+            t.0.ok(&["fork", "replacement", "work", "--force"]);
+        } else {
+            t.0.edit(FILE, "after release\n");
+        }
+        let winner = t.0.store().get_ref_id("work").unwrap().unwrap();
+        assert_ne!(before, winner);
+        let history = t.0.history_ids("work");
+        let out = t.0.resume_writer(child, "slot-delete");
+        assert!(out.status.success());
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["dropped"], false);
+        assert!(report["note"].is_string());
+        assert_eq!(t.0.store().get_ref_id("work").unwrap(), Some(winner));
+        assert_eq!(t.0.history_ids("work"), history);
+    }
+}
+
+#[test]
+fn slot_remove_drops_its_own_final_save() {
+    let t = Task(Fixture::new());
+    let mut daemon = t.launch_with_interval("", "0");
+    assert!(t.ready(&mut daemon));
+    let slot = PathBuf::from(t.meta()["slot_dir"].as_str().unwrap());
+    fs::write(slot.join(FILE), "last edit\n").unwrap();
+    let report: Value =
+        serde_json::from_str(&t.0.ok(&["slot", "remove", "work", "--drop", "--json"])).unwrap();
+    assert!(daemon.0.wait().unwrap().success());
+    assert_eq!(report["lifted"], 1);
+    assert_eq!(report["dropped"], true);
+    assert!(t.0.store().get_ref_id("work").unwrap().is_none());
+}
+
+#[test]
+fn slot_remove_keeps_a_final_save_rebased_over_another_writer() {
+    let t = Task(Fixture::new());
+    let mut daemon = t.launch_with_interval("", "0");
+    assert!(t.ready(&mut daemon));
+    let slot = PathBuf::from(t.meta()["slot_dir"].as_str().unwrap());
+    t.0.edit("other.ts", "external edit\n");
+    fs::write(slot.join(FILE), "local edit\n").unwrap();
+    let report: Value =
+        serde_json::from_str(&t.0.ok(&["slot", "remove", "work", "--drop", "--json"])).unwrap();
+    assert!(daemon.0.wait().unwrap().success());
+    assert_eq!(report["lifted"], 1);
+    assert_eq!(report["dropped"], false);
+    assert_eq!(t.0.read(FILE).unwrap(), "local edit\n");
+    assert_eq!(t.0.read("other.ts").unwrap(), "external edit\n");
+}

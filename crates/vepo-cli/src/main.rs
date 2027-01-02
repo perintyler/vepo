@@ -2742,10 +2742,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let store = VepoStore::open(&repo_root)?;
             let mut missing = Vec::new();
             for target in targets {
-                if store.get_ref_id(&target)?.is_none() {
+                let Some(initial) = store.get_ref_id(&target)? else {
                     missing.push(target);
                     continue;
-                }
+                };
                 // Spec §3.3: never drop the line the User Primary Workspace holds unsaved work for.
                 if !force {
                     if let Some(msg) =
@@ -2786,7 +2786,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         "Saved the Slot's work for `{target}` as `{name}` (inspect with `vepo diff {name}`)."
                     );
                 }
-                if store.delete_ref(&target)? {
+                let deleted = prep.finish_drop(&store, &target, &initial).map_err(anyhow::Error::msg)?;
+                if deleted.is_some() {
                     println!("Dropped delta ref `{target}`.");
                 } else {
                     missing.push(target);
@@ -5103,19 +5104,36 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 )?;
                 let mut dropped = false;
                 let mut drop_note: Option<&'static str> = None;
-                if drop_ref {
+                if drop_ref || drop_empty {
+                    // Only the end receipt identifies the completed save. Resolving the name
+                    // again could select a successor, even another empty task.
+                    test_publish_barrier("slot-delete");
                     let store = VepoStore::open(&effective_repo)?;
-                    dropped = store.delete_ref(&meta.delta)?;
-                } else if drop_empty {
-                    let store = VepoStore::open(&effective_repo)?;
-                    if let Ok(d) = store.resolve(&meta.delta) {
-                        if d.ops.is_empty() {
+                    let pin = resp.delta_id.as_ref().filter(|id| {
+                        id.len() == vepo_core::DELTA_ID_LEN
+                            && id.bytes().all(|b| b.is_ascii_hexdigit())
+                    });
+                    let saved = match pin.map(|id| store.get_delta(&vepo_core::HashId(id.clone()))) {
+                        Some(Ok(d)) => Some(d),
+                        None | Some(Err(vepo_core::StoreError::NotFound(_))) => None,
+                        Some(Err(e)) => return Err(e.into()),
+                    };
+                    if let Some(d) = saved {
+                        // A final checkpoint can rebase over a concurrent writer. Its two
+                        // parents include work this Slot never saw, so keep the merged ref.
+                        let own_save = !no_capture
+                            && resp.lifted > 0
+                            && matches!(d.parents.as_slice(), [parent] if parent.as_str() == meta.delta_id);
+                        if d.id.as_str() != meta.delta_id && !own_save {
+                            drop_note = Some("Task changed during release. Kept current changes.");
+                        } else if drop_ref || d.ops.is_empty() {
                             dropped = store.delete_ref_if_matches(&meta.delta, &d.id)?;
                             if !dropped {
-                                drop_note =
-                                    Some("Task advanced during cleanup. Kept current changes.");
+                                drop_note = Some("Task moved or disappeared during cleanup. No ref deleted.");
                             }
                         }
+                    } else {
+                        drop_note = Some("Slot release did not confirm a revision. No ref deleted.");
                     }
                 }
                 if json {

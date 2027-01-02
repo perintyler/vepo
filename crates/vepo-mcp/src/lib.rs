@@ -2185,26 +2185,27 @@ fn dispatch_tool<'a>(
                 .filter(|s| !s.is_empty())
                 .ok_or("TARGET_REQUIRED: `vepo_drop` requires an explicit `delta` ref")?;
             let store = ensure_writable_store(repo_root, store)?;
-            if store.get_ref_id(dref).map_err(|e| e.to_string())?.is_none() {
+            let Some(initial) = store.get_ref_id(dref).map_err(|e| e.to_string())? else {
                 if vepo_core::looks_like_delta_id(dref) {
                     return Err(
                         "IMMUTABLE_TARGET: cannot drop a bare delta_id; specify a ref".into(),
                     );
                 }
                 return Err(format!("UNKNOWN_REF: ref `{dref}` not found"));
-            }
+            };
             // Spec §3.3: refuse while the Delta's open Slot holds unsaved work, unless `force`
             // (which saves it as `recovered/<ref>-<time>` first). A saved Slot is closed.
             let force = args["force"].as_bool().unwrap_or(false);
             let prep = vepo_project::lease_client::prepare_drop(repo_root, store, dref, force)?;
-            let last_id = store
-                .get_ref_id(dref)
-                .map_err(|e| e.to_string())?
-                .map(|id| id.0);
-            let deleted = store.delete_ref(dref).map_err(|e| e.to_string())?;
-            if !deleted {
-                return Err(format!("UNKNOWN_REF: ref `{dref}` not found"));
-            }
+            let last_id = prep
+                .finish_drop(store, dref, &initial)
+                .map_err(|e| format!("{e}{}", prep.recovery_notice()))?
+                .ok_or_else(|| {
+                    format!(
+                        "UNKNOWN_REF: ref `{dref}` not found.{}",
+                        prep.recovery_notice()
+                    )
+                })?;
             Ok(json!({
                 "schema_version": vepo_core::SCHEMA_VERSION,
                 "dropped_ref": dref,
