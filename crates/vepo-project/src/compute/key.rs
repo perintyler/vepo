@@ -368,6 +368,63 @@ impl BaseMerkleCache {
         self.len() == 0
     }
 
+    /// Prime a cold batch of independent selected inputs from one authenticated
+    /// walk. Failure leaves normal per-step initialization and error reporting
+    /// intact. Keep only the union of leaf hashes, even for overlapping globs.
+    pub(super) fn prime_selected<'a>(
+        &self,
+        root: &Path,
+        oid: &str,
+        inputs: impl Iterator<Item = &'a InputSpec>,
+    ) {
+        if !self.is_empty() {
+            return;
+        }
+        let mut selectors = HashMap::new();
+        for spec in inputs {
+            let key = BaseCacheKey {
+                base_oid: oid.to_owned(),
+                input_spec_key: spec.canonical_selector_bytes(),
+            };
+            if let std::collections::hash_map::Entry::Vacant(entry) = selectors.entry(key) {
+                let Ok(matcher) = InputMatcher::compile(spec) else {
+                    return;
+                };
+                entry.insert(matcher);
+            }
+            // Bound eager work on large plans.
+            if selectors.len() > 32 {
+                return;
+            }
+        }
+        if selectors.len() < 2 {
+            return;
+        }
+        let Ok(leaves) = vepo_direct::source::map_selected_leaves(
+            root,
+            oid,
+            |path| selectors.values().any(|matcher| matcher.matches(path)),
+            |path, leaf| hash_leaf(&path, leaf).map(|digest| (path, digest)),
+        ) else {
+            return;
+        };
+        // Never hold a cache lock across a tree walk or a Rayon join.
+        for (key, matcher) in selectors {
+            let tree = MerkleNode::from_leaves(
+                leaves
+                    .iter()
+                    .flatten()
+                    .filter(|(path, _)| matcher.matches(path))
+                    .cloned(),
+            );
+            self.entries
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .entry(key)
+                .or_insert_with(|| Arc::new(Mutex::new(Some(tree))));
+        }
+    }
+
     /// Compute the canonical `input_digest` for `(delta, input_spec, upstream_artifacts)` in
     /// `O(k * depth)` time for cached pinned Git bases.
     pub fn compute_input_digest(

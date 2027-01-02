@@ -539,6 +539,105 @@ fn selected_and_complete_workspaces_never_reuse_each_others_verdicts() {
 }
 
 #[test]
+fn selected_plan_matches_isolated_steps_for_overlapping_and_disjoint_inputs() {
+    let (dir, store, head) = init_git_repo(&[
+        ("src/main.rs", "main"),
+        ("src/pkg/lib.rs", "old"),
+        ("src/pkg/note", "note"),
+        ("src/pkg/gone.rs", "gone"),
+        ("docs/index", "docs"),
+    ]);
+    let root = dir.path();
+    let id = create_delta(
+        &store,
+        root,
+        "edited",
+        &head,
+        vec![
+            make_blob_op(&store, "src/pkg/lib.rs", b"edited", false),
+            make_blob_op(&store, "src/pkg/new.rs", b"new", true),
+            make_delete_op("src/pkg/gone.rs"),
+        ],
+    );
+    fs::write(root.join("docs/index"), "dirty").unwrap();
+    let delta = store.resolve(&id).unwrap();
+    let view = vepo_direct::VirtualView::for_delta(root, &delta, store.cas());
+    let cases = [
+        (
+            "source",
+            InputSpec::PathPrefixes(vec!["src".into()]),
+            "maineditednotenew",
+        ),
+        (
+            "package",
+            InputSpec::PathPrefixes(vec!["src/pkg".into()]),
+            "editednotenew",
+        ),
+        (
+            "rust",
+            InputSpec::Globs(vec!["src/**/*.rs".into()]),
+            "maineditednew",
+        ),
+        ("docs", InputSpec::PathPrefixes(vec!["docs".into()]), "docs"),
+    ];
+    let mut steps = Vec::new();
+    let mut expected = BTreeMap::new();
+    for (name, inputs, output) in cases {
+        let mut step = basic_step(
+            name,
+            r#"set -e
+            for path in src/main.rs src/pkg/lib.rs src/pkg/note src/pkg/new.rs src/pkg/gone.rs docs/index; do
+                if test -f "$path"; then cat "$path"; fi
+            done > result
+            cat result"#,
+        );
+        step.inputs = inputs;
+        step.outputs.push("result".into());
+        let single = ComputePlan {
+            steps: vec![step.clone()],
+        };
+        let engine = ComputeEngine::open_selected(root).unwrap();
+        let report = engine
+            .run_plan(&store, &id, &single)
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert_eq!(report.status, StepStatus::Executed, "{}", report.stderr);
+        assert_eq!(report.stdout, output);
+        assert_eq!(
+            report.input_digest,
+            compute_input_digest(&view, &step.inputs, &BTreeMap::new(), None).unwrap()
+        );
+        assert!(report.artifact_digest.is_some());
+        expected.insert(name, report);
+        steps.push(step);
+    }
+
+    // Cold plan execution must not be satisfied by any of the isolated actions.
+    let engine = ComputeEngine::open_selected(root).unwrap();
+    engine.prune(0).unwrap();
+    let plan = ComputePlan { steps };
+    for status in [StepStatus::Executed, StepStatus::CacheHit] {
+        let batch = engine
+            .run_batch(&store, std::slice::from_ref(&id), &plan, 2)
+            .unwrap();
+        let reports = &batch.reports[&id];
+        let mut remaining = expected.clone();
+        for report in reports {
+            let single = remaining.remove(report.step_name.as_str()).unwrap();
+            assert_eq!(report.status, status, "{}", report.stderr);
+            assert_eq!(report.compute_key, single.compute_key);
+            assert_eq!(report.recipe_digest, single.recipe_digest);
+            assert_eq!(report.input_digest, single.input_digest);
+            assert_eq!(report.artifact_digest, single.artifact_digest);
+            assert_eq!(report.stdout, single.stdout);
+            assert_eq!(report.exit_code, 0);
+        }
+        assert!(remaining.is_empty());
+    }
+}
+
+#[test]
 fn selected_workspace_rejects_unselected_path_conflicts_before_cache_lookup() {
     let (dir, store, head) = init_git_repo(&[("src/value", "one\n"), ("note", "file")]);
     let root = dir.path();

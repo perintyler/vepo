@@ -10,6 +10,7 @@ use super::spec::{ComputePlan, ComputeSpec, InputSpec, StepGraph};
 use super::store::{unix_now_secs, ActionRecord, CacheStats, ComputeStore};
 use super::ComputeError;
 use serde::{Deserialize, Serialize};
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -540,6 +541,26 @@ impl ComputeEngine {
         }
 
         let deltas = &batch.deltas;
+        // Streaming and cancellable calls retain their ordinary scheduling.
+        // Only dependency-free steps are guaranteed ready for every Delta.
+        if matches!(self.executor, Executor::Selected(_))
+            && cancel.is_none()
+            && observe.is_none()
+            && plan.steps.len() > 1
+        {
+            if let Some((_, first)) = deltas.first() {
+                let oid = &first.base.git_oid;
+                if deltas.iter().all(|(_, delta)| &delta.base.git_oid == oid) {
+                    let inputs = topo_order
+                        .iter()
+                        .copied()
+                        .filter(|&idx| graph.dependencies[idx] == 0)
+                        .map(|idx| &plan.steps[idx].inputs);
+                    self.merkle_cache
+                        .prime_selected(&self.repo_root, oid, inputs);
+                }
+            }
+        }
         let vepo_cas = batch.store.cas();
         #[cfg(target_os = "linux")]
         let vepo_dir = batch.store.vepo_dir();
@@ -709,7 +730,9 @@ impl ComputeEngine {
             }
         }
 
-        let view = VirtualView::for_delta(&self.repo_root, delta, vepo_cas);
+        // Selected execution builds a pinned view. Other executors need this
+        // operation index only for a usable observed trace or actual execution.
+        let view = LazyCell::new(|| VirtualView::for_delta(&self.repo_root, delta, vepo_cas));
 
         #[cfg(target_os = "linux")]
         if matches!(self.executor, Executor::Virtual(_))
@@ -930,9 +953,9 @@ impl ComputeEngine {
         Ok(Some(report))
     }
 
-    fn try_observed_cache_hit(
+    fn try_observed_cache_hit<'a>(
         &self,
-        view: &VirtualView<'_>,
+        view: &LazyCell<VirtualView<'a>, impl FnOnce() -> VirtualView<'a>>,
         spec: &ComputeSpec,
         r_digest: &str,
         upstream_artifacts: &BTreeMap<String, String>,
