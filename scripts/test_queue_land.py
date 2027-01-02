@@ -60,6 +60,78 @@ class QueueThenLand(unittest.TestCase):
         for flag in ("--land", "--delete", "-m"):
             self.assertNotIn(flag, queue[: queue.index("--")])
 
+    def test_jobs_only_limits_queue_workers(self):
+        runner = Runner(queue_reply(["a", "b"]), composed([A, B]), LANDED)
+        runner.run(["a", "b"], strict=True, jobs=2)
+        self.assertEqual(
+            runner.calls[0],
+            ["vepo", "queue", "--json", "--strict", "--jobs", "2", "a", "b", "--", "sh", "test.sh"],
+        )
+        for call in runner.calls[1:]:
+            self.assertNotIn("--jobs", call)
+
+    def test_expected_pins_cover_rejected_inputs_and_ordered_selection(self):
+        expected = {"a": A, "b": B, "c": C}
+        runner = Runner(queue_reply(["a", "c"], solo_failed=["b"], input_delta_ids=expected),
+                        composed([A, C]), LANDED)
+        res = runner.run(["a", "b", "c"], expected_pins=expected)
+        self.assertEqual((res.rc, res.landed_oid), (0, COMMIT))
+        for reply in (
+            queue_reply(["a", "c"]),
+            queue_reply(["a", "c"], input_delta_ids={"a": A, "c": C}),
+            queue_reply(["a", "c"], input_delta_ids={**expected, "b": A}),
+            queue_reply(["a", "c"], input_delta_ids={**expected, "x": A}),
+            queue_reply(["a", "c"], input_delta_ids=expected, accepted_delta_ids=[C, A]),
+            queue_reply(["c", "a"], input_delta_ids=expected, accepted_delta_ids=[C, A]),
+            queue_reply(["a"], input_delta_ids=expected, accepted_delta_ids=[B]),
+            queue_reply([], input_delta_ids={**expected, "b": C}),
+        ):
+            runner = Runner(reply)
+            res = runner.run(["a", "b", "c"], expected_pins=expected)
+            self.assertEqual((res.rc, res.stage, res.landed_oid), (1, "queue", None))
+            self.assertEqual(len(runner.calls), 1)
+
+    def test_expected_pins_must_name_every_input_with_a_full_id(self):
+        for expected in ({"a": A}, {"a": A, "b": B[:12]}):
+            runner = Runner(queue_reply(["a"], input_delta_ids=expected))
+            res = runner.run(["a", "b"], expected_pins=expected)
+            self.assertEqual((res.rc, res.stage), (1, "queue"))
+
+    def test_expected_solo_exits_allow_only_structural_conflicts(self):
+        runner = Runner(queue_reply(["a"], solo_failed=["b"], solo_failures={"b": {"exit_code": 23}},
+                                    incompatible=[{"delta": "c", "exit_code": None}]), LANDED)
+        res = runner.run(["a", "b", "c"], expected_solo_exits={"b": 23})
+        self.assertEqual((res.rc, res.landed_oid), (0, COMMIT))
+        runner = Runner(queue_reply(["a"], solo_failed=[], solo_failures={}, incompatible=[]), LANDED)
+        self.assertEqual(runner.run(["a"], expected_solo_exits={}).landed_oid, COMMIT)
+
+    def test_bad_solo_exits_and_incomplete_partitions_stop_before_compose(self):
+        conflict = {"delta": "d", "exit_code": None}
+        valid = dict(solo_failed=["b"], solo_failures={"b": {"exit_code": 23}}, incompatible=[conflict])
+        for changes in (
+            {"solo_failed": ["d"]}, {"solo_failed": ["b", "b"]}, {"solo_failed": None},
+            {"solo_failures": {}}, {"solo_failures": {"b": {"exit_code": 23}, "d": {}}},
+            {"solo_failures": {"b": None}}, {"solo_failures": {"b": {}}},
+            {"solo_failures": {"b": {"exit_code": 1}}}, {"solo_failures": {"b": {"exit_code": 23.0}}},
+            {"incompatible": None}, {"incompatible": []}, {"incompatible": [conflict, conflict]},
+            {"incompatible": [{"delta": "x", "exit_code": None}]},
+            {"incompatible": [{"delta": "a", "exit_code": None}]},
+            {"incompatible": [{"delta": "b", "exit_code": None}]},
+            {"incompatible": [{"delta": "d"}]}, {"incompatible": [{"delta": "d", "exit_code": 2}]},
+            {"incompatible": [None]},
+        ):
+            with self.subTest(changes=changes):
+                runner = Runner(queue_reply(["a", "c"], **{**valid, **changes}))
+                res = runner.run(["a", "b", "c", "d"], expected_solo_exits={"b": 23})
+                self.assertEqual((res.rc, res.stage, res.landed_oid), (1, "queue", None))
+                self.assertIn("unexpected queue outcomes", res.stderr)
+                self.assertEqual(len(runner.calls), 1)
+
+    def test_empty_selection_still_requires_expected_failures(self):
+        runner = Runner(queue_reply([], solo_failed=[], solo_failures={}, incompatible=[]))
+        res = runner.run(["a"], expected_solo_exits={"a": 23})
+        self.assertEqual((res.rc, res.stage), (1, "queue"))
+
     def test_one_accepted_delta_lands_directly(self):
         runner = Runner(queue_reply(["a"], solo_failed=["b"]), LANDED)
         res = runner.run(["a", "b"])

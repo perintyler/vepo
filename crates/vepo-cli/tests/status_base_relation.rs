@@ -690,6 +690,21 @@ fn queue_auto_rebase_only_rebases_bases_strictly_behind_head() {
     // The strictly-behind Delta is still rebased.
     let behind = Fixture::delta_json(&after, "behind");
     assert_eq!(behind["base_relation"], "same", "{behind}\n{out}\n{err}");
+    let report: Value = serde_json::from_str(&out).unwrap();
+    let original = Fixture::delta_json(&before, "behind");
+    assert_ne!(original["id"], behind["id"]);
+    assert_eq!(
+        report["input_delta_ids"],
+        serde_json::json!({
+            "behind": original["id"],
+            "ahead-a": Fixture::delta_json(&before, "ahead-a")["id"],
+            "diverged-a": Fixture::delta_json(&before, "diverged-a")["id"]
+        })
+    );
+    assert_eq!(
+        report["accepted_delta_ids"],
+        serde_json::json!([behind["id"]])
+    );
     assert_eq!(fx.vepo_ok(&["read", "ahead-a", "c.txt"]), "c\n");
 }
 

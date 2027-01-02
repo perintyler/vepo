@@ -5,7 +5,9 @@ Vepo vs. Pooled Git — Multi-Agent End-to-End Workload Benchmark
 
 Simulates N coding-agent candidate tasks (default: 16) with at most K concurrent
 workers (default: 4). Git provisions K checkouts. Vepo allocates Slots on demand.
-The worker limit does not measure Slot reuse.
+The worker limit does not measure Slot reuse. With --direct-variants, Vepo
+authors all edits in one guarded fork and the queue handles admission.
+K also caps the Vepo queue workers in every mode.
   - Includes same-file parallel edits (adjacent functions, imports, JSON config
     keys, config.toml keys) AND 2 deliberately failing candidates that must
     be rejected before landing.
@@ -52,8 +54,10 @@ from agent_workload_verify import verify_result
 from queue_land import queue_then_land  # noqa: E402
 
 
-def run(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True, check=check)
+def run(cmd: list[str], cwd: Path, env: dict[str, str] | None = None, check: bool = True,
+        *, data: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True, check=check,
+                          input=data)
 
 
 def clean_env(home: Path) -> dict[str, str]:
@@ -266,8 +270,63 @@ def create_candidates(vepo_bin: Path, repo: Path, env: dict[str, str], names: li
         raise RuntimeError("batch fork receipt does not match requested candidates")
 
 
+def create_direct_variants(vepo_bin: Path, repo: Path, env: dict[str, str], base_sha: str,
+                           tasks: list[dict]) -> dict[str, str]:
+    """Create real candidate refs in one transaction from a separate immutable input."""
+    seed = "variant-seed"
+    vepo = str(vepo_bin)
+    created = json.loads(run([vepo, "new", seed, "--base", base_sha, "--json"], repo, env).stdout)
+    revision = created["delta_id"]
+    if (created["name"] != seed or created["base_oid"] != base_sha
+            or not re.fullmatch(r"[0-9a-f]{64}", revision)):
+        raise RuntimeError("invalid direct variant seed receipt")
+
+    # Append to the pinned file, never the mutable checkout. Authenticate each
+    # base digest again at edit time. Replacements already require one match.
+    paths = list(dict.fromkeys(t["file"] for t in tasks if t["kind"] == "append"))
+    sources = {}
+    for offset in range(0, len(paths), 4096):
+        chunk = paths[offset:offset + 4096]
+        result = run([vepo, "read-batch", "--delta", revision, *chunk], repo, env)
+        batch = json.loads(result.stdout)
+        row, = batch["revisions"]
+        if batch["paths"] != chunk or row["delta_id"] != revision or len(row["files"]) != len(chunk):
+            raise RuntimeError("unexpected direct variant input")
+        for path, file in zip(chunk, row["files"]):
+            digest = file["digest"]
+            sources[path] = (digest, batch["blobs"][digest])
+
+    plan = []
+    for task in tasks:
+        path = task["file"]
+        if task["kind"] == "append":
+            digest, text = sources[path]
+            edit = {"path": path, "expected_digest": digest, "content": text + task["text"]}
+        elif task["kind"] == "replace":
+            edit = {"path": path, "replace": task["old"], "with": task["new"]}
+        else:
+            raise ValueError(f"unknown task kind: {task['kind']}")
+        plan.append({"name": task["id"], "edits": [edit]})
+
+    result = run([vepo, "fork", seed, "--expected-delta-id", revision, "--variants", "-", "--json"],
+                 repo, env, data=json.dumps(plan))
+    receipt = json.loads(result.stdout)
+    variants = receipt["variants"]
+    names = [t["id"] for t in tasks]
+    pins = {item["name"]: item["delta_id"] for item in variants}
+    if (receipt["from"] != seed or receipt["delta_id"] != revision
+            or [item["name"] for item in variants] != names or len(pins) != len(names)
+            or len(set(pins.values()) | {revision}) != len(names) + 1
+            or any(not re.fullmatch(r"[0-9a-f]{64}", pin) for pin in pins.values())):
+        raise RuntimeError("direct variant fork receipt does not match requested candidates")
+    return pins
+
+
 def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slots: int,
-                        recheck_failures: bool = False, batch_fork: bool = False) -> dict:
+                        recheck_failures: bool = False, batch_fork: bool = False,
+                        direct_variants: bool = False) -> dict:
+    if direct_variants and (batch_fork or recheck_failures):
+        raise ValueError("direct variants cannot use batch fork or recheck failures")
     with tempfile.TemporaryDirectory(prefix="vepo-agent-wl-") as td:
         root = Path(td)
         home = root / "home"
@@ -279,30 +338,46 @@ def bench_vepo_workload(vepo_bin: Path, base_repo: Path, tasks: list[dict], slot
         base_sha = run(["git", "rev-parse", "HEAD"], repo, env).stdout.strip()
         start = (time.perf_counter(), cpu_seconds())
         run([str(vepo_bin), "init"], repo, env)
-        create_candidates(vepo_bin, repo, env, [t["id"] for t in tasks], batch_fork)
+        pins = None
+        if direct_variants:
+            pins = create_direct_variants(vepo_bin, repo, env, base_sha, tasks)
+            cand_ids = list(pins)
+            rejected = []
+        else:
+            create_candidates(vepo_bin, repo, env, [t["id"] for t in tasks], batch_fork)
 
-        # Limit concurrent commands. Vepo manages its own Slot pool.
-        def worker(task: dict) -> bool:
-            res = run([str(vepo_bin), "run", task["id"], "--", *task_cmd_argv(task)], repo, env, check=False)
-            return solo_passed(task, res)
+            # Limit concurrent commands. Vepo manages its own Slot pool.
+            def worker(task: dict) -> bool:
+                res = run([str(vepo_bin), "run", task["id"], "--", *task_cmd_argv(task)], repo, env, check=False)
+                return solo_passed(task, res)
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=slots) as ex:
-            passed = list(ex.map(worker, tasks))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=slots) as ex:
+                passed = list(ex.map(worker, tasks))
 
-        # Match the Git worker policy. Keep the full queue as a separate
-        # diagnostic of the cost of rediscovering known failures.
-        rejected = [t["id"] for t, ok in zip(tasks, passed) if not ok]
-        cand_ids = [t["id"] for t, ok in zip(tasks, passed) if ok or recheck_failures]
+            # Match the Git worker policy. Keep the full queue as a separate
+            # diagnostic of the cost of rediscovering known failures.
+            rejected = [t["id"] for t, ok in zip(tasks, passed) if not ok]
+            cand_ids = [t["id"] for t, ok in zip(tasks, passed) if ok or recheck_failures]
         if not cand_ids:
             return score("vepo", root, repo, env, base_sha, tasks, slots, [], rejected, [], start)
-        ql = queue_then_land(vepo_bin, cand_ids, ["sh", "test.sh"], repo, env, include_new=True)
+        # Ordinary workers remove known failures before the queue unless
+        # rechecking. Direct variants send every task to the queue.
+        queued = set(cand_ids)
+        expected_exits = {t["id"]: 23 for t in tasks if t.get("should_fail") and t["id"] in queued}
+        ql = queue_then_land(vepo_bin, cand_ids, ["sh", "test.sh"], repo, env,
+                             include_new=True, jobs=slots, expected_pins=pins,
+                             expected_solo_exits=expected_exits)
         if ql.rc != 0 or (ql.accepted and not ql.landed_oid):
             raise RuntimeError(f"vepo queue + land failed at {ql.stage} (rc={ql.rc}): {ql.stderr[-800:]}")
 
-        rediscovered = ql.report["solo_failed"]
-        if sorted(rediscovered) != (sorted(rejected) if recheck_failures else []):
-            raise RuntimeError(f"inconsistent worker and queue outcomes: {rediscovered}")
-        if any(ql.report["solo_failures"][name]["exit_code"] != 23 for name in rediscovered):
+        solo_failed = ql.report["solo_failed"]
+        if pins is not None:
+            if ql.accepted_delta_ids != [pins[name] for name in ql.accepted]:
+                raise RuntimeError("queue accepted different direct variant revisions")
+            rejected = solo_failed
+        elif sorted(solo_failed) != (sorted(rejected) if recheck_failures else []):
+            raise RuntimeError(f"inconsistent worker and queue outcomes: {solo_failed}")
+        if any(ql.report["solo_failures"][name]["exit_code"] != 23 for name in solo_failed):
             raise RuntimeError("queue rejected a candidate for an unexpected reason")
         conflicts = [item["delta"] for item in ql.report["incompatible"]]
         report = score("vepo", root, repo, env, base_sha, tasks, slots, ql.accepted, rejected, conflicts, start)
@@ -320,7 +395,10 @@ def integrate_git_batch(repo: Path, env: dict[str, str], pins: list[str]) -> Non
 
 
 def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: int,
-                                   pool="worktrees", integration="sequential") -> dict:
+                                   pool="worktrees", integration="sequential", inprocess=False) -> dict:
+    if inprocess and (pool != "shared-clones" or integration != "batch" or slots < 1
+                      or not tasks or tasks != disjoint_tasks(len(tasks))):
+        raise ValueError("--git-inprocess requires shared-clones, batch, positive slots and disjoint tasks")
     with tempfile.TemporaryDirectory(prefix="git-pool-wl-") as td:
         root = Path(td)
         home = root / "home"
@@ -331,9 +409,8 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
 
         base_sha = run(["git", "rev-parse", "HEAD"], repo, env).stdout.strip()
         start = (time.perf_counter(), cpu_seconds())
-        # Setup K pre-pooled reusable worktrees with CoW node_modules
-        wt_pool: list[Path] = []
-        for i in range(slots):
+
+        def provision(i: int) -> Path:
             wt = root / f"wt-{i}"
             if pool == "shared-clones":
                 run(["git", "clone", "--shared", "-q", str(repo), str(wt)], root, env)
@@ -341,8 +418,11 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
                 run(["git", "worktree", "add", "--detach", str(wt)], repo, env)
             r_cp = run(cow_copy_cmd(repo / "node_modules", wt / "node_modules"), repo, env, check=False)
             if r_cp.returncode != 0:
+                # A failed CoW copy may have already created a partial directory.
+                if (wt / "node_modules").exists():
+                    shutil.rmtree(wt / "node_modules")
                 shutil.copytree(repo / "node_modules", wt / "node_modules")
-            wt_pool.append(wt)
+            return wt
 
         worker_env = env.copy()
         if pool == "shared-clones":
@@ -353,25 +433,37 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
         # A worker leases one available checkout for the duration of its task.
         import queue
         pool_q: queue.Queue[Path] = queue.Queue()
-        for wt in wt_pool:
-            pool_q.put(wt)
 
         def worker(task: dict) -> tuple[str, str | None]:
             wt = pool_q.get()
             try:
                 run(["git", "checkout", "-q", "-f", "--detach", base_sha], wt, worker_env)
-                res = run(task_cmd_argv(task), wt, worker_env, check=False)
+                if inprocess:
+                    path = wt / task["file"]
+                    path.write_text(path.read_text() + task["text"])
+                    cmd = ["sh", "test.sh"]
+                else:
+                    cmd = task_cmd_argv(task)
+                res = run(cmd, wt, worker_env, check=False)
                 if not solo_passed(task, res):
-                    run(["git", "reset", "-q", "--hard", base_sha], wt, worker_env)
+                    # Every in-process edit is tracked and the next checkout discards it.
+                    if not inprocess:
+                        run(["git", "reset", "-q", "--hard", base_sha], wt, worker_env)
                     return (task["id"], None)
-                run(["git", "add", "-A"], wt, worker_env)
-                run(["git", "commit", "-q", "-m", task["id"]], wt, worker_env)
+                if inprocess:
+                    run(["git", "commit", "-q", "-a", "-m", task["id"]], wt, worker_env)
+                else:
+                    run(["git", "add", "-A"], wt, worker_env)
+                    run(["git", "commit", "-q", "-m", task["id"]], wt, worker_env)
                 sha = run(["git", "rev-parse", "HEAD"], wt, worker_env).stdout.strip()
                 return (task["id"], sha)
             finally:
                 pool_q.put(wt)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=slots) as ex:
+            checkouts = ex.map(provision, range(slots)) if inprocess else map(provision, range(slots))
+            for wt in checkouts:
+                pool_q.put(wt)
             results = list(ex.map(worker, tasks))
 
         if integration == "batch":
@@ -379,7 +471,8 @@ def bench_pooled_worktree_workload(base_repo: Path, tasks: list[dict], slots: in
             integrate_git_batch(repo, env, pins)
             accepted = [tid for tid, sha in results if sha is not None]
             rejected = [tid for tid, sha in results if sha is None]
-            return score(f"pooled-git-{pool}", root, repo, env, base_sha, tasks, slots,
+            backend = f"pooled-git-{pool}" + ("-inprocess" if inprocess else "")
+            return score(backend, root, repo, env, base_sha, tasks, slots,
                          accepted, rejected, [], start)
         if integration != "sequential":
             raise ValueError(f"unknown Git integration mode: {integration}")
@@ -418,12 +511,21 @@ def main() -> int:
     ap.add_argument("--git-integration", choices=("sequential", "batch"), default="sequential",
                     help="Test after each merge or test disjoint changes together before committing")
     ap.add_argument("--workload", choices=("mixed", "disjoint"), default="mixed")
+    ap.add_argument("--git-inprocess", action="store_true",
+                    help="Provision shared clones concurrently and apply disjoint batch edits in Python workers")
     ap.add_argument("--git-first", action="store_true", help="Reverse arm order for paired trials")
-    ap.add_argument("--batch-fork", action="store_true",
-                    help="Create one Vepo candidate and fork all other names from its pinned revision")
+    setup = ap.add_mutually_exclusive_group()
+    setup.add_argument("--direct-variants", action="store_true",
+                       help="Fork all edits at once and let the queue perform the solo checks")
+    setup.add_argument("--batch-fork", action="store_true",
+                       help="Create one Vepo candidate and fork all other names from its pinned revision")
     ap.add_argument("--recheck-failures", action="store_true",
                     help="Send known failed workers to Vepo queue as an extra diagnostic")
     args = ap.parse_args()
+    if args.direct_variants and args.recheck_failures:
+        ap.error("--direct-variants cannot be used with --recheck-failures")
+    if args.git_inprocess and (args.workload, args.git_pool, args.git_integration) != ("disjoint", "shared-clones", "batch"):
+        ap.error("--git-inprocess requires --workload disjoint --git-pool shared-clones --git-integration batch")
     if args.git_integration == "batch" and args.workload != "disjoint":
         ap.error("--git-integration batch requires --workload disjoint")
     if min(args.candidates, args.slots, args.dep_files) < 1:
@@ -441,14 +543,19 @@ def main() -> int:
         create_fixture_repo(base_repo, args.dep_files, clean_env(home), modules)
 
         if args.git_first:
-            g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool, args.git_integration)
-        v = bench_vepo_workload(vepo_bin, base_repo, tasks, args.slots, args.recheck_failures, args.batch_fork)
+            g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool, args.git_integration,
+                                               inprocess=args.git_inprocess)
+        v = bench_vepo_workload(vepo_bin, base_repo, tasks, args.slots, args.recheck_failures,
+                                args.batch_fork, args.direct_variants)
         if not args.git_first:
-            g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool, args.git_integration)
+            g = bench_pooled_worktree_workload(base_repo, tasks, args.slots, args.git_pool, args.git_integration,
+                                               inprocess=args.git_inprocess)
 
     if args.json:
         print(json.dumps({
-            "git_integration": args.git_integration, "batch_fork": args.batch_fork,
+            "git_integration": args.git_integration, "git_inprocess": args.git_inprocess,
+            "batch_fork": args.batch_fork,
+            "direct_variants": args.direct_variants,
             "recheck_failures": args.recheck_failures, "workload": args.workload, "git_first": args.git_first,
             "vepo_version": subprocess.check_output([vepo_bin, "--version"], text=True).strip(),
             "vepo_sha256": hashlib.sha256(vepo_bin.read_bytes()).hexdigest(),
@@ -458,7 +565,11 @@ def main() -> int:
             "load": bench_guard.record(),
         }, indent=2))
     else:
-        if args.batch_fork:
+        if args.git_inprocess:
+            print(f"Git backend: {g['backend']}")
+        if args.direct_variants:
+            print("Vepo authors variants directly and runs solo checks in the queue")
+        elif args.batch_fork:
             print("Vepo candidate setup uses batch fork")
         print(f"=== {args.workload}, {args.git_pool}, {args.git_integration} ({args.candidates} candidates, {args.slots} workers, {args.dep_files} dep files) ===")
         print(f"{'Metric':38s} | {'Vepo':>14s} | {'Pooled Git':>14s}")

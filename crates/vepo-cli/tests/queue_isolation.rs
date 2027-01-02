@@ -79,6 +79,10 @@ esac
     let report: Value = serde_json::from_slice(&out).unwrap();
     assert_eq!(report["accepted"], json!(["a", "b"]), "{report}");
     assert_eq!(report["accepted_delta_ids"], json!(&ids[..2]));
+    assert_eq!(
+        report["input_delta_ids"],
+        json!({"a":ids[0],"b":ids[1],"c":ids[2]})
+    );
     assert_eq!(report["incompatible"][0]["delta"], "c");
     assert_eq!(report["publication_eligible"], false);
     assert_eq!(run("git", &["rev-parse", "HEAD"]), head);
