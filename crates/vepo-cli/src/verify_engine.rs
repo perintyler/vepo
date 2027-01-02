@@ -163,13 +163,7 @@ pub fn parse_test_output(
     let cmd_str = command.join(" ");
 
     // Detect compile/import/syntax setup errors before test execution
-    let setup_or_compile_error = combined.contains("error[E")
-        || combined.contains("could not compile")
-        || combined.contains("ModuleNotFoundError:")
-        || combined.contains("ImportError:")
-        || combined.contains("SyntaxError:")
-        || combined.contains("ERROR collecting ")
-        || combined.contains("Cannot find module ");
+    let setup_or_compile_error = vepo_project::isolation::setup_or_compile_error(&combined);
 
     // 1. Cargo test parser (`test foo::bar ... ok` / `FAILED` / `ignored`)
     if cmd_str.contains("cargo") && cmd_str.contains("test") {

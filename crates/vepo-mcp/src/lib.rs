@@ -848,17 +848,21 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "vepo_verify",
-            "description": "Check one exact revision or compose several inputs via private checkout (`command`) or Linux `virtual_compute` plan.",
+            "description": "Check one exact revision or compose several inputs via private checkout (`command`) or Linux `virtual_compute` plan. For a repeatable command with exit 1 for assertions, isolate_budget requests extra checks to find minimal failing subsets of 2–16 distinct revisions.",
             "inputSchema": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
                     "deltas": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                    "isolate_budget":{"type":"integer","minimum":1,"maximum":256,"description":"Additional private subset attempts, including the base. Diagnostic only."},
                     "virtual_compute":{"type":"object","required":["steps"],"properties":{"steps":{"type":"array","minItems":1,"items":{"type":"object","required":["name","command"]}}}},
                     "command": { "type": "array", "minItems": 1, "items": { "type": "string" } }
                 },
                 "required": ["deltas"],
-                "oneOf":[{"required":["command"]},{"required":["virtual_compute"]}]
+                "oneOf":[{"required":["command"]},{"required":["virtual_compute"]}],
+                "not":{"required":["virtual_compute","isolate_budget"]},
+                "if":{"required":["isolate_budget"]},
+                "then":{"properties":{"deltas":{"minItems":2,"maxItems":16,"uniqueItems":true}}}
             }
         }),
         json!({

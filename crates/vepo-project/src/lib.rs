@@ -6,6 +6,7 @@ pub mod diagnostic;
 pub mod execution;
 mod git_lower;
 mod index_stat_sync;
+pub mod isolation;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod lazy_slot;
 pub mod lease_client;

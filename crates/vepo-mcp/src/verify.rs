@@ -15,6 +15,7 @@ pub(crate) fn virtual_plan<'de, D: serde::Deserializer<'de>>(
 #[serde(deny_unknown_fields)]
 struct Request {
     deltas: Vec<String>,
+    isolate_budget: Option<usize>,
     #[serde(default)]
     command: Vec<String>,
     #[serde(default, deserialize_with = "virtual_plan")]
@@ -227,6 +228,66 @@ fn finalize_virtual_report(
     Ok((if fresh? { status } else { "stale" }, report))
 }
 
+fn dependencies_match(repo: &Path, store: &VepoStore, source: &vepo_core::Delta) -> bool {
+    use vepo_project::MacWarmSkeletonProjector as Projector;
+    let view = VirtualView::for_delta(repo, source, store.cas());
+    let expected = Projector::compute_dep_env_key_from_view(&view);
+    expected == Projector::compute_dep_inputs_key_from_host_files(repo)
+        && expected == Projector::compute_dep_env_key_from_host(repo)
+}
+
+// Protect the gap between composing a candidate and registering its GC root.
+// Never hold the publication lock while the command runs.
+fn compose_selection(
+    repo: &Path,
+    store: &VepoStore,
+    pins: &vepo_core::store::ReadPins<'_>,
+    inputs: &[vepo_core::Delta],
+    refs: &[&str],
+) -> Result<vepo_core::Delta, String> {
+    let _guard = store.acquire_pub_lock().map_err(|e| e.to_string())?;
+    let source = vepo_direct::compose_pinned(repo, store, inputs, refs, None, "mcp-verify")
+        .map_err(|e| e.to_string())?;
+    pins.keep(&source).map_err(|e| e.to_string())?;
+    Ok(source)
+}
+
+fn subset_candidate(
+    repo: &Path,
+    store: &VepoStore,
+    pins: &vepo_core::store::ReadPins<'_>,
+    selection: &BTreeMap<String, vepo_core::HashId>,
+    subset: &[String],
+    base: &BaseRef,
+) -> Result<vepo_core::Delta, String> {
+    let inputs = subset
+        .iter()
+        .map(|name| store.get_delta(&selection[name]))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    match inputs.len() {
+        0 => {
+            let base = vepo_core::Delta::new(
+                vec![],
+                base.clone(),
+                vec![],
+                vec![],
+                Provenance::new("mcp-verify", "isolation base"),
+            );
+            pins.put_candidate(&base).map_err(|e| e.to_string())?;
+            Ok(base)
+        }
+        1 => Ok(inputs.into_iter().next().unwrap()),
+        _ => compose_selection(
+            repo,
+            store,
+            pins,
+            &inputs,
+            &subset.iter().map(String::as_str).collect::<Vec<_>>(),
+        ),
+    }
+}
+
 fn verify(
     repo: &Path,
     store: &VepoStore,
@@ -244,6 +305,7 @@ fn verify(
     let check = name == "vepo_check";
     let Request {
         deltas,
+        isolate_budget,
         command,
         virtual_compute,
     } = if check {
@@ -266,6 +328,7 @@ fn verify(
             .ok_or("TARGET_REQUIRED: missing `delta`")?;
         Request {
             deltas: vec![target],
+            isolate_budget: None,
             virtual_compute: None,
             command,
         }
@@ -286,6 +349,17 @@ fn verify(
         return Err("invalid verification command".into());
     }
 
+    if args.get("isolate_budget").is_some()
+        && (!matches!(isolate_budget, Some(1..=256))
+            || !(2..=16).contains(&deltas.len())
+            || virtual_compute.is_some()
+            || integration.is_some())
+    {
+        return Err(
+            "isolate_budget requires 1 to 256 extra attempts, a private command and 2 to 16 Deltas"
+                .into(),
+        );
+    }
     let refs: Vec<_> = deltas.iter().map(String::as_str).collect();
     // Only the explicit plan can supply executable behavior for background work.
     let mut opts = if integration.is_some() || virtual_compute.is_some() {
@@ -310,6 +384,7 @@ fn verify(
     } else {
         opts.delta_name = None;
     }
+    let mut selection = BTreeMap::new();
     let (pinned, mut source, pins) = if let Some(Integration { ids, .. }) = integration {
         let (inputs, pins) = store.retain_inputs(&refs).map_err(|e| e.to_string())?;
         if !inputs.iter().map(|d| &d.id.0).eq(ids) {
@@ -338,6 +413,17 @@ fn verify(
             composed
         };
         (ids.to_vec(), source, pins)
+    } else if isolate_budget.is_some() {
+        let (inputs, pins) = store.retain_inputs(&refs).map_err(|e| e.to_string())?;
+        check_alignment(repo, &inputs)?;
+        for (name, input) in deltas.iter().zip(&inputs) {
+            if input.has_conflicts() || selection.values().any(|id| id == &input.id) {
+                return Err("isolation requires distinct resolved Delta revisions".into());
+            }
+            selection.insert(name.clone(), input.id.clone());
+        }
+        let source = compose_selection(repo, store, &pins, &inputs, &refs)?;
+        (inputs.into_iter().map(|d| d.id.0).collect(), source, pins)
     } else if let [name] = refs.as_slice() {
         // Do not recompose a preview: run its exact ID, retaining blobs until completion.
         let (d, pins) = store.retain_input(name).map_err(|e| e.to_string())?;
@@ -450,27 +536,28 @@ fn verify(
         let (status, report) = finalize_virtual_report(result, current, cancelled)?;
         return finish(status, report);
     }
-    if integration.is_some() {
-        use vepo_project::MacWarmSkeletonProjector as Projector;
-        let view = VirtualView::for_delta(repo, &source, store.cas());
-        let expected = Projector::compute_dep_env_key_from_view(&view);
-        if expected != Projector::compute_dep_inputs_key_from_host_files(repo)
-            || expected != Projector::compute_dep_env_key_from_host(repo)
-        {
-            return Err("integration needs matching local dependency inputs".into());
+    if (integration.is_some() || isolate_budget.is_some())
+        && !dependencies_match(repo, store, &source)
+    {
+        return Err(if integration.is_some() {
+            "integration needs matching local dependency inputs"
+        } else {
+            "isolation needs matching local dependency inputs"
         }
+        .into());
     }
-    let outcome = require_private_backend(&cfg.backend).and_then(|_| {
+    let run = |candidate: &vepo_core::Delta| {
         run_private_checkout(
             store,
             repo,
-            &source,
+            candidate,
             PrivateUse::Diagnostic,
             &command[0],
             &command[1..],
             &opts,
         )
-    });
+    };
+    let outcome = require_private_backend(&cfg.backend).and_then(|_| run(&source));
     // The private runner is synchronous. A cancellation during the command
     // discards its result after cleanup, without stopping sibling checks.
     let outcome = match outcome {
@@ -479,17 +566,58 @@ fn verify(
         Err(e) => return finish("error", json!({"reason": e.to_string()})),
     };
 
-    let current = current()?;
+    let fresh = current()?;
     if cancelled() {
         return finish("cancelled", json!({"input_digest": outcome.input_digest}));
     }
-    let status = match (current, outcome.inputs_changed, outcome.exec.exit_code) {
+    let status = match (fresh, outcome.inputs_changed, outcome.exec.exit_code) {
         (false, ..) => "stale",
         (_, Some(true), _) => "mutated",
         (_, Some(false), 0) => "passed",
         (_, None, _) => "error",
         _ => "failed",
     };
+    let mut isolation = None;
+    if let Some(budget) =
+        isolate_budget.filter(|_| status == "failed" && outcome.exec.exit_code == 1)
+    {
+        use vepo_project::isolation::{classify, diagnose_until};
+        // Use the in-memory result. Never persist or return subset output.
+        let full = classify(&cfg, &outcome, true);
+        if full["outcome"] == "fail" {
+            let observed = (
+                pinned.clone(),
+                json!({"candidate_id": source.id.0,"check":full}),
+            );
+            isolation = diagnose_until(
+                &deltas,
+                &selection,
+                budget,
+                std::iter::once(observed),
+                |subset| {
+                    let candidate =
+                        subset_candidate(repo, store, &pins, &selection, subset, &source.base)
+                            .map_err(std::io::Error::other)?;
+                    if candidate.has_conflicts()
+                        || !dependencies_match(repo, store, &candidate)
+                        || cancelled()
+                    {
+                        return Err(std::io::Error::other("subset unavailable").into());
+                    }
+                    let result = run(&candidate)?;
+                    Ok(json!({"candidate_id":candidate.id.0,"check":classify(&cfg,&result,true)}))
+                },
+                || cancelled() || !current().unwrap_or(false),
+            );
+            let fresh = current();
+            if cancelled() {
+                return finish("cancelled", json!({"input_digest":outcome.input_digest}));
+            }
+            if !fresh? || isolation.is_none() {
+                return finish("stale", json!({"input_digest":outcome.input_digest}));
+            }
+        }
+    }
     // Keep the legacy check and verify output shapes.
     let mut report = if integration.is_some() {
         json!({"input_digest": outcome.input_digest})
@@ -502,6 +630,9 @@ fn verify(
         if let Some(detail) = failure_detail(&outcome.exec.stderr) {
             report["detail"] = json!(detail);
         }
+    }
+    if let Some(diagnosis) = isolation {
+        report["isolation"] = diagnosis;
     }
     report["runner_mutated_inputs"] = json!(outcome.inputs_changed);
     report["exit_code"] = json!(outcome.exec.exit_code);
