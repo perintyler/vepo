@@ -853,6 +853,20 @@ enum Cmd {
         /// dropped; edits that depend on them become conflicts, recoverable with `vepo undo`)
         #[arg(long)]
         force: bool,
+        /// Require the named ref to still point to this full Delta ID, even with --force.
+        #[arg(long, value_name = "FULL")]
+        expected_delta_id: Option<String>,
+        /// Carry only the remaining changes after this ancestor's exact tree landed.
+        #[arg(
+            long,
+            value_name = "FULL",
+            requires = "expected_delta_id",
+            conflicts_with = "force"
+        )]
+        landed: Option<String>,
+        /// Print a JSON receipt with the previous and resulting IDs and conflict count.
+        #[arg(long)]
+        json: bool,
     },
     /// Compose Deltas and run a diagnostic check. A pass cannot authorize landing
     Verify {
@@ -1819,6 +1833,7 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
 }
 
 mod land_group;
+mod landed_rebase;
 #[cfg(unix)]
 mod strict;
 
@@ -5892,10 +5907,42 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             target,
             onto,
             force,
+            expected_delta_id,
+            landed,
+            json,
         } => {
             let store = VepoStore::open(&repo_root)?;
-            let d = store.resolve(&target)?;
-            let out = std::process::Command::new("git")
+            let checked_ref = |expected: &str| -> Result<_> {
+                let current = store.require_ref(&target, "rebase")?;
+                if current.as_str() != expected {
+                    bail!("STALE_READ: delta `{target}` moved (expected delta_id {expected}, found {current})");
+                }
+                Ok(current)
+            };
+            let d = match expected_delta_id.as_deref() {
+                Some(expected) => store.get_delta(&checked_ref(expected)?)?,
+                None => store.resolve(&target)?,
+            };
+            test_publish_barrier("rebase-selected");
+            let receipt = |result: &vepo_core::Delta| {
+                let mut info = serde_json::json!({
+                    "target": target,
+                    "previous_delta_id": d.id,
+                    "delta_id": result.id,
+                    "base_oid": result.base.git_oid,
+                    "changed": result.id != d.id,
+                    "conflicts": result.conflicts.len(),
+                });
+                if let Some(id) = &landed {
+                    info["landed_delta_id"] = serde_json::json!(id);
+                }
+                println!("{info}");
+            };
+            let mut git = std::process::Command::new("git");
+            if landed.is_some() {
+                git.arg("--no-replace-objects");
+            }
+            let out = git
                 .arg("-C")
                 .arg(&repo_root)
                 // Peel an annotated tag to its commit: a Delta's base is always a commit.
@@ -5910,10 +5957,19 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             }
             let new_oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
             if d.base.git_oid == new_oid {
-                println!(
-                    "`{target}` is already anchored at {}",
-                    &new_oid[..new_oid.len().min(12)]
-                );
+                anyhow::ensure!(landed.is_none(), "--landed requires a newer Git commit");
+                // A no-op skips cas_ref. Recheck after resolving the Git target.
+                if let Some(expected) = expected_delta_id.as_deref() {
+                    checked_ref(expected)?;
+                }
+                if json {
+                    receipt(&d);
+                } else {
+                    println!(
+                        "`{target}` is already anchored at {}",
+                        &new_oid[..new_oid.len().min(12)]
+                    );
+                }
                 return Ok(());
             }
             check_rebase_relation(&repo_root, &target, &d.base.git_oid, &new_oid, &onto, force)?;
@@ -5927,11 +5983,22 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 // Hold the shared publication lock from the first re-lifted blob until the
                 // ref moves, so a concurrent `vepo gc` cannot sweep the blobs in between.
                 let _pub_guard = store.acquire_pub_lock()?;
-                let new_delta =
-                    rebase_delta_onto(&repo_root, &store, &target, &d, &new_oid, &onto)?;
-                store.cas_ref(&target, &d.id, &new_delta.id)?;
-                new_delta
+                if let Some(id) = &landed {
+                    let candidate = landed_rebase::prepare(
+                        &repo_root, &store, &target, &d, &new_oid, &onto, id,
+                    )?;
+                    store.put_delta_and_cas_ref(&candidate, &target, &d.id)?;
+                    candidate
+                } else {
+                    let candidate = rebase_delta_onto(&repo_root, &store, &target, &d, &new_oid, &onto)?;
+                    store.cas_ref(&target, &d.id, &candidate.id)?;
+                    candidate
+                }
             };
+            if json {
+                receipt(&new_delta);
+                return Ok(());
+            }
             println!(
                 "Rebased `{target}` onto {} -> {} ({} ops, {} conflicts)",
                 &new_oid[..new_oid.len().min(12)],
