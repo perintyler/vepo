@@ -223,6 +223,8 @@ jobs:
           VEPO_BIN=target/debug/vepo python3 scripts/test_bench_tiers.py
           python3 -m unittest discover -s scripts -p 'test_git_workflow_bench.py'
           python3 -m unittest discover -s scripts -p 'test_agent_workload_verify.py'
+          python3 -m unittest discover -s scripts -p 'test_shared_compute_bench.py'
+          python3 scripts/bench-shared-compute.py --self-test-oracle
           VEPO_BIN=target/debug/vepo python3 scripts/test_bench_candidate_storage.py
 
       - name: Test the process sampler
