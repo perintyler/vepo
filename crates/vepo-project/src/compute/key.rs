@@ -86,8 +86,8 @@ pub fn hash_leaf(rel_path: &str, leaf: &Leaf) -> Option<Digest> {
 /// Empty subdirectories are never stored, guaranteeing a unique canonical structure.
 #[derive(Debug, Clone)]
 pub struct MerkleNode {
-    files: BTreeMap<String, Digest>,
-    dirs: BTreeMap<String, Arc<MerkleNode>>,
+    pub(super) files: BTreeMap<String, Digest>,
+    pub(super) dirs: BTreeMap<String, Arc<MerkleNode>>,
     digest: Digest,
 }
 

@@ -122,6 +122,172 @@ fn killed_producer_cannot_publish_partial_outputs() {
 }
 
 #[test]
+fn selected_inputs_and_virtual_are_mutually_exclusive() {
+    let repo = setup_repo();
+    for command in ["run", "batch"] {
+        let (code, _, err) = vepo(
+            repo.path(),
+            &[
+                "compute",
+                command,
+                "cand-ok",
+                "--plan",
+                "plan.json",
+                "--virtual",
+                "--selected-inputs",
+            ],
+        );
+        assert_eq!(code, 2, "{command}: {err}");
+        assert!(
+            err.contains("--virtual") && err.contains("--selected-inputs"),
+            "{err}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn selected_inputs_project_delta_files_and_only_upstream_artifacts() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = setup_repo();
+    let root = repo.path();
+    let run = |args: &[&str]| {
+        let (code, out, err) = vepo(root, args);
+        assert_eq!(code, 0, "{args:?}: {out} {err}");
+        out
+    };
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join("src/base"), "base\n").unwrap();
+    fs::write(root.join("src/old"), "obsolete\n").unwrap();
+    fs::write(root.join("src-extra"), "prefix near miss\n").unwrap();
+    let tool = root.join("src/build");
+    fs::write(&tool, "#!/bin/sh\ncat src/base src/new\n").unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    git(root, &["add", "src", "src-extra"]);
+    git(root, &["commit", "-qm", "executable fixture"]);
+    run(&["new", "selected"]);
+    run(&[
+        "edit",
+        "selected",
+        "src/base",
+        "--replace",
+        "base",
+        "--with",
+        "edited",
+    ]);
+    run(&["rm", "selected", "src/old"]);
+    fs::write(root.join("src/new"), "added\n").unwrap();
+    run(&["edit", "selected", "src/new", "--file", "src/new"]);
+    run(&["fork", "selected", "peer"]);
+    run(&[
+        "edit",
+        "peer",
+        "app.txt",
+        "--replace",
+        "app-ok",
+        "--with",
+        "peer",
+    ]);
+
+    // The producer must see the saved file modes and bytes. Its scratch file
+    // must not be projected alongside its declared artifact in the consumer.
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o644)).unwrap();
+    for path in ["src/base", "src/new", "app.txt"] {
+        fs::write(root.join(path), "dirty\n").unwrap();
+    }
+    let plan = serde_json::json!({"steps": [
+        {
+            "name": "build",
+            "inputs": {"PathPrefixes": ["src"]},
+            "command": ["sh", "-ec", "find . -print | LC_ALL=C sort; mkdir out; ./src/build > out/data; echo private > scratch"],
+            "outputs": ["out"]
+        },
+        {
+            "name": "test",
+            "inputs": {"Globs": ["app*.txt"]},
+            "command": ["sh", "-ec", "find . -print | LC_ALL=C sort; cat out/data app.txt; echo local > app.txt"],
+            "deps": ["build"]
+        }
+    ]});
+    fs::write(root.join("plan.json"), plan.to_string()).unwrap();
+    let check = |steps: &Value, app: &str| {
+        assert_eq!(
+            steps[0]["stdout"], ".\n./src\n./src/base\n./src/build\n./src/new\n",
+            "{steps}"
+        );
+        assert!(steps[0]["artifact_digest"].is_string(), "{steps}");
+        assert_eq!(steps[1]["exit_code"], 0, "{steps}");
+        assert_eq!(
+            steps[1]["stdout"],
+            format!(".\n./app.txt\n./out\n./out/data\nedited\nadded\n{app}\n")
+        );
+    };
+    let selected = |targets: &[&str]| -> Value {
+        let mut args = vec!["compute"];
+        args.extend_from_slice(targets);
+        args.extend(["--selected-inputs", "--plan", "plan.json", "--json"]);
+        serde_json::from_str(&run(&args)).unwrap()
+    };
+    check(&selected(&["run", "selected"]), "app-ok");
+    let batch = selected(&["batch", "selected", "peer"]);
+    assert_eq!(batch["failed_count"], 0, "{batch}");
+    check(&batch["reports"]["selected"], "app-ok");
+    check(&batch["reports"]["peer"], "peer");
+    for path in ["src/base", "src/new", "app.txt"] {
+        assert_eq!(fs::read_to_string(root.join(path)).unwrap(), "dirty\n");
+    }
+    assert_eq!(
+        fs::read_to_string(root.join("src/old")).unwrap(),
+        "obsolete\n"
+    );
+    assert_eq!(fs::metadata(tool).unwrap().permissions().mode() & 0o111, 0);
+    assert!(!root.join("out").exists());
+    assert!(!root.join("scratch").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn selected_inputs_preserve_links_without_implicitly_selecting_targets() {
+    let repo = setup_repo();
+    let root = repo.path();
+    std::os::unix::fs::symlink("app.txt", root.join("alias")).unwrap();
+    git(root, &["add", "alias"]);
+    git(root, &["commit", "-qm", "relative symlink"]);
+    assert_eq!(vepo(root, &["new", "links"]).0, 0);
+    fs::write(root.join("app.txt"), "dirty\n").unwrap();
+
+    let probe = [
+        "sh",
+        "-ec",
+        "test -L alias; readlink alias; if test -e alias; then cat alias; else echo dangling; fi",
+    ];
+    let plan = serde_json::json!({"steps": [
+        {"name": "link", "inputs": {"PathPrefixes": ["alias"]}, "command": probe},
+        {"name": "both", "inputs": {"PathPrefixes": ["alias", "app.txt"]}, "command": probe},
+        {"name": "empty", "inputs": {"Globs": ["missing/*.txt"]}, "command": ["find", ".", "-print"]}
+    ]});
+    fs::write(root.join("plan.json"), plan.to_string()).unwrap();
+    let (code, out, err) = vepo(
+        root,
+        &[
+            "compute",
+            "run",
+            "links",
+            "--selected-inputs",
+            "--plan",
+            "plan.json",
+            "--json",
+        ],
+    );
+    assert_eq!(code, 0, "{out} {err}");
+    let steps: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(steps[0]["stdout"], "app.txt\ndangling\n");
+    assert_eq!(steps[1]["stdout"], "app.txt\napp-ok\n");
+    assert_eq!(steps[2]["stdout"], ".\n");
+}
+
+#[test]
 fn native_compute_run_and_batch_accept_hexadecimal_ref_names() {
     let dir = setup_repo();
     let root = dir.path();

@@ -106,7 +106,6 @@ impl<'a> PinnedBatch<'a> {
     // Native compute resolves user labels with the store's normal name-first
     // semantics. Virtual execution also receives immutable IDs from verification,
     // so reject any full ID that resolved to a different revision before work.
-    #[cfg(any(target_os = "linux", test))]
     pub(super) fn validate_virtual_ids(&self) -> Result<(), ComputeError> {
         for (label, delta) in &self.deltas {
             if label.len() == 64
@@ -124,6 +123,7 @@ impl<'a> PinnedBatch<'a> {
 
 enum Executor {
     Native(ComputeExecutor),
+    Selected(ComputeExecutor),
     #[cfg(target_os = "linux")]
     Virtual(super::virtual_runner::VirtualRunner),
 }
@@ -131,7 +131,7 @@ enum Executor {
 impl Executor {
     fn cacheable(&self, step: &ComputeSpec) -> bool {
         match self {
-            Self::Native(_) => step.cacheable,
+            Self::Native(_) | Self::Selected(_) => step.cacheable,
             #[cfg(target_os = "linux")]
             Self::Virtual(_) => super::key::virtual_cacheable(step),
         }
@@ -316,6 +316,19 @@ impl ComputeEngine {
         })
     }
 
+    /// Run trusted native commands with only the declared source tree and dependencies.
+    /// This limits workspace contents, not access to the host.
+    pub fn open_selected(repo_root: impl AsRef<Path>) -> Result<Self, ComputeError> {
+        Self::open_with(repo_root.as_ref(), |repo, root| {
+            ComputeExecutor::new(repo, root).map(Executor::Selected)
+        })
+    }
+
+    fn selected_repo(&self) -> Result<vepo_direct::PinnedRepo<'_>, ComputeError> {
+        vepo_direct::PinnedRepo::open(&self.repo_root)
+            .map_err(|e| ComputeError::Execution(format!("opening selected inputs: {e}")))
+    }
+
     /// Require Linux FUSE, including for warm hits. Never construct a CoW executor
     /// or fall back to native execution if the virtual backend is unavailable.
     pub fn open_virtual(repo_root: impl AsRef<Path>) -> Result<Self, ComputeError> {
@@ -447,6 +460,36 @@ impl ComputeEngine {
         // Virtual mounts independently authenticate every lazily opened file.
         let verification = match &self.executor {
             Executor::Native(_) => None,
+            Executor::Selected(_) => {
+                batch.validate_virtual_ids()?;
+                if plan
+                    .steps
+                    .iter()
+                    .any(|step| matches!(step.inputs, InputSpec::Observed { .. }))
+                {
+                    return Err(ComputeError::InvalidPlan(
+                        "selected inputs do not support Observed".into(),
+                    ));
+                }
+                // A warm verdict or follower can skip materialization entirely.
+                // Validate even excluded paths once per distinct revision before scheduling.
+                let repo = self.selected_repo()?;
+                let mut validated = HashSet::new();
+                for (_, delta) in &batch.deltas {
+                    super::check_cancelled(cancel)?;
+                    if !validated.insert(delta.id.as_str()) {
+                        continue;
+                    }
+                    let oid = &delta.base.git_oid;
+                    if !matches!(oid.len(), 40 | 64) || !super::key::is_pinned_git_oid(oid) {
+                        return Err(ComputeError::InvalidPlan(
+                            "selected inputs require a pinned Git base".into(),
+                        ));
+                    }
+                    repo.view(delta, batch.store.cas())?;
+                }
+                None
+            }
             #[cfg(target_os = "linux")]
             Executor::Virtual(_) => {
                 batch.validate_virtual_ids()?;
@@ -471,14 +514,23 @@ impl ComputeEngine {
             super::check_cancelled(cancel)?;
             let step = &plan.steps[idx];
             recipe_digests[idx] = match &self.executor {
-                Executor::Native(_) => {
+                Executor::Native(_) | Executor::Selected(_) => {
                     let tc_hashes = resolve_toolchain_with_env(
                         &step.toolchain,
                         &step.env,
                         &self.repo_root,
                         &mut tc_batch_cache,
                     )?;
-                    recipe_digest(step, &tc_hashes)?
+                    let digest = recipe_digest(step, &tc_hashes)?;
+                    if matches!(self.executor, Executor::Selected(_)) {
+                        // Even FullTree can differ from a clone in filesystem metadata.
+                        let mut h = blake3::Hasher::new();
+                        h.update(b"vepo.compute.recipe.native-selected.v1\0");
+                        h.update(digest.as_bytes());
+                        h.finalize().to_hex().to_string()
+                    } else {
+                        digest
+                    }
                 }
                 #[cfg(target_os = "linux")]
                 Executor::Virtual(_) => {
@@ -502,7 +554,7 @@ impl ComputeEngine {
         let worker_count = jobs.max(1);
         #[cfg(target_os = "linux")]
         let worker_count = match &self.executor {
-            Executor::Native(_) => worker_count,
+            Executor::Native(_) | Executor::Selected(_) => worker_count,
             Executor::Virtual(_) => worker_count.min(lanes::LIMIT),
         };
 
@@ -715,13 +767,24 @@ impl ComputeEngine {
                 delta,
                 spec.toolchain.installation_id.as_deref(),
             )?,
-            Executor::Native(_) => super::deps::Dependencies::default(),
+            Executor::Native(_) | Executor::Selected(_) => super::deps::Dependencies::default(),
         };
 
         let execute = || -> Result<ExecOutcome, ComputeError> {
             super::check_cancelled(cancel)?;
             let cas = self.store.cas();
             match &self.executor {
+                Executor::Selected(native) => {
+                    let repo = self.selected_repo()?;
+                    let mut pinned = repo.view(delta, vepo_cas)?;
+                    native.execute_selected_step(
+                        &mut pinned,
+                        &source,
+                        spec,
+                        &upstream_artifacts,
+                        cas,
+                    )
+                }
                 Executor::Native(native) => {
                     native.execute_step(&view, spec, &upstream_artifacts, cas)
                 }

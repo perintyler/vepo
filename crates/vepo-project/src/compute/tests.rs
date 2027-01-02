@@ -457,6 +457,163 @@ fn cross_rebase_divergent_base_cache_hit() {
 }
 
 #[test]
+fn selected_and_complete_workspaces_never_reuse_each_others_verdicts() {
+    for selected_first in [false, true] {
+        let (dir, store, head) = init_git_repo(&[("src/value", "one\n"), ("note", "visible\n")]);
+        let root = dir.path();
+        create_delta(&store, root, "base", &head, vec![]);
+        let unrelated = create_delta(
+            &store,
+            root,
+            "unrelated",
+            &head,
+            vec![make_blob_op(&store, "note", b"changed\n", false)],
+        );
+        let changed = create_delta(
+            &store,
+            root,
+            "changed",
+            &head,
+            vec![make_blob_op(&store, "src/value", b"two\n", false)],
+        );
+        let native = ComputeEngine::open(root).unwrap();
+        let selected = ComputeEngine::open_selected(root).unwrap();
+        for inputs in [
+            InputSpec::PathPrefixes(vec!["src".into()]),
+            InputSpec::Globs(vec!["src/*".into()]),
+            InputSpec::FullTree,
+        ] {
+            // Same recipe, same hashed files. Only the selected workspace
+            // actually omits note when the selector excludes it.
+            let full = inputs == InputSpec::FullTree;
+            let mut step = basic_step(
+                "read",
+                "cat src/value && if test -e note; then cat note; fi",
+            );
+            step.inputs = inputs;
+            let plan = ComputePlan { steps: vec![step] };
+            let run = |engine: &ComputeEngine, label: &str| {
+                let mut reports = engine.run_plan(&store, label, &plan).unwrap();
+                assert_eq!(reports.len(), 1);
+                let report = reports.pop().unwrap();
+                assert_eq!(report.exit_code, 0, "{}", report.stderr);
+                report
+            };
+            let (projected, complete) = if selected_first {
+                (run(&selected, "base"), run(&native, "base"))
+            } else {
+                let complete = run(&native, "base");
+                (run(&selected, "base"), complete)
+            };
+            assert_eq!(projected.status, StepStatus::Executed);
+            assert_eq!(complete.status, StepStatus::Executed);
+            assert_ne!(projected.compute_key, complete.compute_key);
+            assert_eq!(complete.stdout, "one\nvisible\n");
+            assert_eq!(
+                projected.stdout,
+                if full { "one\nvisible\n" } else { "one\n" }
+            );
+            for (engine, first) in [(&native, &complete), (&selected, &projected)] {
+                let hit = run(engine, "base");
+                assert_eq!(hit.status, StepStatus::CacheHit);
+                assert_eq!(hit.stdout, first.stdout);
+                assert_eq!(hit.compute_key, first.compute_key);
+            }
+            let other = run(&selected, "unrelated");
+            assert_eq!(other.delta_id, unrelated);
+            if full {
+                assert_eq!(other.status, StepStatus::Executed);
+                assert_eq!(other.stdout, "one\nchanged\n");
+            } else {
+                assert_eq!(other.status, StepStatus::CacheHit);
+                assert_eq!(other.compute_key, projected.compute_key);
+                assert_eq!(other.stdout, "one\n");
+            }
+            let edit = run(&selected, "changed");
+            assert_eq!(edit.delta_id, changed);
+            assert_eq!(edit.status, StepStatus::Executed);
+            assert_ne!(edit.compute_key, projected.compute_key);
+            assert_eq!(edit.stdout, if full { "two\nvisible\n" } else { "two\n" });
+        }
+    }
+}
+
+#[test]
+fn selected_workspace_rejects_unselected_path_conflicts_before_cache_lookup() {
+    let (dir, store, head) = init_git_repo(&[("src/value", "one\n"), ("note", "file")]);
+    let root = dir.path();
+    create_delta(&store, root, "valid", &head, vec![]);
+    // Both candidates select identical bytes, but the second writes a child
+    // of a tracked file without deleting the file first.
+    create_delta(
+        &store,
+        root,
+        "invalid",
+        &head,
+        vec![make_blob_op(&store, "note/child", b"content", false)],
+    );
+    let engine = ComputeEngine::open_selected(root).unwrap();
+    let mut step = basic_step("read", "cat src/value");
+    step.inputs = InputSpec::PathPrefixes(vec!["src".into()]);
+    let plan = ComputePlan { steps: vec![step] };
+    let reject = || {
+        let before = engine.stats().unwrap();
+        let err = engine.run_plan(&store, "invalid", &plan).unwrap_err();
+        assert!(err.to_string().contains("path conflict"), "{err}");
+        let after = engine.stats().unwrap();
+        assert_eq!(after.action_count, before.action_count);
+        assert_eq!(after.total_hits, before.total_hits);
+    };
+
+    reject();
+    let warm = engine.run_plan(&store, "valid", &plan).unwrap();
+    assert_eq!(warm[0].status, StepStatus::Executed);
+    assert_eq!(warm[0].exit_code, 0);
+    reject();
+}
+
+#[test]
+fn selected_workspace_refuses_unpinned_and_observed_inputs_before_a_warm_hit() {
+    let (dir, store, head) = init_git_repo(&[("src/value", "one\n")]);
+    let root = dir.path();
+    create_delta(&store, root, "pinned", &head, vec![]);
+    create_delta(&store, root, "unborn", "UNBORN", vec![]);
+    let selected = ComputeEngine::open_selected(root).unwrap();
+    let native = ComputeEngine::open(root).unwrap();
+    let mut step = basic_step("read", "cat src/value");
+    step.inputs = InputSpec::PathPrefixes(vec!["src".into()]);
+    let pinned = ComputePlan {
+        steps: vec![step.clone()],
+    };
+    let mut observed = step;
+    observed.inputs = InputSpec::Observed {
+        always_keyed: vec![],
+        ignored: vec![],
+    };
+    let traced = ComputePlan {
+        steps: vec![observed],
+    };
+    // The unpinned view has identical src bytes. The observed selector is
+    // valid in the native executor and already has a successful entry.
+    assert_eq!(
+        selected.run_plan(&store, "pinned", &pinned).unwrap()[0].exit_code,
+        0
+    );
+    assert_eq!(
+        native.run_plan(&store, "pinned", &traced).unwrap()[0].exit_code,
+        0
+    );
+    let before = selected.stats().unwrap();
+    for (label, plan) in [("unborn", &pinned), ("pinned", &traced)] {
+        let err = selected.run_plan(&store, label, plan).unwrap_err();
+        assert!(matches!(err, ComputeError::InvalidPlan(_)), "{err}");
+    }
+    let after = selected.stats().unwrap();
+    assert_eq!(after.action_count, before.action_count);
+    assert_eq!(after.total_hits, before.total_hits);
+}
+
+#[test]
 fn early_cutoff_skips_downstream_when_upstream_artifact_unchanged() {
     let (dir, store, head) = init_git_repo(&[
         ("src/code.txt", "# initial comment\nVALUE=42\n"),
