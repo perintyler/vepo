@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use vepo_core::events::{
-    events_dir, parse_event_filename, Event, EventKind, Language, Outcome, RunContext, RunWarmth,
-    SlotBypassSurface,
+    events_dir, parse_event_filename, Event, EventKind, IntegrationSteps, Language, Outcome,
+    RunContext, RunWarmth, SlotBypassSurface,
 };
 
 pub const STATS_SCHEMA_VERSION: u32 = 1;
@@ -134,6 +134,8 @@ pub struct IntegrationReport {
     pub total: LatencySummary,
     pub additional_checks: u64,
     pub checks_reused: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps: Option<IntegrationSteps>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -279,6 +281,7 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
     let mut total = Vec::new();
     let mut additional_checks = 0u64;
     let mut checks_reused = 0u64;
+    let mut steps: Option<IntegrationSteps> = None;
     let mut commands_total = 0usize;
     let mut active_days: BTreeSet<NaiveDate> = BTreeSet::new();
     let mut build_counts: BTreeMap<(String, bool), usize> = BTreeMap::new();
@@ -397,6 +400,7 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
                 duration_us,
                 additional_checks: attempts,
                 checks_reused: reused,
+                steps: counts,
             } => {
                 *integration_outcomes.entry(outcome.as_str()).or_insert(0) += 1;
                 queue.push(*queue_us);
@@ -405,6 +409,9 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
                 total.push(queue_us.saturating_add(*duration_us));
                 additional_checks = additional_checks.saturating_add(*attempts);
                 checks_reused = checks_reused.saturating_add(*reused);
+                if let Some(counts) = counts {
+                    steps.get_or_insert_default().saturating_add_assign(*counts);
+                }
             }
             EventKind::SlotBypass { surface } => {
                 *slot_bypasses.entry(*surface).or_insert(0) += 1;
@@ -469,6 +476,7 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
             total: LatencySummary::from_samples(total),
             additional_checks,
             checks_reused,
+            steps,
         },
         active_days: active_days.len(),
         builds,
@@ -714,6 +722,16 @@ fn print_stats_human(r: &StatsReport) {
             "  Isolation attempts: {}  |  Checks reused: {}",
             integration.additional_checks, integration.checks_reused
         );
+        if let Some(s) = integration.steps {
+            println!(
+                "  Compute steps: {} executed, {} cache hits, {} batch hits, {} coalesced",
+                s.executed, s.cache_hit, s.batch_hit, s.inflight_coalesced
+            );
+            println!(
+                "  Early cutoffs: {}  |  Skipped after dependency failure: {}",
+                s.early_cutoff, s.skipped_failed_dep
+            );
+        }
         println!();
     }
 
@@ -991,6 +1009,14 @@ mod tests {
                     duration_us: 21 - i,
                     additional_checks: if i <= 10 { 3 } else { 0 },
                     checks_reused: u64::from(i <= 10),
+                    steps: (i <= 2).then_some(IntegrationSteps {
+                        executed: 1,
+                        cache_hit: 2,
+                        batch_hit: 3,
+                        inflight_coalesced: 4,
+                        early_cutoff: 5,
+                        skipped_failed_dep: 6,
+                    }),
                 },
             })
             .collect();
@@ -1005,6 +1031,15 @@ mod tests {
         );
         assert_eq!(i["additional_checks"], 30);
         assert_eq!(i["checks_reused"], 10);
+        assert_eq!(
+            i["steps"],
+            serde_json::json!({
+                "executed":2, "cache_hit":4, "batch_hit":6,
+                "inflight_coalesced":8, "early_cutoff":10, "skipped_failed_dep":12
+            })
+        );
+        let legacy = build_stats_report(&events[2..], "all".into()).integration;
+        assert!(serde_json::to_value(legacy).unwrap().get("steps").is_none());
         assert_eq!(i["queue"]["p95_us"], 19);
         assert_eq!(i["evaluation"]["p95_us"], 19);
         assert_eq!(i["total"]["p95_us"], 21);
@@ -1020,10 +1055,15 @@ mod tests {
             duration_us: 1,
             additional_checks: u64::MAX,
             checks_reused: u64::MAX,
+            steps: Some(IntegrationSteps {
+                executed: u64::MAX,
+                ..Default::default()
+            }),
         };
         let saturated = build_stats_report(&events, "all".into()).integration;
         assert_eq!(saturated.additional_checks, u64::MAX);
         assert_eq!(saturated.checks_reused, u64::MAX);
+        assert_eq!(saturated.steps.unwrap().executed, u64::MAX);
         assert_eq!(
             build_stats_report(&[], "all".into())
                 .integration

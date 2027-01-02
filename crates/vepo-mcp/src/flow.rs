@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vepo_core::{
-    events::{record_integration, IntegrationOutcome},
+    events::{record_integration, IntegrationOutcome, IntegrationSteps},
     store::ReadPins,
 };
 
@@ -54,6 +54,30 @@ fn integration_metrics(active: bool, result: &Value) -> (IntegrationOutcome, u64
         isolation["additional_checks"].as_u64().unwrap_or_default(),
         isolation["checks_reused"].as_u64().unwrap_or_default(),
     )
+}
+
+// Count the worker's original report once, before any compact projections.
+// Omit the entire breakdown if even one step cannot be classified.
+fn integration_steps(report: &Value) -> Option<IntegrationSteps> {
+    use serde::Deserialize;
+    use vepo_project::compute::StepStatus;
+
+    let steps = report["steps"].as_array()?;
+    if steps.is_empty() {
+        return None;
+    }
+    let mut counts = IntegrationSteps::default();
+    for step in steps {
+        match StepStatus::deserialize(&step["status"]).ok()? {
+            StepStatus::Executed => counts.executed += 1,
+            StepStatus::CacheHit => counts.cache_hit += 1,
+            StepStatus::BatchHit => counts.batch_hit += 1,
+            StepStatus::InflightCoalesced => counts.inflight_coalesced += 1,
+            StepStatus::EarlyCutoff => counts.early_cutoff += 1,
+            StepStatus::SkippedFailedDep => counts.skipped_failed_dep += 1,
+        }
+    }
+    Some(counts)
 }
 
 #[derive(Default)]
@@ -218,7 +242,7 @@ impl State {
         }
         report["passing_substitutions"] = Value::Array(contrast::passing_substitutions(
             &rows,
-            plan.virtual_compute.is_some(),
+            plan.virtual_compute.is_some() || plan.selected_compute.is_some(),
         ));
         // Contrast needs the full build inputs. Only project the response copies
         // after comparing them, preserving the row indices used by substitutions.
@@ -241,6 +265,7 @@ impl State {
                                 | "exit_code"
                                 | "publication_eligible"
                                 | "isolation"
+                                | "execution"
                                 | "runner_mutated_inputs"
                                 | "verified"
                         )
@@ -308,6 +333,7 @@ impl Session {
         &self,
         store: &'a VepoStore,
         entry: &Arc<Entry>,
+        steps: &mut Option<IntegrationSteps>,
     ) -> Result<(Value, ReadPins<'a>), String> {
         let k = &entry.key;
         let active = || self.state.lock().unwrap().active(entry);
@@ -338,6 +364,9 @@ impl Session {
         let mut v = verify::integrate(
             &self.repo, store, &k.names, &k.ids, &k.target, &self.plan, &k.profile, &fresh, &active,
         )?;
+        // A superseded diagnostic must stay hidden, but its completed work
+        // still counts. Capture only aggregate statuses before the freshness gates.
+        *steps = integration_steps(&v);
         match v["status"].as_str() {
             Some("conflicts") => v["status"] = json!("conflict"),
             Some("passed" | "failed" | "integrated" | "mutated") => {}
@@ -418,7 +447,8 @@ impl Session {
                 }
             };
             let start = Instant::now();
-            let result = match self.evaluate(&store, &entry) {
+            let mut steps = None;
+            let result = match self.evaluate(&store, &entry, &mut steps) {
                 Ok((value, pins)) => {
                     retained.push((Arc::clone(&entry), pins));
                     value
@@ -444,6 +474,7 @@ impl Session {
                 elapsed.as_micros() as u64,
                 additional,
                 reused,
+                steps,
             );
         }
     }
@@ -657,6 +688,39 @@ mod tests {
             "isolation":{"additional_checks":7,"checks_reused":1}});
         assert_eq!(integration_metrics(true, &failure), (Failed, 7, 1));
         assert_eq!(integration_metrics(false, &failure), (Superseded, 7, 1));
+    }
+
+    #[test]
+    fn telemetry_counts_reported_step_outcomes_including_failures() {
+        let report = json!({"status":"failed","steps":[
+            {"status":"Executed","exit_code":0},
+            {"status":"CacheHit"},
+            {"status":"BatchHit"},
+            {"status":"InflightCoalesced"},
+            {"status":"EarlyCutoff"},
+            {"status":"Executed","exit_code":1},
+            {"status":"SkippedFailedDep"}
+        ]});
+        let counts = integration_steps(&report).unwrap();
+        assert_eq!(counts.executed, 2);
+        assert_eq!(counts.cache_hit, 1);
+        assert_eq!(counts.batch_hit, 1);
+        assert_eq!(counts.inflight_coalesced, 1);
+        assert_eq!(counts.early_cutoff, 1);
+        assert_eq!(counts.skipped_failed_dep, 1);
+    }
+
+    #[test]
+    fn telemetry_omits_unavailable_and_partial_step_counts() {
+        for report in [
+            json!({"status":"passed"}),
+            json!({"steps":[]}),
+            json!({"steps":"private"}),
+            json!({"steps":[{"status":"Executed"},{}]}),
+            json!({"steps":[{"status":"CacheHit"},{"status":"unknown"}]}),
+        ] {
+            assert!(integration_steps(&report).is_none());
+        }
     }
 
     #[test]

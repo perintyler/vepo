@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use vepo_project::compute::ComputePlan;
+use vepo_project::compute::{ComputePlan, InputSpec};
 
 const MAX_BYTES: usize = 64 * 1024;
 
@@ -27,6 +27,12 @@ pub(crate) struct Plan {
     pub(crate) command: Vec<String>,
     #[serde(default, deserialize_with = "crate::verify::virtual_plan")]
     pub(crate) virtual_compute: Option<ComputePlan>,
+    #[serde(default, deserialize_with = "present")]
+    pub(crate) selected_compute: Option<ComputePlan>,
+    /// Native commands can read the host. The plan author must trust them
+    /// to depend only on the declared inputs and toolchain.
+    #[serde(default)]
+    pub(super) trusted_selected: bool,
     #[serde(default)]
     pub(super) inputs: Vec<PathBuf>,
 }
@@ -57,11 +63,25 @@ fn read_plan(reader: impl Read) -> Result<Plan, String> {
     }
     // Deserialize directly into Plan so duplicate fields cannot overwrite earlier values.
     let mut plan: Plan = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if let Some(compute) = &mut plan.selected_compute {
+        // Bind the actual executable even when the author lists no auxiliary tools.
+        for step in &mut compute.steps {
+            if let Some(exe) = step.command.first() {
+                if !step.toolchain.binaries.contains(exe) {
+                    step.toolchain.binaries.push(exe.clone());
+                }
+            }
+        }
+    }
     plan.validate()?;
     // Files outside the view are observed by the session, but not
     // controlled by the compute runner. Never share those executions.
     if !plan.inputs.is_empty() {
-        if let Some(compute) = &mut plan.virtual_compute {
+        if let Some(compute) = plan
+            .virtual_compute
+            .as_mut()
+            .or(plan.selected_compute.as_mut())
+        {
             for step in &mut compute.steps {
                 step.cacheable = false;
             }
@@ -75,10 +95,20 @@ impl Plan {
         if !(1..=32).contains(&self.groups.len()) {
             return Err("expected 1 to 32 integration groups".into());
         }
+        if self.trusted_selected != self.selected_compute.is_some() {
+            return Err("selected_compute requires trusted_selected: true and vice versa".into());
+        }
+        if self.virtual_compute.is_some() && self.selected_compute.is_some() {
+            return Err("expected only one compute mode".into());
+        }
+        let compute = self
+            .virtual_compute
+            .as_ref()
+            .or(self.selected_compute.as_ref());
         if self.isolate_budget.is_some_and(|budget| {
             !(1..=256).contains(&budget)
                 || !(2..=16).contains(&self.groups.len())
-                || self.virtual_compute.is_some()
+                || compute.is_some()
         }) {
             return Err(
                 "isolate_budget requires 1 to 256 extra attempts per failing combination, \
@@ -88,11 +118,7 @@ impl Plan {
         }
         let mut names = HashSet::new();
         let mut count = 1;
-        let limit = if self.virtual_compute.is_some() {
-            32
-        } else {
-            16
-        };
+        let limit = if compute.is_some() { 32 } else { 16 };
         for group in &self.groups {
             if group.is_empty() || group.len() > limit / count {
                 return Err(format!(
@@ -132,13 +158,36 @@ impl Plan {
             argv.first().is_some_and(|exe| Path::new(exe).is_absolute())
                 && !argv.iter().any(|arg| arg.contains('\0'))
         };
-        if let Some(plan) = &self.virtual_compute {
+        if let Some(plan) = compute {
             if !self.command.is_empty() || plan.steps.is_empty() {
-                return Err("expected either command or a nonempty virtual_compute plan".into());
+                return Err("expected either command or a nonempty compute plan".into());
             }
             plan.validate_virtual().map_err(|e| e.to_string())?;
             if !plan.steps.iter().all(|s| valid(&s.command)) {
-                return Err("virtual integration requires absolute executables and no NULs".into());
+                return Err("compute integration requires absolute executables and no NULs".into());
+            }
+            if self.selected_compute.is_some() {
+                for step in &plan.steps {
+                    if matches!(step.inputs, InputSpec::Observed { .. })
+                        || step.toolchain.installation_id.is_some()
+                    {
+                        return Err(
+                            "selected_compute does not support Observed inputs or installation_id"
+                                .into(),
+                        );
+                    }
+                    if step
+                        .toolchain
+                        .binaries
+                        .iter()
+                        .any(|bin| !Path::new(bin).is_absolute() || bin.contains('\0'))
+                    {
+                        return Err(
+                            "selected_compute requires absolute toolchain binaries without NULs"
+                                .into(),
+                        );
+                    }
+                }
             }
         } else if !valid(&self.command) {
             return Err("expected command argv with an absolute executable and no NULs".into());
@@ -213,6 +262,10 @@ mod tests {
         let parse = |v: &serde_json::Value| read_plan(v.to_string().as_bytes());
         let plan = parse(&p).unwrap();
         assert_eq!(plan.selections().len(), 32);
+        // Existing clients may serialize the default command alongside a compute plan.
+        let mut with_default = p.clone();
+        with_default["command"] = json!([]);
+        assert!(parse(&with_default).is_ok());
         assert!(plan.virtual_compute.unwrap().steps[0].cacheable);
         for typo in [
             json!({"cacheble":false}),
@@ -241,6 +294,80 @@ mod tests {
         assert!(parse(&p).is_err());
         p["virtual_compute"] = json!({"steps":[{"name":"a","command":["local"]}]});
         assert!(parse(&p).is_err());
+    }
+
+    fn selected() -> serde_json::Value {
+        json!({
+            "groups":[["a"],["b"]], "target_ref":"refs/heads/main", "trusted_selected":true,
+            "selected_compute":{"steps":[
+                {"name":"build","command":["/bin/sh","-ec","true"],
+                 "inputs":{"PathPrefixes":["src"]},"toolchain":{"binaries":["/usr/bin/env"]}},
+                {"name":"test","command":["/bin/true"],"cacheable":false,
+                 "deps":["build"],"toolchain":{"binaries":["/bin/true"]}}
+            ]}
+        })
+    }
+
+    #[test]
+    fn selected_binds_executables_once_and_respects_cache_policy() {
+        let mut p = selected();
+        let parse = |v: &serde_json::Value| {
+            read_plan(v.to_string().as_bytes())
+                .unwrap()
+                .selected_compute
+                .unwrap()
+        };
+        let steps = parse(&p).steps;
+        assert_eq!(steps[0].toolchain.binaries, ["/usr/bin/env", "/bin/sh"]);
+        assert_eq!(steps[1].toolchain.binaries, ["/bin/true"]);
+        assert!(steps[0].cacheable);
+        assert!(!steps[1].cacheable);
+        p["inputs"] = json!(["/external"]);
+        assert!(parse(&p).steps.iter().all(|s| !s.cacheable));
+    }
+
+    #[test]
+    fn selected_requires_explicit_trust_and_one_supported_mode() {
+        let reject =
+            |v: serde_json::Value| assert!(read_plan(v.to_string().as_bytes()).is_err(), "{v}");
+        let mut missing = selected();
+        missing.as_object_mut().unwrap().remove("trusted_selected");
+        reject(missing);
+        for fields in [
+            json!({"trusted_selected":false}),
+            json!({"trusted_selected":"true"}),
+            json!({"selected_compute":null}),
+            json!({"selected_compute":{"steps":[]}}),
+            json!({"command":["/bin/true"]}),
+            json!({"isolate_budget":1}),
+            json!({"virtual_compute":selected()["selected_compute"]}),
+        ] {
+            let mut p = selected();
+            p.as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            reject(p);
+        }
+        let mut private = selected();
+        private.as_object_mut().unwrap().remove("selected_compute");
+        private["command"] = json!(["/bin/true"]);
+        reject(private);
+        for fields in [
+            json!({"command":["local"]}),
+            json!({"command":["/bin/sh","a\0"]}),
+            json!({"inputs":{"Observed":{}}}),
+            json!({"toolchain":{"installation_id":"id"}}),
+            json!({"toolchain":{"binaries":["env"]}}),
+            json!({"outputs":["a","a/b"]}),
+            json!({"cacheble":false}),
+        ] {
+            let mut p = selected();
+            p["selected_compute"]["steps"][0]
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            reject(p);
+        }
     }
 
     #[test]

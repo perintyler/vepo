@@ -477,6 +477,32 @@ impl TierCounts {
     }
 }
 
+/// Counts from a compute report. Keep step identities and output out of telemetry.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntegrationSteps {
+    pub executed: u64,
+    pub cache_hit: u64,
+    pub batch_hit: u64,
+    pub inflight_coalesced: u64,
+    pub early_cutoff: u64,
+    pub skipped_failed_dep: u64,
+}
+
+impl IntegrationSteps {
+    pub fn saturating_add_assign(&mut self, other: Self) {
+        self.executed = self.executed.saturating_add(other.executed);
+        self.cache_hit = self.cache_hit.saturating_add(other.cache_hit);
+        self.batch_hit = self.batch_hit.saturating_add(other.batch_hit);
+        self.inflight_coalesced = self
+            .inflight_coalesced
+            .saturating_add(other.inflight_coalesced);
+        self.early_cutoff = self.early_cutoff.saturating_add(other.early_cutoff);
+        self.skipped_failed_dep = self
+            .skipped_failed_dep
+            .saturating_add(other.skipped_failed_dep);
+    }
+}
+
 /// Final disposition of a background integration attempt. Never store diagnostic text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -565,6 +591,8 @@ pub enum EventKind {
         duration_us: u64,
         additional_checks: u64,
         checks_reused: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        steps: Option<IntegrationSteps>,
     },
     /// A process holding a live lease ran with its cwd outside its Slot. Carries no paths.
     SlotBypass { surface: SlotBypassSurface },
@@ -943,6 +971,7 @@ pub fn record_integration(
     duration_us: u64,
     additional_checks: u64,
     checks_reused: u64,
+    steps: Option<IntegrationSteps>,
 ) {
     if !events_enabled() {
         return;
@@ -957,6 +986,7 @@ pub fn record_integration(
             duration_us,
             additional_checks,
             checks_reused,
+            steps,
         },
     );
     record(&ev);
@@ -1032,6 +1062,7 @@ mod tests {
                 duration_us: 50,
                 additional_checks: 7,
                 checks_reused: 1,
+                steps: None,
             };
             let row = serde_json::to_value(&kind).unwrap();
             assert_eq!(
@@ -1043,6 +1074,45 @@ mod tests {
             );
             assert_eq!(serde_json::from_value::<EventKind>(row).unwrap(), kind);
         }
+    }
+
+    #[test]
+    fn integration_steps_round_trip_only_counts_and_saturate() {
+        let steps = IntegrationSteps {
+            executed: 1,
+            cache_hit: 2,
+            batch_hit: 3,
+            inflight_coalesced: 4,
+            early_cutoff: 5,
+            skipped_failed_dep: 6,
+        };
+        let kind = EventKind::Integration {
+            outcome: IntegrationOutcome::Failed,
+            queue_us: 2,
+            duration_us: 3,
+            additional_checks: 0,
+            checks_reused: 0,
+            steps: Some(steps),
+        };
+        let row = serde_json::to_value(&kind).unwrap();
+        assert_eq!(
+            row["steps"],
+            serde_json::json!({
+                "executed": 1, "cache_hit": 2, "batch_hit": 3,
+                "inflight_coalesced": 4, "early_cutoff": 5, "skipped_failed_dep": 6
+            })
+        );
+        assert_eq!(serde_json::from_value::<EventKind>(row).unwrap(), kind);
+
+        let mut total = IntegrationSteps::default();
+        total.saturating_add_assign(steps);
+        assert_eq!(total, steps);
+        total.saturating_add_assign(IntegrationSteps {
+            executed: u64::MAX,
+            ..Default::default()
+        });
+        assert_eq!(total.executed, u64::MAX);
+        assert_eq!(total.cache_hit, 2);
     }
 
     #[test]
@@ -1062,6 +1132,7 @@ mod tests {
                 duration_us: 34,
                 additional_checks: 0,
                 checks_reused: 0,
+                steps: None,
             }
         );
     }

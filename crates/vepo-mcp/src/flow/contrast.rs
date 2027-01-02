@@ -56,10 +56,10 @@ fn difference(failed: &Value, passed: &Value) -> Option<usize> {
     changed
 }
 
-pub(super) fn passing_substitutions(rows: &[Value], virtual_plan: bool) -> Vec<Value> {
-    // Virtual digests include outputs and skipped downstream steps. Distinct
+pub(super) fn passing_substitutions(rows: &[Value], compute_plan: bool) -> Vec<Value> {
+    // Compute digests include outputs and skipped downstream steps. Distinct
     // digests therefore cannot establish that the checked source differed.
-    if virtual_plan {
+    if compute_plan {
         return Vec::new();
     }
     let passing: Vec<_> = rows
