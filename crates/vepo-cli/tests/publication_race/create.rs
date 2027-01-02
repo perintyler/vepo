@@ -264,3 +264,57 @@ fn edit_receipt_identifies_its_write_after_the_ref_advances() {
     assert_eq!(f.store().resolve("work").unwrap().id, newer);
     assert_eq!(f.read(FILE).unwrap(), "export const newer = true;\n");
 }
+
+fn variants_race(compete: impl FnOnce(&Fixture)) {
+    let f = Fixture::new();
+    let pin = f.store().resolve("work").unwrap().id;
+    let plan = f.ctl.join("variants.json");
+    fs::write(
+        &plan,
+        r#"[
+            {"name":"first","edits":[{"path":"tool","content":"candidate one"}]},
+            {"name":"second","edits":[{"path":"tool","content":"candidate two"}]}
+        ]"#,
+    )
+    .unwrap();
+    let child = f.pause_writer(
+        &[
+            "fork",
+            "work",
+            "--expected-delta-id",
+            pin.as_str(),
+            "--variants",
+            plan.to_str().unwrap(),
+            "--json",
+        ],
+        "fork-variants",
+    );
+    let state = || {
+        ["work", "first", "second"]
+            .map(|name| (f.store().get_ref_id(name).unwrap(), f.history_ids(name)))
+    };
+    let initial = state();
+    assert_eq!(initial[0].0.as_ref(), Some(&pin));
+    assert_eq!(initial[1], (None, Vec::new()));
+    assert_eq!(initial[2], (None, Vec::new()));
+    compete(&f);
+    let winner = state();
+    assert_ne!(winner, initial);
+    let out = f.resume_writer(child, "fork-variants");
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(state(), winner, "failed batch changed a ref or its history");
+}
+
+#[test]
+fn variants_recheck_source_after_preparing_children() {
+    variants_race(|f| {
+        f.edit(FILE, "export const newer = true;\n");
+    });
+}
+
+#[test]
+fn variants_leave_no_first_ref_when_another_writer_claims_the_second() {
+    variants_race(|f| {
+        f.ok(&["new", "second"]);
+    });
+}

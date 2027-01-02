@@ -349,6 +349,14 @@ impl Drop for GcGuard {
     }
 }
 
+struct EncodedDelta {
+    base_json: String,
+    ops_val: rusqlite::types::Value,
+    conflicts_val: rusqlite::types::Value,
+    prov_json: String,
+    created_at: String,
+}
+
 /// Checked only inside the transaction that publishes the ref and its history.
 #[derive(Clone, Copy)]
 enum RefCondition<'a> {
@@ -741,6 +749,18 @@ impl VepoStore {
         binding: Option<(&str, RefCondition<'_>)>,
     ) -> Result<DeltaId, StoreError> {
         let _pub_guard = self.acquire_pub_lock()?;
+        let encoded = self.encode_delta(delta)?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        Self::insert_delta(&tx, delta, encoded)?;
+        if let Some((name, condition)) = binding {
+            Self::write_ref(&tx, name, &delta.id, condition)?;
+        }
+        tx.commit()?;
+        Ok(delta.id.clone())
+    }
+
+    // Keep serialization and compression outside the SQLite writer transaction.
+    fn encode_delta(&self, delta: &Delta) -> Result<EncodedDelta, StoreError> {
         for op in &delta.ops {
             validate_rel_path(&op.path)?;
             if let crate::types::OpKind::RenameFile { from } = &op.op {
@@ -758,8 +778,29 @@ impl VepoStore {
         let prov_json = serde_json::to_string(&delta.provenance)?;
         let created_at = delta.provenance.created_at.to_rfc3339();
 
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        tx.execute(
+        Ok(EncodedDelta {
+            base_json,
+            ops_val,
+            conflicts_val,
+            prov_json,
+            created_at,
+        })
+    }
+
+    /// True when the Delta and every parent edge were newly inserted.
+    fn insert_delta(
+        tx: &Transaction<'_>,
+        delta: &Delta,
+        encoded: EncodedDelta,
+    ) -> Result<bool, StoreError> {
+        let EncodedDelta {
+            base_json,
+            ops_val,
+            conflicts_val,
+            prov_json,
+            created_at,
+        } = encoded;
+        let mut inserted = tx.execute(
             "INSERT OR IGNORE INTO deltas (id, base_json, ops_json, conflicts_json, prov_json, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
@@ -770,19 +811,15 @@ impl VepoStore {
                 prov_json,
                 created_at
             ],
-        )?;
+        )? == 1;
 
         for (ord, parent) in delta.parents.iter().enumerate() {
-            tx.execute(
+            inserted &= tx.execute(
                 "INSERT OR IGNORE INTO delta_parents (delta_id, parent_id, ord) VALUES (?1, ?2, ?3)",
                 params![delta.id.as_str(), parent.as_str(), ord as i64],
-            )?;
+            )? == 1;
         }
-        if let Some((name, condition)) = binding {
-            Self::write_ref(&tx, name, &delta.id, condition)?;
-        }
-        tx.commit()?;
-        Ok(delta.id.clone())
+        Ok(inserted)
     }
 
     /// BEGIN IMMEDIATE serializes writers before the read. A failed condition
@@ -1029,7 +1066,72 @@ impl VepoStore {
         names: &[String],
         expected: Option<&DeltaId>,
     ) -> Result<Delta, StoreError> {
-        if names.is_empty() {
+        Self::validate_destinations(names.iter())?;
+        let _publication = self.acquire_pub_lock()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let source = self.fork_source(from, expected)?;
+        for name in names {
+            Self::write_ref(&tx, name, &source.id, RefCondition::Absent)?;
+        }
+        tx.commit()?;
+        Ok(source)
+    }
+
+    /// Publish independently prepared children as one guarded fork. The caller
+    /// retains staged blobs until this transaction has made every child reachable.
+    pub fn put_variants(
+        &self,
+        from: &str,
+        expected: &DeltaId,
+        variants: &[(String, Delta)],
+    ) -> Result<(), StoreError> {
+        Self::validate_destinations(variants.iter().map(|(name, _)| name))?;
+        let _publication = self.acquire_pub_lock()?;
+        let mut encoded = Vec::with_capacity(variants.len());
+        for (_, child) in variants {
+            if child.id
+                != Delta::compute_id(
+                    &child.parents,
+                    &child.base,
+                    &child.ops,
+                    &child.conflicts,
+                    &child.provenance,
+                )
+            {
+                return Err(StoreError::Refused(
+                    "variant content does not match its ID".into(),
+                ));
+            }
+            encoded.push(self.encode_delta(child)?);
+        }
+
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let source = self.fork_source(from, Some(expected))?;
+        for ((name, child), row) in variants.iter().zip(encoded) {
+            if child.parents.as_slice() != std::slice::from_ref(&source.id)
+                || child.base != source.base
+            {
+                return Err(StoreError::Refused(format!(
+                    "variant {name} must be a direct child of the source on the same base"
+                )));
+            }
+            // OR IGNORE can mean a previously stored child or a skipped write.
+            // In the latter case never publish an absent or incomplete revision.
+            if !Self::insert_delta(&tx, child, row)? && self.get_delta(&child.id)? != *child {
+                return Err(StoreError::Refused(format!(
+                    "incomplete stored variant {name}"
+                )));
+            }
+            Self::write_ref(&tx, name, &child.id, RefCondition::Absent)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn validate_destinations<'a>(
+        names: impl ExactSizeIterator<Item = &'a String>,
+    ) -> Result<(), StoreError> {
+        if names.len() == 0 {
             return Err(StoreError::Refused(
                 "fork requires at least one destination".into(),
             ));
@@ -1045,8 +1147,11 @@ impl VepoStore {
             }
         }
 
-        let _publication = self.acquire_pub_lock()?;
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        Ok(())
+    }
+
+    // Resolve after BEGIN IMMEDIATE so the source cannot move before publication.
+    fn fork_source(&self, from: &str, expected: Option<&DeltaId>) -> Result<Delta, StoreError> {
         let source = self.resolve(from)?;
         if from.len() == crate::DELTA_ID_LEN
             && from.bytes().all(|b| b.is_ascii_hexdigit())
@@ -1065,10 +1170,6 @@ impl VepoStore {
                 });
             }
         }
-        for name in names {
-            Self::write_ref(&tx, name, &source.id, RefCondition::Absent)?;
-        }
-        tx.commit()?;
         Ok(source)
     }
 
@@ -4351,6 +4452,142 @@ mod tests {
             assert_eq!(entries[0].old_delta_id, None);
             assert_eq!(entries[0].new_delta_id.as_deref(), Some(tip.as_str()));
         }
+    }
+
+    #[test]
+    fn variants_require_a_guarded_source_and_direct_children() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let chain = linear_history(&store, dir.path(), 2);
+        let (old, tip) = (&chain[0], &chain[1]);
+        let child = |parents, base| {
+            Delta::new(
+                parents,
+                base,
+                tip.ops.clone(),
+                vec![],
+                Provenance::new("test", "child"),
+            )
+        };
+        let valid = child(vec![tip.id.clone()], tip.base.clone());
+        let first = ("first".to_string(), valid.clone());
+        let publish = |from: &str, expected: &DeltaId, name: &str, delta: Delta| {
+            store.put_variants(from, expected, &[first.clone(), (name.into(), delta)])
+        };
+        assert!(store.put_variants("line", &tip.id, &[]).is_err());
+        assert!(matches!(
+            publish("line", &old.id, "last", valid.clone()),
+            Err(StoreError::ConcurrentUpdate { .. })
+        ));
+        store.set_ref(old.id.as_str(), &tip.id).unwrap();
+        assert!(matches!(
+            publish(old.id.as_str(), &tip.id, "last", valid.clone()),
+            Err(StoreError::Refused(_))
+        ));
+        for name in ["first", "bad..name", "line", tip.id.as_str()] {
+            assert!(publish("line", &tip.id, name, valid.clone()).is_err());
+        }
+        let mut wrong_base = tip.base.clone();
+        wrong_base.repo_root.push_str("/other");
+        let mut wrong_id = valid.clone();
+        wrong_id.id = old.id.clone();
+        for bad in [
+            child(vec![old.id.clone()], tip.base.clone()),
+            child(vec![tip.id.clone(), old.id.clone()], tip.base.clone()),
+            child(vec![tip.id.clone()], wrong_base),
+            wrong_id,
+        ] {
+            assert!(publish("line", &tip.id, "last", bad).is_err());
+        }
+        assert_eq!(store.resolve("line").unwrap(), *tip);
+        assert!(store.get_ref_id("first").unwrap().is_none());
+        assert!(store.list_op_log(10, Some("first")).unwrap().is_empty());
+        assert!(matches!(
+            store.get_delta(&valid.id),
+            Err(StoreError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn variants_roll_back_children_parents_refs_and_history_together() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let chain = linear_history(&store, dir.path(), 2);
+        let tip = &chain[1];
+        let blob = store.put_blob(b"variant").unwrap();
+        let variants = ["first", "last"].map(|name| {
+            let mut ops = tip.ops.clone();
+            ops.push(put_file_op(name, &blob));
+            (
+                name.to_string(),
+                Delta::new(
+                    vec![tip.id.clone()],
+                    tip.base.clone(),
+                    ops,
+                    vec![],
+                    Provenance::new("test", name),
+                ),
+            )
+        });
+        store.push_redo("first", &chain[0].id).unwrap();
+        // Disable FK enforcement so a skipped Delta insert must be detected
+        // even on a connection where its parent edge can be written.
+        store
+            .conn
+            .execute_batch("PRAGMA foreign_keys = OFF")
+            .unwrap();
+        let last = variants[1].1.id.as_str();
+        for (table, predicate) in [
+            ("deltas", format!("NEW.id = '{last}'")),
+            ("delta_parents", format!("NEW.delta_id = '{last}'")),
+            ("op_log", "NEW.ref_name = 'last'".to_owned()),
+        ] {
+            store
+                .conn
+                .execute_batch(&format!(
+                    "CREATE TRIGGER refuse_last BEFORE INSERT ON {table}
+                 WHEN {predicate} BEGIN SELECT RAISE(IGNORE); END;"
+                ))
+                .unwrap();
+            assert!(store.put_variants("line", &tip.id, &variants).is_err());
+            for (name, child) in &variants {
+                assert!(matches!(
+                    store.get_delta(&child.id),
+                    Err(StoreError::NotFound(_))
+                ));
+                assert_eq!(
+                    store
+                        .conn
+                        .query_row(
+                            "SELECT count(*) FROM delta_parents WHERE delta_id = ?1",
+                            [child.id.as_str()],
+                            |r| r.get::<_, i64>(0)
+                        )
+                        .unwrap(),
+                    0
+                );
+                assert!(store.get_ref_id(name).unwrap().is_none());
+                assert!(store.list_op_log(10, Some(name)).unwrap().is_empty());
+            }
+            assert_eq!(redo_depth(&store, "first"), 1);
+            store
+                .conn
+                .execute_batch("DROP TRIGGER refuse_last")
+                .unwrap();
+        }
+        // A child already persisted without a name is a legitimate no-op
+        // for both INSERTs. The batch can still publish its new name.
+        store.put_delta(&variants[1].1).unwrap();
+        store.put_variants("line", &tip.id, &variants).unwrap();
+        assert_eq!(redo_depth(&store, "first"), 0);
+        for (name, child) in &variants {
+            assert_eq!(store.resolve(name).unwrap(), *child);
+            let log = store.list_op_log(10, Some(name)).unwrap();
+            assert_eq!(log.len(), 1);
+            assert_eq!(log[0].action, "create");
+            assert_eq!(log[0].new_delta_id.as_deref(), Some(child.id.as_str()));
+        }
+        assert_eq!(store.resolve("line").unwrap(), *tip);
     }
 
     #[test]

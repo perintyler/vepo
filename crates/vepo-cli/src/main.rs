@@ -234,6 +234,7 @@ mod live;
 mod read_batch;
 mod review;
 mod team;
+mod variants;
 
 #[derive(Subcommand)]
 enum Cmd {
@@ -272,8 +273,11 @@ enum Cmd {
     Fork {
         from: String,
         /// Destination names, created together from the same revision
-        #[arg(required = true, value_name = "TO")]
+        #[arg(required_unless_present = "variants", value_name = "TO")]
         names: Vec<String>,
+        /// Create independently edited children from a JSON array of {name, edits} objects.
+        #[arg(long, value_name = "FILE|-", requires = "expected_delta_id", conflicts_with_all = ["names", "force"])]
+        variants: Option<String>,
         /// Require the source to match this full Delta ID
         #[arg(long, value_name = "FULL")]
         expected_delta_id: Option<String>,
@@ -2019,6 +2023,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         Cmd::Fork {
             from,
             names,
+            variants,
             expected_delta_id,
             force,
             json,
@@ -2035,6 +2040,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
                     bail!("--expected-delta-id requires a full 64-character hexadecimal Delta ID");
                 }
+            }
+            if let Some(file) = variants {
+                let pin = expected.as_ref().context("--variants requires --expected-delta-id")?;
+                return variants::fork(&repo_root, &from, pin, &file, json);
             }
             let store = VepoStore::open(&repo_root)?;
             let d = if names.len() == 1 && expected.is_none() {

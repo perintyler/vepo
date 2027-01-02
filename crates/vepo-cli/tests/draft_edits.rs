@@ -403,6 +403,200 @@ fn draft_edits_slices_across_cli_mcp_fork_and_git_export() {
 }
 
 #[test]
+fn fork_variants_publishes_ordered_independent_children_of_one_pin() {
+    let r = Repo::new();
+    r.ok(&[
+        "edit",
+        "base",
+        "tool",
+        "--replace",
+        "abc",
+        "--with",
+        "source",
+    ]);
+    let store = VepoStore::open_readonly(r.0.path()).unwrap();
+    let parent = store.resolve("base").unwrap().id;
+    let digest = |s: &str| vepo_core::HashId::from_bytes(s.as_bytes()).0;
+    let plan = json!([
+        {"name":"zeta","edits":[
+            {"path":"tool","content":"intermediate\n","expected_digest":digest("source\n")},
+            {"path":"tool","replace":"intermediate","with":"first","expected_digest":digest("intermediate\n")},
+            {"path":"text","content":"zeta only"}
+        ]},
+        {"name":"alpha","edits":[
+            {"path":"tool","replace":"source","with":"second","expected_digest":digest("source\n")}
+        ]}
+    ]);
+    let out = r.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &[
+            "fork",
+            "base",
+            "--expected-delta-id",
+            parent.as_str(),
+            "--variants",
+            "-",
+            "--json",
+        ],
+        &plan.to_string(),
+        true,
+    );
+    let zeta = store.resolve("zeta").unwrap();
+    let alpha = store.resolve("alpha").unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&out).unwrap(),
+        json!({
+            "from":"base", "delta_id":parent, "variants":[
+                {"name":"zeta","delta_id":zeta.id},
+                {"name":"alpha","delta_id":alpha.id}
+            ]
+        })
+    );
+    assert_ne!(zeta.id, alpha.id);
+    for child in [&zeta, &alpha] {
+        assert_eq!(child.parents.as_slice(), std::slice::from_ref(&parent));
+    }
+    assert_eq!(store.resolve("base").unwrap().id, parent);
+    for (id, tool, text) in [
+        (&parent, "source\n", "é\r\nsecond\n"),
+        (&zeta.id, "first\n", "zeta only"),
+        (&alpha.id, "second\n", "é\r\nsecond\n"),
+    ] {
+        let file = r.cli(&["read", id.as_str(), "tool", "--json"]);
+        assert_eq!(file["content"], tool);
+        assert_eq!(file["executable"], true);
+        assert_eq!(
+            r.cli(&["read", id.as_str(), "text", "--json"])["content"],
+            text
+        );
+    }
+}
+
+#[test]
+fn fork_variants_refuses_invalid_requests_without_publishing_any_child() {
+    let r = Repo::new();
+    r.ok(&["fork", "base", "occupied"]);
+    let store = VepoStore::open_readonly(r.0.path()).unwrap();
+    let stale = store.resolve("base").unwrap().id;
+    r.ok(&[
+        "edit",
+        "base",
+        "text",
+        "--replace",
+        "second",
+        "--with",
+        "new",
+    ]);
+    let parent = store.resolve("base").unwrap().id;
+    let before = store.list_refs().unwrap();
+    let edits = json!([{"path":"tool","content":"candidate"}]);
+    let first = json!({"name":"first","edits":edits});
+    let last = json!({"name":"last","edits":[{"path":"tool","content":"alternative"}]});
+    let pin = parent.as_str();
+    let reject_raw = |args: &[&str], second: &str| {
+        fs::write(r.0.path().join("plan.json"), format!("[{first},{second}]")).unwrap();
+        let mut cmd = vec!["fork", "base"];
+        cmd.extend_from_slice(args);
+        cmd.extend(["--variants", "plan.json", "--json"]);
+        r.run(env!("CARGO_BIN_EXE_vepo"), &cmd, "", false);
+        assert_eq!(store.list_refs().unwrap(), before, "{cmd:?} {second}");
+    };
+    let reject = |args: &[&str], second: &Value| reject_raw(args, &second.to_string());
+    reject(&[], &last);
+    reject(&["--expected-delta-id", stale.as_str()], &last);
+    reject(&["--force", "--expected-delta-id", pin], &last);
+    reject(&["extra", "--expected-delta-id", pin], &last);
+    for invalid in [
+        first.clone(),
+        json!(["last", edits]),
+        json!({"name":"last","edits":[["fresh","<missing>","candidate"]]}),
+        json!({"name":"occupied","edits":edits}),
+        json!({"name":"../bad","edits":edits}),
+        json!({"name":"last","edits":edits,"unexpected":true}),
+        json!({"name":"last","edits":[{"path":"tool","content":123}]}),
+        json!({"name":"last","edits":[
+            {"path":"new","content":"file"},
+            {"path":"new/child","content":"child"}
+        ]}),
+        json!({"name":"last","edits":[{"path":"tool","replace":"absent","with":"x"}]}),
+        json!({"name":"last","edits":[{"path":"tool","content":"x","expected_digest":"0".repeat(64)}]}),
+    ] {
+        reject(&["--expected-delta-id", pin], &invalid);
+    }
+
+    // Preserve duplicate keys that a JSON value would collapse before the CLI sees them.
+    for duplicate in [
+        r#"{"name":"other","name":"last","edits":[{"path":"tool","content":"x"}]}"#,
+        r#"{"name":"last","edits":[{"path":"tool","content":"x","content":"y"}]}"#,
+    ] {
+        reject_raw(&["--expected-delta-id", pin], duplicate);
+    }
+
+    // Confirm the file input itself was usable and both names are still available.
+    fs::write(
+        r.0.path().join("plan.json"),
+        json!([first, last]).to_string(),
+    )
+    .unwrap();
+    let out = r.cli(&[
+        "fork",
+        "base",
+        "--expected-delta-id",
+        pin,
+        "--variants",
+        "plan.json",
+        "--json",
+    ]);
+    assert_eq!(out["variants"][0]["name"], "first");
+    assert_eq!(out["variants"][1]["name"], "last");
+}
+
+#[test]
+fn fork_variants_requires_a_pinned_conflict_free_source() {
+    let r = Repo::new();
+    let store = VepoStore::open(r.0.path()).unwrap();
+    let mut base = store.resolve("base").unwrap().base;
+    base.git_oid = "UNBORN".into();
+    store
+        .create_root_delta(
+            "unpinned",
+            base,
+            vec![],
+            vepo_core::Provenance::new("test", "unpinned"),
+            false,
+        )
+        .unwrap();
+    for name in ["left", "right"] {
+        r.ok(&["fork", "base", name]);
+        r.ok(&["edit", name, "tool", "--replace", "abc", "--with", name]);
+    }
+    r.ok(&["compose", "left", "right", "--as", "conflicted"]);
+    assert!(store.resolve("conflicted").unwrap().has_conflicts());
+
+    // Edit an unrelated new path so no read of the conflicted file is necessary.
+    let plan = r#"[{"name":"child","edits":[{"path":"fresh","content":"new"}]}]"#;
+    let before = store.list_refs().unwrap();
+    for source in ["unpinned", "conflicted"] {
+        let id = store.resolve(source).unwrap().id;
+        r.run(
+            env!("CARGO_BIN_EXE_vepo"),
+            &[
+                "fork",
+                source,
+                "--expected-delta-id",
+                id.as_str(),
+                "--variants",
+                "-",
+                "--json",
+            ],
+            plan,
+            false,
+        );
+        assert_eq!(store.list_refs().unwrap(), before, "{source}");
+    }
+}
+
+#[test]
 fn literal_batches_guard_intermediate_bytes_and_publish_once() {
     let r = Repo::new();
     let original = r.cli(&["read", "base", "tool", "--json"]);
