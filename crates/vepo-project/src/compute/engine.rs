@@ -89,15 +89,53 @@ impl<'a> PinnedBatch<'a> {
             .filter(|name| seen.insert(*name))
             .collect();
         let (inputs, pins) = store.retain_inputs(&names)?;
-        let mut deltas = Vec::with_capacity(inputs.len());
-        for (label, delta) in names.into_iter().zip(inputs) {
-            if !delta.conflicts.is_empty() {
+        Self::from_inputs(store, names.into_iter().map(str::to_owned), inputs, pins)
+    }
+
+    /// Resolve only within the retained group. Labels identify reports, never
+    /// ordinary refs. The reader pin keeps inherited blobs live if the group
+    /// is dropped while the engine runs the in-memory children.
+    pub fn resolve_group(
+        store: &'a VepoStore,
+        group: &str,
+        labels: &[String],
+    ) -> Result<Self, ComputeError> {
+        let (inputs, pins) = store.retain_variant_inputs(group, labels)?;
+        Self::from_inputs(store, labels.iter().cloned(), inputs, pins)
+    }
+
+    /// Pin all retained choices in group order without resolving their labels as refs.
+    pub fn resolve_all_choices(store: &'a VepoStore, group: &str) -> Result<Self, ComputeError> {
+        let (deltas, pins) = store.retain_variant_group(group)?;
+        Self::from_deltas(store, deltas, pins)
+    }
+
+    fn from_inputs(
+        store: &'a VepoStore,
+        labels: impl ExactSizeIterator<Item = String>,
+        inputs: Vec<Delta>,
+        pins: vepo_core::store::ReadPins<'a>,
+    ) -> Result<Self, ComputeError> {
+        if inputs.len() != labels.len() {
+            return Err(ComputeError::InvalidPlan(
+                "pinned inputs do not match the requested labels".into(),
+            ));
+        }
+        Self::from_deltas(store, labels.zip(inputs).collect(), pins)
+    }
+
+    fn from_deltas(
+        store: &'a VepoStore,
+        deltas: Vec<(String, Delta)>,
+        pins: vepo_core::store::ReadPins<'a>,
+    ) -> Result<Self, ComputeError> {
+        for (label, delta) in &deltas {
+            if delta.has_conflicts() {
                 return Err(ComputeError::InvalidPlan(format!(
                     "delta `{label}` ({}) has unresolved conflicts",
                     delta.id.short()
                 )));
             }
-            deltas.push((label.to_owned(), delta));
         }
         Ok(Self {
             store,

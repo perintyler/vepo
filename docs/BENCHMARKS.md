@@ -289,6 +289,19 @@ python3 scripts/bench_variant_preview.py --vepo "$VEPO" --repo "$REPO" \
 
 Use a public file and a unique literal. Keep the binary, input commit and sample fixed across runs. Check that both arms verified the same choices and left just the seed ref. Compare wall time, child CPU and output bytes separately. This measures the cost of requesting previews. It excludes creating the group, selecting a winner and verifying a change for publication.
 
+### Checking retained choices against active refs
+
+Set `VEPO` to an absolute executable path and `REPO` to an ordinary or bare Vepo repository. Its Git `HEAD` must contain `scripts/render_scaling.py` and `scripts/scaling.html`. Keep the source commit, binary and filesystem fixed across runs.
+
+```sh
+python3 -IB scripts/bench_retained_compute.py --vepo "$VEPO" --source "$REPO" \
+  --count 1024 --jobs 4
+```
+
+Use 2–1,024 choices and 1–8 jobs. In disposable repositories, the script checks the same edits as individual active refs and as one retained group with only the seed ref. Active refs include per-choice Delta records and history. The retained group leaves choices unpromoted. Both runs check every result and compute key, with one shared HTML check and one Python check per edit. This untimed diagnostic uses trusted native commands with selected inputs. Packed Git branches without reflogs provide a storage-only comparison.
+
+The script samples `.vepo` at initialization, after creation and after checking, both before and after truncating the SQLite WAL at each checkpoint. Compare checkpointed growth from the initial sample. These snapshots sum regular-file allocations (`st_blocks × 512`). They exclude directory blocks and filesystem metadata, miss transient peaks and do not account for shared extents.
+
 ### Retained storage
 
 Use two separate empty directories on independent idle filesystems with the same filesystem settings. Place the source repository, executable and result files outside the measured volumes. Use a full commit ID and a tracked regular text file.

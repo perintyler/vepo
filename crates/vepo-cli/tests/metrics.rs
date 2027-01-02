@@ -112,6 +112,104 @@ fn read_all_events(data_dir: &Path) -> Vec<Event> {
 }
 
 #[test]
+fn compute_batch_records_one_anonymous_summary_for_a_mixed_jsonl_report() {
+    use serde_json::{json, Value};
+
+    let repo = setup_git_repo();
+    let data = TempDir::new().unwrap();
+    let run = |args: &[&str]| {
+        let (rc, out, err) = run_vepo(repo.path(), data.path(), args, &[], None);
+        assert_eq!(rc, 0, "{args:?}: {out} {err}");
+        out
+    };
+    run(&["init"]);
+    run(&["new", "private-a"]);
+    run(&["new", "private-b"]);
+    run(&[
+        "edit",
+        "private-b",
+        "src/f1.ts",
+        "--replace",
+        "return 1;",
+        "--with",
+        "return 2;",
+    ]);
+    let plan = json!({"steps": [
+        {"name": "private-shared", "command": ["sh", "-c", "echo private-output"],
+         "inputs": {"PathPrefixes": ["src/f0.ts"]}, "cacheable": true},
+        {"name": "private-check", "command": ["sh", "-c", "grep -q 'return 1;' src/f1.ts"],
+         "inputs": {"PathPrefixes": ["src/f1.ts"]}, "deps": ["private-shared"], "cacheable": false}
+    ]});
+    fs::write(repo.path().join("private-plan.json"), plan.to_string()).unwrap();
+
+    // One worker makes the second shared step a batch hit, never an in-flight join.
+    let args = [
+        "compute",
+        "batch",
+        "private-a",
+        "private-b",
+        "--plan",
+        "private-plan.json",
+        "--jobs",
+        "1",
+        "--batch-only",
+        "private-shared",
+        "--jsonl",
+    ];
+    let out = run(&args);
+    let complete: Value = serde_json::from_str(out.lines().next_back().unwrap()).unwrap();
+    assert_eq!(complete["type"], "complete");
+    let batch = &complete["batch"];
+    assert_eq!(batch["reports"]["private-b"][0]["status"], "BatchHit");
+    assert_eq!(
+        batch["reports"]["private-b"][0]["stdout"],
+        "private-output\n"
+    );
+    assert_eq!(batch["reports"]["private-b"][1]["exit_code"], 1);
+    assert_eq!(batch["failed_count"], 1);
+    assert_eq!(batch["executed_count"], 3);
+
+    let expected = json!({
+        "candidates": 2, "failed_steps": 1,
+        "wall_ms": batch["total_wall_ms"], "child_cpu_ms": batch["total_cpu_ms"],
+        "steps": {"executed": 3, "cache_hit": 0, "batch_hit": 1,
+                  "inflight_coalesced": 0, "early_cutoff": 0, "skipped_failed_dep": 0}
+    });
+    let mut event = expected.clone();
+    event["kind"] = json!("compute_batch");
+    let summaries: Vec<_> = read_all_events(data.path())
+        .into_iter()
+        .filter(|e| matches!(e.kind, EventKind::ComputeBatch { .. }))
+        .map(|e| serde_json::to_value(e.kind).unwrap())
+        .collect();
+    assert_eq!(summaries, [event]);
+    let stats: Value = serde_json::from_str(&run(&["stats", "--json"])).unwrap();
+    let mut total = expected;
+    total["batches"] = json!(1);
+    assert_eq!(stats["compute_batch"], total);
+    for entry in fs::read_dir(data.path().join("events")).unwrap() {
+        let raw = fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(!raw.contains("private-"));
+        for label in ["private-a", "private-b"] {
+            let step = &batch["reports"][label][0];
+            for field in ["delta_id", "compute_key"] {
+                assert!(!raw.contains(step[field].as_str().unwrap()));
+            }
+        }
+    }
+    let off = TempDir::new().unwrap();
+    let (rc, _, err) = run_vepo(
+        repo.path(),
+        off.path(),
+        &args,
+        &[("VEPO_EVENTS", "off")],
+        None,
+    );
+    assert_eq!(rc, 0, "{err}");
+    assert!(!off.path().join("events").exists());
+}
+
+#[test]
 fn slot_command_events_distinguish_implicit_sync_without_targets_or_hook_input() {
     let repo = setup_git_repo();
     let data = TempDir::new().unwrap();

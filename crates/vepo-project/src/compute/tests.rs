@@ -867,6 +867,68 @@ fn duplicate_actions_leave_a_worker_for_an_independent_delta() {
 }
 
 #[test]
+fn retained_batch_shares_selected_inputs_without_publishing_children() {
+    let (dir, store, head) = init_git_repo(&[
+        ("src/a", "one\n"),
+        ("src/b", "two\n"),
+        ("note", "x"),
+        ("other", "y"),
+    ]);
+    let root = dir.path();
+    create_delta(&store, root, "base", &head, vec![]);
+    let parent = store.resolve("base").unwrap();
+    let rows =
+        [("first", "note"), ("second", "other"), ("changed", "src/b")].map(|(name, path)| {
+            let child = vepo_core::Delta::new(
+                vec![parent.id.clone()],
+                parent.base.clone(),
+                vec![make_delete_op(path)],
+                vec![],
+                Provenance::new("test", name),
+            );
+            (String::from(name), child)
+        });
+    let group = store
+        .store_variant_group("base", &parent.id, &rows)
+        .unwrap();
+    assert!(store.delete_ref_if_matches("base", &parent.id).unwrap());
+    let labels = ["second", "changed", "first"].map(String::from);
+    let batch = engine::PinnedBatch::resolve_group(&store, &group, &labels).unwrap();
+    let mut step = basic_step("read", "cat src/*");
+    step.inputs = InputSpec::PathPrefixes(vec!["src".into()]);
+    let plan = ComputePlan { steps: vec![step] };
+    let engine = ComputeEngine::open_selected(root).unwrap();
+
+    // Only the third deletion affects the selected workspace. A hit must
+    // still identify the requesting child, including on a fully warm run.
+    for expected_executions in [2, 0] {
+        let result = engine.run_pinned(&batch, &plan, 2).unwrap();
+        assert_eq!(result.failed_count, 0);
+        assert_eq!(result.executed_count, expected_executions);
+        assert_eq!(
+            result.cache_hit_count + result.coalesced_count,
+            3 - expected_executions
+        );
+        assert_eq!(result.reports.len(), 3);
+        for (name, child) in &rows {
+            let reports = &result.reports[name];
+            assert_eq!(reports.len(), 1);
+            assert_eq!(reports[0].delta_id, child.id.as_str());
+            assert_eq!(
+                reports[0].stdout,
+                if name == "changed" {
+                    "one\n"
+                } else {
+                    "one\ntwo\n"
+                }
+            );
+            assert!(store.resolve(child.id.as_str()).is_err());
+        }
+        assert!(store.list_refs().unwrap().is_empty());
+    }
+}
+
+#[test]
 fn batch_only_policy_isolates_identical_recipes_and_distinct_inputs() {
     let (dir, store, head) = init_git_repo(&[("value", "one\n")]);
     let root = dir.path();
@@ -3067,8 +3129,14 @@ fn virtual_cancellation_reaps_running_step_and_releases_pins() {
     use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
 
-    let (dir, store, head) = init_git_repo(&[("source", "input")]);
-    let id = create_delta(&store, dir.path(), "candidate", &head, vec![]);
+    let (dir, store, head) = init_git_repo(&[("left.txt", "left"), ("right.txt", "right")]);
+    let id = create_delta(
+        &store,
+        dir.path(),
+        "candidate",
+        &head,
+        vec![make_blob_op(&store, "prefix", b"parent-", false)],
+    );
     let engine = ComputeEngine::open_virtual(dir.path()).unwrap();
     let plan = ComputePlan::from_json_str(&serde_json::json!({"steps":[
         {"name":"producer","inputs":"FullTree","command":["/bin/sh","-ec","touch started && exec sleep 15"],
@@ -3104,8 +3172,48 @@ fn virtual_cancellation_reaps_running_step_and_releases_pins() {
         );
     });
     assert_eq!(engine.stats().unwrap().action_count, 0);
-    assert!(fs::read_dir(mounts).unwrap().next().is_none());
+    assert!(fs::read_dir(&mounts).unwrap().next().is_none());
     engine.prune(0).unwrap();
+
+    // After cancellation the same runner must mount each unpromoted sibling
+    // from its in-memory Delta, including the parent's inherited CAS blob.
+    let parent = store.resolve("candidate").unwrap();
+    let rows = [("left", "right.txt"), ("right", "left.txt")].map(|(label, remove)| {
+        let mut ops = parent.ops.clone();
+        ops.push(make_delete_op(remove));
+        let child = vepo_core::Delta::new(
+            vec![parent.id.clone()],
+            parent.base.clone(),
+            ops,
+            vec![],
+            Provenance::new("test", label),
+        );
+        (label.to_owned(), child)
+    });
+    let group = store
+        .store_variant_group("candidate", &parent.id, &rows)
+        .unwrap();
+    let batch =
+        engine::PinnedBatch::resolve_group(&store, &group, &["right".into(), "left".into()])
+            .unwrap();
+    store.drop_variant_group(&group).unwrap();
+    let read = ComputePlan {
+        steps: vec![basic_step("read", "cat prefix *.txt")],
+    };
+    let result = engine.run_pinned(&batch, &read, 2).unwrap();
+    assert_eq!(result.executed_count, 2);
+    assert_ne!(
+        result.reports["left"][0].input_digest,
+        result.reports["right"][0].input_digest
+    );
+    for (label, child) in rows {
+        let step = &result.reports[&label][0];
+        assert_eq!(step.delta_id, child.id.0);
+        assert_eq!(step.exit_code, 0, "{}", step.stderr);
+        assert_eq!(step.stdout, format!("parent-{label}"));
+        assert!(store.get_delta(&child.id).is_err());
+    }
+    assert!(fs::read_dir(mounts).unwrap().next().is_none());
 }
 
 #[test]

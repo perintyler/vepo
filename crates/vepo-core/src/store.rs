@@ -394,9 +394,13 @@ impl ReadPins<'_> {
 
     /// Call under the publication lock, before exposing a new candidate to workers.
     pub fn keep(&self, delta: &Delta) -> Result<(), StoreError> {
+        self.keep_id(&delta.id)
+    }
+
+    fn keep_id(&self, id: &DeltaId) -> Result<(), StoreError> {
         self.store.pin_gc_root(
-            &format!("{}:{}", self.group, delta.id.as_str()),
-            delta.id.as_str(),
+            &format!("{}:{}", self.group, id.as_str()),
+            id.as_str(),
             &self.group,
         )
     }
@@ -2264,6 +2268,15 @@ impl VepoStore {
     pub fn retain_inputs(&self, names: &[&str]) -> Result<(Vec<Delta>, ReadPins<'_>), StoreError> {
         let _publication = self.acquire_pub_lock()?;
         let inputs = self.pin_inputs(names)?;
+        let pins = self.retain_ids(inputs.iter().map(|d| &d.id))?;
+        Ok((inputs, pins))
+    }
+
+    /// Register exact, already loaded roots under the caller's publication lock.
+    fn retain_ids<'a>(
+        &self,
+        ids: impl ExactSizeIterator<Item = &'a DeltaId>,
+    ) -> Result<ReadPins<'_>, StoreError> {
         let group = format!("gc-read-{}", crate::events::new_op_id());
         let owner = fs::File::create_new(self.root.join(&group))?;
         owner.lock()?;
@@ -2274,16 +2287,16 @@ impl VepoStore {
         };
         // Register the group in one WAL commit. Declare the transaction after
         // the owner so a failed registration rolls back before ReadPins::drop.
-        let batch = (inputs.len() > 1)
+        let batch = (ids.len() > 1)
             .then(|| self.conn.unchecked_transaction())
             .transpose()?;
-        for d in &inputs {
-            pins.keep(d)?;
+        for id in ids {
+            pins.keep_id(id)?;
         }
         if let Some(tx) = batch {
             tx.commit()?;
         }
-        Ok((inputs, pins))
+        Ok(pins)
     }
 
     /// Atomically classify the completed diagnostic against its original
@@ -4282,6 +4295,83 @@ mod tests {
         let fresh = reader.pin_inputs(&["left", "right"]).unwrap();
         assert_eq!(fresh[0].id, c);
         assert_eq!(fresh[1].id, b);
+    }
+
+    #[test]
+    fn variant_read_pin_keeps_exact_parent_and_blob_after_group_drop() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let collector = VepoStore::open(dir.path()).unwrap();
+        let blob = store.put_blob(b"inherited").unwrap();
+        let op = DeltaOp {
+            path: "payload".into(),
+            tier: OpTier::Blob,
+            key: "file:*".into(),
+            op: OpKind::PutBlob {
+                blob: blob.clone(),
+                executable: false,
+                base_hash: None,
+            },
+        };
+        let parent = store
+            .create_delta(
+                Some("source"),
+                vec![],
+                test_base(dir.path()),
+                vec![op],
+                Provenance::new("test", "parent"),
+            )
+            .unwrap();
+        let child = Delta::new(
+            vec![parent.id.clone()],
+            parent.base.clone(),
+            parent.ops.clone(),
+            vec![],
+            Provenance::new("test", "child"),
+        );
+        let group = {
+            let _guard = store.acquire_pub_lock().unwrap();
+            store
+                .store_variant_group("source", &parent.id, &[("choice".into(), child.clone())])
+                .unwrap()
+        };
+        // Resolving the immutable parent ID as a name would pin the wrong row.
+        let decoy = store
+            .create_delta(
+                Some(parent.id.as_str()),
+                vec![],
+                parent.base.clone(),
+                vec![],
+                Provenance::new("test", "decoy"),
+            )
+            .unwrap();
+        assert_eq!(store.resolve(parent.id.as_str()).unwrap(), decoy);
+        let (selected, pins) = store
+            .retain_variant_inputs(&group, &["choice".into()])
+            .unwrap();
+        assert_eq!(selected.as_slice(), std::slice::from_ref(&child));
+        collector.drop_variant_group(&group).unwrap();
+        assert!(collector.delete_ref("source").unwrap());
+        assert!(collector.delete_ref(parent.id.as_str()).unwrap());
+        collector.gc_prune_unreferenced(false).unwrap();
+        assert!(matches!(
+            store.get_delta(&decoy.id),
+            Err(StoreError::NotFound(_))
+        ));
+        assert!(matches!(
+            store.get_delta(&child.id),
+            Err(StoreError::NotFound(_))
+        ));
+        assert_eq!(store.get_delta(&parent.id).unwrap(), parent);
+        assert_eq!(store.get_blob(&blob).unwrap(), b"inherited");
+
+        drop(pins);
+        collector.gc_prune_unreferenced(false).unwrap();
+        assert!(matches!(
+            store.get_delta(&parent.id),
+            Err(StoreError::NotFound(_))
+        ));
+        assert!(!store.cas().contains(&blob));
     }
 
     #[test]

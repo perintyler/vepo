@@ -110,6 +110,83 @@ fn preview_filter_can_skip_an_entire_page_without_losing_order() {
 }
 
 #[test]
+fn retained_inputs_follow_request_order_without_publishing_choices() {
+    let (repo, store, parent) = setup();
+    let rows = (0..1025).map(|n| variant(&parent, n)).collect::<Vec<_>>();
+    let group = {
+        let _guard = store.acquire_pub_lock().unwrap();
+        store
+            .store_variant_group("source", &parent.id, &rows)
+            .unwrap()
+    };
+    // A ref sharing a choice's name must neither supply nor receive that choice.
+    store.fork("source", "choice-512").unwrap();
+    let refs = store.list_refs().unwrap();
+    let db = Connection::open(repo.path().join(".vepo/vepo.db")).unwrap();
+    let unpublished = || {
+        assert_eq!(store.list_refs().unwrap(), refs);
+        assert_eq!(store.list_op_log(3, None).unwrap().len(), 2);
+        let count: i64 = db
+            .query_row("SELECT count(*) FROM deltas", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1, "only the parent should be stored");
+    };
+    let order = [1024, 511, 512, 0];
+    let names = order.map(|i| rows[i].0.clone());
+    let (inputs, pins) = store.retain_variant_inputs(&group, &names).unwrap();
+    assert_eq!(inputs, order.map(|i| rows[i].1.clone()));
+    unpublished();
+    drop(pins);
+    unpublished();
+    assert_eq!(store.load_variant_group(&group).unwrap(), (parent.id, rows));
+}
+
+#[test]
+fn retained_inputs_reject_invalid_selections_without_leaking_pins() {
+    let (repo, store, parent) = setup();
+    let group = {
+        let _guard = store.acquire_pub_lock().unwrap();
+        store
+            .store_variant_group(
+                "source",
+                &parent.id,
+                &[variant(&parent, 1), variant(&parent, 2)],
+            )
+            .unwrap()
+    };
+    let db = Connection::open(repo.path().join(".vepo/vepo.db")).unwrap();
+    let reject = |id: &str, names: &[&str]| {
+        let names = names.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert!(
+            store.retain_variant_inputs(id, &names).is_err(),
+            "{names:?}"
+        );
+        assert_eq!(
+            store.list_refs().unwrap(),
+            [("source".to_owned(), parent.id.clone())]
+        );
+        assert_eq!(store.list_op_log(2, None).unwrap().len(), 1);
+        let counts = db
+            .query_row(
+                "SELECT (SELECT count(*) FROM pinned_gc_roots), (SELECT count(*) FROM deltas)",
+                [],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .unwrap();
+        assert_eq!(counts, (1, 1));
+    };
+    reject(&group, &[]);
+    reject(&group, &["choice-1", ""]);
+    reject(&group, &["choice-1", "source"]);
+    reject(&group, &["choice-1", "choice-2", "choice-1"]);
+    reject(&group[..12], &["choice-1"]);
+    reject(&"0".repeat(64), &["choice-1"]);
+    store.load_variant_group(&group).unwrap();
+    assert_eq!(db.execute("UPDATE variant_groups SET frames = substr(frames,1,length(frames)-1) WHERE group_id=?1", [&group]).unwrap(), 1);
+    reject(&group, &["choice-1"]);
+}
+
+#[test]
 fn group_pin_survives_ref_loss_and_drop_releases_it() {
     let (repo, store, parent) = setup();
     let group = {
