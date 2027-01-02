@@ -200,8 +200,9 @@ Opts the current checkout into `vepo`. Creates `.vepo/` without modifying host `
 
 The store belongs to one checkout, not to the Git repository. In a linked Git worktree (`git worktree add`) with no store whose main checkout has one, every command that opens the store fails (exit `1`) with ``vepo not initialized at <worktree>: this is a linked Git worktree of <main>, and the vepo store is in that checkout. To use that store, rerun as `vepo -C <main> <command>` (commands then use that checkout's HEAD and files, not this worktree's). For a separate store here that shares no Deltas with it, run `vepo init` `` and never reads or writes the main checkout's store. `vepo doctor` prints a line naming the main checkout. `vepo slot create` (including `--from-hook`) creates a separate store in the worktree and says so on `stderr`; MCP write tools create one too, and `vepo_delta_list` and `vepo_status` return a `note` naming the main checkout while the worktree has none. A main checkout, a Slot, a submodule and a worktree of a bare repository keep ``vepo not initialized at <dir> (run `vepo init`)``. *(`implemented`: `linked_worktree.rs`.)*
 
-#### `vepo new <ref> [--base <git-rev>] [--from <read_target>] [--reuse] [--switch]`  (`partial`)
+#### `vepo new <ref> [--base <git-rev>] [--json] [--from <read_target>] [--reuse] [--switch]`  (`partial`)
 Creates `<ref>` without materializing a directory (checkout-free). *(`implemented` with `--base`; `--force` replaces an existing ref.)*
+- `--json` returns `name`, the full `delta_id` and the stored `base_oid` (a Git commit ID or `UNBORN` for a branch without a commit) as created, even if another writer advances the ref before the response arrives. Pass `delta_id` directly to `vepo fork` or `vepo edit` as `--expected-delta-id` without a second lookup.
 - `--from <read_target>`: Static fork—creates an independent ref whose initial `delta_id` equals `<read_target>`. *(`planned` as a flag; `vepo fork <from> <to>` does this today.)*
 - If `<ref>` already exists: exits `2` (`REF_EXISTS`) unless `--reuse` is passed with no conflicting `--base`/`--from`; passing `--reuse` with a contradictory `--base` MUST exit `2` (`BASE_MISMATCH`). *(`partial`: an existing ref is refused with exit `1`; `--reuse` and `--switch` are `planned`.)*
 
@@ -925,7 +926,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo` | `--repo`, `-C` | implemented | Global repository root (spec's `--repo <path>`). |
 | `vepo` | `--quiet`, `-q`, `--no-color` | planned | Global flags in §3.1. |
 | `vepo init` | `--detect` | implemented | |
-| `vepo new` | `--base`, `--force` | implemented | |
+| `vepo new` | `--base`, `--force`, `--json` | implemented | |
 | `vepo new` | `--from`, `--reuse`, `--switch` | planned | `vepo fork <from> <to>` covers `--from`. |
 | `vepo fork` | `--force`, `--expected-delta-id`, `--json` | implemented | `--force` applies only to one unguarded destination. |
 | `vepo fork` | `--variants` | implemented | Requires `--expected-delta-id`. Supply fresh names and edits as JSON instead of positional destinations. |

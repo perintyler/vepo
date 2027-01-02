@@ -4,9 +4,10 @@ Wire `vepo` into Claude Code or Codex via MCP so agents read, edit (with optimis
 
 ## Start several writers from one revision
 
-Give each writer a different name. If `seed` is a moving name, use its last observed full Delta ID as a guard.
+Give each writer a different name. For a new seed, capture its full Delta ID at creation with `jq` and guard the fork with it. For an existing seed, skip the first line and use its last observed full Delta ID.
 
 ```sh
+seed_id=$(vepo new seed --json | jq -er .delta_id) || exit 1
 vepo fork seed parser-a parser-b tests --expected-delta-id "$seed_id" --json
 ```
 
