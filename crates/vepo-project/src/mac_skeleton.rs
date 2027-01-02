@@ -685,7 +685,14 @@ impl MacWarmSkeletonProjector {
         // Cover discovery, removal and copying as well as the package manager.
         // Dropping the sender wakes the reporter on every return path.
         with_dep_progress(opts.startup_progress_path.as_deref(), || {
-            self.prepare_modules(slot_dir, view, opts, None, None, ModuleLifetime::Reusable)
+            self.prepare_modules(
+                slot_dir,
+                view,
+                opts,
+                WorkspaceScan::Discover,
+                None,
+                ModuleLifetime::Reusable,
+            )
         })
     }
 
@@ -701,7 +708,7 @@ impl MacWarmSkeletonProjector {
                 slot_dir,
                 view,
                 opts,
-                host_nested_nm,
+                host_nested_nm.map_or(WorkspaceScan::Discover, WorkspaceScan::ShallowHost),
                 None,
                 ModuleLifetime::Reusable,
             )
@@ -713,7 +720,7 @@ impl MacWarmSkeletonProjector {
         slot_dir: &Path,
         view: &VirtualView<'_>,
         opts: &MountOpts,
-        pre_scanned_host_nm: Option<&BTreeSet<PathBuf>>,
+        scan: WorkspaceScan<'_>,
         cargo_target: Option<&Path>,
         lifetime: ModuleLifetime,
     ) -> Result<(), ProjectError> {
@@ -743,14 +750,14 @@ impl MacWarmSkeletonProjector {
         // On an ordinary read-only reuse, keep the shallow warm repair for
         // dependencies installed since this Slot was first materialized.
         if !refresh_nested {
-            if let Some(scanned) = pre_scanned_host_nm {
+            if let WorkspaceScan::ShallowHost(scanned) = scan {
                 workspaces.extend(scanned.iter().cloned());
             } else {
                 let (_, scanned) = Self::scan_host_depth3_dirs(&self.repo_root);
                 workspaces.extend(scanned);
             }
         } else {
-            for root in [self.repo_root.as_path(), slot_dir] {
+            for root in scan.refresh_roots(&self.repo_root, slot_dir) {
                 let mut it = WalkDir::new(root).min_depth(1).into_iter();
                 while let Some(entry) = it.next() {
                     // A build on the host may delete files while we walk.
@@ -4726,6 +4733,28 @@ const EPHEMERAL_MODULE_DIRS: &[&str] = &[".vite", ".vite-temp", ".cache"];
 /// Per-package fingerprint of a Slot's private copy, kept inside that copy.
 const WRITABLE_MANIFEST: &str = ".vepo-writable-manifest";
 const WRITABLE_MANIFEST_VERSION: &str = "vepo-writable-modules v4";
+
+enum WorkspaceScan<'a> {
+    Discover,
+    ShallowHost(&'a BTreeSet<PathBuf>),
+    FreshDiagnostic(&'a BTreeMap<String, Entry>),
+}
+
+impl WorkspaceScan<'_> {
+    fn refresh_roots<'a>(&self, host: &'a Path, slot: &'a Path) -> impl Iterator<Item = &'a Path> {
+        // A fresh diagnostic has no prior install or submodules. Its manifest
+        // includes sync files and links. The isolated venvs and Git directory
+        // are pruned by the walker. Fall back on any possible package path,
+        // including a deletion, and always discover untracked host packages.
+        let scan_slot = match self {
+            Self::FreshDiagnostic(entries) => {
+                entries.keys().any(|path| path.contains("node_modules"))
+            }
+            _ => true,
+        };
+        std::iter::once(host).chain(scan_slot.then_some(slot))
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ModuleLifetime {
