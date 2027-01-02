@@ -405,7 +405,24 @@ Rebase and queue auto-rebase compare each touched Git entry by kind, exact bytes
 #### `vepo queue [--land] [--strict] [--policy <name>] [--message <msg>] [--expected-head <git-oid>] [--expected-branch <branch>] <read_target1> <read_target2> ... -- [cmd...]`  (`partial`)
 Evaluates combinations of Deltas using pinned IDs. Without a command the queue checks composition only. The report has `publication_eligible: false` and `landed_oid: null`.
 
-> **Status:** `vepo queue <deltas...> [--verify <cmd> | -- <cmd>] [--land] [--strict] [--delete] [--auto-rebase] [--regen-lockfiles] [-m] [--json]`. `--land` exits `6` (`VERIFIED_LAND_UNAVAILABLE`) before auto-rebase, checks, publication or deletion. `--delete` and `-m/--message` only ever configured `--land`: given without it they are a usage error (exit `2`) and nothing runs; `--message` has no default. Without `--land`, `--auto-rebase` rebases only bases strictly behind HEAD (#32); other relations are reported as solo failures. Since #29 a line the User Primary Workspace holds unsaved work for is also reported as a solo failure (`refusing to auto-rebase: DIRTY_WORKSPACE ...`) and is not rebased. `--policy`, `--expected-head`, `--expected-branch` and `--allow-dependent` are `planned`. Exit codes differ from the outcome table: nothing accepted exits `1`; `--strict` partial refusal exits `3`; exit `8` is not used.
+> **Status:** `vepo queue <deltas...> [--verify <cmd> | -- <cmd>] [--land] [--strict] [--delete] [--auto-rebase] [--regen-lockfiles] [--isolate-budget N] [-m] [--json]`. `--land` exits `6` (`VERIFIED_LAND_UNAVAILABLE`) before auto-rebase, checks, publication or deletion. `--delete` and `-m/--message` only ever configured `--land`: given without it they are a usage error (exit `2`) and nothing runs; `--message` has no default. Without `--land`, `--auto-rebase` rebases only bases strictly behind HEAD (#32); other relations are reported as solo failures. Since #29 a line the User Primary Workspace holds unsaved work for is also reported as a solo failure (`refusing to auto-rebase: DIRTY_WORKSPACE ...`) and is not rebased. `--policy`, `--expected-head`, `--expected-branch` and `--allow-dependent` are `planned`. Exit codes differ from the outcome table: nothing accepted exits `1`; `--strict` partial refusal exits `3`; exit `8` is not used.
+
+<a id="queue-failure-isolation"></a>
+
+**Queue failure isolation.** Add `--isolate-budget N` (1–256) with a verification command and 2–16 distinct, resolved Delta revisions at HEAD. This option conflicts with `--auto-rebase` and `--regen-lockfiles`. Use a trusted, repeatable command in a stable external environment. Exit 0 means pass, 1 means assertion failure, and other codes are inconclusive for isolation. Structural conflicts, incomplete logs, detected setup errors, changed source inputs and conflicting evidence cannot certify failures. The diagnostic has no publication authority and does not alter the queue's acceptance or exit policy.
+
+If the full combination fails, the queue reuses observations from this invocation and checks the unmodified base before searching additional subsets in increasing size. The budget counts extra subset attempts, including the base and attempts that cannot execute. It excludes ordinary queue work. No extra subsets run after full success. The JSON report includes `isolation` only when the search runs.
+
+| Field | Meaning |
+| --- | --- |
+| `sources` | Ordered names and full pinned Delta IDs. Bit 0 denotes the first source. |
+| `observations` | Subset masks and reconciled checks. Mask 0 denotes the base. Logs and digests are included when available. |
+| `minimal_failures`, `minimal_masks` | Failing groups by name and corresponding masks. Every proper subset must have passed. |
+| `budget`, `checks_reused`, `additional_checks` | Requested limit, queue observations used and extra subsets attempted. |
+| `base`, `complete` | Base result (true, false or null) and whether the minimal failure list is exhaustive. |
+| `unresolved_count`, `pruned_count` | Unsettled subsets and subsets excluded because they contain an observed failure. A superset can still pass. |
+
+An empty list with `complete: false` leaves the cause unresolved. Each result describes the supplied command on the pinned sources. Avoid inferring blame for an unrelated failure with the same exit code.
 
 - **Proposed acceptance algorithm:**
   1. Test the full composed batch first. If it passes, accept all (exit `0`).
@@ -924,7 +941,7 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo resolve` | `--ours`, `--theirs`, `--file`, `--stdin`, `--symbol` | planned | |
 | `vepo restack` | | planned | `vepo rebase <target> --onto <rev>` re-anchors one Delta. |
 | `vepo rebase` | `--onto`, `--force` | implemented | Not in the design; §8 lists it as an alias for `restack`. Refuses non-behind bases unless `--force` (#30). `--onto` peels an annotated tag to its commit. |
-| `vepo queue` | `--strict` | partial | Diagnostic-only queue evaluation (`--land`, `--message`, `--delete` removed). Diagnostics can exit 1 or 3. |
+| `vepo queue` | `--strict`, `--isolate-budget` | partial | Diagnostic-only queue evaluation (`--land`, `--message`, `--delete` removed). Diagnostics can exit 1 or 3. |
 | `vepo queue` | `--land`, `--message`, `--delete`, `--policy`, `--expected-head`, `--expected-branch`, `--allow-dependent` | planned | |
 | `vepo land` | `--message`, `--require-verified`, `--verify-cmd`, `--expected-head`, `--expected-branch`, `--expected-delta-id`, `--verified-input` | partial | Fresh inline source check only (`--policy` and `--verdict` removed). |
 | `vepo land` | `--include-new`, `--yes` | implemented | Not in the design; consent for new files captured from disk (#31). |

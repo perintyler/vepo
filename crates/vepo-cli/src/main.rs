@@ -999,6 +999,9 @@ enum Cmd {
     Queue {
         #[arg(required = true)]
         deltas: Vec<String>,
+        /// On failure, spend at most N extra subset checks to isolate minimal failures (2–16 inputs, exit 1 for assertions).
+        #[arg(long, value_parser = clap::value_parser!(u16).range(1..=256), conflicts_with_all = ["auto_rebase", "regen_lockfiles"])]
+        isolate_budget: Option<u16>,
         /// Verification shell command (e.g. `pnpm test` or `cargo test`) run against candidate composed trees
         #[arg(long)]
         verify: Option<String>,
@@ -6269,6 +6272,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
         }
         Cmd::Queue {
             deltas,
+            isolate_budget,
             verify,
             auto_rebase,
             regen_lockfiles,
@@ -6281,11 +6285,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 ok: bool,
                 exit_code: Option<i32>,
                 error_tail: Option<String>,
+                observation: Option<serde_json::Value>,
             }
-            enum VerifyCmd {
-                Direct(String, Vec<String>),
-                Shell(String),
-            }
+            let mut isolation = None;
             let has_shell_meta = |s: &str| -> bool {
                 s.chars().any(|c| {
                     matches!(
@@ -6311,20 +6313,17 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     )
                 })
             };
-            let verify_cmd: Option<VerifyCmd> = if let Some(vcmd) = verify {
-                Some(VerifyCmd::Shell(vcmd))
-            } else if !command.is_empty() {
-                if command.len() == 1 && has_shell_meta(&command[0]) {
-                    Some(VerifyCmd::Shell(command[0].clone()))
-                } else {
-                    Some(VerifyCmd::Direct(
-                        command[0].clone(),
-                        command[1..].to_vec(),
-                    ))
-                }
+            let verify_cmd = if let Some(vcmd) = verify {
+                Some(vec!["sh".to_string(), "-c".into(), vcmd])
+            } else if command.len() == 1 && has_shell_meta(&command[0]) {
+                Some(vec!["sh".to_string(), "-c".into(), command[0].clone()])
             } else {
-                None
+                (!command.is_empty()).then_some(command)
             };
+            if isolate_budget.is_some() {
+                anyhow::ensure!(verify_cmd.is_some(), "--isolate-budget requires a verification command");
+                anyhow::ensure!((2..=16).contains(&deltas.len()), "--isolate-budget requires 2 to 16 Deltas");
+            }
             let store = VepoStore::open(&repo_root)?;
             let cfg = VepoConfig::load(&repo_root);
             let lockfiles = cfg.effective_lockfiles();
@@ -6347,6 +6346,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             }
             let names: Vec<_> = deltas.iter().map(String::as_str).collect();
             let (inputs,pins) = store.retain_inputs(&names)?;
+            if isolate_budget.is_some() {
+                for (i, d) in inputs.iter().enumerate() {
+                    let name = names[i];
+                    anyhow::ensure!(!d.has_conflicts(), "isolation requires resolved inputs");
+                    anyhow::ensure!(!inputs[..i].iter().any(|other| other.id == d.id), "duplicate Delta revision");
+                    if name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        anyhow::ensure!(name.eq_ignore_ascii_case(&d.id.0), "revision shadowed by a ref");
+                    }
+                }
+            }
             for (name, d) in deltas.iter().zip(inputs) {
                 if d.base.git_oid != pinned_head {
                     // Same rule as `vepo rebase`: only a base strictly behind HEAD is
@@ -6447,7 +6456,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                     capture_writes: false,
                     readonly_paths: cfg.readonly_paths.clone(),
                     no_sandbox: cfg.sandbox.as_deref() == Some("off"),
-                    direct_seatbelt: true,
+                    // Use the same launcher for sequential and parallel observations.
+                    direct_seatbelt: isolate_budget.is_none(),
                     env_templates: cfg.env.clone(),
                     services: cfg.services.clone(),
                     sync_files: cfg.sync_files.clone(),
@@ -6503,19 +6513,23 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         VerifyOutcome {
                             ok: false,
                             exit_code: None,
+                            observation: isolate_budget.map(|_| serde_json::json!({
+                                "check": {"outcome":"inconclusive","reason":"composition conflict"}
+                            })),
                             error_tail: Some(format!(
                                 "{} structural conflict(s)",
                                 cand.conflicts.len()
                             )),
                         }
                     } else if let Some(ref vcmd) = verify_cmd {
-                        let run = |program: &str, args: &[String]| {
-                            run_private_checkout(s, &repo_root, cand, PrivateUse::Diagnostic, program, args, opts)
-                        };
-                        let outcome = match vcmd {
-                            VerifyCmd::Direct(prog, args) => run(prog, args)?,
-                            VerifyCmd::Shell(cmd) => run("sh", &["-c".into(), cmd.clone()])?,
-                        };
+                        let outcome = run_private_checkout(
+                            s, &repo_root, cand, PrivateUse::Diagnostic, &vcmd[0], &vcmd[1..], opts
+                        )?;
+                        let observation = isolate_budget.map(|_| {
+                            let mut check = experiment::classify(&repo_root, &cfg, vcmd, &outcome);
+                            check.as_object_mut().unwrap().remove("stdout");
+                            serde_json::json!({"candidate_id":cand.id.0,"check":check})
+                        });
                         let ok = outcome.exec.exit_code == 0;
                         let error_tail = if ok {
                             None
@@ -6529,12 +6543,14 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         };
                         VerifyOutcome {
                             ok,
+                            observation,
                             exit_code: Some(outcome.exec.exit_code),
                             error_tail,
                         }
                     } else {
                         VerifyOutcome {
                             ok: true,
+                            observation: None,
                             exit_code: Some(0),
                             error_tail: None,
                         }
@@ -6551,7 +6567,8 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
 
                 let all_ids = pinned_id_strs(&eligible_deltas);
                 let cand_all = compose_for_queue(&store, &all_ids)?;
-                if verify_candidate(&store, &eligible_deltas, &cand_all)?.ok {
+                let full = verify_candidate(&store, &eligible_deltas, &cand_all)?;
+                if full.ok {
                     accepted = eligible_deltas.clone();
                 } else {
                     // Parallel solo checks each own a fresh source directory.
@@ -6635,12 +6652,16 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                         let only = solo_ok.remove(0);
                         accepted.push(only);
                     } else if solo_ok.len() > 1 {
-                        let ok_ids = pinned_id_strs(&solo_ok);
-                        let cand_ok = compose_for_queue(&store, &ok_ids)?;
-                        if verify_candidate(&store, &solo_ok, &cand_ok)?.ok {
+                        let combined = if solo_ok == eligible_deltas {
+                            full
+                        } else {
+                            let cand_ok = compose_for_queue(&store, &pinned_id_strs(&solo_ok))?;
+                            verify_candidate(&store, &solo_ok, &cand_ok)?
+                        };
+                        if combined.ok {
                             accepted = solo_ok;
                         } else {
-                            // Binary bisection to find the maximal compatible subset in O(k log N) checks.
+                            // Split failed batches in queue order, preserving the actual failed observation.
                             let first = solo_ok[0].clone();
                             accepted.push(first);
 
@@ -6652,7 +6673,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                 verify_candidate: &F,
                                 accepted: &mut Vec<String>,
                                 batch: &[String],
-                                known_fails: bool,
+                                known_failure: Option<VerifyOutcome>,
                                 incompatible: &mut Vec<serde_json::Value>,
                             ) -> Result<()>
                             where
@@ -6662,7 +6683,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                 if batch.is_empty() {
                                     return Ok(());
                                 }
-                                if !known_fails {
+                                let v = if let Some(failure) = known_failure {
+                                    failure
+                                } else {
                                     let mut trial = accepted.clone();
                                     trial.extend_from_slice(batch);
                                     let trial_ids: Vec<&str> =
@@ -6673,38 +6696,13 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                         *accepted = trial;
                                         return Ok(());
                                     }
-                                    if batch.len() == 1 {
-                                        let reason = if trial_delta.has_conflicts() {
-                                            format!(
-                                                "{} structural conflict(s)",
-                                                trial_delta.conflicts.len()
-                                            )
-                                        } else {
-                                            "passed solo, failed combined verification".to_string()
-                                        };
-                                        incompatible.push(serde_json::json!({
-                                            "delta": batch[0],
-                                            "with": accepted,
-                                            "reason": reason,
-                                            "exit_code": v.exit_code,
-                                            "error_tail": v.error_tail,
-                                        }));
-                                        return Ok(());
-                                    }
-                                } else if batch.len() == 1 {
-                                    let mut trial = accepted.clone();
-                                    trial.push(batch[0].clone());
-                                    let trial_ids: Vec<&str> =
-                                        trial.iter().map(|n| pinned_ids[n].0.as_str()).collect();
-                                    let trial_delta = compose_for_queue(store, &trial_ids)?;
-                                    let v = verify_candidate(store, &trial, &trial_delta)?;
-                                    let reason = if trial_delta.has_conflicts() {
-                                        format!(
-                                            "{} structural conflict(s)",
-                                            trial_delta.conflicts.len()
-                                        )
+                                    v
+                                };
+                                if batch.len() == 1 {
+                                    let reason = if v.exit_code.is_none() {
+                                        v.error_tail.as_deref().unwrap_or("structural conflict")
                                     } else {
-                                        "passed solo, failed combined verification".to_string()
+                                        "passed solo, failed combined verification"
                                     };
                                     incompatible.push(serde_json::json!({
                                         "delta": batch[0],
@@ -6726,7 +6724,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     verify_candidate,
                                     accepted,
                                     left,
-                                    false,
+                                    None,
                                     incompatible,
                                 )?;
                                 let left_all_accepted = accepted.len() == before_len + left.len();
@@ -6737,7 +6735,9 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                     verify_candidate,
                                     accepted,
                                     right,
-                                    left_all_accepted,
+                                    // The right trial equals the failed parent only
+                                    // if every left member joined the accepted prefix.
+                                    left_all_accepted.then_some(v),
                                     incompatible,
                                 )
                             }
@@ -6749,10 +6749,36 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                                 &verify_candidate,
                                 &mut accepted,
                                 &solo_ok[1..],
-                                true,
+                                Some(combined),
                                 &mut incompatible,
                             )?;
                         }
+                    }
+                    if let Some(budget) = isolate_budget {
+                        // Release the cache lock before any additional checkout.
+                        let cached = std::mem::take(&mut *verify_cache.lock().unwrap());
+                        let observed = cached.into_iter().filter_map(|(ids, result)| {
+                            result.observation.map(|row| (ids, row))
+                        });
+                        isolation = Some(experiment::queue::diagnose(
+                            &eligible_deltas, &pinned_ids, usize::from(budget), observed,
+                            |subset| {
+                                let candidate = match subset {
+                                    [] => {
+                                        let base = vepo_core::Delta::new(
+                                            vec![], cand_all.base.clone(), vec![], vec![],
+                                            Provenance::new("vepo-queue", "isolation base"),
+                                        );
+                                        pins.put_candidate(&base)?;
+                                        base
+                                    }
+                                    [only] => store.get_delta(&pinned_ids[only])?,
+                                    _ => compose_for_queue(&store, &pinned_id_strs(subset))?,
+                                };
+                                verify_candidate(&store, subset, &candidate)?.observation
+                                    .context("missing queue observation")
+                            },
+                        ));
                     }
                 }
             }
@@ -6760,21 +6786,22 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             let is_partial =
                 !accepted.is_empty() && (!solo_failed.is_empty() || !incompatible.is_empty());
             if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "pinned_head": pinned_head,
-                        "pinned_branch": host.symbolic_branch_ref,
-                        "accepted": accepted,
-                        "accepted_delta_ids": pinned_id_strs(&accepted),
-                        "solo_failed": solo_failed,
-                        "solo_failures": solo_failures,
-                        "incompatible": incompatible,
-                        "partial": is_partial,
-                        "landed_oid": null,
-                        "publication_eligible": false,
-                    }))?
-                );
+                let mut report = serde_json::json!({
+                    "pinned_head": pinned_head,
+                    "pinned_branch": host.symbolic_branch_ref,
+                    "accepted": accepted,
+                    "accepted_delta_ids": pinned_id_strs(&accepted),
+                    "solo_failed": solo_failed,
+                    "solo_failures": solo_failures,
+                    "incompatible": incompatible,
+                    "partial": is_partial,
+                    "landed_oid": null,
+                    "publication_eligible": false,
+                });
+                if let Some(report_isolation) = isolation {
+                    report["isolation"] = report_isolation;
+                }
+                println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
                 println!(
                     "Queue summary (pinned {}): accepted=[{}] solo_failed=[{}] incompatible={}",
@@ -6796,6 +6823,10 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                             .join(", "),
                         inc["reason"].as_str().unwrap_or("?")
                     );
+                }
+                if let Some(report) = isolation {
+                    println!("Minimal failures: {} ({} additional checks, complete={})",
+                        report["minimal_failures"],report["additional_checks"],report["complete"]);
                 }
             }
             if strict && is_partial {
