@@ -317,9 +317,7 @@ pub enum PublishCasError {
 /// Capture the triple-pinned host publication identity: `(repo_identity, symbolic_branch_ref, head_oid)`.
 pub fn pin_host_head(repo_root: &Path) -> Result<PublishTargetPin, GitError> {
     let canon = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    head_transaction::require_host(repo_root)?;
-    let head_oid =
-        head_transaction::run_host_git(repo_root, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+    let head_oid = head_transaction::host_head(repo_root)?;
     let branch = head_transaction::host_git(repo_root)
         .args(["symbolic-ref", "-q", "HEAD"])
         .output()?;
@@ -1164,6 +1162,46 @@ mod tests {
             require_clean(root, &names, Checkout::Ordinary),
             Err(PublishCasError::DirtyHost(_))
         ));
+    }
+
+    #[cfg(unix)]
+    fn assert_checkout_pin(name: &std::ffi::OsStr) {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().join(name);
+        fs::create_dir(&root).unwrap();
+        run_git(&root, &["init", "-b", "main"]).unwrap();
+        assert!(pin_host_head(&root).is_err(), "unborn HEAD");
+
+        run_git(&root, &["config", "user.email", "vepo@test.local"]).unwrap();
+        run_git(&root, &["config", "user.name", "vepo"]).unwrap();
+        run_git(&root, &["commit", "--allow-empty", "-m", "initial"]).unwrap();
+        let mut expected = PublishTargetPin {
+            repo_identity: root.canonicalize().unwrap().display().to_string(),
+            symbolic_branch_ref: Some("refs/heads/main".into()),
+            head_oid: run_git(&root, &["rev-parse", "--verify", "HEAD^{commit}"]).unwrap(),
+        };
+        assert_eq!(pin_host_head(&root).unwrap(), expected);
+        let sub = root.join("nested");
+        fs::create_dir(&sub).unwrap();
+        assert!(pin_host_head(&sub).is_err(), "not the checkout root");
+
+        run_git(&root, &["checkout", "--detach"]).unwrap();
+        expected.symbolic_branch_ref = None;
+        assert_eq!(pin_host_head(&root).unwrap(), expected);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pin_host_head_preserves_embedded_and_trailing_newlines_in_checkout_path() {
+        assert_checkout_pin(std::ffi::OsStr::new("checkout\nwith newline\n"));
+    }
+
+    // macOS filesystems can reject non-UTF-8 names before Git sees them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pin_host_head_checks_checkout_path_before_lossy_display_conversion() {
+        use std::os::unix::ffi::OsStrExt;
+        assert_checkout_pin(std::ffi::OsStr::from_bytes(b"checkout-\xff"));
     }
 
     #[test]
