@@ -204,7 +204,7 @@ struct PathOnly {
 }
 
 /// What a listing shows of one Delta, without its op payloads.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DeltaSummary {
     pub base: BaseRef,
     pub ops: usize,
@@ -1485,10 +1485,24 @@ impl VepoStore {
         )?;
         let mut rows = stmt.query([])?;
         let mut chain_rows = std::collections::HashMap::new();
-        let mut out = Vec::new();
+        // Keep only an index into the output for each successful Delta. A unique
+        // revision needs no extra BaseRef copy, and aliases skip decompression.
+        let mut first = std::collections::HashMap::<String, usize>::new();
+        let mut out = Vec::<RefSummary>::new();
         while let Some(row) = rows.next()? {
             let name: String = row.get(0)?;
             let id = HashId(row.get::<_, String>(1)?);
+            if let Some(summary) = first
+                .get(id.as_str())
+                .and_then(|&i| out[i].summary.as_ref().ok())
+            {
+                out.push(RefSummary {
+                    name,
+                    id,
+                    summary: Ok(summary.clone()),
+                });
+                continue;
+            }
             let summary = match row.get::<_, Option<String>>(2)? {
                 None => Err(StoreError::NotFound(id.0.clone())),
                 Some(base_json) => get_json_col(row, 3)
@@ -1505,6 +1519,9 @@ impl VepoStore {
                         })
                     }),
             };
+            if summary.is_ok() {
+                first.insert(id.0.clone(), out.len());
+            }
             out.push(RefSummary { name, id, summary });
         }
         Ok(out)
@@ -3345,6 +3362,7 @@ mod tests {
                 Conflict::new("b.txt", "decl:f#body", "both changed", vec![side("b.txt")]),
             ],
         );
+        store.create_ref("alias", &wide.id).unwrap();
         let statements_without_chains = count_statements(&store.conn, || summaries(&store)).1;
         assert_eq!(statements_without_chains, 1);
 
@@ -3386,6 +3404,7 @@ mod tests {
         assert_eq!(
             counts,
             [
+                ("alias", 300, 0),
                 ("conflicted", 1, 2),
                 ("empty", 0, 0),
                 ("few", 2, 0),
@@ -3405,7 +3424,7 @@ mod tests {
         }
         let (listed, statements) = count_statements(&store.conn, || summaries(&store));
         assert_eq!(listed, summaries_via_get_delta(&store));
-        assert_eq!(listed.len(), 57);
+        assert_eq!(listed.len(), 58);
         assert_eq!(statements, 1 + links);
     }
 
@@ -3441,6 +3460,7 @@ mod tests {
             "a",
             r#"[{"path":"x.txt","op":{"NoSuchOp":1}},{"path":"y.txt","tier":[],"key":7}]"#,
         );
+        store.fork("b", "d").unwrap();
         set_ops("b", "not json");
         assert!(store
             .get_delta(&store.get_ref_id("a").unwrap().unwrap())
@@ -3448,10 +3468,11 @@ mod tests {
 
         let listed = store.list_ref_summaries().unwrap();
         let names: Vec<&str> = listed.iter().map(|r| r.name.as_str()).collect();
-        assert_eq!(names, ["a", "b", "c"]);
+        assert_eq!(names, ["a", "b", "c", "d"]);
         assert_eq!(listed[0].summary.as_ref().unwrap().ops, 2);
         assert!(listed[1].summary.is_err());
         assert_eq!(listed[2].summary.as_ref().unwrap().ops, 1);
+        assert!(listed[3].summary.is_err());
     }
 
     #[test]

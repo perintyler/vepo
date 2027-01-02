@@ -158,22 +158,61 @@ enum Target {
     Draft(Draft),
 }
 
+fn freeze(doc: vepo_core::store::drafts::Document<'_>) -> Result<FrozenText, ProjectError> {
+    if doc.size() > u32::MAX as usize {
+        return Err(refuse("file exceeds Tree-sitter byte range"));
+    }
+    Ok(doc.freeze()?)
+}
+
+struct DraftFiles {
+    base: HashId,
+    // Only absence permits fallback. A bad draft block remains a per-path error.
+    edits: Vec<Result<Option<FrozenText>, ProjectError>>,
+}
+
+fn freeze_draft(
+    store: &VepoStore,
+    paths: &[(String, LangKind)],
+    draft: &Draft,
+) -> Result<DraftFiles, ProjectError> {
+    let reader = store.draft_reader(&draft.name)?;
+    if reader.head.token != draft.token {
+        return Err(refuse("draft token is stale"));
+    }
+    // Keep one snapshot for all manifests and their lazy blocks. Release it
+    // before any Git or CAS lookup. The caller's publication guard protects
+    // the immutable base even if someone removes the draft in the meantime.
+    let edits = paths
+        .iter()
+        .map(|(path, _)| {
+            reader
+                .file(path)
+                .map_err(vepo_direct::DirectError::from)?
+                .map(freeze)
+                .transpose()
+        })
+        .collect();
+    Ok(DraftFiles {
+        base: reader.head.base,
+        edits,
+    })
+}
+
 fn bind(
     store: &VepoStore,
     repo: &PinnedRepo<'_>,
     paths: &[(String, LangKind)],
     target: &Target,
 ) -> Result<Input, ProjectError> {
-    let (id, draft, reader) = match target {
-        Target::Saved(id) => (HashId(id.clone()), None, None),
+    let (id, draft, edits) = match target {
+        Target::Saved(id) => (HashId(id.clone()), None, Vec::new()),
         Target::Draft(d) => {
-            let reader = store.draft_reader(&d.name)?;
-            if reader.head.token != d.token {
-                return Err(refuse("draft token is stale"));
-            }
-            (reader.head.base.clone(), Some(d), Some(reader))
+            let frozen = freeze_draft(store, paths, d)?;
+            (frozen.base, Some(d), frozen.edits)
         }
     };
+    let mut edits = edits.into_iter();
     // The store is authoritative for the exact ID. Incremental rows can
     // regroup operations by path, so reserializing a hydrated Delta isn't
     // an integrity check. Validate the selected objects as we read them.
@@ -184,11 +223,12 @@ fn bind(
     let mut view = repo.view(&delta, store.cas())?;
     // From here on a failure concerns one path. Its siblings stay readable.
     let mut read = |path: &String, lang: LangKind| -> Result<File, ProjectError> {
-        let doc = document(path, reader.as_ref(), || view.leaf(path))?;
-        if doc.size() > u32::MAX as usize {
-            return Err(refuse("file exceeds Tree-sitter byte range"));
-        }
-        Ok(File::new(path.clone(), lang, doc.freeze()?))
+        let text = match edits.next() {
+            Some(Ok(Some(text))) => text,
+            Some(Err(e)) => return Err(e),
+            Some(Ok(None)) | None => freeze(document(path, None, || view.leaf(path))?)?,
+        };
+        Ok(File::new(path.clone(), lang, text))
     };
     let files = paths
         .iter()
@@ -494,6 +534,65 @@ fn bind_request(root: &Path, request: Request) -> Result<Vec<Result<Input, Outco
             .collect::<Vec<_>>()
     };
     Ok(inputs)
+}
+
+#[test]
+fn draft_snapshot_ends_before_saved_files_are_resolved() {
+    use vepo_core::store::drafts::{Buffer, Change, Document, Updates};
+    use vepo_core::{BaseRef, Provenance};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = VepoStore::init(dir.path()).unwrap();
+    let base = store
+        .create_root_delta(
+            "seed",
+            BaseRef {
+                repo_root: dir.path().display().to_string(),
+                git_oid: "fixture".into(),
+            },
+            vec![],
+            Provenance::new("test", "base"),
+            false,
+        )
+        .unwrap();
+    let store = VepoStore::open_drafts(dir.path()).unwrap();
+    let head = store.start_draft("task", &base.id).unwrap();
+    let update = Document::flat(Buffer {
+        data: b"fn old() {}".to_vec(),
+        executable: true,
+    })
+    .unwrap()
+    .edit(&[(3, 6, "new".into())])
+    .unwrap();
+    let updates = Updates::from([("edited.rs".into(), update)]);
+    let changed = store
+        .change_draft("task", &head.token, Change::Edit(&updates))
+        .unwrap();
+    let draft = Draft {
+        name: head.name,
+        token: changed[0].token.clone(),
+    };
+    let paths = [
+        ("saved.rs".into(), LangKind::Rust),
+        ("edited.rs".into(), LangKind::Rust),
+    ];
+    let frozen = freeze_draft(&store, &paths, &draft).unwrap();
+    // Another transaction on this very connection must succeed while the
+    // captured bytes are still in use. No Git repository is available yet.
+    store
+        .change_draft("task", &draft.token, Change::Undo)
+        .unwrap();
+    assert!(
+        matches!(freeze_draft(&store, &paths, &draft), Err(ProjectError::Backend(msg)) if msg == "draft token is stale")
+    );
+    assert_eq!(frozen.base, base.id);
+    assert!(matches!(frozen.edits[0], Ok(None)));
+    let text = frozen.edits[1].as_ref().unwrap().as_ref().unwrap();
+    assert!(text.executable);
+    assert_eq!(
+        text.digest.to_hex().as_str(),
+        HashId::from_bytes(b"fn new() {}").as_str()
+    );
 }
 
 #[cfg(test)]
