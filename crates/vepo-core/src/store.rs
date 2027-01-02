@@ -150,12 +150,75 @@ fn get_json_col(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<String>
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, ty, Box::new(e)))
 }
 
+/// Scratch for a single inventory scan. Plain columns borrow the current
+/// SQLite row. A new stream resets the context even after an incomplete frame.
+#[derive(Default)]
+struct SummaryColumn {
+    context: Option<zstd::zstd_safe::DCtx<'static>>,
+    bytes: Vec<u8>,
+}
+
+impl SummaryColumn {
+    fn get<'a>(&'a mut self, row: &'a rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<&'a str> {
+        let value = row.get_ref(idx)?;
+        let ty = value.data_type();
+        self.decode(value)
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, ty, Box::new(e)))
+    }
+
+    fn decode<'a>(
+        &'a mut self,
+        value: rusqlite::types::ValueRef<'a>,
+    ) -> Result<&'a str, StoreError> {
+        use rusqlite::types::ValueRef;
+        use std::io::Read;
+
+        let bytes = match value {
+            ValueRef::Blob(bytes) if bytes.starts_with(&ZSTD_MAGIC) => {
+                let context = self
+                    .context
+                    .get_or_insert_with(zstd::zstd_safe::DCtx::create);
+                self.bytes.clear();
+                // Use the stream decoder for both legacy unknown-size frames
+                // and bulk frames. It also handles concatenated frames.
+                zstd::stream::Decoder::with_context(bytes, context).read_to_end(&mut self.bytes)?;
+                self.bytes.as_slice()
+            }
+            ValueRef::Text(bytes) | ValueRef::Blob(bytes) => bytes,
+            other => {
+                return Err(StoreError::Sql(rusqlite::Error::InvalidColumnType(
+                    0,
+                    "json_col".to_string(),
+                    other.data_type(),
+                )))
+            }
+        };
+        std::str::from_utf8(bytes)
+            .map_err(|e| StoreError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct IncrementalOpsPatch {
     base: String,
     depth: u8,
     set: std::collections::BTreeMap<String, Vec<DeltaOp>>,
     del: Vec<String>,
+}
+
+// A patch has one base. Repeating a base within a single traversal means a cycle,
+// even when the stored depth claims a short chain. Other refs can share that base.
+fn visit_patch_base(
+    seen: &mut std::collections::HashSet<String>,
+    base: &str,
+) -> Result<(), StoreError> {
+    if !seen.insert(base.to_owned()) {
+        return Err(StoreError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "cycle in incremental ops patch chain",
+        )));
+    }
+    Ok(())
 }
 
 /// A stored `ops_json` with each path's ops reduced to their number.
@@ -1486,6 +1549,9 @@ impl VepoStore {
         )?;
         let mut rows = stmt.query([])?;
         let mut chain_rows = std::collections::HashMap::new();
+        let mut ops_col = SummaryColumn::default();
+        let mut conflicts_col = SummaryColumn::default();
+        let mut ancestor_col = SummaryColumn::default();
         // Keep only an index into the output for each successful Delta. A unique
         // revision needs no extra BaseRef copy, and aliases skip decompression.
         let mut first = std::collections::HashMap::<String, usize>::new();
@@ -1506,14 +1572,15 @@ impl VepoStore {
             }
             let summary = match row.get::<_, Option<String>>(2)? {
                 None => Err(StoreError::NotFound(id.0.clone())),
-                Some(base_json) => get_json_col(row, 3)
-                    .and_then(|ops| Ok((ops, get_json_col(row, 4)?)))
+                Some(base_json) => ops_col
+                    .get(row, 3)
+                    .and_then(|ops| Ok((ops, conflicts_col.get(row, 4)?)))
                     .map_err(StoreError::from)
                     .and_then(|(ops, conflicts)| {
                         Ok(DeltaSummary {
                             base: serde_json::from_str(&base_json)?,
-                            ops: self.count_ops(&id, &ops, &mut chain_rows)?,
-                            conflicts: serde_json::from_str::<Vec<PathOnly>>(&conflicts)?
+                            ops: self.count_ops(&id, ops, &mut chain_rows, &mut ancestor_col)?,
+                            conflicts: serde_json::from_str::<Vec<PathOnly>>(conflicts)?
                                 .iter()
                                 .filter(|c| !is_slot_marker_path(&c.path))
                                 .count(),
@@ -1536,6 +1603,7 @@ impl VepoStore {
         id: &DeltaId,
         ops_json: &str,
         chain_rows: &mut std::collections::HashMap<String, std::rc::Rc<OpCounts>>,
+        ancestor_col: &mut SummaryColumn,
     ) -> Result<usize, StoreError> {
         if !ops_json.starts_with('{') {
             let mut count = 0;
@@ -1554,21 +1622,25 @@ impl VepoStore {
             }
         };
         let mut patches = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let end = loop {
             let base = match &*row {
                 OpCounts::Full(end) => break end,
                 OpCounts::Patch { base, .. } => base,
             };
+            visit_patch_base(&mut seen, base)?;
             let next = match chain_rows.get(base) {
                 Some(next) => next.clone(),
                 None => {
-                    let json = self
+                    let counts = self
                         .conn
                         .prepare_cached("SELECT ops_json FROM deltas WHERE id = ?1")?
-                        .query_row(params![base], |r| get_json_col(r, 0))
+                        .query_row(params![base], |r| {
+                            ancestor_col.get(r, 0).map(OpCounts::parse)
+                        })
                         .optional()?
                         .ok_or_else(|| StoreError::NotFound(base.clone()))?;
-                    let next = std::rc::Rc::new(OpCounts::parse(&json)?);
+                    let next = std::rc::Rc::new(counts?);
                     chain_rows.insert(base.clone(), next.clone());
                     next
                 }
@@ -1803,7 +1875,8 @@ impl VepoStore {
         } else {
             0
         };
-        if parent_depth + 1 >= OPS_CHECKPOINT_INTERVAL {
+        let depth = parent_depth.checked_add(1)?;
+        if depth >= OPS_CHECKPOINT_INTERVAL {
             return None;
         }
         let parent_ops = self.decode_ops_json(&parent_raw).ok()?;
@@ -1824,7 +1897,7 @@ impl VepoStore {
         }
         let patch = IncrementalOpsPatch {
             base: parent_id.0.clone(),
-            depth: parent_depth + 1,
+            depth,
             set,
             del,
         };
@@ -1841,23 +1914,24 @@ impl VepoStore {
             return Ok(serde_json::from_str(ops_json)?);
         }
         let mut patches: Vec<IncrementalOpsPatch> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let mut cur_json = ops_json.to_string();
         let base_ops: Vec<DeltaOp> = loop {
             if !cur_json.starts_with('{') {
                 break serde_json::from_str(&cur_json)?;
             }
             let patch: IncrementalOpsPatch = serde_json::from_str(&cur_json)?;
-            let next_base = patch.base.clone();
-            patches.push(patch);
+            visit_patch_base(&mut seen, &patch.base)?;
             cur_json = self
                 .conn
                 .query_row(
                     "SELECT ops_json FROM deltas WHERE id = ?1",
-                    params![next_base],
+                    params![patch.base],
                     |r| get_json_col(r, 0),
                 )
                 .optional()?
-                .ok_or_else(|| StoreError::NotFound(next_base))?;
+                .ok_or_else(|| StoreError::NotFound(patch.base.clone()))?;
+            patches.push(patch);
         };
         let mut by_path = Self::group_ops_by_path(&base_ops);
         for patch in patches.into_iter().rev() {
@@ -3308,6 +3382,70 @@ mod tests {
     }
 
     #[test]
+    fn patch_cycles_are_reported_per_ref_and_on_full_reads() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let create = |name: &str, parents: Vec<DeltaId>| {
+            store
+                .create_delta(
+                    Some(name),
+                    parents,
+                    test_base(dir.path()),
+                    vec![],
+                    Provenance::new("test", name),
+                )
+                .unwrap()
+                .id
+        };
+        let good = create("good", vec![]);
+        let a = create("a", vec![good.clone()]);
+        let b = create("b", vec![a.clone()]);
+        let c = create("c", vec![b.clone()]);
+        for (id, base, depth) in [(&a, &b, 1), (&b, &a, 1), (&c, &c, u8::MAX)] {
+            let patch = serde_json::json!({
+                "base": base.as_str(), "depth": depth, "set": {}, "del": []
+            });
+            store
+                .conn
+                .execute(
+                    "UPDATE deltas SET ops_json = ?1 WHERE id = ?2",
+                    params![patch.to_string(), id.as_str()],
+                )
+                .unwrap();
+        }
+        // A child of the self-referential row falls back to a full checkpoint.
+        // Its parent's invalid depth must not overflow before we can fall back.
+        let blob = store.put_blob(b"data").unwrap();
+        let child = Delta::new(
+            vec![c],
+            test_base(dir.path()),
+            (0..4)
+                .map(|i| put_file_op(&format!("f{i}"), &blob))
+                .collect(),
+            vec![],
+            Provenance::new("test", "checkpoint"),
+        );
+        let full = serde_json::to_string(&child.ops).unwrap();
+        assert!(store.try_encode_incremental_ops(&child, &full).is_none());
+
+        let rows = store.list_ref_summaries().unwrap();
+        assert_eq!(rows.len(), 4);
+        for row in rows {
+            if row.id == good {
+                assert_eq!(row.summary.unwrap().ops, 0);
+                assert!(store.get_delta(&good).unwrap().ops.is_empty());
+            } else {
+                for err in [
+                    row.summary.unwrap_err(),
+                    store.get_delta(&row.id).unwrap_err(),
+                ] {
+                    assert!(err.to_string().contains("cycle in incremental ops"));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn ref_summaries_match_full_deltas_in_one_statement() {
         use rusqlite::types::Value;
         let dir = TempDir::new().unwrap();
@@ -3433,6 +3571,47 @@ mod tests {
         assert_eq!(listed, summaries_via_get_delta(&store));
         assert_eq!(listed.len(), 58);
         assert_eq!(statements, 1 + links);
+    }
+
+    #[test]
+    fn summary_column_streams_complete_frames_and_recovers_after_errors() {
+        use rusqlite::types::ValueRef::{Blob, Text};
+
+        let mut column = SummaryColumn::default();
+        let text = format!("{}é", "x".repeat(300_000));
+        // Split a UTF-8 codepoint between legacy and bulk frames. The
+        // concatenated column must be validated as a whole.
+        let (left, right) = text.as_bytes().split_at(text.len() - 1);
+        let mut frames = zstd::encode_all(left, 3).unwrap();
+        assert_eq!(
+            zstd::zstd_safe::get_frame_content_size(&frames).unwrap(),
+            None
+        );
+        frames.extend(zstd::bulk::compress(right, 3).unwrap());
+        assert_eq!(column.decode(Blob(&frames)).unwrap(), text);
+
+        let invalid = zstd::encode_all(&b"\xff"[..], 3).unwrap();
+        let good = zstd::bulk::compress(b"[]", 3).unwrap();
+        let mut trailing = good.clone();
+        trailing.extend_from_slice(b"garbage");
+        for value in [
+            Blob(&frames[..frames.len() - 1]),
+            Blob(&trailing),
+            Blob(&invalid),
+            Blob(&ZSTD_MAGIC),
+            Blob(b"\xff"),
+            Text(b"\xff"),
+        ] {
+            assert!(decode_json_col(value).is_err());
+            assert!(column.decode(value).is_err());
+            assert_eq!(column.decode(Blob(&good)).unwrap(), "[]");
+        }
+        for value in [Text(b"[]"), Blob(b"[]"), Blob(&frames)] {
+            assert_eq!(
+                column.decode(value).unwrap(),
+                decode_json_col(value).unwrap()
+            );
+        }
     }
 
     /// The listing reads op paths only: a payload that `get_delta` cannot decode does not stop
