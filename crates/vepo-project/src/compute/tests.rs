@@ -1325,6 +1325,80 @@ fn observed_without_trace_hashes_all_non_ignored_files() {
     assert_eq!(h_base, h_ign);
 }
 
+#[cfg(unix)]
+#[test]
+fn large_pinned_base_hash_matches_direct_reads_inside_and_outside_rayon() {
+    use std::os::unix::fs::symlink;
+
+    let (dir, store, _) = init_git_repo(&[("README", "outside src"), ("src/note.txt", "note")]);
+    let root = dir.path();
+    let sub = root.join("src/sub");
+    fs::create_dir(&sub).unwrap();
+    let mut sources = Vec::new();
+    for i in 0..160 {
+        let path = format!("src/sub/mod{i}.rs");
+        fs::write(root.join(&path), format!("// source {i}\n")).unwrap();
+        sources.push(path);
+    }
+    symlink("mod0.rs", sub.join("alias.rs")).unwrap();
+    sources.push("src/sub/alias.rs".into());
+    git(root, &["add", "src"]);
+    git(root, &["update-index", "--chmod=+x", "src/sub/mod1.rs"]);
+    git(root, &["commit", "-q", "-m", "pinned tree"]);
+    let pinned = git(root, &["rev-parse", "HEAD"]);
+    create_delta(&store, root, "large", &pinned, vec![]);
+
+    // Neither the newer HEAD nor dirty files should enter a cold base hash.
+    fs::remove_file(sub.join("alias.rs")).unwrap();
+    fs::write(sub.join("mod0.rs"), "new HEAD").unwrap();
+    git(root, &["add", "src"]);
+    git(root, &["commit", "-q", "-m", "advance HEAD"]);
+    fs::write(sub.join("mod2.rs"), "dirty").unwrap();
+    fs::write(sub.join("extra.rs"), "untracked").unwrap();
+
+    let delta = store.resolve("large").unwrap();
+    let cas = store.cas();
+    let view = vepo_direct::VirtualView::for_delta(root, &delta, cas);
+    assert!(matches!(
+        view.leaf("src/sub/mod1.rs").unwrap(),
+        vepo_direct::source::Leaf::File(_, true)
+    ));
+    assert!(matches!(
+        view.leaf("src/sub/alias.rs").unwrap(),
+        vepo_direct::source::Leaf::Link(_)
+    ));
+    let upstream = BTreeMap::new();
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(2)
+        .build()
+        .unwrap();
+    let mut src = sources.clone();
+    src.push("src/note.txt".into());
+    let mut all = src.clone();
+    all.push("README".into());
+    for (spec, paths) in [
+        (InputSpec::FullTree, all),
+        (InputSpec::Globs(vec!["src/**/*.rs".into()]), sources),
+        (InputSpec::PathPrefixes(vec!["src".into()]), src),
+        (InputSpec::Globs(vec!["missing/**".into()]), vec![]),
+    ] {
+        // Read the known paths individually, independent of base enumeration and filtering.
+        let expected = MerkleNode::from_leaves(paths.into_iter().map(|path| {
+            let leaf = view.leaf(&path).unwrap();
+            let digest = hash_leaf(&path, &leaf).unwrap();
+            (path, digest)
+        }))
+        .digest_with_artifacts(&upstream);
+        let cold_hash = || {
+            BaseMerkleCache::new()
+                .compute_input_digest(root, &delta, cas, &spec, &upstream)
+                .unwrap()
+        };
+        assert_eq!(cold_hash(), expected, "outside Rayon: {spec:?}");
+        assert_eq!(pool.install(cold_hash), expected, "inside Rayon: {spec:?}");
+    }
+}
+
 #[test]
 fn merkle_ok_input_digest_matches_full_tree_digest_across_mutations() {
     let (dir, store, head) = init_git_repo(&[

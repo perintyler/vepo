@@ -521,6 +521,16 @@ fn build_base_merkle_tree(
     cas: &CasStore,
     matcher: &InputMatcher,
 ) -> Result<Arc<MerkleNode>, ComputeError> {
+    if let Some(oid) = base_oid.filter(|oid| is_pinned_git_oid(oid)) {
+        let leaves = vepo_direct::source::map_selected_leaves(
+            repo_root,
+            oid,
+            |path| matcher.matches(path),
+            |path, leaf| hash_leaf(&path, leaf).map(|digest| (path, digest)),
+        )?;
+        return Ok(MerkleNode::from_leaves(leaves.into_iter().flatten()));
+    }
+
     let empty_view = VirtualView::new_with_base(repo_root, base_oid.map(str::to_string), &[], cas);
     let all_files = empty_view.list_files()?;
     let matching: Vec<String> = all_files
