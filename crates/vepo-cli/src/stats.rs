@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 use vepo_core::events::{
     events_dir, parse_event_filename, Event, EventKind, IntegrationSteps, Language, Outcome,
-    RunContext, RunWarmth, SlotBypassSurface,
+    RunContext, RunWarmth, SlotBypassSurface, SlotOperation,
 };
 
 pub const STATS_SCHEMA_VERSION: u32 = 1;
@@ -151,6 +151,8 @@ pub struct StatsReport {
     pub active_days: usize,
     pub builds: Vec<BuildSummary>,
     pub operations: BTreeMap<String, LatencySummary>,
+    /// The same samples as cmd:slot, including older unclassified events.
+    pub slot_operations: BTreeMap<SlotOperation, LatencySummary>,
     pub run_overhead: RunOverheadReport,
     /// A second grouping of the same overhead samples, one context per run.
     pub run_context: BTreeMap<&'static str, LatencySummary>,
@@ -286,6 +288,7 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
     let mut active_days: BTreeSet<NaiveDate> = BTreeSet::new();
     let mut build_counts: BTreeMap<(String, bool), usize> = BTreeMap::new();
     let mut op_samples: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    let mut slot_samples: BTreeMap<SlotOperation, Vec<u64>> = BTreeMap::new();
     let mut context_samples: BTreeMap<&'static str, Vec<u64>> = BTreeMap::new();
     let mut cold_overhead = Vec::new();
     let mut warm_overhead = Vec::new();
@@ -334,8 +337,19 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
         }
 
         match &ev.kind {
-            EventKind::Command { outcome, .. } => {
+            EventKind::Command {
+                command,
+                slot_operation,
+                duration_us,
+                outcome,
+            } => {
                 commands_total += 1;
+                if *command == vepo_core::events::CommandKind::Slot {
+                    slot_samples
+                        .entry(slot_operation.unwrap_or(SlotOperation::Unclassified))
+                        .or_default()
+                        .push(*duration_us);
+                }
                 if !outcome.is_ok()
                     && *outcome != Outcome::CommandFailed
                     && !failed_save_parents.contains(&ev.op_id)
@@ -481,6 +495,10 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
         active_days: active_days.len(),
         builds,
         operations,
+        slot_operations: slot_samples
+            .into_iter()
+            .map(|(key, samples)| (key, LatencySummary::from_samples(samples)))
+            .collect(),
         run_context: context_samples
             .into_iter()
             .map(|(key, samples)| (key, LatencySummary::from_samples(samples)))
@@ -673,6 +691,14 @@ fn print_stats_human(r: &StatsReport) {
         }
     }
     println!();
+
+    if !r.slot_operations.is_empty() {
+        println!("Slot commands by operation (same samples as cmd:slot):");
+        for (op, summary) in &r.slot_operations {
+            println!("  {:<20} {}", op.as_str(), summary.format_human());
+        }
+        println!();
+    }
 
     println!("Run overhead (total - exec):");
     if r.run_overhead.cold.samples > 0 {
@@ -877,6 +903,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn slot_operations_partition_command_samples_across_schema_one_builds() {
+        let mut raw = serde_json::json!({
+            "schema": 1, "time": Utc::now(), "build": {"sha":"aaaaaaa","dirty":false},
+            "op_id":"legacy", "kind":"command", "command":"slot",
+            "duration_us":100, "outcome":"ok"
+        });
+        let mut events = vec![serde_json::from_value::<Event>(raw.clone()).unwrap()];
+        assert!(serde_json::to_value(&events[0])
+            .unwrap()
+            .get("slot_operation")
+            .is_none());
+        for op in [
+            "future", "create", "sync", "remove", "path", "env", "ls", "seed",
+        ] {
+            raw["slot_operation"] = op.into();
+            raw["op_id"] = op.into();
+            events.push(serde_json::from_value(raw.clone()).unwrap());
+        }
+        raw["slot_operation"] = "sync_hook".into();
+        raw["duration_us"] = 300.into();
+        for i in 0..20 {
+            raw["op_id"] = format!("hook{i}").into();
+            events.push(serde_json::from_value(raw.clone()).unwrap());
+        }
+        let report = build_stats_report(&events, "all".into());
+        assert_eq!(report.commands_total, events.len());
+        assert_eq!(report.operations.len(), 1);
+        assert_eq!(report.operations["cmd:slot"].samples, events.len());
+        assert_eq!(report.slot_operations.len(), 9);
+        let slots = &report.slot_operations;
+        assert_eq!(
+            slots.values().map(|s| s.samples).sum::<usize>(),
+            events.len()
+        );
+        assert_eq!(slots[&SlotOperation::Unclassified].samples, 2);
+        assert_eq!(slots[&SlotOperation::Sync].p50_us, None);
+        assert_eq!(slots[&SlotOperation::SyncHook].p95_us, Some(300));
+        for op in slots.keys() {
+            assert_eq!(serde_json::to_value(op).unwrap(), op.as_str());
+        }
+    }
+
+    #[test]
     fn stats_repo_only_never_creates_an_id_or_defaults_to_all() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join(".vepo");
@@ -913,6 +982,7 @@ mod tests {
                 parent_op_id: None,
                 kind: EventKind::Command {
                     command: vepo_core::events::CommandKind::Read,
+                    slot_operation: None,
                     outcome: Outcome::Ok,
                     duration_us: 10,
                 },
@@ -1136,6 +1206,7 @@ mod tests {
                 parent_op_id: None,
                 kind: EventKind::Command {
                     command: vepo_core::events::CommandKind::Run,
+                    slot_operation: None,
                     outcome: Outcome::HeadMoved,
                     duration_us: 5000,
                 },
@@ -1187,6 +1258,7 @@ mod tests {
                 parent_op_id: None,
                 kind: EventKind::Command {
                     command: vepo_core::events::CommandKind::Run,
+                    slot_operation: None,
                     outcome: Outcome::CommandFailed,
                     duration_us: 2000,
                 },
