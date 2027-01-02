@@ -64,6 +64,10 @@ def clean_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     env = dict(os.environ)
     for k in STRIPPED_VEPO_ENV_VARS:
         env.pop(k, None)
+    # Use the same interpreter and Python settings as the isolated compute jobs.
+    for key in list(env):
+        if key.startswith("PYTHON"):
+            del env[key]
     env["PYTHONHASHSEED"] = "0"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     if extra:
@@ -166,6 +170,9 @@ def collect_hardware_metadata(vepo_bin: Path, env: Dict[str, str]) -> Dict[str, 
         "release": platform.release(),
         "machine": platform.machine(),
         "python_version": platform.python_version(),
+        "python_executable": sys.executable,
+        "python_sha256": hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest(),
+        "vepo_sha256": hashlib.sha256(vepo_bin.read_bytes()).hexdigest(),
         "cpu_count_logical": os.cpu_count() or 1,
         "vepo_binary": str(vepo_bin),
     }
@@ -549,7 +556,7 @@ def build_standard_compute_plan() -> Dict[str, Any]:
         "steps": [
             {
                 "name": "core:build",
-                "command": ["python3", "core/build.py"],
+                "command": [sys.executable, "core/build.py"],
                 "inputs": make_input_spec(["core/build.py", "core/schemas", "core/src"]),
                 "outputs": ["core/dist"],
                 "deps": [],
@@ -558,7 +565,7 @@ def build_standard_compute_plan() -> Dict[str, Any]:
             },
             {
                 "name": "sdk:build",
-                "command": ["python3", "sdk/build.py"],
+                "command": [sys.executable, "sdk/build.py"],
                 "inputs": make_input_spec(["sdk/build.py", "sdk/src"]),
                 "outputs": ["sdk/dist"],
                 "deps": ["core:build"],
@@ -567,7 +574,7 @@ def build_standard_compute_plan() -> Dict[str, Any]:
             },
             {
                 "name": "app:test_common",
-                "command": ["python3", "-m", "unittest", "app/tests/test_common.py"],
+                "command": [sys.executable, "-m", "unittest", "app/tests/test_common.py"],
                 "inputs": make_input_spec(["app/tests/test_common.py"]),
                 "outputs": [],
                 "deps": ["core:build", "sdk:build"],
@@ -576,7 +583,7 @@ def build_standard_compute_plan() -> Dict[str, Any]:
             },
             {
                 "name": "app:test_app",
-                "command": ["python3", "-m", "unittest", "app/tests/test_app.py"],
+                "command": [sys.executable, "-m", "unittest", "app/tests/test_app.py"],
                 "inputs": make_input_spec(["app/handler.py", "app/tests/test_app.py"]),
                 "outputs": [],
                 "deps": ["core:build", "sdk:build"],
@@ -592,7 +599,7 @@ def build_tiny_compute_plan() -> Dict[str, Any]:
         "steps": [
             {
                 "name": "tiny:core",
-                "command": ["python3", "-S", "tools/tiny_step.py", "core/src/mod_00.py", "core/dist/tiny.txt"],
+                "command": [sys.executable, "-S", "tools/tiny_step.py", "core/src/mod_00.py", "core/dist/tiny.txt"],
                 "inputs": make_input_spec(["tools/tiny_step.py", "core/src/mod_00.py"]),
                 "outputs": ["core/dist"],
                 "deps": [],
@@ -601,7 +608,7 @@ def build_tiny_compute_plan() -> Dict[str, Any]:
             },
             {
                 "name": "tiny:sdk",
-                "command": ["python3", "-S", "tools/tiny_step.py", "sdk/src/logic.py", "sdk/dist/tiny.txt"],
+                "command": [sys.executable, "-S", "tools/tiny_step.py", "sdk/src/logic.py", "sdk/dist/tiny.txt"],
                 "inputs": make_input_spec(["tools/tiny_step.py", "sdk/src/logic.py"]),
                 "outputs": ["sdk/dist"],
                 "deps": ["tiny:core"],
@@ -610,7 +617,7 @@ def build_tiny_compute_plan() -> Dict[str, Any]:
             },
             {
                 "name": "tiny:app",
-                "command": ["python3", "-S", "tools/tiny_step.py", "app/handler.py", "app/dist/tiny.txt"],
+                "command": [sys.executable, "-S", "tools/tiny_step.py", "app/handler.py", "app/dist/tiny.txt"],
                 "inputs": make_input_spec(["tools/tiny_step.py", "app/handler.py"]),
                 "outputs": ["app/dist"],
                 "deps": ["tiny:sdk"],
@@ -935,6 +942,15 @@ def run_git_worktree_warm(
         shutil.rmtree(wt_root, ignore_errors=True)
 
 
+def git_path_unchanged(repo: Path, base_ref: str, cand: str, path: str, env: Dict[str, str]) -> bool:
+    code = subprocess.run(
+        ["git", "diff", "--quiet", base_ref, cand, "--", path], cwd=repo, env=env
+    ).returncode
+    if code not in (0, 1):
+        raise RuntimeError(f"git diff failed for {cand} at {path} (exit={code})")
+    return code == 0
+
+
 def run_git_worktree_manual_cache(
     repo: Path,
     candidates: Sequence[str],
@@ -975,8 +991,8 @@ def run_git_worktree_manual_cache(
             try:
                 run_cmd(["git", "checkout", "-q", "--force", "--detach", base_ref], cwd=wt, env=env)
                 run_cmd(["git", "clean", "-fdx", "-q"], cwd=wt, env=env)
-                run_cmd(["python3", "core/build.py"], cwd=wt, env=env)
-                run_cmd(["python3", "sdk/build.py"], cwd=wt, env=env)
+                run_cmd([sys.executable, "core/build.py"], cwd=wt, env=env)
+                run_cmd([sys.executable, "sdk/build.py"], cwd=wt, env=env)
                 cache_dir.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(wt / "core" / "dist", cache_core, dirs_exist_ok=True)
                 shutil.copytree(wt / "sdk" / "dist", cache_sdk, dirs_exist_ok=True)
@@ -990,25 +1006,11 @@ def run_git_worktree_manual_cache(
                 run_cmd(["git", "clean", "-fdx", "-q"], cwd=wt, env=env)
                 skip = set()
                 # Check if core/ matches base_ref
-                core_same = (
-                    subprocess.run(
-                        ["git", "diff", "--quiet", base_ref, cand, "--", "core/"],
-                        cwd=str(repo),
-                        env=env,
-                    ).returncode
-                    == 0
-                )
+                core_same = git_path_unchanged(repo, base_ref, cand, "core/", env)
                 if core_same and cache_core.exists():
                     shutil.copytree(cache_core, wt / "core" / "dist", dirs_exist_ok=True)
                     skip.add("core:build")
-                    sdk_same = (
-                        subprocess.run(
-                            ["git", "diff", "--quiet", base_ref, cand, "--", "sdk/"],
-                            cwd=str(repo),
-                            env=env,
-                        ).returncode
-                        == 0
-                    )
+                    sdk_same = git_path_unchanged(repo, base_ref, cand, "sdk/", env)
                     if sdk_same and cache_sdk.exists():
                         shutil.copytree(cache_sdk, wt / "sdk" / "dist", dirs_exist_ok=True)
                         skip.add("sdk:build")
@@ -1039,34 +1041,36 @@ def run_git_worktree_manual_cache(
         shutil.rmtree(wt_root, ignore_errors=True)
 
 
-def collect_vepo_artifact_hashes(repo: Path, artifact_digest: str) -> Dict[str, str]:
-    """Compute exact `{rel_path: sha256}` map from a materialized Vepo CAS artifact directory."""
-    artifact_dir = repo / ".vepo" / "compute" / "artifacts" / artifact_digest
-    manifest_path = artifact_dir / "manifest.json"
-    files_dir = artifact_dir / "files"
-    if not files_dir.is_dir():
-        raise FileNotFoundError(
-            f"Vepo artifact files directory missing for digest {artifact_digest!r}: {files_dir}"
-        )
-
+def collect_vepo_artifact_hashes(repo: Path, digest: str, roots: Sequence[str]) -> Dict[str, str]:
+    """Verify the fixture's regular files against their own producing step."""
+    if (not isinstance(digest, str) or len(digest) != 64
+            or any(c not in "0123456789abcdef" for c in digest)):
+        raise ValueError("invalid artifact digest")
+    bundle = repo / ".vepo" / "compute" / "artifacts" / digest
+    manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or manifest.get("digest") != digest:
+        raise ValueError("unexpected manifest identity")
+    files = bundle / "files"
     hashes: Dict[str, str] = {}
-    if manifest_path.is_file():
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        for entry in manifest.get("entries", []):
-            if entry.get("kind") != "file":
-                continue
-            rel_path = str(entry["rel_path"])
-            fpath = files_dir / rel_path
-            if not fpath.is_file():
-                raise FileNotFoundError(
-                    f"Manifest entry {rel_path!r} missing in artifact {artifact_digest!r}: {fpath}"
-                )
-            hashes[rel_path] = hashlib.sha256(fpath.read_bytes()).hexdigest()
-    else:
-        for p in sorted(files_dir.rglob("*")):
-            if p.is_file():
-                rel_path = p.relative_to(files_dir).as_posix()
-                hashes[rel_path] = hashlib.sha256(p.read_bytes()).hexdigest()
+    for entry in manifest["entries"]:
+        path = entry["rel_path"]
+        if not isinstance(path, str) or not any(path == r or path.startswith(r + "/") for r in roots):
+            raise ValueError(f"unexpected output {path!r}")
+        if any(part in ("", ".", "..") for part in path.split("/")):
+            raise ValueError(f"invalid artifact path {path!r}")
+        target = files / path
+        if target.is_symlink() or not target.resolve().is_relative_to(files.resolve()):
+            raise ValueError(f"unexpected link {path!r}")
+        if entry["kind"] == "dir" and target.is_dir():
+            continue
+        if entry["kind"] != "file" or path in hashes or not target.is_file():
+            raise ValueError(f"unexpected artifact entry {path!r}")
+        data = target.read_bytes()
+        if entry["size"] != len(data) or entry["executable"] is not False or target.stat().st_mode & 0o111:
+            raise ValueError(f"unexpected size or mode for {path!r}")
+        hashes[path] = hashlib.sha256(data).hexdigest()
+    if not hashes or any(not any(k == r or k.startswith(r + "/") for k in hashes) for r in roots):
+        raise ValueError("missing output files")
     return hashes
 
 
@@ -1074,62 +1078,111 @@ def parse_batch_report(
     raw: Dict[str, Any],
     candidates: Sequence[str],
     *,
+    expected_steps: Sequence[str],
+    expected_outputs: Optional[Dict[str, List[str]]] = None,
     repo: Optional[Path] = None,
     collect_hashes: bool = False,
 ) -> Dict[str, Any]:
-    """Extract normalized metrics, per-candidate verdicts, and output file SHA-256 maps from `BatchReport` JSON."""
-    reported_wall_ms = raw.get("total_wall_ms")
-    total_cpu_ms = raw.get("total_cpu_ms")
-    cache_hits = int(raw.get("cache_hit_count", 0))
-    singleflight_hits = int(raw.get("coalesced_count", 0))
-    early_cutoffs = int(raw.get("early_cutoff_count", 0))
-    tasks_executed = int(raw.get("executed_count", 0))
+    """Accept one complete BatchReport for exactly the requested candidates and plan."""
+    def unique_names(names: Sequence[str], kind: str) -> set:
+        if (not isinstance(names, (list, tuple, set, frozenset)) or not names
+                or any(not isinstance(n, str) or not n.strip() for n in names)
+                or len(set(names)) != len(names)):
+            raise ValueError(f"Expected nonempty, distinct {kind} names")
+        return set(names)
 
-    reports_map = raw.get("reports")
-    if not isinstance(reports_map, dict):
-        raise ValueError(f"Expected `reports` object in BatchReport JSON, got {type(reports_map).__name__}")
+    requested = unique_names(candidates, "candidate")
+    planned = unique_names(expected_steps, "step")
+    if not isinstance(raw, dict) or not isinstance(raw.get("reports"), dict):
+        raise ValueError("Expected a BatchReport with a reports object")
+    reports_map = raw["reports"]
+    if set(reports_map) != requested:
+        raise ValueError("BatchReport candidates differ from the requested set")
+    for field in ("total_wall_ms", "total_cpu_ms"):
+        if field in raw and (type(raw[field]) is not int or not 0 <= raw[field] < 2**64):
+            raise ValueError(f"Invalid BatchReport {field}")
 
+    # Mirror BatchReport aggregation in compute/engine.rs. Skipped dependencies
+    # count as failures, but not as executions. Coalesced results can also fail.
+    status_counts = {
+        "Executed": "executed_count",
+        "CacheHit": "cache_hit_count",
+        "BatchHit": "cache_hit_count",
+        "InflightCoalesced": "coalesced_count",
+        "EarlyCutoff": "early_cutoff_count",
+        "SkippedFailedDep": None,
+    }
+    counts = {key: 0 for key in status_counts.values() if key is not None}
+    counts["failed_count"] = 0
     parsed_candidates: Dict[str, CandidateRunResult] = {}
     for cname, steps in reports_map.items():
         task_exit_codes: Dict[str, int] = {}
         artifact_hashes: Dict[str, str] = {}
         artifact_errors: List[Dict[str, Any]] = []
-        all_ok = True
-        for st in steps or []:
-            tid = str(st["step_name"])
-            ec_int = int(st["exit_code"])
-            status = str(st.get("status", ""))
-            task_exit_codes[tid] = ec_int
-            if ec_int != 0 or status == "SkippedFailedDep":
-                all_ok = False
+        if not isinstance(steps, list) or not steps:
+            raise ValueError(f"Expected a nonempty step list for {cname!r}")
+        for st in steps:
+            if not isinstance(st, dict):
+                raise ValueError(f"Invalid step report for {cname!r}")
+            tid = st.get("step_name")
+            if not isinstance(tid, str) or tid not in planned or tid in task_exit_codes:
+                raise ValueError(f"Unexpected or duplicate step {tid!r} for {cname!r}")
+            ec = st.get("exit_code")
+            status = st.get("status")
+            if type(ec) is not int or not -(2**31) <= ec < 2**31:
+                raise ValueError(f"Invalid exit_code for {cname!r} step {tid!r}")
+            if not isinstance(status, str) or status not in status_counts:
+                raise ValueError(f"Invalid status for {cname!r} step {tid!r}")
+            if ((status == "SkippedFailedDep" and ec != -1)
+                    or (status in ("CacheHit", "BatchHit", "EarlyCutoff") and ec != 0)):
+                raise ValueError(f"Inconsistent status and exit_code for {cname!r} step {tid!r}")
+            task_exit_codes[tid] = ec
+            counter = status_counts[status]
+            if counter is not None:
+                counts[counter] += 1
+            if ec != 0:
+                counts["failed_count"] += 1
 
             digest = st.get("artifact_digest")
-            if collect_hashes and isinstance(digest, str) and digest:
-                if repo is None:
-                    raise ValueError("repo path is required when collect_hashes=True")
+            if collect_hashes:
+                if repo is None or expected_outputs is None:
+                    raise ValueError("repo and expected_outputs are required to check artifacts")
+                roots = expected_outputs[tid] if ec == 0 else []
                 try:
-                    artifact_hashes.update(collect_vepo_artifact_hashes(repo, digest))
-                except (FileNotFoundError, OSError, json.JSONDecodeError, KeyError) as exc:
+                    if roots:
+                        outputs = collect_vepo_artifact_hashes(repo, digest, roots)
+                        if outputs.keys() & artifact_hashes.keys():
+                            raise ValueError("overlapping step artifacts")
+                        artifact_hashes.update(outputs)
+                    elif digest is not None:
+                        raise ValueError("unexpected artifact for a step without outputs")
+                except (OSError, ValueError, KeyError, TypeError) as exc:
                     artifact_errors.append(
                         {"candidate": str(cname), "step": tid, "artifact_digest": digest, "error": str(exc)}
                     )
 
-        parsed_candidates[str(cname)] = CandidateRunResult(
-            candidate=str(cname),
-            passed=all_ok,
+        if set(task_exit_codes) != planned:
+            raise ValueError(f"Missing plan steps for {cname!r}: {sorted(planned - task_exit_codes.keys())}")
+        parsed_candidates[cname] = CandidateRunResult(
+            candidate=cname,
+            passed=all(ec == 0 for ec in task_exit_codes.values()),
             task_exit_codes=task_exit_codes,
             artifact_hashes=artifact_hashes,
             artifact_errors=artifact_errors,
         )
 
+    for key, actual in counts.items():
+        if type(raw.get(key)) is not int or raw[key] != actual:
+            raise ValueError(f"Inconsistent BatchReport {key}: expected {actual}, got {raw.get(key)!r}")
+
     return {
-        "reported_wall_ms": round(float(reported_wall_ms), 3) if reported_wall_ms is not None else None,
-        "reported_cpu_ms": round(float(total_cpu_ms), 3) if total_cpu_ms is not None else None,
-        "cache_hits": cache_hits,
-        "singleflight_hits": singleflight_hits,
-        "early_cutoffs": early_cutoffs,
-        "redundant_avoided": cache_hits + singleflight_hits + early_cutoffs,
-        "tasks_executed": tasks_executed,
+        "reported_wall_ms": raw.get("total_wall_ms"),
+        "reported_cpu_ms": raw.get("total_cpu_ms"),
+        "cache_hits": counts["cache_hit_count"],
+        "singleflight_hits": counts["coalesced_count"],
+        "early_cutoffs": counts["early_cutoff_count"],
+        "redundant_avoided": counts["cache_hit_count"] + counts["coalesced_count"] + counts["early_cutoff_count"],
+        "tasks_executed": counts["executed_count"],
         "results": parsed_candidates,
         "raw_keys": sorted(raw.keys()),
     }
@@ -1212,6 +1265,20 @@ def run_vepo_compute_batch(
     collect_hashes: bool = False,
 ) -> Dict[str, Any]:
     """Invoke `vepo compute batch <cands...> --plan <plan_file> --jobs <J> --json`."""
+    def unique_object(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate JSON object key")
+        return result
+
+    def invalid_constant(token: str) -> None:
+        raise ValueError(f"Invalid JSON constant {token}")
+
+    plan = json.loads((repo / plan_file).read_text(encoding="utf-8"),
+                      object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    if not isinstance(plan, dict) or not isinstance(plan.get("steps"), list):
+        raise ValueError(f"Invalid compute plan {plan_file!r}")
+    expected_steps = [step.get("name") if isinstance(step, dict) else None for step in plan["steps"]]
     cmd = [
         str(vepo_bin),
         "compute",
@@ -1229,48 +1296,30 @@ def run_vepo_compute_batch(
     wall_ms = (time.perf_counter_ns() - t0) / 1e6
     cpu_ms = children_cpu_ms() - cpu_before
 
-    stdout_text = p.stdout.decode("utf-8", errors="replace").strip()
+    # --json returns zero even for failed actions. A nonzero process exit
+    # means the invocation itself failed, regardless of anything on stdout.
     stderr_text = p.stderr.decode("utf-8", errors="replace").strip()
-
-    parsed: Dict[str, Any] = {}
-    if stdout_text:
-        try:
-            raw = json.loads(stdout_text)
-            if isinstance(raw, dict):
-                parsed = parse_batch_report(raw, candidates, repo=repo, collect_hashes=collect_hashes)
-        except json.JSONDecodeError:
-            # Try last JSON line if logs preceded JSON
-            for line in reversed(stdout_text.splitlines()):
-                line = line.strip()
-                if line.startswith("{") and line.endswith("}"):
-                    try:
-                        raw = json.loads(line)
-                        if isinstance(raw, dict):
-                            parsed = parse_batch_report(
-                                raw, candidates, repo=repo, collect_hashes=collect_hashes
-                            )
-                            break
-                    except json.JSONDecodeError:
-                        continue
-
-    if not parsed:
+    if p.returncode != 0:
+        raise RuntimeError(f"vepo compute batch failed (exit={p.returncode}): stderr={stderr_text[:400]!r}")
+    try:
+        raw = json.loads(p.stdout.decode("utf-8"), object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    except ValueError as exc:
         raise RuntimeError(
-            f"vepo compute batch failed to return valid JSON (exit={p.returncode}): "
-            f"stderr={stderr_text[:400]!r} stdout={stdout_text[:400]!r}"
-        )
-
+            f"vepo compute batch failed to return valid JSON: stderr={stderr_text[:400]!r} stdout={p.stdout[:400]!r}"
+        ) from exc
+    parsed = parse_batch_report(
+        raw, candidates, expected_steps=expected_steps, repo=repo, collect_hashes=collect_hashes,
+        expected_outputs={step["name"]: step.get("outputs", []) for step in plan["steps"]},
+    )
+    if collect_hashes:
+        # The Git workers also hash outputs before stopping their wall timers.
+        wall_ms = (time.perf_counter_ns() - t0) / 1e6
+    parsed.pop("raw_keys")
     return {
         "wall_ms": round(wall_ms, 3),
         "cpu_ms": round(cpu_ms, 3),
-        "reported_wall_ms": parsed.get("reported_wall_ms"),
-        "reported_cpu_ms": parsed.get("reported_cpu_ms"),
-        "cache_hits": parsed.get("cache_hits", 0),
-        "singleflight_hits": parsed.get("singleflight_hits", 0),
-        "early_cutoffs": parsed.get("early_cutoffs", 0),
-        "redundant_avoided": parsed.get("redundant_avoided", 0),
-        "tasks_executed": parsed.get("tasks_executed", 0),
         "exit_code": p.returncode,
-        "results": parsed.get("results", {}),
+        **parsed,
     }
 
 
@@ -1366,17 +1415,16 @@ def run_scenario_1_launch_overhead(
 # Scenario 2: 10 Competing Implementations (Cold vs Warm, Scaling K)
 # ---------------------------------------------------------------------------
 
+COMPETING_FAILURES = {"cand-09": "wrong_result", "cand-10": "exception"}
+
+
 def setup_competing_candidates(repo: Path, vepo_bin: Path, env: Dict[str, str]) -> Tuple[List[str], Dict[str, bool]]:
     """Create cand-01..cand-10 (cand-09 & cand-10 intentionally fail tests) + cand-marginal."""
     cands: List[str] = []
     expected_pass: Dict[str, bool] = {}
     for i in range(1, 11):
         name = f"cand-{i:02d}"
-        fail_mode = None
-        if i == 9:
-            fail_mode = "wrong_result"
-        elif i == 10:
-            fail_mode = "exception"
+        fail_mode = COMPETING_FAILURES.get(name)
         edits = {"app/handler.py": render_handler(name, salt=i * 11, fail_mode=fail_mode)}
         create_candidate_git_and_vepo(repo, vepo_bin, env, name, edits, base_ref="main")
         cands.append(name)
@@ -1395,26 +1443,34 @@ def setup_competing_candidates(repo: Path, vepo_bin: Path, env: Dict[str, str]) 
     return cands, expected_pass
 
 
-def verify_verdicts(
-    git_results: Dict[str, CandidateRunResult],
-    vepo_results: Dict[str, CandidateRunResult],
-    expected_pass: Dict[str, bool],
+def verify_runs(
     candidates: Sequence[str],
-) -> Dict[str, Any]:
-    mismatches = []
-    for c in candidates:
-        exp = expected_pass.get(c, True)
-        g_pass = git_results[c].passed if c in git_results else None
-        v_pass = vepo_results[c].passed if c in vepo_results else None
-        if g_pass != exp or v_pass != exp or g_pass != v_pass:
-            mismatches.append(
-                {"candidate": c, "expected": exp, "git_passed": g_pass, "vepo_passed": v_pass}
-            )
-    return {
-        "checked": len(candidates),
-        "all_match": len(mismatches) == 0,
-        "mismatches": mismatches,
-    }
+    plan: Dict[str, Any],
+    *,
+    expected_pass: Optional[Dict[str, bool]] = None,
+    **arms: Dict[str, Any],
+) -> None:
+    """Require the fixture's exact outcomes, even if all arms agree on a wrong result."""
+    for arm, run in arms.items():
+        results = run["results"]
+        if set(results) != set(candidates) or len(results) != len(candidates):
+            raise ValueError(f"{arm}: expected candidates {list(candidates)}, got {list(results)}")
+        for name in candidates:
+            result = results[name]
+            passed = expected_pass[name] if expected_pass is not None else name not in COMPETING_FAILURES
+            exits = {step["name"]: 0 for step in plan["steps"]}
+            if not passed:
+                exits["app:test_app"] = 1
+            if (
+                result.candidate != name
+                or result.passed is not passed
+                or result.task_exit_codes != exits
+                or any(type(code) is not int for code in result.task_exit_codes.values())
+                or result.artifact_errors
+            ):
+                raise ValueError(
+                    f"{arm} {name}: expected passed={passed}, exits={exits}, got {result}"
+                )
 
 
 def run_scenario_2_competing(
@@ -1440,9 +1496,7 @@ def run_scenario_2_competing(
         vepo_cold_sf, vepo_cold_cache = [], []
         vepo_warm_reverify_wall, vepo_warm_reverify_cpu = [], []
         vepo_marginal_wall, vepo_marginal_cpu, vepo_marginal_hits = [], [], []
-        correctness_check = None
-
-        for r in range(repeats):
+        for _ in range(repeats):
             # 1. git-worktree-fresh
             res_fresh = run_git_worktree_fresh(repo, subset, STANDARD_COMPUTE_PLAN, default_jobs, env)
             fresh_wall.append(res_fresh["wall_ms"])
@@ -1480,11 +1534,6 @@ def run_scenario_2_competing(
             vepo_cold_sf.append(res_vcold["singleflight_hits"])
             vepo_cold_cache.append(res_vcold["cache_hits"])
 
-            if r == 0:
-                correctness_check = verify_verdicts(
-                    res_warm["results"], res_vcold["results"], expected_pass, subset
-                )
-
             # Warm re-verify same K candidates
             res_vwarm = run_vepo_compute_batch(
                 repo, vepo_bin, subset, "compute-plan.json", default_jobs, env
@@ -1499,6 +1548,18 @@ def run_scenario_2_competing(
             vepo_marginal_wall.append(res_vmarg["wall_ms"])
             vepo_marginal_cpu.append(res_vmarg["cpu_ms"])
             vepo_marginal_hits.append(res_vmarg["cache_hits"])
+
+            verify_runs(
+                subset, STANDARD_COMPUTE_PLAN, expected_pass=expected_pass,
+                git_fresh=res_fresh, git_warm=res_warm, git_manual=res_mc_cold,
+                vepo_cold=res_vcold, vepo_warm=res_vwarm,
+            )
+            verify_runs(
+                ["cand-marginal"], STANDARD_COMPUTE_PLAN, expected_pass=expected_pass,
+                git_marginal=res_mc_warm, vepo_marginal=res_vmarg,
+            )
+
+        correctness_check = {"checked": len(subset), "all_match": True, "mismatches": []}
 
         gw_med = statistics.median(warm_wall)
         vc_med = statistics.median(vepo_cold_wall)
@@ -1594,6 +1655,9 @@ def run_scenario_3_concurrency(
             if res_vc["reported_cpu_ms"] is not None:
                 vc_rep_cpu.append(res_vc["reported_cpu_ms"])
             vc_avoided.append(res_vc["redundant_avoided"])
+            verify_runs(
+                all_cands, STANDARD_COMPUTE_PLAN, git_warm=res_gw, git_manual=res_mc, vepo_cold=res_vc
+            )
 
         gw_med = statistics.median(gw_wall)
         vc_med = statistics.median(vc_wall)
@@ -1696,16 +1760,16 @@ def run_scenario_4_divergent(
     rebased_warm_wall, rebased_warm_hits = [], []
     equivalence: Dict[str, Any] = {}
 
-    for r in range(repeats):
+    for _ in range(repeats):
         res_gw = run_git_worktree_warm(
-            repo, all_div, STANDARD_COMPUTE_PLAN, jobs, env, collect_hashes=(r == 0)
+            repo, all_div, STANDARD_COMPUTE_PLAN, jobs, env, collect_hashes=True
         )
         gw_wall.append(res_gw["wall_ms"])
         gw_cpu.append(res_gw["cpu_ms"])
 
         with tempfile.TemporaryDirectory(prefix="git-mcache-s4-") as mc_tmp:
             res_mc = run_git_worktree_manual_cache(
-                repo, all_div, STANDARD_COMPUTE_PLAN, jobs, env, Path(mc_tmp), base_ref="main"
+                repo, all_div, STANDARD_COMPUTE_PLAN, jobs, env, Path(mc_tmp), base_ref="main", collect_hashes=True
             )
             mc_wall.append(res_mc["wall_ms"])
             mc_cpu.append(res_mc["cpu_ms"])
@@ -1719,7 +1783,7 @@ def run_scenario_4_divergent(
             "compute-plan.json",
             jobs,
             env,
-            collect_hashes=(r == 0),
+            collect_hashes=True,
         )
         # Then verify the rebased candidate (different base_oid, identical task inputs -> should hit cache!)
         res_rebased = run_vepo_compute_batch(
@@ -1729,7 +1793,7 @@ def run_scenario_4_divergent(
             "compute-plan.json",
             1,
             env,
-            collect_hashes=(r == 0),
+            collect_hashes=True,
         )
         vc_wall.append(res_vc["wall_ms"] + res_rebased["wall_ms"])
         vc_cpu.append(res_vc["cpu_ms"] + res_rebased["cpu_ms"])
@@ -1739,29 +1803,36 @@ def run_scenario_4_divergent(
         rebased_warm_wall.append(res_rebased["wall_ms"])
         rebased_warm_hits.append(res_rebased["cache_hits"])
 
-        if r == 0:
-            vepo_all_res = dict(res_vc["results"])
-            vepo_all_res.update(res_rebased["results"])
-            # Verify early-cutoff invariant on Git artifacts too:
-            # sdk/dist hashes of div-c1..c3 MUST equal div-a1, while div-b1..b3 MUST differ!
-            a1_sdk_hash = res_gw["results"]["div-a1"].artifact_hashes.get("sdk/dist/sdk_compiled.py")
-            b1_sdk_hash = res_gw["results"]["div-b1"].artifact_hashes.get("sdk/dist/sdk_compiled.py")
-            c1_sdk_hash = res_gw["results"]["div-c1"].artifact_hashes.get("sdk/dist/sdk_compiled.py")
-            early_cutoff_bytes_identical = (a1_sdk_hash is not None and a1_sdk_hash == c1_sdk_hash)
-            variant_b_bytes_distinct = (a1_sdk_hash is not None and b1_sdk_hash is not None and a1_sdk_hash != b1_sdk_hash)
+        verify_runs(all_div, STANDARD_COMPUTE_PLAN, git_warm=res_gw, git_manual=res_mc)
+        verify_runs(variant_a + variant_b + variant_c, STANDARD_COMPUTE_PLAN, vepo_cold=res_vc)
+        verify_runs([rebased_name], STANDARD_COMPUTE_PLAN, vepo_rebased=res_rebased)
 
-            eq = verify_equivalence(res_gw["results"], vepo_all_res, all_div)
-            assert eq["artifact_files_compared"] > 0, (
-                "Scenario 4 equivalence oracle compared 0 artifact files!"
-            )
-            equivalence = {
-                "candidates_checked": eq["candidates_checked"],
-                "artifact_files_compared": eq["artifact_files_compared"],
-                "all_verdicts_and_hashes_match": eq["all_verdicts_and_hashes_match"],
-                "early_cutoff_sdk_bytes_identical": early_cutoff_bytes_identical,
-                "variant_b_sdk_bytes_distinct": variant_b_bytes_distinct,
-                "mismatches": eq["mismatches"],
-            }
+        git_results = res_gw["results"]
+        expected_files = {
+            "core/dist/bundle.json", "core/dist/generated_core.py", "core/dist/manifest.json",
+            "sdk/dist/sdk_bundle.json", "sdk/dist/sdk_compiled.py",
+        }
+        for name in all_div:
+            hashes = git_results[name].artifact_hashes
+            if set(hashes) != expected_files or hashes != res_mc["results"][name].artifact_hashes:
+                raise ValueError(f"Scenario 4: missing or inconsistent Git outputs for {name}")
+
+        sdk = "sdk/dist/sdk_compiled.py"
+        baseline = git_results["div-a1"].artifact_hashes[sdk]
+        for name in all_div:
+            changed = git_results[name].artifact_hashes[sdk] != baseline
+            if changed != (name in variant_b):
+                raise ValueError(f"Scenario 4: unexpected SDK output for {name}")
+
+        vepo_results = {**res_vc["results"], **res_rebased["results"]}
+        eq = verify_equivalence(git_results, vepo_results, all_div)
+        if not eq["all_verdicts_and_hashes_match"]:
+            raise ValueError(f"Scenario 4 equivalence failed: {eq['mismatches']}")
+        equivalence = {
+            **eq,
+            "early_cutoff_sdk_bytes_identical": True,
+            "variant_b_sdk_bytes_distinct": True,
+        }
 
     gw_med = statistics.median(gw_wall)
     mc_med = statistics.median(mc_wall)
@@ -1819,7 +1890,7 @@ def run_scenario_5_limits_and_storage(
     # Compare against 10 simultaneous built Git worktrees
     wt_storage_dir = Path(tempfile.mkdtemp(prefix="git-wt-storage-"))
     try:
-        run_git_worktree_fresh(
+        storage_run = run_git_worktree_fresh(
             repo,
             competing_cands,
             STANDARD_COMPUTE_PLAN,
@@ -1827,6 +1898,7 @@ def run_scenario_5_limits_and_storage(
             env,
             keep_worktrees_dir=wt_storage_dir,
         )
+        verify_runs(competing_cands, STANDARD_COMPUTE_PLAN, git_storage=storage_run)
         git_worktrees_storage = dir_disk_usage(wt_storage_dir)
     finally:
         for c in competing_cands:
@@ -1856,6 +1928,7 @@ def run_scenario_5_limits_and_storage(
 
         wipe_vepo_compute_cache(repo)
         res_vc = run_vepo_compute_batch(repo, vepo_bin, uniq_cands, "compute-plan-tiny.json", jobs, env)
+        verify_runs(uniq_cands, TINY_COMPUTE_PLAN, git_warm=res_gw, vepo_cold=res_vc)
         vc_wall.append(res_vc["wall_ms"])
         vc_cpu.append(res_vc["cpu_ms"])
 
@@ -2048,8 +2121,8 @@ def run_self_test_oracle() -> int:
     """Verify the equivalence oracle catches mutated artifact digests, file hashes, missing/extra keys, and 0-file runs."""
     with tempfile.TemporaryDirectory(prefix="vepo-oracle-selftest-") as tmp:
         repo = Path(tmp)
-        core_digest = "aaaa1111core"
-        sdk_digest = "bbbb2222sdk"
+        core_digest = "a" * 64
+        sdk_digest = "b" * 64
 
         core_bytes = b'{"package": "core"}\n'
         sdk_bytes = b"SDK_SIGNATURE = 'abc123'\n"
@@ -2107,7 +2180,11 @@ def run_self_test_oracle() -> int:
         }
 
         # 1. Clean baseline must pass with 2 files compared
-        parsed_ok = parse_batch_report(raw_report, ["cand-1"], repo=repo, collect_hashes=True)
+        expected_steps = list(git_results["cand-1"].task_exit_codes)
+        roots = {"core:build": ["core/dist"], "sdk:build": ["sdk/dist"], "app:test_app": []}
+        parsed_ok = parse_batch_report(
+            raw_report, ["cand-1"], expected_steps=expected_steps, expected_outputs=roots, repo=repo, collect_hashes=True
+        )
         eq_ok = verify_equivalence(git_results, parsed_ok["results"], ["cand-1"])
         assert eq_ok["all_verdicts_and_hashes_match"] is True, f"Expected pass, got {eq_ok}"
         assert eq_ok["artifact_files_compared"] == 2, f"Expected 2 files compared, got {eq_ok}"
@@ -2130,7 +2207,9 @@ def run_self_test_oracle() -> int:
         # 3. Mutating a single Vepo artifact_digest in BatchReport must fail
         mut_report = json.loads(json.dumps(raw_report))
         mut_report["reports"]["cand-1"][1]["artifact_digest"] = "deadbeef_nonexistent"
-        parsed_bad_digest = parse_batch_report(mut_report, ["cand-1"], repo=repo, collect_hashes=True)
+        parsed_bad_digest = parse_batch_report(
+            mut_report, ["cand-1"], expected_steps=expected_steps, expected_outputs=roots, repo=repo, collect_hashes=True
+        )
         eq_bad_digest = verify_equivalence(git_results, parsed_bad_digest["results"], ["cand-1"])
         assert eq_bad_digest["all_verdicts_and_hashes_match"] is False, "Mutated artifact_digest was not caught!"
 
@@ -2197,11 +2276,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     if args.self_test_oracle:
+        if not __debug__:
+            parser.error("--self-test-oracle requires assertions enabled")
         return run_self_test_oracle()
 
     if args.vepo is None or args.out is None:
         parser.error("--vepo and --out are required unless --self-test-oracle is specified")
 
+    if args.repeats < 1 or args.launch_iters < 1 or min(*args.jobs, *args.candidates) < 1:
+        parser.error("repeats, launch iterations, jobs and candidate counts must be positive")
     vepo_bin = args.vepo.resolve()
     if not vepo_bin.exists():
         print(f"ERROR: vepo binary not found at {vepo_bin}", file=sys.stderr)
