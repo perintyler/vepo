@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 use vepo_core::{CasStore, Delta, VepoStore};
 use vepo_direct::VirtualView;
@@ -147,6 +147,62 @@ pub struct ComputeEngine {
     merkle_cache: BaseMerkleCache,
 }
 
+type Task = (usize, usize);
+
+enum Progress {
+    Deferred,
+    Reported,
+}
+
+struct Queue {
+    ready: VecDeque<Task>,
+    deliveries: VecDeque<(Task, Arc<StepReport>)>,
+    flights: HashMap<String, Vec<Task>>,
+    remaining: Vec<Vec<usize>>,
+    unfinished: usize,
+    error: Option<ComputeError>,
+}
+
+/// An identical miss in this batch needs a report, not a blocked worker.
+/// Other batches and processes still use the engine's singleflight locks.
+struct Dispatch<'a> {
+    queue: &'a Mutex<Queue>,
+    wake: &'a Condvar,
+    task: Task,
+}
+
+impl Dispatch<'_> {
+    fn defer_duplicate(&self, key: &str) -> bool {
+        let mut queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(waiters) = queue.flights.get_mut(key) {
+            waiters.push(self.task);
+            return true;
+        }
+        queue.flights.insert(key.to_owned(), Vec::new());
+        false
+    }
+
+    fn release(&self, report: &StepReport) {
+        let mut queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        let waiters = queue
+            .flights
+            .remove(&report.compute_key)
+            .expect("registered flight");
+        drop(queue);
+        if !waiters.is_empty() {
+            // Observers may wait for another label's successor. Make its
+            // delivery runnable before invoking even the leader's observer.
+            let shared = Arc::new(report.clone());
+            self.queue
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .deliveries
+                .extend(waiters.into_iter().map(|task| (task, shared.clone())));
+            self.wake.notify_all();
+        }
+    }
+}
+
 /// A Delta releases its own successors as soon as their last input report
 /// has been stored. A failed action still produces a report, so its descendants
 /// can emit SkippedFailedDep. Infrastructure or observer errors stop dispatch.
@@ -154,15 +210,8 @@ fn run_ready(
     graph: &StepGraph,
     deltas: usize,
     jobs: usize,
-    run: impl Fn(usize, usize) -> Result<(), ComputeError> + Sync,
+    run: impl Fn(Dispatch<'_>, Option<Arc<StepReport>>) -> Result<Progress, ComputeError> + Sync,
 ) -> Result<(), ComputeError> {
-    struct Queue {
-        ready: VecDeque<(usize, usize)>,
-        remaining: Vec<Vec<usize>>,
-        unfinished: usize,
-        error: Option<ComputeError>,
-    }
-
     let roots: Vec<_> = graph
         .order
         .iter()
@@ -178,6 +227,8 @@ fn run_ready(
         ready: (0..deltas)
             .flat_map(|d| roots.iter().map(move |&s| (d, s)))
             .collect(),
+        flights: HashMap::new(),
+        deliveries: VecDeque::new(),
         remaining: vec![graph.dependencies.clone(); deltas],
         unfinished: deltas * graph.order.len(),
         error: None,
@@ -202,17 +253,32 @@ fn run_ready(
                 let _guard = WakeOnPanic(&queue, &wake);
                 let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
                 while q.unfinished > 0 && q.error.is_none() {
-                    let Some((d, s)) = q.ready.pop_front() else {
+                    let ((d, s), shared) = if let Some((task, report)) = q.deliveries.pop_front() {
+                        (task, Some(report))
+                    } else if let Some(task) = q.ready.pop_front() {
+                        (task, None)
+                    } else {
                         q = wake.wait(q).unwrap_or_else(|e| e.into_inner());
                         continue;
                     };
                     drop(q);
-                    let result = run(d, s);
+                    let result = run(
+                        Dispatch {
+                            queue: &queue,
+                            wake: &wake,
+                            task: (d, s),
+                        },
+                        shared,
+                    );
                     q = queue.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Err(err) = result {
-                        q.error.get_or_insert(err);
-                        wake.notify_all();
-                        break;
+                    match result {
+                        Ok(Progress::Deferred) => continue,
+                        Ok(Progress::Reported) => {}
+                        Err(err) => {
+                            q.error.get_or_insert(err);
+                            wake.notify_all();
+                            break;
+                        }
                     }
                     q.unfinished -= 1;
                     let mut released = 0;
@@ -440,10 +506,22 @@ impl ComputeEngine {
             Executor::Virtual(_) => worker_count.min(lanes::LIMIT),
         };
 
-        run_ready(&graph, deltas.len(), worker_count, |d_idx, s_idx| {
+        run_ready(&graph, deltas.len(), worker_count, |dispatch, shared| {
+            let (d_idx, s_idx) = dispatch.task;
             let (label, delta) = &deltas[d_idx];
             let step = &plan.steps[s_idx];
-            let report = self.run_single_step(
+            let report = if let Some(shared) = shared {
+                // Names and revision IDs are not part of the action key.
+                StepReport {
+                    delta_id: delta.id.0.clone(),
+                    step_name: step.name.clone(),
+                    status: StepStatus::InflightCoalesced,
+                    duration_ms: 0,
+                    cpu_ms: 0,
+                    ..Arc::unwrap_or_clone(shared)
+                }
+            } else if let Some(report) = self.run_single_step(
+                (worker_count > 1 && cancel.is_none()).then_some(&dispatch),
                 cancel,
                 verification,
                 vepo_cas,
@@ -456,7 +534,11 @@ impl ComputeEngine {
                 &recipe_digests[s_idx],
                 &delta_states[d_idx],
                 &step_cacheable,
-            )?;
+            )? {
+                report
+            } else {
+                return Ok(Progress::Deferred);
+            };
             if let Some(observe) = observe {
                 observe(label, &report)?;
             }
@@ -464,7 +546,7 @@ impl ComputeEngine {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(step.name.clone(), report);
-            Ok(())
+            Ok(Progress::Reported)
         })?;
 
         super::check_cancelled(cancel)?;
@@ -515,6 +597,7 @@ impl ComputeEngine {
     #[allow(clippy::too_many_arguments)]
     fn run_single_step(
         &self,
+        dispatch: Option<&Dispatch<'_>>,
         cancel: Option<&AtomicBool>,
         verification: Option<&super::store::StoreActivityGuard>,
         vepo_cas: &CasStore,
@@ -525,7 +608,7 @@ impl ComputeEngine {
         r_digest: &str,
         state: &Mutex<HashMap<String, StepReport>>,
         step_cacheable: &HashMap<&str, bool>,
-    ) -> Result<StepReport, ComputeError> {
+    ) -> Result<Option<StepReport>, ComputeError> {
         super::check_cancelled(cancel)?;
         let mut upstream_artifacts: BTreeMap<String, String> = BTreeMap::new();
         let mut eligible_early_cutoff = false;
@@ -538,7 +621,7 @@ impl ComputeEngine {
                     ComputeError::Execution(format!("missing completed dependency {dep:?}"))
                 })?;
                 if dep_rep.exit_code != 0 {
-                    return Ok(StepReport {
+                    return Ok(Some(StepReport {
                         delta_id: delta.id.0.clone(),
                         step_name: spec.name.clone(),
                         compute_key: String::new(),
@@ -554,7 +637,7 @@ impl ComputeEngine {
                         duration_ms: 0,
                         cpu_ms: 0,
                         artifact_digest: None,
-                    });
+                    }));
                 }
                 let dep_is_cacheable = step_cacheable.get(dep.as_str()).copied().unwrap_or(true);
                 if let Some(ref art) = dep_rep.artifact_digest {
@@ -596,7 +679,7 @@ impl ComputeEngine {
                     } else {
                         StepStatus::CacheHit
                     };
-                    return Ok(StepReport {
+                    return Ok(Some(StepReport {
                         delta_id: delta.id.0.clone(),
                         step_name: spec.name.clone(),
                         compute_key: hit.compute_key,
@@ -609,7 +692,7 @@ impl ComputeEngine {
                         duration_ms: 0,
                         cpu_ms: 0,
                         artifact_digest: hit.artifact_digest,
-                    });
+                    }));
                 }
             }
         }
@@ -659,7 +742,7 @@ impl ComputeEngine {
         };
         if !step_cacheable[spec.name.as_str()] {
             let out = execute()?;
-            return Ok(StepReport {
+            return Ok(Some(StepReport {
                 delta_id: delta.id.0.clone(),
                 step_name: spec.name.clone(),
                 compute_key: c_key,
@@ -672,7 +755,7 @@ impl ComputeEngine {
                 duration_ms: out.duration_ms,
                 cpu_ms: out.cpu_ms,
                 artifact_digest: out.artifact_digest,
-            });
+            }));
         }
 
         // Lock-free fast path: check SQLite WAL cache before touching singleflight.
@@ -682,7 +765,7 @@ impl ComputeEngine {
             } else {
                 StepStatus::CacheHit
             };
-            return Ok(StepReport {
+            return Ok(Some(StepReport {
                 delta_id: delta.id.0.clone(),
                 step_name: spec.name.clone(),
                 compute_key: c_key,
@@ -695,7 +778,11 @@ impl ComputeEngine {
                 duration_ms: 0,
                 cpu_ms: 0,
                 artifact_digest: hit.artifact_digest,
-            });
+            }));
+        }
+
+        if dispatch.is_some_and(|d| d.defer_duplicate(&c_key)) {
+            return Ok(None);
         }
 
         // Cache miss: enter two-level singleflight.
@@ -760,7 +847,7 @@ impl ComputeEngine {
             (sf_res.value.duration_ms, sf_res.value.cpu_ms)
         };
 
-        Ok(StepReport {
+        let report = StepReport {
             delta_id: delta.id.0.clone(),
             step_name: spec.name.clone(),
             compute_key: c_key,
@@ -773,7 +860,11 @@ impl ComputeEngine {
             duration_ms,
             cpu_ms,
             artifact_digest: sf_res.value.artifact_digest,
-        })
+        };
+        if let Some(dispatch) = dispatch {
+            dispatch.release(&report);
+        }
+        Ok(Some(report))
     }
 
     fn try_observed_cache_hit(

@@ -524,6 +524,128 @@ fn early_cutoff_skips_downstream_when_upstream_artifact_unchanged() {
     assert_eq!(r2[1].stdout.trim(), "PASS");
 }
 
+// Only the parent writes the gate, outside the input tree and job sandbox.
+// The loop bound turns a scheduler deadlock into a distinct exit code.
+fn gated_failure(gate: &Path) -> ComputeSpec {
+    let mut step = basic_step(
+        "check",
+        r#"read label < value || exit 98
+        if [ "$label" = B ]; then echo free; exit 0; fi
+        i=0
+        until [ -r "$GATE" ]; do
+            i=$((i + 1))
+            [ "$i" -le 200 ] || exit 99
+            sleep 0.05
+        done
+        echo released
+        exit 7"#,
+    );
+    step.env
+        .insert("GATE".into(), gate.to_str().unwrap().into());
+    step
+}
+
+#[test]
+fn duplicate_actions_leave_a_worker_for_an_independent_delta() {
+    let (dir, store, head) = init_git_repo(&[("value", "A\n")]);
+    let root = dir.path();
+    let a = create_delta(&store, root, "a", &head, vec![]);
+    let peer = create_delta(&store, root, "peer", &head, vec![]);
+    let b = create_delta(
+        &store,
+        root,
+        "b",
+        &head,
+        vec![make_blob_op(&store, "value", b"B\n", false)],
+    );
+    let batch =
+        engine::PinnedBatch::resolve(&store, &["a".into(), "peer".into(), "b".into()]).unwrap();
+    let engine = ComputeEngine::open(root).unwrap();
+    let signals = TempDir::new().unwrap();
+    let gate = signals.path().join("b-finished");
+    let mut child = basic_step("child", "cat value");
+    child.deps.push("check".into());
+    let plan = ComputePlan {
+        steps: vec![gated_failure(&gate), child],
+    };
+
+    // If the duplicate consumes the second worker, B cannot release A.
+    let result = engine
+        .run_pinned_observed(&batch, &plan, 2, |label, step| {
+            if label == "b" && step.step_name == "check" {
+                fs::write(&gate, b"done").unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    let free = &result.reports["b"];
+    assert_eq!(free[0].delta_id, b);
+    assert_eq!(free[0].stdout, "free\n");
+    assert_eq!(free[1].stdout, "B\n");
+    assert_eq!(result.failed_count, 4);
+    assert_eq!(result.executed_count, 3);
+    assert_eq!(result.coalesced_count, 1);
+    let statuses = [
+        result.reports["a"][0].status,
+        result.reports["peer"][0].status,
+    ];
+    assert!(statuses.contains(&StepStatus::InflightCoalesced));
+    assert!(statuses.contains(&StepStatus::Executed));
+    let key = &result.reports["a"][0].compute_key;
+    assert_ne!(key, &free[0].compute_key);
+    for (label, id) in [("a", a), ("peer", peer)] {
+        let reports = &result.reports[label];
+        assert_eq!(reports.len(), 2);
+        assert_eq!(reports[0].delta_id, id);
+        assert_eq!(&reports[0].compute_key, key);
+        assert_eq!(reports[0].exit_code, 7);
+        assert_eq!(reports[0].stdout, "released\n");
+        assert_eq!(reports[1].delta_id, id);
+        assert_eq!(reports[1].status, StepStatus::SkippedFailedDep);
+    }
+    let retry = engine.run_plan(&store, "peer", &plan).unwrap();
+    assert_eq!(retry[0].status, StepStatus::Executed);
+    assert_eq!(retry[0].exit_code, 7);
+    assert_eq!(retry[1].status, StepStatus::SkippedFailedDep);
+    assert_eq!(engine.stats().unwrap().action_count, 2);
+}
+
+#[test]
+fn shared_action_reports_each_requested_step_name() {
+    let (dir, store, head) = init_git_repo(&[("value", "A\n")]);
+    create_delta(&store, dir.path(), "one", &head, vec![]);
+    let batch = engine::PinnedBatch::resolve(&store, &["one".into()]).unwrap();
+    let engine = ComputeEngine::open(dir.path()).unwrap();
+    let signals = TempDir::new().unwrap();
+    let gate = signals.path().join("free");
+    let check = gated_failure(&gate);
+    let mut alias = check.clone();
+    alias.name = "alias".into();
+    let plan = ComputePlan {
+        steps: vec![check, alias, basic_step("independent", "true")],
+    };
+    let result = engine
+        .run_pinned_observed(&batch, &plan, 2, |_, step| {
+            if step.step_name == "independent" {
+                fs::write(&gate, b"done").unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    let reports = &result.reports["one"];
+    assert_eq!(
+        reports
+            .iter()
+            .map(|r| r.step_name.as_str())
+            .collect::<Vec<_>>(),
+        ["check", "alias", "independent"]
+    );
+    assert_eq!(reports[0].compute_key, reports[1].compute_key);
+    assert_eq!((reports[0].exit_code, reports[1].exit_code), (7, 7));
+    assert_eq!(result.coalesced_count, 1);
+    assert_eq!(result.executed_count, 2);
+}
+
 #[test]
 fn singleflight_deduplicates_eight_concurrent_misses() {
     let (dir, store, head) = init_git_repo(&[("src/input.txt", "shared\n")]);
@@ -2479,6 +2601,82 @@ fn ready_child_does_not_wait_for_unrelated_failure_and_join_still_skips() {
     assert_eq!(reports[1].exit_code, 7);
     assert_eq!(reports[3].status, StepStatus::SkippedFailedDep);
     assert_eq!(result.failed_count, 2);
+}
+
+#[test]
+fn coalesced_observer_error_stops_the_join_without_blocking_its_peer() {
+    let (dir, store, head) = init_git_repo(&[("value", "original\n")]);
+    let root = dir.path();
+    let id = create_delta(&store, root, "candidate", &head, vec![]);
+    let batch = engine::PinnedBatch::resolve(&store, &["candidate".into()]).unwrap();
+    let engine = ComputeEngine::open(root).unwrap();
+
+    // Two names share a recipe. Only a worker released by the duplicate
+    // can run the third root and let the producer finish.
+    let gate = TempDir::new().unwrap();
+    let marker = gate.path().join("ready");
+    let mut left = basic_step(
+        "left",
+        r#"
+        i=0
+        while [ ! -f "$READY" ]; do
+            i=$((i + 1))
+            [ "$i" -lt 500 ] || exit 99
+            sleep 0.02
+        done
+        cat value
+    "#,
+    );
+    left.env
+        .insert("READY".into(), marker.display().to_string());
+    let mut right = left.clone();
+    right.name = "right".into();
+    let mut join = basic_step("join", "echo joined");
+    join.deps = vec!["left".into(), "right".into()];
+    let plan = ComputePlan {
+        steps: vec![left, right, basic_step("release", "true"), join],
+    };
+
+    // Both observers must be able to enter before either returns. Bound the
+    // wait so serial delivery or a missed wakeup fails instead of hanging.
+    let seen = std::sync::Mutex::new(BTreeMap::new());
+    let entered = std::sync::Condvar::new();
+    let err = engine
+        .run_pinned_observed(&batch, &plan, 2, |label, step| {
+            assert_eq!(label, "candidate");
+            assert_eq!(step.delta_id, id);
+            assert_eq!(step.exit_code, 0);
+            if step.step_name == "release" {
+                fs::write(&marker, b"ready")?;
+                return Ok(());
+            }
+            assert!(matches!(step.step_name.as_str(), "left" | "right"));
+            assert_eq!(step.stdout, "original\n");
+            let mut reports = seen.lock().unwrap();
+            assert!(reports
+                .insert(step.step_name.clone(), step.status)
+                .is_none());
+            entered.notify_all();
+            let (reports, _) = entered
+                .wait_timeout_while(reports, std::time::Duration::from_secs(10), |rows| {
+                    rows.len() < 2
+                })
+                .unwrap();
+            assert_eq!(reports.len(), 2);
+            if step.status == StepStatus::InflightCoalesced {
+                return Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe).into());
+            }
+            assert_eq!(step.status, StepStatus::Executed);
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(matches!(err, ComputeError::Io(e) if e.kind() == std::io::ErrorKind::BrokenPipe));
+
+    // Publication preceded delivery. The failed sink leaves only the join to run.
+    let retry = engine.run_pinned(&batch, &plan, 2).unwrap();
+    assert_eq!(retry.cache_hit_count, 3);
+    assert_eq!(retry.executed_count, 1);
+    assert_eq!(retry.reports["candidate"][3].stdout, "joined\n");
 }
 
 #[test]

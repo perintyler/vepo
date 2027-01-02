@@ -147,6 +147,94 @@ fn native_compute_run_and_batch_accept_hexadecimal_ref_names() {
 }
 
 #[test]
+fn batch_jsonl_preserves_aliases_and_dependency_order_across_workers() {
+    let dir = setup_repo();
+    let p = dir.path();
+    let store = vepo_core::VepoStore::open(p).unwrap();
+    for (source, alias) in [("cand-ok", "ok-copy"), ("cand-fail", "fail-copy")] {
+        store
+            .create_ref(alias, &store.resolve(source).unwrap().id)
+            .unwrap();
+    }
+
+    // Make the producer fail for one pair. The other pair must consume its actual output.
+    let path = p.join("plan.json");
+    let mut plan: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    plan["steps"][0]["inputs"] = serde_json::json!({"PathPrefixes": ["app.txt"]});
+    plan["steps"][0]["command"][2] =
+        Value::from("grep -q ok app.txt && mkdir out && cat app.txt > out/core.out");
+    plan["steps"][1]["inputs"] = serde_json::json!({"PathPrefixes": ["core.txt"]});
+    plan["steps"][1]["command"][2] = Value::from("cat out/core.out");
+    fs::write(path, plan.to_string()).unwrap();
+
+    let labels = ["cand-ok", "cand-fail", "ok-copy", "fail-copy"];
+    let ids = labels.map(|label| store.resolve(label).unwrap().id);
+    for warm in [false, true] {
+        let mut args = vec!["compute", "batch"];
+        args.extend(labels);
+        args.extend(["--plan", "plan.json", "--jobs", "2", "--jsonl"]);
+        let (code, out, err) = vepo(p, &args);
+        assert_eq!(code, 0, "stdout={out} stderr={err}");
+        let events: Vec<Value> = out
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let (complete, steps) = events.split_last().unwrap();
+        assert_eq!(complete["type"], "complete");
+        assert_eq!(steps.len(), labels.len() * 2);
+        assert!(steps.iter().all(|event| event["type"] == "step"));
+        let batch = &complete["batch"];
+        assert_eq!(batch["failed_count"], 4); // Two failed builds and two skips.
+        let reports = &batch["reports"];
+        assert_eq!(reports.as_object().unwrap().len(), labels.len());
+
+        // Independent labels may interleave. Each label must replay the same
+        // ordered reports in the final aggregate, including skipped dependents.
+        for (label, id) in labels.into_iter().zip(&ids) {
+            let streamed: Vec<_> = steps
+                .iter()
+                .filter(|event| event["label"] == label)
+                .map(|event| &event["report"])
+                .collect();
+            assert_eq!(streamed.len(), 2, "{label}");
+            assert_eq!(reports[label].as_array().unwrap().len(), 2);
+            assert_eq!(streamed[0]["step_name"], "build");
+            assert_eq!(streamed[1]["step_name"], "test");
+            for (i, report) in streamed.iter().enumerate() {
+                assert_eq!(report["delta_id"], id.as_str());
+                assert_eq!(*report, &reports[label][i]);
+            }
+            if matches!(label, "cand-fail" | "fail-copy") {
+                assert_eq!(streamed[0]["exit_code"], 1);
+                assert!(streamed[0]["artifact_digest"].is_null());
+                assert_eq!(streamed[1]["status"], "SkippedFailedDep");
+                assert_eq!(streamed[1]["exit_code"], -1);
+            } else {
+                assert!(streamed[0]["artifact_digest"].is_string());
+                assert_eq!(
+                    streamed[0]["artifact_digest"],
+                    reports["cand-ok"][0]["artifact_digest"]
+                );
+                assert_eq!(streamed[1]["stdout"], "app-ok\n");
+                for report in streamed {
+                    assert_eq!(report["exit_code"], 0);
+                    if warm {
+                        assert_eq!(report["status"], "CacheHit");
+                    }
+                }
+            }
+        }
+        for i in 0..2 {
+            let executions = ["cand-ok", "ok-copy"]
+                .iter()
+                .filter(|&&label| reports[label][i]["status"] == "Executed")
+                .count();
+            assert_eq!(executions, usize::from(!warm));
+        }
+    }
+}
+
+#[test]
 fn compute_run_batch_stats_and_prune_end_to_end() {
     let dir = setup_repo();
     let p = dir.path();
