@@ -1607,25 +1607,24 @@ impl VepoStore {
     pub fn resolve_ref_delta(&self, name: &str) -> Result<Option<Delta>, StoreError> {
         let row: Option<(String, String, String, String, String, Option<String>)> = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT d.id, d.base_json, d.ops_json, d.conflicts_json, d.prov_json,
                         (SELECT group_concat(parent_id, ',' ORDER BY ord ASC)
                          FROM delta_parents WHERE delta_id = d.id)
                  FROM refs r
                  JOIN deltas d ON d.id = r.delta_id
                  WHERE r.name = ?1",
-                params![name],
-                |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        get_json_col(r, 2)?,
-                        get_json_col(r, 3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                    ))
-                },
-            )
+            )?
+            .query_row(params![name], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    get_json_col(r, 2)?,
+                    get_json_col(r, 3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
             .optional()?;
         let Some((id_str, base_json, ops_json, conflicts_json, prov_json, parents_csv)) = row
         else {
@@ -1706,22 +1705,21 @@ impl VepoStore {
     pub fn get_delta(&self, id: &DeltaId) -> Result<Delta, StoreError> {
         let row: Option<(String, String, String, String, Option<String>)> = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT base_json, ops_json, conflicts_json, prov_json,
                         (SELECT group_concat(parent_id, ',' ORDER BY ord ASC)
                          FROM delta_parents WHERE delta_id = deltas.id)
                  FROM deltas WHERE id = ?1",
-                params![id.as_str()],
-                |r| {
-                    Ok((
-                        r.get(0)?,
-                        get_json_col(r, 1)?,
-                        get_json_col(r, 2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                    ))
-                },
-            )
+            )?
+            .query_row(params![id.as_str()], |r| {
+                Ok((
+                    r.get(0)?,
+                    get_json_col(r, 1)?,
+                    get_json_col(r, 2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                ))
+            })
             .optional()?;
 
         let (base_json, ops_json, conflicts_json, prov_json, parents_csv) =
