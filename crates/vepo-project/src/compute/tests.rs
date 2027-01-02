@@ -867,6 +867,233 @@ fn duplicate_actions_leave_a_worker_for_an_independent_delta() {
 }
 
 #[test]
+fn batch_only_policy_isolates_identical_recipes_and_distinct_inputs() {
+    let (dir, store, head) = init_git_repo(&[("value", "one\n")]);
+    let root = dir.path();
+    let a = create_delta(&store, root, "a", &head, vec![]);
+    let b = create_delta(&store, root, "b", &head, vec![]);
+    let c = create_delta(
+        &store,
+        root,
+        "c",
+        &head,
+        vec![make_blob_op(&store, "value", b"two\n", false)],
+    );
+    let batch =
+        engine::PinnedBatch::resolve(&store, &["a".into(), "b".into(), "c".into()]).unwrap();
+    let engine = ComputeEngine::open(root)
+        .unwrap()
+        .with_batch_only_steps(vec!["temporary".into()]);
+    // Names alone do not distinguish action keys. A completed persistent
+    // result cannot satisfy the temporary step, or vice versa.
+    let plan = ComputePlan {
+        steps: vec![
+            basic_step("temporary", "cat value"),
+            basic_step("persistent", "cat value"),
+        ],
+    };
+    for warm in [false, true] {
+        let result = engine.run_pinned(&batch, &plan, 1).unwrap();
+        assert_eq!(result.failed_count, 0);
+        assert_eq!(result.executed_count, if warm { 2 } else { 4 });
+        assert_eq!(result.cache_hit_count, if warm { 4 } else { 2 });
+        assert_eq!(result.coalesced_count, 0);
+        let mut temporary_hits = 0;
+        let mut persistent_hits = 0;
+        for (label, id, value) in [("a", &a, "one\n"), ("b", &b, "one\n"), ("c", &c, "two\n")] {
+            let reports = &result.reports[label];
+            assert_eq!(reports.len(), 2);
+            for report in reports {
+                assert_eq!(&report.delta_id, id);
+                assert_eq!(report.stdout, value);
+                match report.step_name.as_str() {
+                    "temporary" if report.status == StepStatus::BatchHit => {
+                        assert_ne!(label, "c");
+                        temporary_hits += 1;
+                    }
+                    "temporary" => assert_eq!(report.status, StepStatus::Executed),
+                    "persistent" if report.status == StepStatus::CacheHit => {
+                        assert!(warm || label != "c");
+                        persistent_hits += 1;
+                    }
+                    "persistent" => assert_eq!(report.status, StepStatus::Executed),
+                    name => panic!("unexpected step {name}"),
+                }
+            }
+        }
+        assert_eq!(temporary_hits, 1);
+        assert_eq!(persistent_hits, if warm { 3 } else { 1 });
+        assert_eq!(engine.stats().unwrap().action_count, 2);
+    }
+}
+
+#[test]
+fn batch_only_concurrent_invocations_keep_separate_leaders_and_observers() {
+    use std::sync::{Condvar, Mutex};
+
+    let (dir, store, head) = init_git_repo(&[("value", "one\n")]);
+    let root = dir.path();
+    let ids = ["a", "b", "c", "d"].map(|name| create_delta(&store, root, name, &head, vec![]));
+    let engine = ComputeEngine::open(root)
+        .unwrap()
+        .with_batch_only_steps(vec!["check".into()]);
+    let plan = ComputePlan {
+        steps: vec![basic_step("check", "pwd")],
+    };
+    let leaders = Mutex::new(0);
+    let entered = Condvar::new();
+    let run = |labels: [&str; 2], expected: &[String]| {
+        let local = VepoStore::open(root).unwrap();
+        let batch = engine::PinnedBatch::resolve(&local, &labels.map(String::from)).unwrap();
+        let seen = Mutex::new(BTreeMap::new());
+        let result = engine
+            .run_pinned_observed(&batch, &plan, 2, |label, report| {
+                assert!(seen
+                    .lock()
+                    .unwrap()
+                    .insert(label.to_owned(), report.clone())
+                    .is_none());
+                if report.status == StepStatus::Executed {
+                    // Keep both invocations live after publishing their local result.
+                    // The timeout only bounds a missing leader or deadlock.
+                    let mut count = leaders.lock().unwrap();
+                    *count += 1;
+                    entered.notify_all();
+                    let (count, _) = entered
+                        .wait_timeout_while(count, std::time::Duration::from_secs(30), |n| *n < 2)
+                        .unwrap();
+                    assert_eq!(*count, 2);
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(result.failed_count, 0);
+        assert_eq!(result.executed_count, 1);
+        assert_eq!(result.cache_hit_count + result.coalesced_count, 1);
+        let reports = seen.into_inner().unwrap();
+        assert_eq!(reports.len(), 2);
+        for (label, id) in labels.into_iter().zip(expected) {
+            assert_eq!(&reports[label].delta_id, id);
+            assert_eq!(reports[label], result.reports[label][0]);
+            assert_ne!(reports[label].status, StepStatus::CacheHit);
+        }
+        assert_eq!(reports[labels[0]].stdout, reports[labels[1]].stdout);
+        reports[labels[0]].stdout.clone()
+    };
+    std::thread::scope(|scope| {
+        let left = scope.spawn(|| run(["a", "b"], &ids[..2]));
+        let right = run(["c", "d"], &ids[2..]);
+        assert_ne!(
+            left.join().unwrap(),
+            right,
+            "expected separate job directories"
+        );
+    });
+    assert_eq!(engine.stats().unwrap().action_count, 0);
+}
+#[test]
+fn batch_only_rechecks_artifacts_before_delivering_a_serial_hit() {
+    let (dir, store, head) = init_git_repo(&[("value", "one\n")]);
+    let root = dir.path();
+    let ids = ["a", "b"].map(|name| create_delta(&store, root, name, &head, vec![]));
+    let batch = engine::PinnedBatch::resolve(&store, &ids).unwrap();
+    let engine = ComputeEngine::open(root)
+        .unwrap()
+        .with_batch_only_steps(vec!["produce".into()]);
+    let mut step = basic_step("produce", "cat value > out.txt");
+    step.outputs.push("out.txt".into());
+    let plan = ComputePlan { steps: vec![step] };
+
+    // One worker guarantees that the first observer finishes before reuse.
+    // Keep the length unchanged to exercise verification of the file contents.
+    let delivered = std::sync::Mutex::new(Vec::new());
+    let err = engine
+        .run_pinned_observed(&batch, &plan, 1, |_, report| {
+            let mut statuses = delivered.lock().unwrap();
+            statuses.push(report.status);
+            if statuses.len() == 1 {
+                let digest = report
+                    .artifact_digest
+                    .as_deref()
+                    .expect("producer artifact");
+                let path = engine
+                    .store()
+                    .cas()
+                    .artifact_dir(digest)
+                    .join("files/out.txt");
+                assert_eq!(fs::read(&path)?, b"one\n");
+                fs::write(path, b"two\n")?;
+            }
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(matches!(err, ComputeError::ArtifactIntegrity(_)), "{err}");
+    assert_eq!(delivered.into_inner().unwrap(), [StepStatus::Executed]);
+}
+
+#[test]
+fn batch_only_failures_execute_again_and_skip_each_dependent() {
+    let (dir, store, head) = init_git_repo(&[("value", "one\n")]);
+    let root = dir.path();
+    let ids = ["a", "b"].map(|name| create_delta(&store, root, name, &head, vec![]));
+    let engine = ComputeEngine::open(root)
+        .unwrap()
+        .with_batch_only_steps(vec!["check".into()]);
+    let mut child = basic_step("after", "true");
+    child.deps.push("check".into());
+    let plan = ComputePlan {
+        steps: vec![basic_step("check", "exit 7"), child],
+    };
+    // With one worker the second request arrives after the first failure.
+    let result = engine.run_batch(&store, &ids, &plan, 1).unwrap();
+    assert_eq!(result.executed_count, 2);
+    assert_eq!(result.cache_hit_count, 0);
+    assert_eq!(result.coalesced_count, 0);
+    for id in &ids {
+        let reports = &result.reports[id];
+        assert_eq!(reports[0].status, StepStatus::Executed);
+        assert_eq!(reports[0].exit_code, 7);
+        assert_eq!(reports[1].status, StepStatus::SkippedFailedDep);
+    }
+    assert_eq!(engine.stats().unwrap().action_count, 0);
+}
+
+#[test]
+fn batch_only_rejects_invalid_steps_before_running_their_prerequisite() {
+    let (dir, store, head) = init_git_repo(&[("value", "one\n")]);
+    let id = create_delta(&store, dir.path(), "input", &head, vec![]);
+    let batch = engine::PinnedBatch::resolve(&store, &[id]).unwrap();
+    let mut step = basic_step("check", "cat value");
+    step.deps.push("prepare".into());
+    let mut disabled = step.clone();
+    disabled.cacheable = false;
+    let mut observed = step.clone();
+    observed.inputs = InputSpec::Observed {
+        always_keyed: vec![],
+        ignored: vec![],
+    };
+    for (name, step) in [("missing", step), ("check", disabled), ("check", observed)] {
+        let engine = ComputeEngine::open(dir.path())
+            .unwrap()
+            .with_batch_only_steps(vec![name.into()]);
+        let plan = ComputePlan {
+            steps: vec![basic_step("prepare", "true"), step],
+        };
+        plan.validate().unwrap();
+        let reports = AtomicUsize::new(0);
+        let err = engine
+            .run_pinned_observed(&batch, &plan, 1, |_, _| {
+                reports.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            })
+            .unwrap_err();
+        assert!(matches!(err, ComputeError::InvalidPlan(_)), "{err}");
+        assert_eq!(reports.load(Ordering::Relaxed), 0);
+        assert_eq!(engine.stats().unwrap().action_count, 0);
+    }
+}
+
+#[test]
 fn shared_action_reports_each_requested_step_name() {
     let (dir, store, head) = init_git_repo(&[("value", "A\n")]);
     create_delta(&store, dir.path(), "one", &head, vec![]);
