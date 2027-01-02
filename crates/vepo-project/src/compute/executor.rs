@@ -68,7 +68,12 @@ struct TempJobDir {
 
 impl Drop for TempJobDir {
     fn drop(&mut self) {
-        let _ = remove_dir_all_writable(&self.path);
+        // Unlinking files on Unix only needs write access to their directories.
+        // Avoid a second tree walk and chmod on ordinary job files. Repair
+        // permissions on the remaining subtree if direct removal failed.
+        if fs::remove_dir_all(&self.path).is_err() {
+            let _ = remove_dir_all_writable(&self.path);
+        }
     }
 }
 
@@ -818,6 +823,49 @@ fn flock_unlock(file: &File) {
 
 #[cfg(not(unix))]
 fn flock_unlock(_file: &File) {}
+
+#[cfg(all(test, unix))]
+mod cleanup_tests {
+    use super::*;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn writable_job_unlinks_readonly_files_without_chmod() {
+        let root = TempDir::new().unwrap();
+        let path = root.path().join("job");
+        fs::create_dir_all(path.join("ws")).unwrap();
+        let file = root.path().join("original");
+        fs::write(&file, "shared").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o444)).unwrap();
+        fs::hard_link(&file, path.join("ws/input")).unwrap();
+        drop(TempJobDir { path: path.clone() });
+        assert!(!path.try_exists().unwrap());
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o444);
+    }
+
+    #[test]
+    fn readonly_job_subdirectory_is_removed_without_following_links() {
+        let root = TempDir::new().unwrap();
+        let path = root.path().join("job");
+        let output = path.join("ws/artifacts");
+        fs::create_dir_all(&output).unwrap();
+        let outside = root.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        let sentinel = outside.join("sentinel");
+        fs::write(&sentinel, "keep").unwrap();
+        fs::set_permissions(&sentinel, fs::Permissions::from_mode(0o444)).unwrap();
+        symlink(&outside, output.join("link")).unwrap();
+        fs::write(output.join("result"), "done").unwrap();
+        fs::set_permissions(&output, fs::Permissions::from_mode(0o555)).unwrap();
+        drop(TempJobDir { path: path.clone() });
+        assert!(!path.try_exists().unwrap());
+        assert_eq!(fs::read_to_string(&sentinel).unwrap(), "keep");
+        assert_eq!(
+            sentinel.metadata().unwrap().permissions().mode() & 0o777,
+            0o444
+        );
+    }
+}
 
 #[cfg(all(test, unix))]
 mod spawn_fd_tests {
