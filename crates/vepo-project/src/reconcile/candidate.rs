@@ -124,52 +124,88 @@ fn derive(
             .ops
             .push(op.clone());
     }
+    // Bound both the memory and the distance between observing a host leaf
+    // and checking it. Count new paths toward the limit as well.
     let mut files = Manifest::new();
-    for (name, Inputs { old, proposed, ops }) in paths {
-        let read = |id: Option<LeafId>| -> Result<Leaf> {
-            Ok(match id {
-                Some(id) => id.read(&repo, &name)?,
-                None => Leaf::Absent,
-            })
-        };
-        let before = read(old)?;
-        if working(root, &name)? != before.entry() {
-            return Err(refuse(format!(
-                "host content differs from pinned base at {name:?}"
-            )));
-        }
-        // Equal typed IDs need only one authenticated blob read. Still
-        // replay every edited path, including edits that restore the base.
-        let actual = if old == proposed {
-            before
-        } else {
-            read(proposed)?
-        };
-        let matches = if ops.is_empty() {
-            old == proposed
-        } else {
-            actual == base.project(&name, &ops)?
-        };
-        if !matches {
-            return Err(refuse(format!(
-                "Git candidate differs from Delta at {name:?}"
-            )));
-        }
-        match &actual {
-            Leaf::Absent => continue,
-            Leaf::Link(bytes) => {
-                let value = std::str::from_utf8(bytes).map_err(|_| refuse("non-UTF-8 link"))?;
-                if value.starts_with('/') || value.split('/').any(|p| p == "..") {
-                    return Err(refuse(format!("external link unsupported at {name:?}")));
+    let mut pending = paths.into_iter();
+    let mut group = Vec::with_capacity(32);
+    let mut tracked = Vec::with_capacity(32);
+    let drift = |name: &str| refuse(format!("host content differs from pinned base at {name:?}"));
+    while pending.len() > 0 {
+        group.extend(pending.by_ref().take(32));
+        tracked.extend(
+            group
+                .iter()
+                .filter(|(_, input)| input.old.is_some())
+                .map(|(name, _)| (name.clone(), Entry::Absent)),
+        );
+        super::native::snapshot_chunk(root, &mut tracked).map_err(|err| match err {
+            ProjectError::ObservationChanged(name) => drift(&name),
+            other => other,
+        })?;
+        let mut observed = tracked.drain(..);
+        for (name, Inputs { old, proposed, ops }) in group.drain(..) {
+            let read = |id: Option<LeafId>| -> Result<Leaf> {
+                Ok(match id {
+                    Some(id) => id.read(&repo, &name)?,
+                    None => Leaf::Absent,
+                })
+            };
+            let before = read(old)?;
+            let before_entry = before.entry();
+            let host_entry = if old.is_some() {
+                let (path, entry) = observed.next().ok_or_else(|| drift(&name))?;
+                if path != name {
+                    return Err(drift(&name));
                 }
+                entry
+            } else {
+                // New paths must be absent, including under a missing parent.
+                working(root, &name)?
+            };
+            if host_entry != before_entry {
+                return Err(drift(&name));
             }
-            _ => (),
+            // Equal typed IDs need only one authenticated blob read. Still
+            // replay every edited path, including edits that restore the base.
+            let actual = if old == proposed {
+                before
+            } else {
+                read(proposed)?
+            };
+            let matches = if ops.is_empty() {
+                old == proposed
+            } else {
+                actual == base.project(&name, &ops)?
+            };
+            if !matches {
+                return Err(refuse(format!(
+                    "Git candidate differs from Delta at {name:?}"
+                )));
+            }
+            match &actual {
+                Leaf::Absent => continue,
+                Leaf::Link(bytes) => {
+                    let value = std::str::from_utf8(bytes).map_err(|_| refuse("non-UTF-8 link"))?;
+                    if value.starts_with('/') || value.split('/').any(|p| p == "..") {
+                        return Err(refuse(format!("external link unsupported at {name:?}")));
+                    }
+                }
+                _ => (),
+            }
+            if let Some(dir) = install {
+                let path = crate::mac_skeleton::private::destination(dir, &name)?;
+                super::native::create(&actual, &path, false)?;
+            }
+            files.insert(
+                name,
+                if old == proposed {
+                    before_entry
+                } else {
+                    actual.entry()
+                },
+            );
         }
-        if let Some(dir) = install {
-            let path = crate::mac_skeleton::private::destination(dir, &name)?;
-            super::native::create(&actual, &path, false)?;
-        }
-        files.insert(name, actual.entry());
     }
     Ok((tree, files))
 }
@@ -178,12 +214,29 @@ fn derive(
 /// Include unexpected directories as well as leaves, even when ignored.
 pub fn check_installed(root: &Path, files: &Manifest) -> Result<()> {
     let mut dirs = BTreeSet::new();
-    for name in files.keys() {
-        for part in Path::new(name).ancestors().skip(1) {
-            dirs.insert(part);
+    // Scan in manifest order so adjacent siblings share a verified parent.
+    // Reuse path buffers and compare against the same ordered entries.
+    let mut remaining = files.iter();
+    let mut batch = vec![(String::new(), Entry::Absent); files.len().min(256)];
+    let incorrect = |name: &str| refuse(format!("incorrect installed content: {name}"));
+    while remaining.len() > 0 {
+        batch.truncate(remaining.len());
+        for ((path, _), (name, _)) in batch.iter_mut().zip(remaining.clone()) {
+            path.clone_from(name);
+            for part in Path::new(name).ancestors().skip(1) {
+                if !dirs.insert(part) {
+                    break; // All ancestors of a previously seen directory are present.
+                }
+            }
         }
-        if working(root, name)? != files[name] {
-            return Err(refuse(format!("incorrect installed content: {name}")));
+        super::native::snapshot_chunk(root, &mut batch).map_err(|err| match err {
+            ProjectError::ObservationChanged(name) => incorrect(&name),
+            other => other,
+        })?;
+        for ((_, actual), (name, expected)) in batch.iter().zip(remaining.by_ref()) {
+            if actual != expected {
+                return Err(incorrect(name));
+            }
         }
     }
     let mut pending = vec![root.to_owned()];
