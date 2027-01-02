@@ -634,6 +634,124 @@ impl ArtifactCas {
         Ok(manifest)
     }
 
+    /// Keep an executable at one stable inode for repeated macOS launches. The
+    /// ordinary artifact remains authoritative. Never execute or chmod its inode.
+    /// The caller holds the batch activity guard through execution.
+    #[cfg(target_os = "macos")]
+    pub(super) fn warm_program(
+        &self,
+        digest: &str,
+        name: &str,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<PathBuf, ComputeError> {
+        use std::io::Seek;
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+
+        super::check_cancelled(cancel)?;
+        let invalid = |reason: &str| {
+            ComputeError::ArtifactIntegrity(format!("warm program {name:?}: {reason}"))
+        };
+        if !is_valid_digest(digest)
+            || name.contains('/')
+            || validate_rel_path(name).as_deref() != Ok(name)
+        {
+            return Err(invalid("invalid digest or program basename"));
+        }
+        // Check the store-owned path components before canonicalization. The
+        // repository itself may be reached through a macOS alias such as /var.
+        for ancestor in self.artifacts_dir.ancestors().take(3) {
+            if !ancestor.as_os_str().is_empty() && !fs::symlink_metadata(ancestor)?.is_dir() {
+                return Err(invalid("expected real artifact store directories"));
+            }
+        }
+        let bundle = self.artifact_dir(digest);
+        let filename = format!("warm-v1-{}", blake3::hash(name.as_bytes()));
+        // Like capture_outputs, take the staging lease before the digest lock.
+        // This unlocked probe only avoids allocating a stage on a warm hit.
+        // Recheck the bundle and executable under the lock before using either.
+        let staging = if fs::symlink_metadata(&bundle)?.is_dir()
+            && fs::symlink_metadata(bundle.join(&filename))
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            Some(self.new_stage(cancel)?)
+        } else {
+            None
+        };
+        let _lock = self.acquire_digest_lock(digest, cancel)?;
+        super::check_cancelled(cancel)?;
+        if !fs::symlink_metadata(&bundle)?.is_dir()
+            || !fs::symlink_metadata(bundle.join("files"))?.is_dir()
+        {
+            return Err(invalid("expected real artifact directories"));
+        }
+        let manifest_meta = fs::symlink_metadata(bundle.join("manifest.json"))?;
+        if !manifest_meta.is_file() || manifest_meta.nlink() != 1 {
+            return Err(invalid("expected a regular single-link manifest"));
+        }
+        let manifest = self.read_manifest(digest, false)?;
+        let entry = manifest
+            .entries
+            .iter()
+            .find(|e| e.rel_path == name)
+            .filter(|e| e.kind == "file" && e.executable && e.link_target.is_none())
+            .filter(|_| manifest.output_roots.iter().any(|root| root == name))
+            .ok_or_else(|| invalid("expected a declared executable file output"))?;
+
+        let bundle = fs::canonicalize(&bundle)?;
+        let verify = |path: &Path, mode: u32| -> Result<File, ComputeError> {
+            if !fs::symlink_metadata(path)?.is_file() {
+                return Err(invalid("expected a regular file"));
+            }
+            let mut file = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW_ANY | libc::O_NONBLOCK)
+                .open(path)?;
+            let meta = file.metadata()?;
+            if !meta.is_file()
+                || meta.nlink() != 1
+                || meta.mode() & 0o7777 != mode
+                || meta.len() != entry.size
+            {
+                return Err(invalid("wrong executable type, link count, mode or size"));
+            }
+            let mut hash = blake3::Hasher::new();
+            hash.update_reader(&mut file)?;
+            super::check_cancelled(cancel)?;
+            if hash.finalize().to_hex().as_str() != entry.blake3 {
+                return Err(invalid("executable content mismatch"));
+            }
+            Ok(file)
+        };
+        let mut source = verify(&bundle.join("files").join(name), 0o755)?;
+        let warm = bundle.join(filename);
+        let checked = match fs::symlink_metadata(&warm) {
+            Ok(_) => verify(&warm, 0o555)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let (_, dir) = staging
+                    .as_ref()
+                    .ok_or_else(|| invalid("executable disappeared during verification"))?;
+                let mut stage = tempfile::NamedTempFile::new_in(fs::canonicalize(dir.path())?)?;
+                source.rewind()?;
+                std::io::copy(&mut source, &mut stage)?;
+                stage
+                    .as_file()
+                    .set_permissions(fs::Permissions::from_mode(0o555))?;
+                let checked = verify(stage.path(), 0o555)?;
+                super::check_cancelled(cancel)?;
+                stage.persist_noclobber(&warm).map_err(|e| e.error)?;
+                checked
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let path = fs::symlink_metadata(&warm)?;
+        let file = checked.metadata()?;
+        if path.dev() != file.dev() || path.ino() != file.ino() || path.nlink() != 1 {
+            return Err(invalid("executable replaced during verification"));
+        }
+        super::check_cancelled(cancel)?;
+        Ok(warm)
+    }
+
     /// Verify and materialize a cached artifact into `dest_workspace` using APFS `clonefile`
     /// with `fs::copy` fallback (NEVER hardlink, so job mutations/chmod cannot corrupt CAS).
     pub fn materialize_artifact(

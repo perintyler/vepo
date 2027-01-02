@@ -39,6 +39,11 @@ pub struct BatchExecutionArgs {
     /// steps, but artifacts may persist. Observed inputs are unsupported.
     #[arg(long, value_name = "STEP", num_args = 1)]
     batch_only: Vec<String>,
+    /// Run STEP using a verified stable copy of the standalone ./NAME
+    /// executable from its sole dependency. Requires macOS Seatbelt.
+    /// Repeat for multiple steps.
+    #[arg(long, value_name = "STEP", num_args = 1)]
+    warm_program: Vec<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -286,7 +291,9 @@ fn run_batch(
     let inputs =
         PinnedBatch::resolve(&store, deltas).context("failed to resolve immutable deltas")?;
     let plan = load_plan(repo_root, plan_path)?;
-    let engine = open_engine(repo_root, &args.execution)?.with_batch_only_steps(args.batch_only);
+    let engine = open_engine(repo_root, &args.execution)?
+        .with_batch_only_steps(args.batch_only)
+        .with_warm_program_steps(args.warm_program);
 
     let worker_jobs = jobs
         .unwrap_or_else(|| {

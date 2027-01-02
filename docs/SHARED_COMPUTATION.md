@@ -29,6 +29,41 @@ A later request for a successful result in the same batch reports `BatchHit` and
 
 Choose only deterministic, cacheable steps. Vepo rejects unknown step names, noncacheable steps, `Observed` inputs and virtual steps that fail the usual cache eligibility checks. Vepo cannot infer whether sharing is safe. For mutable inputs, set `"cacheable": false` and omit the step from `--batch-only`.
 
+## Reuse an executable path on macOS
+
+Use `vepo compute batch --warm-program STEP` when many jobs launch the same standalone executable with different inputs. Repeat the flag for additional steps. Vepo requires macOS with Seatbelt available and rejects the request before execution on unsupported hosts.
+
+For example, suppose `tools/check` is a tracked executable that takes an input filename. Save this plan outside the source tree.
+
+```json
+{
+  "steps": [
+    {
+      "name": "package",
+      "inputs": {"PathPrefixes": ["tools/check"]},
+      "command": ["/bin/cp", "tools/check", "check"],
+      "outputs": ["check"]
+    },
+    {
+      "name": "test",
+      "deps": ["package"],
+      "inputs": {"PathPrefixes": ["cases/input"]},
+      "command": ["./check", "cases/input"]
+    }
+  ]
+}
+```
+
+```sh
+vepo compute batch left right --plan plan.json --selected-inputs --warm-program test --json
+```
+
+Each selected step must have exactly one direct dependency. The first element of its `command` array must be `./NAME`, where `NAME` is a single filename containing only ASCII letters, digits, dots, dashes and underscores. Vepo rejects `.` and `..`. The dependency must declare `NAME` itself as an output root and produce a regular executable file there. A symlink, a file inside a declared directory or a shell wrapper such as `sh -c './check'` does not qualify.
+
+On execution, Vepo launches a verified copy with mode `0555` at a stable absolute path inside the dependency’s artifact directory. The job keeps its working directory and usual artifact overlay. Here, `cases/input` still resolves in the job workspace. Programs that inspect `argv[0]` or locate libraries or data beside their executable can behave differently. Omit the flag if they depend on the workspace executable path.
+
+A stable path can reduce repeated launch costs. Creating and verifying the copy costs time and disk space. The flag leaves action caching enabled for cacheable steps. Add `--batch-only test` for fresh tests once per distinct key in each batch. Use only trusted programs. Verification checks the copy against the artifact and cannot establish that the program is trustworthy or deterministic. Set `"cacheable": false` for steps that depend on mutable state.
+
 ## Shared virtual execution on Linux
 
 Use a saved Git-based Delta and a JSON plan. Each action runs from `/work` in its own Bubblewrap namespace with a private FUSE view. The executor requires Linux, access to `/dev/fuse`, `/usr/bin/fusermount3`, `/usr/bin/bwrap` and working user namespaces. An explicit virtual request fails on unsupported hosts. Omitting `--virtual` from compute selects the existing physical executor.

@@ -3296,3 +3296,162 @@ fn ready_worker_bound_handles_repeated_fan_in_and_wide_fan_out() {
     }
     assert_eq!(plan.graph(false).unwrap().worker_bound(), 32);
 }
+
+#[cfg(target_os = "macos")]
+mod warm_program {
+    use super::*;
+    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+
+    fn chmod(path: &Path, mode: u32) {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn fixture(mode: u32) -> (TempDir, ComputeStore, String) {
+        let tmp = TempDir::new().unwrap();
+        let store = ComputeStore::open(tmp.path()).unwrap();
+        let src = tmp.path().join("tool");
+        fs::write(&src, b"original").unwrap();
+        chmod(&src, mode);
+        let digest = store
+            .cas()
+            .publish_outputs(tmp.path(), &["tool".into()])
+            .unwrap()
+            .unwrap();
+        (tmp, store, digest)
+    }
+
+    #[test]
+    fn concurrent_creation_reuses_one_private_inode_until_prune() {
+        let (_tmp, store, digest) = fixture(0o755);
+        let cas = store.cas();
+        let dir = cas.artifact_dir(&digest);
+        let barrier = std::sync::Barrier::new(8);
+        let observed = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        let path = cas.warm_program(&digest, "tool", None).unwrap();
+                        let meta = fs::symlink_metadata(&path).unwrap();
+                        assert!(meta.is_file());
+                        assert_eq!(meta.mode() & 0o7777, 0o555);
+                        assert_eq!(meta.nlink(), 1);
+                        assert_eq!(fs::read(&path).unwrap(), b"original");
+                        (path, meta.ino())
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let path = cas.warm_program(&digest, "tool", None).unwrap();
+        assert_eq!(path.parent(), Some(dir.canonicalize().unwrap().as_path()));
+        let inode = fs::metadata(&path).unwrap().ino();
+        assert_ne!(inode, fs::metadata(dir.join("files/tool")).unwrap().ino());
+        for pair in observed {
+            assert_eq!(pair, (path.clone(), inode));
+        }
+        cas.verify_artifact(&digest).unwrap();
+        assert!(store.prune_with_grace(0, 0).unwrap() > 0);
+        assert!(!dir.exists());
+        assert!(cas.warm_program(&digest, "tool", None).is_err());
+    }
+
+    #[test]
+    fn cancellation_interrupts_digest_lock_wait() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::mpsc::{channel, RecvTimeoutError};
+        use std::time::Duration;
+
+        let (_tmp, store, digest) = fixture(0o755);
+        let cas = store.cas();
+        let cancel = AtomicBool::new(false);
+        let (started, ready) = channel();
+        let (send, recv) = channel();
+        std::thread::scope(|scope| {
+            let held = fs::File::open(cas.artifacts_dir().join(format!(".lock-{digest}"))).unwrap();
+            held.lock().unwrap();
+            scope.spawn(|| {
+                started.send(()).unwrap();
+                let result = cas.warm_program(&digest, "tool", Some(&cancel));
+                let _ = send.send(result);
+            });
+            ready.recv_timeout(Duration::from_secs(5)).unwrap();
+            let early = recv.recv_timeout(Duration::from_millis(50));
+            cancel.store(true, Ordering::Release);
+            let result = recv.recv_timeout(Duration::from_secs(5));
+            // Release before assertions and the scoped join, even if cancellation failed.
+            drop(held);
+            assert!(matches!(early, Err(RecvTimeoutError::Timeout)));
+            let err = result
+                .expect("waiter stayed blocked until unlock")
+                .unwrap_err();
+            assert!(
+                matches!(err, ComputeError::Execution(ref msg) if msg == "compute cancelled"),
+                "{err}"
+            );
+        });
+        cas.warm_program(&digest, "tool", None).unwrap();
+    }
+
+    #[test]
+    fn rejects_invalid_roots_and_non_executable_outputs() {
+        let (_tmp, store, digest) = fixture(0o644);
+        assert!(store.cas().warm_program(&digest, "tool", None).is_err());
+        let (_tmp, store, digest) = fixture(0o755);
+        let cas = store.cas();
+        for name in ["", ".", "..", "other", "./tool", "dir/../tool", "/tool"] {
+            assert!(cas.warm_program(&digest, name, None).is_err(), "{name:?}");
+        }
+        assert!(cas.warm_program("..", "tool", None).is_err());
+        cas.warm_program(&digest, "tool", None).unwrap();
+    }
+
+    #[test]
+    fn rejects_mutated_or_linked_mirror() {
+        let (tmp, store, digest) = fixture(0o755);
+        let warm = || store.cas().warm_program(&digest, "tool", None);
+        let path = warm().unwrap();
+        chmod(&path, 0o755);
+        assert!(warm().is_err());
+        chmod(&path, 0o555);
+        let alias = tmp.path().join("alias");
+        fs::hard_link(&path, &alias).unwrap();
+        assert!(warm().is_err());
+        fs::remove_file(&alias).unwrap();
+        fs::rename(&path, &alias).unwrap();
+        symlink(&alias, &path).unwrap();
+        assert!(warm().is_err());
+        fs::remove_file(&path).unwrap();
+        fs::rename(&alias, &path).unwrap();
+        chmod(&path, 0o755);
+        fs::write(&path, b"modified").unwrap();
+        chmod(&path, 0o555);
+        assert!(warm().is_err());
+        store.cas().verify_artifact(&digest).unwrap();
+    }
+
+    #[test]
+    fn valid_mirror_does_not_mask_source_corruption() {
+        let (tmp, store, digest) = fixture(0o755);
+        let cas = store.cas();
+        let warm = || cas.warm_program(&digest, "tool", None);
+        let path = warm().unwrap();
+        let files = cas.artifact_dir(&digest).join("files");
+        let moved = tmp.path().join("moved");
+        fs::rename(&files, &moved).unwrap();
+        symlink(&moved, &files).unwrap();
+        assert!(warm().is_err());
+        fs::remove_file(&files).unwrap();
+        fs::rename(&moved, &files).unwrap();
+        let source = files.join("tool");
+        chmod(&source, 0o644);
+        assert!(warm().is_err());
+        chmod(&source, 0o755);
+        fs::write(&source, b"modified").unwrap();
+        assert!(warm().is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+    }
+}
