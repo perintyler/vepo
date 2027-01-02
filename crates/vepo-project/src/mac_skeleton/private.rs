@@ -371,20 +371,25 @@ fn cleanup_root_except_markers(root: &Path) {
     }
 }
 
-/// Authenticate every tree edge once per directory, instead of looking up
-/// each leaf from the root and rescanning all of its siblings. The manifest
-/// already validates full relative paths, but must never define the inventory.
-fn matches_base(repo: &gix::Repository, manifest: &BaseCacheManifest) -> Result<bool> {
+/// Authenticate every tree edge once per directory. The pinned tree defines
+/// the paths and modes independently of the cache and detached index.
+struct GitInventory {
+    files: BTreeMap<String, (gix::objs::tree::EntryMode, gix::ObjectId)>,
+    submodules: Vec<String>,
+}
+
+fn inventory(
+    repo: &gix::Repository,
+    oid: &str,
+    progress: &crate::StartupProgress,
+) -> Result<GitInventory> {
     use vepo_direct::source;
 
-    let mut tree = source::open_tree(repo, &manifest.oid)?;
+    let mut tree = source::open_tree(repo, oid)?;
     let mut prefix = String::new();
     let mut pending = Vec::new();
-    let mut links: BTreeSet<_> = manifest.submodules.iter().map(String::as_str).collect();
-    if links.len() != manifest.submodules.len() {
-        return Ok(false);
-    }
-    let mut files = 0;
+    let mut submodules = Vec::new();
+    let mut files = BTreeMap::new();
     loop {
         let mut names = std::collections::HashSet::new();
         for entry in gix::objs::TreeRefIter::from_bytes(&tree.data) {
@@ -401,45 +406,27 @@ fn matches_base(repo: &gix::Repository, manifest: &BaseCacheManifest) -> Result<
             {
                 return Err(ProjectError::Backend(format!("invalid Git name {name:?}")));
             }
+            progress.tick("read-tree", files.len() as u64, 0);
             let path = format!("{prefix}{name}");
             let mode = entry.mode;
             if mode.is_tree() {
                 pending.push((format!("{path}/"), entry.oid.to_owned()));
                 continue;
             }
-            if mode.is_commit() {
-                if !links.remove(path.as_str()) {
-                    return Ok(false);
-                }
-                continue;
+            if validate_rel_path(&path)? != path || vepo_core::is_slot_marker_path(&path) {
+                return Err(ProjectError::Backend(format!(
+                    "invalid private path {path:?}"
+                )));
             }
-            let Some(expected) = manifest.entries.get(&path) else {
-                return Ok(false);
-            };
-            let blob = source::object(repo, entry.oid.to_owned())?
-                .try_into_blob()
-                .map_err(|_| ProjectError::Backend(format!("expected Git blob at {path}")))?;
-            let observed = if mode.is_link() {
-                if blob.data.is_empty() || blob.data.contains(&0) {
-                    return Err(ProjectError::Backend(format!("invalid symlink at {path}")));
-                }
-                Entry::Symlink {
-                    target: blake3::hash(&blob.data),
-                }
-            } else if mode.is_blob() {
-                Entry::File {
-                    content: blake3::hash(&blob.data),
-                    executable: mode.is_executable(),
-                }
+            if mode.is_commit() {
+                submodules.push(path);
+            } else if mode.is_link() || mode.is_blob() {
+                files.insert(path, (mode, entry.oid.to_owned()));
             } else {
                 return Err(ProjectError::Backend(format!(
                     "unsupported Git mode at {path}"
                 )));
-            };
-            if observed != *expected {
-                return Ok(false);
             }
-            files += 1;
         }
         let Some((dir, id)) = pending.pop() else {
             break;
@@ -447,7 +434,68 @@ fn matches_base(repo: &gix::Repository, manifest: &BaseCacheManifest) -> Result<
         prefix = dir;
         tree = source::tree(repo, id)?;
     }
-    Ok(links.is_empty() && files == manifest.entries.len())
+    Ok(GitInventory { files, submodules })
+}
+
+fn verified_leaf(
+    repo: &gix::Repository,
+    path: &str,
+    mode: gix::objs::tree::EntryMode,
+    oid: gix::ObjectId,
+) -> Result<Leaf> {
+    let mut blob = vepo_direct::source::object(repo, oid)?
+        .try_into_blob()
+        .map_err(|_| ProjectError::Backend(format!("expected Git blob at {path}")))?;
+    if mode.is_link() {
+        if blob.data.is_empty() || blob.data.contains(&0) {
+            return Err(ProjectError::Backend(format!("invalid symlink at {path}")));
+        }
+        Ok(Leaf::Link(blob.take_data()))
+    } else {
+        Ok(Leaf::File(blob.take_data(), mode.is_executable()))
+    }
+}
+
+impl GitInventory {
+    const BATCH: usize = 16;
+
+    // Keep CoW for trees too small to amortize a parallel batch, or too
+    // large to rewrite cheaply. Stream each authenticated blob directly to
+    // its private destination so only active workers keep content in memory.
+    fn direct(&self, repo: &gix::Repository, progress: &crate::StartupProgress) -> bool {
+        const MAX_BYTES: u64 = 64 * 1024 * 1024;
+        if self.files.len() < 2 * Self::BATCH {
+            return false;
+        }
+        let mut remaining = MAX_BYTES;
+        for (i, (_, oid)) in self.files.values().enumerate() {
+            progress.tick("size-tree", i as u64, self.files.len() as u64);
+            let Ok(header) = repo.find_header(*oid) else {
+                return false;
+            };
+            let Some(rest) = remaining.checked_sub(header.size()) else {
+                return false;
+            };
+            remaining = rest;
+        }
+        true
+    }
+
+    fn matches_base(&self, repo: &gix::Repository, manifest: &BaseCacheManifest) -> Result<bool> {
+        if self.files.len() != manifest.entries.len()
+            || self.submodules.len() != manifest.submodules.len()
+            || self.submodules.iter().collect::<BTreeSet<_>>()
+                != manifest.submodules.iter().collect::<BTreeSet<_>>()
+        {
+            return Ok(false);
+        }
+        for (path, &(mode, oid)) in &self.files {
+            if manifest.entries.get(path) != Some(&verified_leaf(repo, path, mode, oid)?.entry()) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
 }
 
 /// Enumerate the pinned Git tree independently of the cached index or manifest.
@@ -605,23 +653,37 @@ impl Job<'_> {
         }
     }
 
-    fn project_from_base_cache(
+    fn project_parallel(
         &self,
         root: &Path,
         repo: &gix::Repository,
         base: &Base<'_>,
         opts: &MountOpts,
     ) -> Result<Option<BTreeMap<String, Entry>>> {
-        if !cfg!(target_os = "macos") || copy_gate().is_some() {
+        // Parallel creation needs an empty root. The btrfs lease path
+        // already has a tree and index, and copy gates require ordered ticks.
+        if copy_gate().is_some() || self.seed_tree(root)?.is_some() {
             return Ok(None);
         }
         let oid = &self.delta.base.git_oid;
-        let Some((cache_dir, manifest)) = self
-            .load_or_build_base_cache(repo, base, oid)
-            .ok()
-            .flatten()
-        else {
+        let progress = crate::StartupProgress::new(opts.startup_progress_path.clone());
+        let inventory = inventory(repo, oid, &progress)?;
+        let cache = if inventory.direct(repo, &progress) {
+            None
+        } else if !cfg!(target_os = "macos") {
             return Ok(None);
+        } else {
+            let Some((cache_dir, manifest)) = self
+                .load_or_build_base_cache(repo, base, oid)
+                .ok()
+                .flatten()
+            else {
+                return Ok(None);
+            };
+            if !inventory.matches_base(repo, &manifest)? {
+                return Ok(None);
+            }
+            Some((cache_dir.join("tree"), manifest.entries))
         };
 
         // Never import cached Git metadata, including an otherwise valid
@@ -633,15 +695,7 @@ impl Job<'_> {
         )?;
         git(root, &["read-tree", "HEAD"])?;
 
-        // The manifest and the files beside it can agree with each other
-        // while omitting or changing tracked inputs. Check the entire set
-        // against Git before using even the directory names for projection.
-        if !matches_base(repo, &manifest)? {
-            cleanup_root_except_markers(root);
-            return Ok(None);
-        }
-
-        for name in &manifest.submodules {
+        for name in &inventory.submodules {
             if self.purpose == Use::Diagnostic
                 || self
                     .delta
@@ -655,10 +709,8 @@ impl Job<'_> {
             }
         }
 
-        let progress = crate::StartupProgress::new(opts.startup_progress_path.clone());
         progress.phase("project-source");
 
-        let cache_tree = cache_dir.join("tree");
         let mut delta_ops: BTreeMap<String, Vec<vepo_core::DeltaOp>> = BTreeMap::new();
         for op in &self.delta.ops {
             delta_ops
@@ -667,9 +719,9 @@ impl Job<'_> {
                 .push(op.clone());
         }
 
-        let mut surviving = Vec::with_capacity(manifest.entries.len());
+        let mut surviving = Vec::with_capacity(inventory.files.len());
         let mut parent_dirs: BTreeSet<&Path> = BTreeSet::new();
-        for path in manifest.entries.keys() {
+        for path in inventory.files.keys() {
             if delta_ops.contains_key(path) {
                 continue;
             }
@@ -687,39 +739,76 @@ impl Job<'_> {
                 return Ok(None);
             }
         }
-        for name in &manifest.submodules {
+        for name in &inventory.submodules {
             fs::create_dir(destination(root, name)?)?;
         }
 
-        let freshen = self.purpose == Use::Build;
-        let clone_res: std::io::Result<()> = surviving.par_iter().try_for_each(|rel| {
-            let dst = root.join(rel);
-            clonefile_nofollow(&cache_tree.join(rel), &dst)?;
-            // The manifest identifies the expected Git entry, but its source
-            // file can change independently. Validate our private copy before
-            // setup or dependency provisioning can read it.
-            if !working(root, rel).is_ok_and(|entry| manifest.entries[*rel] == entry) {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "private clone differs from the pinned Git entry",
-                ));
+        // The lease watchdog observes actual progress even during long
+        // projections. Do not synchronize workers for one-shot jobs.
+        let total = (surviving.len() + delta_ops.len()) as u64;
+        let completed = std::sync::atomic::AtomicU64::new(0);
+        let tick = || {
+            if opts.startup_progress_path.is_some() {
+                let done = completed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                progress.tick("project-source", done, total);
             }
-            // clonefile preserves the base cache's old mtime. After a Delta
-            // build, Cargo could otherwise reuse that Delta's binary for
-            // unchanged base files restored into the same warm target.
-            if freshen && dst.symlink_metadata()?.is_file() {
-                fs::File::open(&dst)?.set_modified(std::time::SystemTime::now())?;
+        };
+        let mut expected = if let Some((cache_tree, entries)) = cache {
+            let freshen = self.purpose == Use::Build;
+            let clone_res: std::io::Result<()> = surviving.par_iter().try_for_each(|rel| {
+                let dst = root.join(rel);
+                clonefile_nofollow(&cache_tree.join(rel), &dst)?;
+                // The manifest identifies the expected Git entry, but its source
+                // file can change independently. Validate our private copy before
+                // setup or dependency provisioning can read it.
+                if !working(root, rel).is_ok_and(|entry| entries[*rel] == entry) {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "private clone differs from the pinned Git entry",
+                    ));
+                }
+                // clonefile preserves the base cache's old mtime. After a Delta
+                // build, Cargo could otherwise reuse that Delta's binary for
+                // unchanged base files restored into the same warm target.
+                if freshen && dst.symlink_metadata()?.is_file() {
+                    fs::File::open(&dst)?.set_modified(std::time::SystemTime::now())?;
+                }
+                tick();
+                Ok(())
+            });
+            if clone_res.is_err() {
+                cleanup_root_except_markers(root);
+                return Ok(None);
             }
-            Ok(())
-        });
-        if clone_res.is_err() {
-            cleanup_root_except_markers(root);
-            return Ok(None);
-        }
+
+            entries
+        } else {
+            let sync = repo.clone().into_sync();
+            // The job owns a vacant tree. Parent directories were created
+            // before any symlinks, and leaf creation never overwrites.
+            inventory
+                .files
+                .into_iter()
+                .collect::<Vec<_>>()
+                .into_par_iter()
+                .with_min_len(GitInventory::BATCH)
+                .map_init(
+                    || sync.to_thread_local(),
+                    |local, (path, (mode, id))| -> Result<_> {
+                        let leaf = verified_leaf(local, &path, mode, id)?;
+                        let entry = leaf.entry();
+                        if !delta_ops.contains_key(&path) {
+                            crate::reconcile::native::create(&leaf, &root.join(&path), false)?;
+                            tick();
+                        }
+                        Ok((path, entry))
+                    },
+                )
+                .collect::<Result<BTreeMap<_, _>>>()?
+        };
 
         self.configure_lease_git_author(root)?;
 
-        let mut expected = manifest.entries;
         let mut added = BTreeSet::new();
         for (path, ops) in delta_ops {
             let was_in_base = expected.contains_key(&path);
@@ -731,6 +820,7 @@ impl Job<'_> {
                 }
             }
             expected.insert(path, leaf.entry());
+            tick();
         }
         self.record_intent_added(root, added)?;
         Ok(Some(expected))
@@ -741,7 +831,7 @@ impl Job<'_> {
         let repo = gix::open_opts(&self.native.repo_root, gix::open::Options::isolated())
             .map_err(|e| ProjectError::Backend(e.to_string()))?;
         let base = Base::open(&repo, oid, self.store.cas())?;
-        if let Some(expected) = self.project_from_base_cache(root, &repo, &base, opts)? {
+        if let Some(expected) = self.project_parallel(root, &repo, &base, opts)? {
             return Ok(expected);
         }
         self.project_uncached(root, &repo, &base, opts)
@@ -1547,10 +1637,22 @@ mod tests {
 
     #[test]
     fn private_cow_base_cache_preserves_modes_symlinks_deletes_and_isolation() {
+        assert_private_projection(0);
+    }
+
+    #[test]
+    fn direct_projection_preserves_modes_symlinks_deletes_and_isolation() {
+        assert_private_projection(4 * GitInventory::BATCH);
+    }
+
+    fn assert_private_projection(extra: usize) {
         let _base_cache = TestBaseCache::new();
         let tmp = tempfile::TempDir::new().unwrap();
         let repo = tmp.path().join("repo");
         fs::create_dir_all(repo.join("dir")).unwrap();
+        for i in 0..extra {
+            fs::write(repo.join(format!("source-{i}")), i.to_string()).unwrap();
+        }
         fs::write(repo.join("keep.txt"), b"base-keep\n").unwrap();
         fs::write(repo.join("edit.txt"), b"base-edit\n").unwrap();
         fs::write(repo.join("delete.txt"), b"base-delete\n").unwrap();
@@ -1623,7 +1725,10 @@ mod tests {
         let native = MacWarmSkeletonProjector::new(&repo, &head);
         let opts = MountOpts::default();
 
-        // Run 1 (cold cache build) and Run 2 (warm CoW cache hit).
+        // Both projections must use the pinned source even after the owner edits it.
+        for i in 0..extra {
+            fs::write(repo.join(format!("source-{i}")), "unsaved").unwrap();
+        }
         for round in 0..2 {
             let job_dir = tempfile::Builder::new()
                 .prefix("vepo-test-job-")
@@ -1639,8 +1744,24 @@ mod tests {
                 purpose: Use::Build,
                 auxiliary: Default::default(),
             };
-            let expected = job.project(&tree, &opts).unwrap();
-
+            let expected = if extra == 0 {
+                job.project(&tree, &opts).unwrap()
+            } else {
+                let git_repo = gix::open_opts(&repo, gix::open::Options::isolated()).unwrap();
+                let base = Base::open(&git_repo, &head, store.cas()).unwrap();
+                job.project_parallel(&tree, &git_repo, &base, &opts)
+                    .unwrap()
+                    .expect("direct projection")
+            };
+            if extra != 0 {
+                assert!(!base_cache_root(&native.repo_hash).join(&head).exists());
+            }
+            for i in 0..extra {
+                let path = format!("source-{i}");
+                let bytes = i.to_string().into_bytes();
+                assert_eq!(fs::read(tree.join(&path)).unwrap(), bytes);
+                assert_eq!(expected[&path], Leaf::File(bytes, false).entry());
+            }
             assert_eq!(fs::read(tree.join("keep.txt")).unwrap(), b"base-keep\n");
             assert_eq!(fs::read(tree.join("edit.txt")).unwrap(), b"delta-edit\n");
             assert!(!tree.join("delete.txt").exists());
