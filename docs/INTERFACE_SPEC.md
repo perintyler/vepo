@@ -227,6 +227,18 @@ The source guard is required. Omit positional destinations and `--force`. Vepo c
 
 The JSON receipt contains `from`, the full source `delta_id` and a `variants` array in request order. Each entry has a `name` and the full `delta_id` of that edited child. Use the child IDs to compare the saved results even if a name moves.
 
+#### Retain alternatives before choosing active refs
+
+Add `--retain-group` to the guarded `fork --variants` command to store a set of choices without claiming their names. The JSON receipt gives the full `group` ID, the source `from`, the parent `delta_id`, and the number of choices in `count`. Each group pins its parent until explicitly dropped. Repeating the request can create a new group. Recover a missing receipt with `vepo variant-group list --json`.
+
+- `vepo variant-group list [--limit N] [--after GROUP] --json` orders groups by full ID. It returns up to 100 groups by default, with a limit from 1 to 1,000. Pass a non-null `next_after` to continue. A final page may be empty.
+- `vepo variant-group show GROUP --json` returns the parent ID and the ordered `variants` array. Use the full group ID for all operations. Retained child IDs become available to ordinary commands on promotion.
+- `vepo variant-group read GROUP small config.py` prints the retained file before promotion. Add `--json` for the child ID, UTF-8 content and executable bit. A ref with the same name has no effect on the result.
+- `vepo variant-group promote GROUP --from base --expected-delta-id "$source_id" small large --json` creates the selected refs together. Supply the original source ref to reject intervening source changes. Supplying its immutable ID instead checks that specific parent. If one choice's name is occupied, promote that choice alone with `--as FRESH` to keep the original child ID under a new name.
+- `vepo variant-group drop GROUP` releases the group and parent pin. This discards unpromoted choices. Already promoted refs and their history survive.
+
+Groups accept up to 4,096 uniquely named choices on one conflict-free parent. Each page of up to 512 choices is limited to 16 MiB of uncompressed data. Use ordinary variants for changes that introduce new binary blobs. Group retention and promotion do not verify or publish changes.
+
 #### `vepo lease start <ref>` and `vepo slot create <ref>`
 
 On macOS and Linux, a daemon must own the task lock before mounting a Slot. It retains that lock through teardown in addition to the physical directory lock. A competing start joins a matching live owner or refuses. A client must match the responding process to its record before returning the directory or releasing that owner. A timeout does not make a lease stale. Running older daemons can be joined. Avoid concurrent starts with older binaries that do not take the task lock. Leave the persistent `.owner` file in place even when no lease is running.
@@ -944,6 +956,12 @@ Only flags this spec names are listed; the binary has more (see each command's `
 | `vepo new` | `--from`, `--reuse`, `--switch` | planned | `vepo fork <from> <to>` covers `--from`. |
 | `vepo fork` | `--force`, `--expected-delta-id`, `--json` | implemented | `--force` applies only to one unguarded destination. |
 | `vepo fork` | `--variants` | implemented | Requires `--expected-delta-id`. Supply fresh names and edits as JSON instead of positional destinations. |
+| `vepo fork` | `--retain-group` | implemented | Store guarded alternatives without creating refs. |
+| `vepo variant-group list` | `--after`, `--limit`, `--json` | implemented | Recover retained group IDs. |
+| `vepo variant-group show` | `--json` | implemented | Inspect retained names and IDs. |
+| `vepo variant-group read` | `--json` | implemented | Read one file from a retained choice. |
+| `vepo variant-group promote` | `--from`, `--expected-delta-id`, `--as`, `--json` | implemented | Create active refs for selected choices. |
+| `vepo variant-group drop` | `--json` | implemented | Release unpromoted choices. |
 | `vepo switch` | `--detached`, `--create`, `--save-as`, `--json` | partial | D1–D4, D11, D12 fixed by #29; refusals exit 1, no dependency sync. |
 | `vepo status` | `--json`, `--target-ref`, `--watch-target`, `--summary` | partial | Base relation by ancestry and unsaved Slot edits since #30; missing workspaces, advisories, verification status. |
 | `vepo status` | `--all` | planned | |

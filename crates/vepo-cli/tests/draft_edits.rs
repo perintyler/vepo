@@ -473,6 +473,81 @@ fn fork_variants_publishes_ordered_independent_children_of_one_pin() {
 }
 
 #[test]
+fn retained_variants_recover_a_lost_receipt_and_promote_exact_choices() {
+    let r = Repo::new();
+    let store = VepoStore::open_readonly(r.0.path()).unwrap();
+    let parent = store.resolve("base").unwrap().id;
+    let pin = parent.as_str();
+    let plan = json!([
+        {"name":"red","edits":[{"path":"tool","replace":"abc","with":"red"}]},
+        {"name":"blue","edits":[{"path":"tool","replace":"abc","with":"blue"}]}
+    ]);
+    // Discard the fork response. Discovery must work from a fresh process.
+    let bin = env!("CARGO_BIN_EXE_vepo");
+    let mut fork = vec!["fork", "base", "--expected-delta-id", pin];
+    fork.extend(["--variants", "-", "--retain-group", "--json"]);
+    r.run(bin, &fork, &plan.to_string(), true);
+    let page = r.cli(&["variant-group", "list", "--limit", "1", "--json"]);
+    let group = page["groups"][0]["group"].as_str().unwrap();
+    assert_eq!(page["groups"][0]["delta_id"], pin);
+    assert_eq!(page["next_after"], group);
+    assert_eq!(
+        r.cli(&["variant-group", "list", "--after", group, "--json"])["groups"],
+        json!([])
+    );
+    let shown = r.cli(&["variant-group", "show", group, "--json"]);
+    let blue = &shown["variants"][1];
+    assert_eq!(blue["name"], "blue");
+
+    r.ok(&["new", "blue"]);
+    let preview = r.cli(&["variant-group", "read", group, "blue", "tool", "--json"]);
+    assert_eq!(preview["delta_id"], blue["delta_id"]);
+    assert_eq!(preview["content"], "blue\n");
+    assert_eq!(
+        r.ok(&["variant-group", "read", group, "red", "tool"]),
+        "red\n"
+    );
+    assert!(store.resolve("red").is_err());
+    let promote = |from: &str, args: &[&str], ok| {
+        let mut cmd = vec!["variant-group", "promote", group, "--from", from];
+        cmd.extend(["--expected-delta-id", pin, "--json"]);
+        cmd.extend_from_slice(args);
+        r.run(bin, &cmd, "", ok)
+    };
+    let before = store.list_refs().unwrap();
+    for args in [
+        &["red", "blue"][..], // second destination occupied
+        &["red", "red"],
+        &["red", "missing"],
+        &["red", "--as", "blue"],
+        &["blue", "red", "--as", "backup"],
+    ] {
+        promote("base", args, false);
+        assert_eq!(store.list_refs().unwrap(), before, "{args:?}");
+    }
+    r.ok(&["edit", "base", "tool", "--replace", "abc", "--with", "x"]);
+    let moved = store.list_refs().unwrap();
+    promote("base", &["blue", "--as", "backup"], false);
+    assert_eq!(store.list_refs().unwrap(), moved);
+    let receipt: Value =
+        serde_json::from_str(&promote(pin, &["blue", "--as", "backup"], true)).unwrap();
+    assert_eq!(
+        receipt["variants"],
+        json!([{"name":"backup","delta_id":blue["delta_id"]}])
+    );
+    r.ok(&["variant-group", "drop", group]);
+    assert_eq!(
+        store.resolve("backup").unwrap().id.as_str(),
+        blue["delta_id"].as_str().unwrap()
+    );
+    assert_eq!(r.ok(&["read", "backup", "tool"]), "blue\n");
+    assert_eq!(
+        r.cli(&["variant-group", "list", "--json"])["groups"],
+        json!([])
+    );
+}
+
+#[test]
 fn fork_variants_refuses_invalid_requests_without_publishing_any_child() {
     let r = Repo::new();
     r.ok(&["fork", "base", "occupied"]);

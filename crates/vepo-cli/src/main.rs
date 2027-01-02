@@ -281,15 +281,24 @@ enum Cmd {
         /// Create independently edited children from a JSON array of {name, edits} objects.
         #[arg(long, value_name = "FILE|-", requires = "expected_delta_id", conflicts_with_all = ["names", "force"])]
         variants: Option<String>,
+        /// Retain inline alternatives as an immutable group without creating destination refs.
+        #[arg(long, requires = "variants")]
+        retain_group: bool,
         /// Require the source to match this full Delta ID
         #[arg(long, value_name = "FULL")]
         expected_delta_id: Option<String>,
         /// Replace one existing ref on an unguarded fork
         #[arg(long, conflicts_with = "expected_delta_id")]
         force: bool,
-        /// Report the full source ID and destination names in order
+        /// Report the full source ID and ordered destinations. With --retain-group,
+        /// report the group ID and count instead of listing individual variants.
         #[arg(long)]
         json: bool,
+    },
+    /// Inspect retained alternatives, promote selected names, or release a group.
+    VariantGroup {
+        #[command(subcommand)]
+        sub: variants::Command,
     },
     /// Show Git HEAD, Delta bases relative to HEAD and a local target ref, and Slots
     Status {
@@ -1727,6 +1736,13 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::Init { .. } => C::Init,
         Cmd::New { .. } => C::New,
         Cmd::Fork { .. } => C::Fork,
+        Cmd::VariantGroup { sub } => match sub {
+            variants::Command::List { .. }
+            | variants::Command::Show { .. }
+            | variants::Command::Read { .. } => C::Read,
+            variants::Command::Promote { .. } => C::Fork,
+            variants::Command::Drop { .. } => C::Drop,
+        },
         Cmd::Status { .. } => C::Status,
         Cmd::Doctor { .. } => C::Doctor,
         Cmd::Watch { .. } => C::Watch,
@@ -2135,10 +2151,12 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 );
             }
         }
+        Cmd::VariantGroup { sub } => variants::run(&repo_root, sub)?,
         Cmd::Fork {
             from,
             names,
             variants,
+            retain_group,
             expected_delta_id,
             force,
             json,
@@ -2158,7 +2176,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             }
             if let Some(file) = variants {
                 let pin = expected.as_ref().context("--variants requires --expected-delta-id")?;
-                return variants::fork(&repo_root, &from, pin, &file, json);
+                return variants::fork(&repo_root, &from, pin, &file, retain_group, json);
             }
             let store = VepoStore::open(&repo_root)?;
             let d = if names.len() == 1 && expected.is_none() {

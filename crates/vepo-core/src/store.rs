@@ -2,6 +2,7 @@ mod ancestry;
 pub use ancestry::{PairAncestry, PairBase};
 pub mod drafts;
 mod linked_worktree;
+mod variant_group;
 use crate::algebra::compose_deltas_with_lca;
 use crate::cas::{CasError, CasStore};
 use crate::types::{
@@ -2827,6 +2828,10 @@ impl VepoStore {
         delta_id: &str,
         reason: &str,
     ) -> Result<(), StoreError> {
+        // Only the group's own transaction may change its parent pin.
+        if pin_id.starts_with("variant-group:") {
+            return Err(StoreError::Refused("reserved variant group pin".into()));
+        }
         let now = chrono::Utc::now().to_rfc3339();
         let pid = std::process::id() as i64;
         let mut insert = self.conn.prepare_cached(
@@ -2841,6 +2846,10 @@ impl VepoStore {
     }
 
     pub fn unpin_gc_root(&self, pin_id: &str) -> Result<(), StoreError> {
+        // Only the group's own transaction may change its parent pin.
+        if pin_id.starts_with("variant-group:") {
+            return Err(StoreError::Refused("reserved variant group pin".into()));
+        }
         self.conn.execute(
             "DELETE FROM pinned_gc_roots WHERE pin_id = ?1",
             params![pin_id],
