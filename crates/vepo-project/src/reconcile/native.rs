@@ -109,6 +109,17 @@ fn observe(dir: &File, leaf: &CStr) -> Result<Entry> {
     observe_hint(dir, leaf)?.ok_or_else(|| refuse("refusing Slot directory replacement"))
 }
 
+// A previous stat or snapshot established that the leaf existed. An editor
+// can remove it before openat/readlinkat. Discard the observation and let
+// the next scan establish absence. Other I/O errors must still surface.
+fn reopen_error(path: &str, error: io::Error) -> ProjectError {
+    if error.kind() == io::ErrorKind::NotFound {
+        ProjectError::ObservationChanged(path.to_owned())
+    } else {
+        error.into()
+    }
+}
+
 fn observe_hint(dir: &File, leaf: &CStr) -> Result<Option<Entry>> {
     let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
     // SAFETY: the stat buffer is initialized by fstatat on success.
@@ -132,7 +143,8 @@ fn observe_hint(dir: &File, leaf: &CStr) -> Result<Option<Entry>> {
     let stat = unsafe { stat.assume_init() };
     match stat.st_mode & libc::S_IFMT {
         libc::S_IFREG => {
-            let mut f = at(dir, leaf, libc::O_NONBLOCK)?;
+            let mut f = at(dir, leaf, libc::O_NONBLOCK)
+                .map_err(|e| reopen_error(&leaf.to_string_lossy(), e))?;
             let meta = f.metadata()?;
             if !meta.is_file() {
                 return Err(refuse("changed file type during Slot sync"));
@@ -145,7 +157,7 @@ fn observe_hint(dir: &File, leaf: &CStr) -> Result<Option<Entry>> {
             }))
         }
         libc::S_IFLNK => Ok(Some(Entry::Symlink {
-            target: blake3::hash(&link_bytes(dir, leaf)?),
+            target: blake3::hash(&link_bytes(dir, leaf, &leaf.to_string_lossy())?),
         })),
         libc::S_IFDIR => Ok(None),
         _ => Err(refuse(
@@ -154,7 +166,7 @@ fn observe_hint(dir: &File, leaf: &CStr) -> Result<Option<Entry>> {
     }
 }
 
-fn link_bytes(dir: &File, leaf: &CStr) -> Result<Vec<u8>> {
+fn link_bytes(dir: &File, leaf: &CStr, path: &str) -> Result<Vec<u8>> {
     let mut bytes = [0u8; 8192];
     // SAFETY: bytes is writable for the full supplied length.
     let n = unsafe {
@@ -166,7 +178,7 @@ fn link_bytes(dir: &File, leaf: &CStr) -> Result<Vec<u8>> {
         )
     };
     if n < 0 {
-        return Err(io::Error::last_os_error().into());
+        return Err(reopen_error(path, io::Error::last_os_error()));
     }
     if n as usize == bytes.len() {
         return Err(refuse("truncated symlink target"));
@@ -187,9 +199,9 @@ pub fn read_captured(slot: &Path, path: &str, expected: Entry) -> Result<Leaf> {
     }
     let (dir, name) = parent(slot, path, false)?.ok_or_else(changed)?;
     let leaf = if matches!(expected, Entry::Symlink { .. }) {
-        Leaf::Link(link_bytes(&dir, &name)?)
+        Leaf::Link(link_bytes(&dir, &name, path)?)
     } else {
-        let mut file = at(&dir, &name, libc::O_NONBLOCK)?;
+        let mut file = at(&dir, &name, libc::O_NONBLOCK).map_err(|e| reopen_error(path, e))?;
         let meta = file.metadata()?;
         if !meta.is_file() {
             return Err(changed());
@@ -964,6 +976,43 @@ mod tests {
                 aliased
             );
         }
+    }
+
+    #[test]
+    fn captured_leaf_removed_before_reopen_restarts_observation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(root.join("src/file"), b"changed").unwrap();
+        symlink("file", root.join("src/link")).unwrap();
+        for path in ["src/file", "src/link"] {
+            let seen = working(root, path).unwrap();
+            fs::remove_file(root.join(path)).unwrap();
+            assert!(matches!(
+                read_captured(root, path, seen),
+                Err(ProjectError::ObservationChanged(p)) if p == path
+            ));
+            assert_eq!(working(root, path).unwrap(), Entry::Absent);
+            assert_eq!(
+                read_captured(root, path, Entry::Absent).unwrap(),
+                Leaf::Absent
+            );
+        }
+    }
+
+    #[test]
+    fn captured_leaf_reopen_preserves_other_io_errors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        symlink("target", root.join("link")).unwrap();
+        let seen = working(root, "link").unwrap();
+        fs::remove_file(root.join("link")).unwrap();
+        fs::write(root.join("link"), b"regular").unwrap();
+        // readlinkat on a regular file is EINVAL, not a disappeared leaf.
+        assert!(matches!(
+            read_captured(root, "link", seen),
+            Err(ProjectError::Io(err)) if err.raw_os_error() == Some(libc::EINVAL)
+        ));
     }
 
     #[test]
