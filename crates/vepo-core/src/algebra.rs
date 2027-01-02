@@ -425,12 +425,17 @@ pub fn compose_deltas_with_lca(deltas: &[&Delta], lca: Option<&Delta>) -> Compos
     compose_paths(deltas, conflicts, by_path, lca_by_path, None)
 }
 
+struct RadarKeys<'a, 'd> {
+    heads: [&'a RadarInput<'d>; 2],
+    prefix: &'a mut Vec<String>,
+}
+
 fn compose_paths(
     deltas: &[&Delta],
     mut conflicts: Vec<Conflict>,
     mut by_path: BTreeMap<String, Vec<(DeltaId, DeltaOp)>>,
     lca_by_path: BTreeMap<String, Vec<DeltaOp>>,
-    radar: Option<[&RadarInput<'_>; 2]>,
+    mut radar: Option<RadarKeys<'_, '_>>,
 ) -> ComposeResult {
     let mut merged_ops: Vec<DeltaOp> = Vec::new();
 
@@ -1025,7 +1030,10 @@ fn compose_paths(
                 // merge disjoint, non-adjacent line hunks cleanly (matching/beating `git merge`).
                 // Only a keys-only radar query can discard a clean merge here.
                 // No later conflict decision reads merged_ops.
-                match radar.and_then(|[a, b]| a.cached_conflict(b, &distinct)) {
+                match radar.as_ref().and_then(|query| {
+                    let [a, b] = query.heads;
+                    a.cached_conflict(b, &distinct)
+                }) {
                     Some(false) => continue,
                     Some(true) => {}
                     None => {
@@ -1033,6 +1041,15 @@ fn compose_paths(
                             merged_ops.push(merged_decl);
                             continue;
                         }
+                    }
+                }
+                // This (path, key) is final: each group is visited once.
+                // Emit a prefix only. Earlier full conflicts can still gain
+                // sides and move to the end, so preserve that order below.
+                if conflicts.is_empty() {
+                    if let Some(query) = &mut radar {
+                        query.prefix.push(format!("{path}::{key}"));
+                        continue;
                     }
                 }
                 let reason = match (&distinct[0].1.op, &distinct[1].1.op) {

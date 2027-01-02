@@ -68,6 +68,17 @@ impl<'a> HeadStatus<'a> {
         }
     }
 
+    /// Prime only the report snapshot. GC must keep its fresh rechecks.
+    pub fn prefetch_relations<'b>(&mut self, deltas: impl Iterator<Item = &'b Delta>) {
+        if self.comparisons.is_some() {
+            self.relations.prefetch(
+                self.root,
+                self.head,
+                deltas.map(|d| d.base.git_oid.as_str()),
+            );
+        }
+    }
+
     pub fn classify(&mut self, delta: &Delta) -> SavedStatus {
         let mut relation = self
             .relations

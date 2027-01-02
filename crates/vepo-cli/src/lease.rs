@@ -3500,7 +3500,7 @@ pub fn slot_reports(repo_root: &Path) -> Vec<SlotReport> {
     let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();
     };
-    let mut out = Vec::new();
+    let mut leases = Vec::new();
     for entry in entries.flatten() {
         let p = entry.path();
         if p.extension().and_then(|s| s.to_str()) != Some("json") {
@@ -3512,37 +3512,70 @@ pub fn slot_reports(repo_root: &Path) -> Vec<SlotReport> {
         else {
             continue;
         };
-        let Ok(stream) = owner::checked_stream(repo_root, &meta.delta, &meta) else {
-            // A leftover record whose Slot directory is gone holds nothing to report.
-            if Path::new(&meta.slot_dir).is_dir() {
-                out.push(SlotReport {
-                    meta,
-                    reachable: false,
-                    unsaved: SlotUnsaved::Unknown("lease not running".to_string()),
-                });
-            }
-            continue;
-        };
-        let req = LeaseReq {
-            op: "unsaved".into(),
-            ..Default::default()
-        };
-        let unsaved = match send_lease_req_on(stream, &req) {
-            Ok(LeaseResp {
-                unsaved_paths: Some(paths),
-                ..
-            }) => SlotUnsaved::Known(paths),
-            Ok(_) => SlotUnsaved::Unknown("lease did not report unsaved paths".to_string()),
-            Err(e) => SlotUnsaved::Unknown(e.to_string()),
-        };
-        out.push(SlotReport {
-            meta,
-            reachable: true,
-            unsaved,
-        });
+        leases.push(meta);
     }
+
+    if leases.len() <= 1 {
+        return leases
+            .into_iter()
+            .filter_map(|meta| slot_report(repo_root, meta))
+            .collect();
+    }
+
+    // Keep the original order for equal Delta names, regardless of RPC timing.
+    // Only taking the next pair needs the lock. The caller always participates,
+    // so a failed thread spawn cannot lose a report.
+    let workers = leases.len().min(4);
+    let mut reports = vec![None; leases.len()];
+    let pending = Mutex::new(leases.into_iter().zip(&mut reports));
+    let poll = || loop {
+        let next = pending.lock().unwrap_or_else(|e| e.into_inner()).next();
+        let Some((meta, report)) = next else { break };
+        *report = slot_report(repo_root, meta);
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            if std::thread::Builder::new()
+                .spawn_scoped(scope, poll)
+                .is_err()
+            {
+                break;
+            }
+        }
+        poll();
+    });
+    let mut out: Vec<_> = reports.into_iter().flatten().collect();
     out.sort_by(|a, b| a.meta.delta.cmp(&b.meta.delta));
     out
+}
+
+#[cfg(unix)]
+fn slot_report(repo_root: &Path, meta: LeaseMeta) -> Option<SlotReport> {
+    let Ok(stream) = owner::checked_stream(repo_root, &meta.delta, &meta) else {
+        // A leftover record whose Slot directory is gone holds nothing to report.
+        return Path::new(&meta.slot_dir).is_dir().then(|| SlotReport {
+            meta,
+            reachable: false,
+            unsaved: SlotUnsaved::Unknown("lease not running".to_string()),
+        });
+    };
+    let req = LeaseReq {
+        op: "unsaved".into(),
+        ..Default::default()
+    };
+    let unsaved = match send_lease_req_on(stream, &req) {
+        Ok(LeaseResp {
+            unsaved_paths: Some(paths),
+            ..
+        }) => SlotUnsaved::Known(paths),
+        Ok(_) => SlotUnsaved::Unknown("lease did not report unsaved paths".to_string()),
+        Err(e) => SlotUnsaved::Unknown(e.to_string()),
+    };
+    Some(SlotReport {
+        meta,
+        reachable: true,
+        unsaved,
+    })
 }
 
 #[cfg(not(unix))]
@@ -4473,6 +4506,74 @@ mod tests {
             assert_eq!(lease_read_timeout("end"), Duration::from_secs(5));
             assert_eq!(lease_read_timeout("ping"), Duration::from_secs(30));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn slot_reports_keep_sorted_live_and_unreachable_slots_across_worker_batches() {
+        use serde_json::json;
+        use std::os::unix::net::{UnixListener, UnixStream};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join(".vepo/leases")).unwrap();
+        let mut servers = Vec::new();
+        for (i, name) in ["z", "missing", "c", "b", "offline", "d", "a"]
+            .into_iter()
+            .enumerate()
+        {
+            let slot = root.join(name);
+            let sock = lease_sock_path(root, name);
+            let meta = json!({
+                "delta":name, "delta_id":"a".repeat(64), "base_oid":"b".repeat(40),
+                "slot_index":i, "slot_dir":slot, "sock_path":sock, "pid":std::process::id(),
+                "compose_project":"", "services":{}
+            });
+            fs::write(lease_meta_path(root, name), meta.to_string()).unwrap();
+            if name == "missing" {
+                continue;
+            }
+            fs::create_dir(&slot).unwrap();
+            if name == "offline" {
+                continue;
+            }
+            let listener = UnixListener::bind(&sock).unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let request: LeaseReq = serde_json::from_str(&line).unwrap();
+                assert_eq!(request.op, "unsaved");
+                let paths: Vec<_> = (0..i).map(|j| format!("{name}-{j}")).collect();
+                let reply = json!({"ok":true,"unsaved_paths":paths});
+                writeln!(stream, "{reply}").unwrap();
+            });
+            servers.push((sock, server));
+        }
+        let reports = slot_reports(root);
+        for (sock, _) in &servers {
+            // Unblock accept even if a regression skipped a registration.
+            drop(UnixStream::connect(sock));
+            fs::remove_file(sock).unwrap();
+        }
+        for (_, server) in servers {
+            server.join().unwrap();
+        }
+        let rows: Vec<_> = reports
+            .iter()
+            .map(|r| (r.meta.delta.as_str(), r.reachable, r.unsaved.count()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("a", true, Some(6)),
+                ("b", true, Some(3)),
+                ("c", true, Some(2)),
+                ("d", true, Some(5)),
+                ("offline", false, None),
+                ("z", true, Some(0))
+            ]
+        );
     }
 
     #[cfg(unix)]

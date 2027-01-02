@@ -264,3 +264,68 @@ fn radar_multi_declaration_paths_reduce_inherited_edits_and_reverts() {
         check(&peer, &edited, Some(&parent));
     }
 }
+
+#[test]
+fn radar_fallback_preserves_revert_order_and_distinct_conflicts_with_the_same_key() {
+    let delete = |pointer: &str| DeltaOp {
+        path: "config.json".into(),
+        tier: OpTier::Structural,
+        key: format!("key:{pointer}"),
+        op: OpKind::DeleteKey {
+            key_path: pointer.into(),
+            base_value_json: None,
+        },
+    };
+    let parent = head(
+        "parent",
+        None,
+        vec![declaration("z", "old z"), declaration("a", "old a")],
+        vec![],
+    );
+    let left = head(
+        "left",
+        Some(&parent),
+        vec![
+            declaration("z", "changed z"),
+            declaration("fresh", "left"),
+            delete("/group"),
+        ],
+        vec![],
+    );
+    let right = head(
+        "right",
+        Some(&parent),
+        vec![
+            declaration("a", "changed a"),
+            declaration("fresh", "right"),
+            delete("/group/one"),
+            delete("/group/two"),
+        ],
+        vec![],
+    );
+    // Opposite reverts come first in ancestor operation order. Each child
+    // deletion produces its own conflict with the same parent deletion.
+    let prior = RadarInput::new(&parent);
+    for (a, b) in [(&left, &right), (&right, &left)] {
+        let full = compose_deltas_with_lca(&[a, b], Some(&parent)).conflicts;
+        let expected: Vec<_> = full
+            .iter()
+            .map(|c| format!("{}::{}", c.path, c.key))
+            .collect();
+        assert_eq!(
+            expected,
+            [
+                "math.ts::decl:z#body",
+                "math.ts::decl:a#body",
+                "config.json::key:/group",
+                "config.json::key:/group",
+                "math.ts::decl:fresh#body",
+            ]
+        );
+        assert_ne!(full[2].id, full[3].id);
+        let input = RadarInput::new(a);
+        let peer = RadarInput::new(b);
+        assert_eq!(input.new_conflict_keys(&peer, Some(&prior)), expected);
+        assert_eq!(input.conflicts(&peer, Some(&prior)), full);
+    }
+}
