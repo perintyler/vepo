@@ -1337,9 +1337,76 @@ impl Projector for Job<'_> {
         self.native.capture_writes(checkout)
     }
 
-    fn unmount(&self, _: MountedCheckout) -> Result<()> {
+    fn unmount(&self, checkout: MountedCheckout) -> Result<()> {
+        drop(checkout.slot_lock);
+        #[cfg(target_os = "macos")]
+        if self.purpose == Use::Diagnostic {
+            unlink_dense_inputs(self.root, &checkout.pre_snapshot);
+        }
         // The owning TempDir is closed by run_private_checkout on every path.
         Ok(())
+    }
+}
+
+// Overlap APFS unlinks in directories with many sibling inputs. This is
+// optional work. TempDir::close still removes every remaining entry and
+// reports cleanup failures, including any that prevented this first pass.
+#[cfg(target_os = "macos")]
+fn unlink_dense_inputs(root: &Path, inputs: &BTreeMap<String, Entry>) {
+    use std::ffi::{CString, OsStr};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+    const MIN_FILES: usize = 256;
+    if inputs.len() < MIN_FILES {
+        return;
+    }
+    let Ok(owner) = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(root)
+    else {
+        return;
+    };
+    let Ok(meta) = owner.metadata() else { return };
+    let open_parent = |path: &str| -> Option<File> {
+        let mut dir = owner.try_clone().ok()?;
+        for part in std::iter::once("tree").chain(path.split_terminator('/')) {
+            dir = File::from(crate::open_dir_nofollow(dir.as_raw_fd(), OsStr::new(part))?);
+            if dir.metadata().ok()?.dev() != meta.dev() {
+                return None;
+            }
+        }
+        Some(dir)
+    };
+    let paths: Vec<_> = inputs
+        .iter()
+        .filter_map(|(path, entry)| {
+            (!matches!(entry, Entry::Absent) && !path.starts_with('/')).then_some(path)
+        })
+        .map(|path| path.rsplit_once('/').unwrap_or(("", path.as_str())))
+        .collect();
+    for group in paths.chunk_by(|a, b| a.0 == b.0) {
+        if group.len() < MIN_FILES {
+            continue;
+        }
+        // The job could have replaced even tree itself. Resolve every
+        // component relative to a pinned directory without following links.
+        let Some(dir) = open_parent(group[0].0) else {
+            continue;
+        };
+        group.par_chunks(group.len().div_ceil(4)).for_each(|chunk| {
+            for &(_, name) in chunk {
+                let Ok(leaf) = CString::new(name) else {
+                    continue;
+                };
+                // SAFETY: dir lives through the joined tasks. The final
+                // component is NUL-terminated and unlinkat never follows it.
+                unsafe {
+                    libc::unlinkat(dir.as_raw_fd(), leaf.as_ptr(), 0);
+                }
+            }
+        });
     }
 }
 
@@ -1347,6 +1414,50 @@ impl Projector for Job<'_> {
 mod tests {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn dense_cleanup_never_follows_replaced_directories_or_leaves() {
+        let job = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let sentinel = outside.path().join("0");
+        fs::write(&sentinel, b"keep").unwrap();
+        let tree = job.path().join("tree");
+        fs::create_dir_all(tree.join("files")).unwrap();
+        symlink(outside.path(), tree.join("link")).unwrap();
+        symlink(&sentinel, tree.join("files/0")).unwrap();
+        fs::write(tree.join("files/1"), b"temporary").unwrap();
+        let mut inputs = BTreeMap::new();
+        for i in 0..256 {
+            for parent in ["files", "link"] {
+                inputs.insert(
+                    format!("{parent}/{i}"),
+                    Entry::File {
+                        content: blake3::hash(b"temporary"),
+                        executable: false,
+                    },
+                );
+            }
+        }
+        unlink_dense_inputs(job.path(), &inputs);
+        assert!(tree.join("files/0").symlink_metadata().is_err());
+        assert!(!tree.join("files/1").exists());
+        // The optimization only removes known inputs. Teardown also owns
+        // arbitrary extra files, and a job may have replaced the entire tree.
+        let generated = tree.join("files/generated");
+        fs::write(&generated, b"output").unwrap();
+        unlink_dense_inputs(job.path(), &inputs);
+        assert_eq!(fs::read(&generated).unwrap(), b"output");
+        fs::rename(&tree, job.path().join("old-tree")).unwrap();
+        fs::create_dir(outside.path().join("files")).unwrap();
+        let external = outside.path().join("files/1");
+        fs::write(&external, b"outside").unwrap();
+        symlink(outside.path(), &tree).unwrap();
+        unlink_dense_inputs(job.path(), &inputs);
+        job.close().unwrap();
+        assert_eq!(fs::read(external).unwrap(), b"outside");
+        assert_eq!(fs::read(sentinel).unwrap(), b"keep");
+    }
 
     /// A private base cache for one test. The machine-wide `~/.cache/vepo/private-bases` is
     /// shared with real runs, and every Seatbelt profile vepo builds denies writes to it, so
