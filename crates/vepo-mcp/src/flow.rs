@@ -62,6 +62,19 @@ struct State {
     stop: bool,
 }
 
+impl Plan {
+    fn unknown_report(&self, reason: &str, author: bool) -> Value {
+        let mut report = json!({"candidates":[],"status":"unknown","reason":reason,"publication_eligible":false});
+        if author {
+            report["feedback"] = json!([]);
+        }
+        if self.compact_reports {
+            report["compact_reports"] = json!(true);
+        }
+        report
+    }
+}
+
 impl State {
     fn refresh(&mut self, keys: Vec<Key>, schedule: bool) {
         self.update(keys, schedule, schedule);
@@ -194,7 +207,7 @@ impl State {
         if viewer.is_some() && !matched {
             // The saved head might have advanced between the tool's own read and our
             // observation. Never attach a pass for an unrelated revision.
-            return json!({"candidates":[],"feedback":[],"status":"unknown","reason":"no matching complete combination","publication_eligible":false});
+            return plan.unknown_report("no matching complete combination", true);
         }
         let mut report = json!({"target_ref":plan.target_ref,"publication_eligible":false});
         if let Some(oid) = &plan.target_oid {
@@ -207,6 +220,34 @@ impl State {
             &rows,
             plan.virtual_compute.is_some(),
         ));
+        // Contrast needs the full build inputs. Only project the response copies
+        // after comparing them, preserving the row indices used by substitutions.
+        if plan.compact_reports {
+            report["compact_reports"] = json!(true);
+            for row in &mut rows {
+                if let Some(fields) = row.as_object_mut() {
+                    fields.retain(|key, _| {
+                        matches!(
+                            key.as_str(),
+                            "names"
+                                | "ids"
+                                | "target"
+                                | "profile"
+                                | "status"
+                                | "reason"
+                                | "delta_id"
+                                | "build_id"
+                                | "base_oid"
+                                | "exit_code"
+                                | "publication_eligible"
+                                | "isolation"
+                                | "runner_mutated_inputs"
+                                | "verified"
+                        )
+                    });
+                }
+            }
+        }
         report["candidates"] = Value::Array(rows);
         report
     }
@@ -552,7 +593,9 @@ impl Flow {
                 if !schedule
                     && !state.matches_status(self.session.plan.target_ref.as_deref(), value)
                 {
-                    json!({"candidates":[],"status":"unknown","reason":"status snapshot changed","publication_eligible":false})
+                    self.session
+                        .plan
+                        .unknown_report("status snapshot changed", false)
                 } else {
                     state.report(
                         &self.session.plan,
@@ -563,11 +606,7 @@ impl Flow {
             Err(reason) => {
                 state.entries.clear();
                 self.session.wake.notify_all();
-                let mut unknown = json!({"candidates":[],"status":"unknown","reason":reason,"publication_eligible":false});
-                if schedule {
-                    unknown["feedback"] = json!([]);
-                }
-                unknown
+                self.session.plan.unknown_report(&reason, schedule)
             }
         };
     }
@@ -658,6 +697,70 @@ mod tests {
         let stale = state.report(&plan, Some(("writer", &json!("old"))));
         assert_eq!(stale["feedback"], json!([]));
         assert_eq!(stale["candidates"], json!([]));
+    }
+
+    #[test]
+    fn compact_reports_preserve_feedback_and_substitutions_without_build_inputs() {
+        let mut plan: Plan = serde_json::from_value(json!({
+            "groups":[["bad","good","pending"]],"target_ref":"refs/heads/main","command":["/bin/false"]
+        })).unwrap();
+        let mut state = State::default();
+        state.refresh(
+            vec![
+                key("good", "two"),
+                key("bad", "one"),
+                key("pending", "three"),
+            ],
+            true,
+        );
+        for e in state.entries.iter().take(2) {
+            let passed = e.key.names[0] == "good";
+            let id = &e.key.ids[0];
+            let mut row = json!({
+                "status": if passed {"passed"} else {"failed"},
+                "delta_id":id, "build_id":id,"base_oid":"tip","input_digest":id,
+                "pinned_delta_ids":e.key.ids,"verified":passed,"runner_mutated_inputs":false,
+                "exit_code":if passed {0} else {1},"extra":"omitted",
+                "build_inputs":{"delta_id":id,"base_oid":"tip","profile":"profile",
+                    "pinned_delta_ids":e.key.ids,"projected_digest":id}
+            });
+            if !passed {
+                row["detail"] = json!("bad assertion");
+                row["isolation"] = json!({"minimal_failures":[["bad"]]});
+            }
+            e.result.set(row).unwrap();
+        }
+        let author = json!("one");
+        let show = |p: &Plan| state.report(p, Some(("bad", &author)));
+        let full = show(&plan);
+        assert!(full.get("compact_reports").is_none());
+        plan.compact_reports = true;
+        let compact = show(&plan);
+        assert_eq!(compact["compact_reports"], true);
+        assert_eq!(compact["target_ref"], full["target_ref"]);
+        assert_eq!(compact["feedback"], full["feedback"]);
+        assert_eq!(compact["feedback"][0]["detail"], "bad assertion");
+        assert_eq!(
+            compact["passing_substitutions"],
+            full["passing_substitutions"]
+        );
+        assert_eq!(compact["passing_substitutions"][0]["failed_index"], 0);
+        assert_eq!(compact["passing_substitutions"][0]["passed_index"], 1);
+        let mut expected = full["candidates"].clone();
+        for row in expected.as_array_mut().unwrap() {
+            for key in ["extra", "input_digest", "pinned_delta_ids", "build_inputs"] {
+                row.as_object_mut().unwrap().remove(key);
+            }
+        }
+        assert_eq!(compact["candidates"], expected);
+        assert_eq!(compact["candidates"][2]["status"], "pending");
+        let stale = state.report(&plan, Some(("bad", &json!("old"))));
+        assert_eq!(stale["compact_reports"], true);
+        assert_eq!(stale["status"], "unknown");
+        assert_eq!(stale["feedback"], json!([]));
+        assert_eq!(stale["candidates"], json!([]));
+        plan.compact_reports = false;
+        assert_eq!(show(&plan), full);
     }
 
     #[test]

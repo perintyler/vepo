@@ -51,6 +51,19 @@ Ordinary `vepo_status` observes without starting more work. At handoff, use `vep
 
 To wait for the plan without computing repository status, call `vepo_status` with `{"wait_for_integration":true,"integration_only":true}`. This requires an integrating server. Omit `summary` and `target_ref`. The response contains only `integration`, with the same candidate rows and exact author, Git target and checker freshness rules. A superseding edit can still leave a replacement pending. This option does not expose author feedback. Use a participating read for that. Older servers may ignore unknown fields, so verify the response shape when measuring performance.
 
+## Reduce response size
+
+Set `"compact_reports": true` in the trusted plan to omit repeated build metadata from the candidate list. Use `names` and `ids` together in order. Match the target and profile before using any completed result. A pending row may lack a build ID or exit code. Diagnostic results cannot authorize publication. Omit this option when inspecting complete build inputs.
+
+This setting controls candidate fields. The `integration_only` request option independently avoids computing full repository status. To measure both, run the following from the repository root, then repeat without `--compact-reports`.
+
+```sh
+python3 -IB scripts/bench_integration_feedback.py --vepo "$binary" --rounds 4 \
+  --integration-only --advance-author --compact-reports
+```
+
+Compare `session_request_bytes` and `session_response_bytes` across matching arms. The session totals include warmup and the final audit. Per-event sizes cover the timed controller calls only. These are JSON-RPC byte counts. Measuring agent tokens or cost requires separate model usage records.
+
 ## Watch external saves
 
 Set `"watch_refs": true` in the plan to start checking complete selections at startup and after external saves, including a Slot sync. This authorizes the configured command to run without a client request. Only use this option when you trust **all** writers of the selected refs. Unsaved Slot changes are invisible.

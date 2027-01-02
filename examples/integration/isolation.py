@@ -114,13 +114,33 @@ def exercise(root, binary):
     plan = dict(groups=[["a"], ["b"], ["c"]], target_ref="refs/heads/main",
                 command=["/bin/sh", "-ec", CHECK, "check", str(log)])
     expected = []
-    for budget, enabled in ((None, True), (1, True), (256, True), (1, False)):
+    full = None
+    for budget, enabled, compact in (
+        (None, True, False), (1, True, False), (256, True, False),
+        (256, True, True), (1, False, False),
+    ):
         log.write_text("")
         options = {} if budget is None else dict(isolate_budget=budget)
+        if compact:
+            options["compact_reports"] = True
         worker_env = env if enabled else dict(env, VEPO_EVENTS="off")
         with session(repo, binary, worker_env, {**plan, **options}) as call:
             call("vepo_read", delta="a", path="a")
-            row, = call("vepo_status", wait_for_integration=True)["integration"]["candidates"]
+            report = call("vepo_status", wait_for_integration=True)["integration"]
+            row, = report["candidates"]
+            assert len(row["build_id"]) == 64
+            if compact:
+                assert report["compact_reports"] is True
+                assert "build_inputs" not in row and "pinned_delta_ids" not in row
+                # Each session composes a fresh Delta, so its build ID can differ.
+                for key in ("profile", "target", "names", "ids", "isolation"):
+                    assert row[key] == full[key], key
+            else:
+                assert "compact_reports" not in report
+                assert row["pinned_delta_ids"] == row["ids"]
+                assert row["build_inputs"]["profile"] == row["profile"]
+                if budget == 256:
+                    full = row
             assert row["names"] == list("abc") and row["ids"] == list(ids.values()), row
             assert row["status"] == "failed" and row["exit_code"] == 1, row
             assert "detail" not in row and row["publication_eligible"] is False
@@ -138,7 +158,11 @@ def exercise(root, binary):
                 author = call("vepo_read", delta=name, path=name)["integration"]
                 feedback, = author["feedback"]
                 assert feedback["detail"] == "full failure", feedback
-                assert feedback["ids"] == row["ids"]
+                if compact:
+                    assert author["compact_reports"] is True
+                    assert author["candidates"] == [row]
+                for key in ("names", "ids", "profile", "target", "delta_id", "build_id"):
+                    assert feedback[key] == row[key], key
                 if budget is None:
                     assert "isolation" not in feedback
                 else:
