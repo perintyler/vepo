@@ -368,6 +368,7 @@ enum RefCondition<'a> {
 /// Bound retained log space across short-lived writers. Leave room for
 /// several commits between checkpoints even on a new store.
 const WAL_RESTART_BYTES: u64 = 256 * 1024;
+const STORE_SCHEMA_VERSION: i64 = 3;
 
 /// Persistent SQLite WAL + BLAKE3 CAS Delta Store living under `<repo>/.vepo/`.
 pub struct VepoStore {
@@ -381,6 +382,14 @@ impl VepoStore {
     pub fn init(repo_root: impl AsRef<Path>) -> Result<Self, StoreError> {
         let vepo_dir = repo_root.as_ref().join(".vepo");
         fs::create_dir_all(&vepo_dir)?;
+        let db_path = vepo_dir.join("vepo.db");
+        let mut conn = Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+                | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
+                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        Self::prepare_writer(&mut conn, &db_path)?;
         // Keep `.vepo/` invisible to `git status` without modifying the repo's `.gitignore`
         let git_exclude = repo_root.as_ref().join(".git").join("info").join("exclude");
         if git_exclude.parent().map(|p| p.is_dir()).unwrap_or(false) {
@@ -400,29 +409,6 @@ impl VepoStore {
             }
         }
         let cas = CasStore::open(vepo_dir.join("objects"))?;
-        let db_path = vepo_dir.join("vepo.db");
-        let conn = Connection::open_with_flags(
-            &db_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
-                | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
-                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        conn.execute_batch(
-            "PRAGMA busy_timeout = 5000;
-             PRAGMA synchronous = NORMAL;
-             PRAGMA wal_autocheckpoint = 1000;
-             PRAGMA foreign_keys = ON;",
-        )?;
-        Self::skip_checkpoint_on_close(&conn);
-        let uv: i64 = conn
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .unwrap_or(0);
-        if uv < 3 {
-            conn.pragma_update(None, "journal_mode", "WAL")?;
-            Self::migrate(&conn)?;
-            let _ = conn.pragma_update(None, "user_version", 3);
-        }
-        Self::restart_oversized_wal(&conn, &db_path);
         Ok(Self {
             root: vepo_dir,
             conn,
@@ -434,35 +420,20 @@ impl VepoStore {
     pub fn open(repo_root: impl AsRef<Path>) -> Result<Self, StoreError> {
         let vepo_dir = repo_root.as_ref().join(".vepo");
         let db_path = vepo_dir.join("vepo.db");
-        if !db_path.exists() {
+        if !db_path.try_exists()? {
             return Err(StoreError::not_initialized(repo_root.as_ref()));
         }
+        let mut conn = Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        Self::prepare_writer(&mut conn, &db_path)?;
         let objects_dir = vepo_dir.join("objects");
         let cas = if objects_dir.is_dir() {
             CasStore::open_readonly(objects_dir)
         } else {
             CasStore::open(objects_dir)?
         };
-        let conn = Connection::open_with_flags(
-            &db_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        conn.execute_batch(
-            "PRAGMA busy_timeout = 5000;
-             PRAGMA synchronous = NORMAL;
-             PRAGMA wal_autocheckpoint = 1000;
-             PRAGMA foreign_keys = ON;",
-        )?;
-        Self::skip_checkpoint_on_close(&conn);
-        let uv: i64 = conn
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .unwrap_or(0);
-        if uv < 3 {
-            conn.pragma_update(None, "journal_mode", "WAL")?;
-            Self::migrate(&conn)?;
-            let _ = conn.pragma_update(None, "user_version", 3);
-        }
-        Self::restart_oversized_wal(&conn, &db_path);
         Ok(Self {
             root: vepo_dir,
             conn,
@@ -470,26 +441,62 @@ impl VepoStore {
         })
     }
 
+    // Always ask SQLite, since a committed version change may still be in the WAL.
+    // Version zero covers new databases and legacy stores without a version stamp.
+    fn checked_schema_version(conn: &Connection) -> Result<i64, StoreError> {
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if !(0..=STORE_SCHEMA_VERSION).contains(&version) {
+            return Err(StoreError::Refused(format!(
+                "unsupported store schema version {version} (supported versions: 0..={STORE_SCHEMA_VERSION})"
+            )));
+        }
+        Ok(version)
+    }
+
+    fn prepare_writer(conn: &mut Connection, db_path: &Path) -> Result<(), StoreError> {
+        Self::skip_checkpoint_on_close(conn);
+        conn.execute_batch(
+            "PRAGMA busy_timeout = 5000;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA wal_autocheckpoint = 1000;
+             PRAGMA foreign_keys = ON;",
+        )?;
+        if Self::checked_schema_version(conn)? < STORE_SCHEMA_VERSION {
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            // Another writer may have migrated while we waited. Check again
+            // under the write lock and commit the schema and its stamp together.
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if Self::checked_schema_version(&tx)? < STORE_SCHEMA_VERSION {
+                Self::migrate(&tx)?;
+                tx.pragma_update(None, "user_version", STORE_SCHEMA_VERSION)?;
+            }
+            tx.commit()?;
+        }
+        Self::restart_oversized_wal(conn, db_path);
+        Ok(())
+    }
+
     /// Open an existing `.vepo` store in read-only mode (fast path for `vepo grep`, `vepo read`, `vepo status`).
     /// Accepts either a repository root (containing `.vepo/vepo.db`) or a `.vepo` directory directly.
     pub fn open_readonly(vepo_dir_or_repo: impl AsRef<Path>) -> Result<Self, StoreError> {
         let root_ref = vepo_dir_or_repo.as_ref();
-        let vepo_dir = if root_ref.join("vepo.db").exists() {
+        let vepo_dir = if root_ref.join("vepo.db").try_exists()? {
             root_ref.to_path_buf()
         } else {
             root_ref.join(".vepo")
         };
         let db_path = vepo_dir.join("vepo.db");
-        if !db_path.exists() {
+        if !db_path.try_exists()? {
             return Err(StoreError::not_initialized(root_ref));
         }
-        let cas = CasStore::open_readonly(vepo_dir.join("objects"));
         Self::restart_oversized_wal_for_reader(&db_path);
         let conn = Connection::open_with_flags(
             &db_path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        Self::checked_schema_version(&conn)?;
+        let cas = CasStore::open_readonly(vepo_dir.join("objects"));
         Ok(Self {
             root: vepo_dir,
             conn,
@@ -564,6 +571,11 @@ impl VepoStore {
         // and delete the log, with the `fsync`s `skip_checkpoint_on_close` exists to avoid.
         Self::skip_checkpoint_on_close(&conn);
         let _ = conn.busy_timeout(std::time::Duration::ZERO);
+        // Never checkpoint an unrecognized store. The actual reader checks
+        // its own connection and propagates errors even if this helper failed.
+        if Self::checked_schema_version(&conn).is_err() {
+            return;
+        }
         let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
     }
 
