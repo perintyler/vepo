@@ -48,33 +48,44 @@ impl VirtualView<'_> {
                 return Err(invalid(format!("duplicate final edit at {path}")));
             }
             let start = additions.len();
-            let (origin, desired) = if let Some(data) = edit.bytes {
-                let current_mode = match self.leaf(&path)? {
+            let read_base =
+                |origin: &str| source::read_base(self.repo_root(), self.base_oid(), origin);
+            let (base, desired) = if let Some(data) = edit.bytes {
+                let current = self.leaf(&path)?;
+                let current_mode = match &current {
                     Leaf::Link(_) => {
                         return Err(invalid(format!(
                             "cannot edit symlink {path} as a regular file"
                         )))
                     }
-                    Leaf::File(_, exec) => exec,
+                    Leaf::File(_, exec) => *exec,
                     Leaf::Absent => false,
                 };
-                let origin = match source::rename(self.operations(&path), &path)? {
-                    Some((op, original)) => {
-                        additions.push(op.clone());
-                        original
-                    }
-                    None => &path,
+                let ops = self.operations(&path);
+                // With no operations the current leaf is the authenticated
+                // Git base itself. Live inputs must still be read at lift time.
+                let base = if ops.is_empty() && source::pinned(self.base_oid()).is_some() {
+                    current
+                } else {
+                    drop(current);
+                    let origin = match source::rename(ops, &path)? {
+                        Some((op, original)) => {
+                            additions.push(op.clone());
+                            original
+                        }
+                        None => &path,
+                    };
+                    read_base(origin)?
                 };
                 (
-                    origin,
+                    base,
                     Leaf::File(data.to_vec(), edit.executable.unwrap_or(current_mode)),
                 )
             } else {
                 // Removing a moved leaf cancels its edge. The destination's
                 // own Git entry (if any) must stay masked.
-                (path.as_str(), Leaf::Absent)
+                (read_base(&path)?, Leaf::Absent)
             };
-            let base = source::read_base(self.repo_root(), self.base_oid(), origin)?;
             additions.extend(desired.lift_from(&path, &base, store)?);
             let actual =
                 source::project_from(&path, &additions[start..], store.cas(), |_| Ok(base))?;

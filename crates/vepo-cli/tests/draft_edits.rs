@@ -743,6 +743,80 @@ fn read_batch_preserves_revision_and_path_order_and_shares_exact_bytes() {
 }
 
 #[test]
+fn read_batch_keeps_untouched_files_scoped_to_their_git_base_and_mode() {
+    let r = Repo::new();
+    let root = r.0.path();
+    let store = VepoStore::open(root).unwrap();
+    let original = store.resolve("base").unwrap().id;
+    r.ok(&["fork", "base", "sibling"]);
+    r.ok(&[
+        "edit",
+        "base",
+        "tool",
+        "--replace",
+        "abc",
+        "--with",
+        "edited",
+    ]);
+    let edited = store.resolve("base").unwrap().id;
+    r.run(
+        env!("CARGO_BIN_EXE_vepo"),
+        &["edit", "sibling", "other", "--stdin"],
+        "unrelated",
+        true,
+    );
+    let sibling = store.resolve("sibling").unwrap().id;
+
+    // Same tool bytes, different Git mode. The text changes at the same path.
+    fs::write(root.join("text"), "next\n").unwrap();
+    r.git(&["add", "text"]);
+    r.git(&["update-index", "--chmod=-x", "tool"]);
+    r.git(&["commit", "-qm", "different base"]);
+    r.ok(&["new", "next"]);
+    let next = store.resolve("next").unwrap().id;
+    let actual = r.cli(&[
+        "read-batch",
+        "--delta",
+        original.as_str(),
+        "--delta",
+        edited.as_str(),
+        "--delta",
+        next.as_str(),
+        "--delta",
+        sibling.as_str(),
+        "tool",
+        "text",
+    ]);
+
+    let digest = |s: &str| blake3::hash(s.as_bytes()).to_hex().to_string();
+    let row = |id: &str, tool: &str, executable: bool, text: &str| {
+        json!({"delta_id":id, "files":[
+            {"digest":digest(tool),"executable":executable},
+            {"digest":digest(text),"executable":false}
+        ]})
+    };
+    let text = "é\r\nsecond\n";
+    assert_eq!(
+        actual,
+        json!({
+            "paths":["tool","text"],
+            "revisions":[
+                row(original.as_str(), "abc\n", true, text),
+                row(edited.as_str(), "edited\n", true, text),
+                row(next.as_str(), "abc\n", false, "next\n"),
+                row(sibling.as_str(), "abc\n", true, text)
+            ],
+            "blobs":{
+                (digest("abc\n")):"abc\n",
+                (digest("edited\n")):"edited\n",
+                (digest(text)):text,
+                (digest("next\n")):"next\n"
+            }
+        })
+    );
+}
+
+#[test]
 fn read_batch_rejects_unpinned_revisions_and_invalid_files() {
     let r = Repo::new();
     // Track the marker so rejection cannot pass merely because the file is absent.
@@ -1175,14 +1249,22 @@ fn read_batch_bounds_duplicates_before_emitting_any_output() {
     r.git(&["add", "large"]);
     r.git(&["commit", "-qm", "bounded input"]);
     r.ok(&["new", "bounded"]);
-    let id = VepoStore::open(r.0.path())
-        .unwrap()
-        .resolve("bounded")
-        .unwrap()
-        .id;
+    let store = VepoStore::open(r.0.path()).unwrap();
+    let id = store.resolve("bounded").unwrap().id;
+    r.ok(&[
+        "edit",
+        "bounded",
+        "text",
+        "--replace",
+        "second",
+        "--with",
+        "new",
+    ]);
+    let other = store.resolve("bounded").unwrap().id;
+    // Two revisions each request 32 MiB of the same untouched file plus tool.
     for (file, count, reason) in [
-        ("text", 4096, "4096"),
-        ("large", 64, "64 MiB"),
+        ("text", 2048, "4096"),
+        ("large", 32, "64 MiB"),
         ("missing", 1, "regular file"),
     ] {
         let out = Command::new(env!("CARGO_BIN_EXE_vepo"))
@@ -1190,7 +1272,14 @@ fn read_batch_bounds_duplicates_before_emitting_any_output() {
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
             .env("HOME", r.0.path())
-            .args(["read-batch", "--delta", id.as_str(), "tool"])
+            .args([
+                "read-batch",
+                "--delta",
+                id.as_str(),
+                "--delta",
+                other.as_str(),
+                "tool",
+            ])
             .args(vec![file; count])
             .output()
             .unwrap();
