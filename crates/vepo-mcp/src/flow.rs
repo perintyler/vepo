@@ -61,6 +61,10 @@ impl State {
         self.entries.iter().any(|e| Arc::ptr_eq(e, entry))
     }
 
+    fn active(&self, entry: &Arc<Entry>) -> bool {
+        !self.stop && self.contains(entry)
+    }
+
     // Status takes its own snapshot before integration observes the plan.
     // Never attach a newer batch to older author IDs or the same ref at a
     // different commit. A caller may explicitly ask about another branch.
@@ -145,11 +149,15 @@ impl State {
                                 row["exit_code"]
                             ))
                         });
-                        feedback.push(json!({
+                        let mut failure = json!({
                             "names": k.names, "ids": k.ids, "target": k.target, "profile": k.profile,
                             "delta_id": row["delta_id"], "status": "failed", "detail": message,
                             "build_id": row["build_id"], "publication_eligible": false
-                        }));
+                        });
+                        if let Some(isolation) = row.get("isolation").filter(|v| v.is_object()) {
+                            failure["isolation"] = isolation.clone();
+                        }
+                        feedback.push(failure);
                     }
                 }
                 rows.push(row);
@@ -227,7 +235,12 @@ impl Session {
             .collect())
     }
 
-    fn evaluate<'a>(&self, store: &'a VepoStore, k: &Key) -> Result<(Value, ReadPins<'a>), String> {
+    fn evaluate<'a>(
+        &self,
+        store: &'a VepoStore,
+        entry: &Arc<Entry>,
+    ) -> Result<(Value, ReadPins<'a>), String> {
+        let k = &entry.key;
         let fresh = || {
             // Keys come from plan.selections(). Recheck only this candidate's
             // ordered inputs, but always resample the tool, dependencies and Git target.
@@ -242,6 +255,9 @@ impl Session {
                         .get(name.as_str())
                         .is_some_and(|head| head.as_str() == id)
                 })
+                // Resampling may race shutdown or a replacement with the same
+                // key. Only the original entry may schedule another subset.
+                && self.state.lock().unwrap().active(entry)
             {
                 Ok(())
             } else {
@@ -250,7 +266,7 @@ impl Session {
         };
         fresh()?;
         let mut v = verify::integrate(
-            &self.repo, store, &k.names, &k.ids, &k.target, &self.plan, &k.profile,
+            &self.repo, store, &k.names, &k.ids, &k.target, &self.plan, &k.profile, &fresh,
         )?;
         match v["status"].as_str() {
             Some("conflicts") => v["status"] = json!("conflict"),
@@ -331,7 +347,7 @@ impl Session {
                     state = self.wake.wait(state).unwrap();
                 }
             };
-            let result = match self.evaluate(&store, &entry.key) {
+            let result = match self.evaluate(&store, &entry) {
                 Ok((value, pins)) => {
                     retained.push((Arc::clone(&entry), pins));
                     value
@@ -545,12 +561,20 @@ mod tests {
         let mut state = State::default();
         state.refresh(vec![key("writer", "shared"), key("other", "shared")], true);
         for e in &state.entries {
-            e.result.set(json!({"status":"failed","detail":e.key.names[0],"delta_id":"composed","build_id":"build"})).unwrap();
+            e.result.set(json!({
+                "status":"failed","detail":e.key.names[0],"delta_id":"composed","build_id":"build",
+                "isolation":{"names":e.key.names}
+            })).unwrap();
         }
         let report = state.report(&plan, Some(("writer", &json!("shared"))));
         assert_eq!(report["feedback"].as_array().unwrap().len(), 1);
         assert_eq!(report["feedback"][0]["detail"], "writer");
         assert_eq!(report["feedback"][0]["ids"], json!(["shared"]));
+        assert_eq!(
+            report["feedback"][0]["isolation"],
+            json!({"names":["writer"]})
+        );
+        assert_eq!(report["feedback"][0]["publication_eligible"], false);
         assert!(report["candidates"]
             .as_array()
             .unwrap()
@@ -558,6 +582,10 @@ mod tests {
             .all(|r| r.get("detail").is_none()));
         let status = state.report(&plan, None);
         assert!(status.get("feedback").is_none());
+        assert_eq!(
+            status["candidates"][0]["isolation"],
+            report["feedback"][0]["isolation"]
+        );
         assert_eq!(report["candidates"], status["candidates"]);
         let stale = state.report(&plan, Some(("writer", &json!("old"))));
         assert_eq!(stale["feedback"], json!([]));
@@ -578,6 +606,7 @@ mod tests {
             .result
             .set(json!({"status":"failed","exit_code":17,"delta_id":"failed-candidate"}))
             .unwrap();
+        assert!(ordinary()["feedback"][0].get("isolation").is_none());
         assert_eq!(
             ordinary()["feedback"][0]["detail"],
             "Integration check exited with code 17"
@@ -599,10 +628,22 @@ mod tests {
             assert!(Arc::ptr_eq(&state.entries[0], &stable));
         }
         state.refresh(vec![key("writer", "one"), key("sibling", "same")], true);
+        assert!(!state.active(&old));
+        assert!(state.active(&stable));
         old.result.set(json!({"status":"passed"})).unwrap();
         assert!(state.entries.iter().all(|e| e.result.get().is_none()));
         state.refresh(vec![key("writer", "two")], false);
         assert!(state.entries.is_empty(), "status cannot schedule work");
+    }
+
+    #[test]
+    fn shutdown_stops_subsets_even_for_a_retained_entry() {
+        let mut state = State::default();
+        state.refresh(vec![key("writer", "one")], true);
+        let entry = state.entries[0].clone();
+        assert!(state.active(&entry));
+        state.stop = true;
+        assert!(!state.active(&entry));
     }
 
     #[test]

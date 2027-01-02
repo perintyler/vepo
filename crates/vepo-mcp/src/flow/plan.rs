@@ -11,12 +11,15 @@ const MAX_BYTES: usize = 64 * 1024;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Plan {
     pub(super) groups: Vec<Vec<String>>,
-    #[serde(default, deserialize_with = "target_string")]
+    #[serde(default, deserialize_with = "present")]
     pub(super) target_ref: Option<String>,
-    #[serde(default, deserialize_with = "target_string")]
+    #[serde(default, deserialize_with = "present")]
     pub(super) target_oid: Option<String>,
     #[serde(default)]
     pub(super) watch_refs: bool,
+    /// Extra private checks allowed for each failing combination.
+    #[serde(default, deserialize_with = "present")]
+    pub(crate) isolate_budget: Option<usize>,
     #[serde(default)]
     pub(crate) command: Vec<String>,
     #[serde(default, deserialize_with = "crate::verify::virtual_plan")]
@@ -26,8 +29,10 @@ pub(crate) struct Plan {
 }
 
 // Absent fields default to None, but explicit null is a configuration error.
-fn target_string<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>, D::Error> {
-    String::deserialize(de).map(Some)
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    de: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(de).map(Some)
 }
 
 pub(super) fn load(path: &Path) -> Result<Plan, String> {
@@ -66,6 +71,17 @@ impl Plan {
     fn validate(&self) -> Result<(), String> {
         if !(1..=32).contains(&self.groups.len()) {
             return Err("expected 1 to 32 integration groups".into());
+        }
+        if self.isolate_budget.is_some_and(|budget| {
+            !(1..=256).contains(&budget)
+                || !(2..=16).contains(&self.groups.len())
+                || self.virtual_compute.is_some()
+        }) {
+            return Err(
+                "isolate_budget requires 1 to 256 extra attempts per failing combination, \
+                 a private command and 2 to 16 groups"
+                    .into(),
+            );
         }
         let mut names = HashSet::new();
         let mut count = 1;
@@ -221,6 +237,41 @@ mod tests {
         p["virtual_compute"] = json!({"steps":[]});
         assert!(parse(&p).is_err());
         p["virtual_compute"] = json!({"steps":[{"name":"a","command":["local"]}]});
+        assert!(parse(&p).is_err());
+    }
+
+    #[test]
+    fn isolation_requires_a_bounded_budget_and_private_multi_group_plan() {
+        let mut p = json!({
+            "groups": [["a", "b"], ["c"]], "target_ref": "refs/heads/main",
+            "command": ["/bin/true"]
+        });
+        let parse = |v: &serde_json::Value| read_plan(v.to_string().as_bytes());
+        assert_eq!(parse(&p).unwrap().isolate_budget, None);
+        for invalid in [
+            json!(null),
+            json!("1"),
+            json!(true),
+            json!(-1),
+            json!(1.5),
+            json!(0),
+            json!(257),
+        ] {
+            p["isolate_budget"] = invalid;
+            assert!(parse(&p).is_err(), "{p}");
+        }
+        p["isolate_budget"] = json!(1);
+        assert_eq!(parse(&p).unwrap().isolate_budget, Some(1));
+        p["groups"] = json!([["a", "b"]]);
+        assert!(parse(&p).is_err());
+        p["isolate_budget"] = json!(256);
+        p["groups"] = json!((0..16).map(|i| [format!("g{i}")]).collect::<Vec<_>>());
+        assert_eq!(parse(&p).unwrap().isolate_budget, Some(256));
+        p["groups"].as_array_mut().unwrap().push(json!(["extra"]));
+        assert!(parse(&p).is_err());
+        p["groups"] = json!([["a"], ["b"]]);
+        p.as_object_mut().unwrap().remove("command");
+        p["virtual_compute"] = json!({"steps":[{"name":"test","command":["/bin/true"]}]});
         assert!(parse(&p).is_err());
     }
 

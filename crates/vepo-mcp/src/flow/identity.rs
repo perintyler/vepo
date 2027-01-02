@@ -104,6 +104,11 @@ pub(super) fn identity(repo: &Path, plan: &Plan) -> Result<String, String> {
         None
     } else {
         let tool = Path::new(plan.command.first().ok_or("missing command")?);
+        // Keep the original profile byte-for-byte when isolation is absent.
+        if let Some(budget) = plan.isolate_budget {
+            hash.update(b"vepo.integration.isolate_budget.v1\0");
+            hash.update(&(budget as u64).to_le_bytes());
+        }
         hash_private_inputs(repo, plan, &mut hash)?;
         Some(tool)
     };
@@ -249,6 +254,7 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             watch_refs: false,
+            isolate_budget: None,
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
             virtual_compute: None,
@@ -280,6 +286,7 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             watch_refs: false,
+            isolate_budget: None,
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
             virtual_compute: None,
@@ -312,6 +319,7 @@ mod tests {
         let plan = Plan {
             groups: vec![],
             watch_refs: false,
+            isolate_budget: None,
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
             virtual_compute: None,
@@ -353,6 +361,7 @@ mod tests {
         let mut plan = Plan {
             groups: vec![],
             watch_refs: false,
+            isolate_budget: None,
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
             virtual_compute: None,
@@ -362,6 +371,13 @@ mod tests {
         fs::write(&tool, "a").unwrap();
         fs::write(&input, "b").unwrap();
         let original = identity(&dir, &plan).unwrap();
+        plan.isolate_budget = Some(1);
+        let isolated = identity(&dir, &plan).unwrap();
+        assert_ne!(isolated, original);
+        plan.isolate_budget = Some(2);
+        assert_ne!(identity(&dir, &plan).unwrap(), isolated);
+        plan.isolate_budget = None;
+        assert_eq!(identity(&dir, &plan).unwrap(), original);
         plan.command.push("--strict".into());
         assert_ne!(identity(&dir, &plan).unwrap(), original);
         plan.command.pop();
