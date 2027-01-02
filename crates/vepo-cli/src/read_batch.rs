@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
 use std::io::{self, Write};
 use std::path::Path;
-use vepo_core::{HashId, OpKind, VepoStore};
+use vepo_core::{Delta, GcGuard, HashId, OpKind, VepoStore};
 use vepo_direct::{source::Leaf, PinnedRepo};
 
 #[derive(Serialize)]
@@ -34,28 +34,32 @@ enum Content {
     Binary(Vec<u8>),
 }
 
-fn collect(root: &Path, deltas: Vec<String>, paths: Vec<String>) -> Result<Batch> {
+fn check_size(count: usize, paths: &[String]) -> Result<()> {
     ensure!(
-        deltas.len().saturating_mul(paths.len()) <= 4096,
+        count.saturating_mul(paths.len()) <= 4096,
         "read-batch accepts at most 4096 revision-path pairs"
     );
-    for id in &deltas {
-        ensure!(
-            id.len() == 64
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
-            "expected full lowercase 64-hex Delta IDs"
-        );
-    }
-    for path in &paths {
+    Ok(())
+}
+
+fn open(root: &Path, paths: &[String]) -> Result<VepoStore> {
+    for path in paths {
         ensure!(
             vepo_core::validate_rel_path(path)? == *path && !vepo_core::is_slot_marker_path(path),
             "invalid source path: {path:?}"
         );
     }
+    Ok(VepoStore::open_readonly(root.join(".vepo"))?)
+}
 
-    let store = VepoStore::open_readonly(root.join(".vepo"))?;
+// Saved revisions carry their own guard through projection. Retained children
+// share the caller's group guard, acquired before loading the parent and pages.
+fn project(
+    root: &Path,
+    store: &VepoStore,
+    paths: Vec<String>,
+    deltas: impl ExactSizeIterator<Item = Result<(Delta, Option<GcGuard>)>>,
+) -> Result<Batch> {
     let repo = PinnedRepo::open(root)?;
     let mut revisions = Vec::with_capacity(deltas.len());
     let mut blobs = BTreeMap::new();
@@ -68,11 +72,9 @@ fn collect(root: &Path, deltas: Vec<String>, paths: Vec<String>) -> Result<Batch
     };
     let requested: HashSet<_> = paths.iter().map(String::as_str).collect();
     let mut bases = BTreeMap::new();
-    for id in deltas {
-        // Retain the source during projection. Never block publication on stdout.
-        let _guard = store.acquire_pub_lock()?;
-        let delta_id = HashId(id);
-        let delta = store.get_delta(&delta_id)?;
+    for source in deltas {
+        let (delta, _guard) = source?;
+        let delta_id = delta.id.clone();
         ensure!(!delta.has_conflicts(), "unresolved conflicts in {delta_id}");
         let mut view = repo.view(&delta, store.cas())?;
         // Every revision still authenticates its Git root and checks its
@@ -130,11 +132,70 @@ fn collect(root: &Path, deltas: Vec<String>, paths: Vec<String>) -> Result<Batch
     })
 }
 
-pub fn run(root: &Path, deltas: Vec<String>, paths: Vec<String>) -> Result<()> {
-    let batch = collect(root, deltas, paths)?;
+fn write(batch: impl Serialize) -> Result<()> {
     let mut out = io::BufWriter::new(io::stdout().lock());
     serde_json::to_writer(&mut out, &batch)?;
     writeln!(out)?;
     out.flush()?;
     Ok(())
+}
+
+pub fn run(root: &Path, deltas: Vec<String>, paths: Vec<String>) -> Result<()> {
+    check_size(deltas.len(), &paths)?;
+    for id in &deltas {
+        ensure!(
+            id.len() == 64
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+            "expected full lowercase 64-hex Delta IDs"
+        );
+    }
+    let store = open(root, &paths)?;
+    let revisions = deltas.into_iter().map(|id| {
+        let guard = store.acquire_pub_lock()?;
+        Ok((store.get_delta(&HashId(id))?, Some(guard)))
+    });
+    write(project(root, &store, paths, revisions)?)
+}
+
+#[derive(Serialize)]
+struct GroupBatch {
+    group: String,
+    parent_delta_id: HashId,
+    names: Vec<String>,
+    #[serde(flatten)]
+    batch: Batch,
+}
+
+pub fn run_group(root: &Path, group: String, names: Vec<String>, paths: Vec<String>) -> Result<()> {
+    ensure!(
+        !names.is_empty() && !paths.is_empty(),
+        "expected variant names and paths"
+    );
+    check_size(names.len(), &paths)?;
+    let mut seen = HashSet::new();
+    for name in &names {
+        ensure!(seen.insert(name.as_str()), "duplicate variant: {name}");
+    }
+    let store = open(root, &paths)?;
+    let (parent_delta_id, batch) = {
+        let _guard = store.acquire_pub_lock()?;
+        let (parent, rows) = store.load_variant_group_matching(&group, |n| seen.contains(n))?;
+        let mut children: BTreeMap<_, _> = rows.into_iter().collect();
+        let revisions = names.iter().map(|name| {
+            let child = children
+                .remove(name)
+                .with_context(|| format!("unknown variant: {name}"))?;
+            Ok((child, None))
+        });
+        (parent, project(root, &store, paths, revisions)?)
+    };
+    // Do not hold the publication lock while writing to a slow client.
+    write(GroupBatch {
+        group,
+        parent_delta_id,
+        names,
+        batch,
+    })
 }

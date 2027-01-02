@@ -1739,7 +1739,8 @@ fn command_kind_for(cmd: &Cmd) -> Option<vepo_core::events::CommandKind> {
         Cmd::VariantGroup { sub } => match sub {
             variants::Command::List { .. }
             | variants::Command::Show { .. }
-            | variants::Command::Read { .. } => C::Read,
+            | variants::Command::Read { .. }
+            | variants::Command::ReadBatch { .. } => C::Read,
             variants::Command::Promote { .. } => C::Fork,
             variants::Command::Drop { .. } => C::Drop,
         },

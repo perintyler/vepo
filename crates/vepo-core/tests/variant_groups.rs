@@ -90,6 +90,26 @@ fn group_round_trip_and_selective_promotion_across_page_boundary() {
 }
 
 #[test]
+fn preview_filter_can_skip_an_entire_page_without_losing_order() {
+    let (_repo, store, parent) = setup();
+    let _guard = store.acquire_pub_lock().unwrap();
+    let rows = (0..1025).map(|n| variant(&parent, n)).collect::<Vec<_>>();
+    let group = store
+        .store_variant_group("source", &parent.id, &rows)
+        .unwrap();
+    let (id, selected) = store
+        .load_variant_group_matching(&group, |name| matches!(name, "choice-1024" | "choice-3"))
+        .unwrap();
+    assert_eq!(id, parent.id);
+    assert_eq!(selected, [rows[3].clone(), rows[1024].clone()]);
+    assert!(store
+        .load_variant_group_matching(&group, |_| false)
+        .unwrap()
+        .1
+        .is_empty());
+}
+
+#[test]
 fn group_pin_survives_ref_loss_and_drop_releases_it() {
     let (repo, store, parent) = setup();
     let group = {

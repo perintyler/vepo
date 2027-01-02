@@ -1364,3 +1364,93 @@ fn read_batch_bounds_duplicates_before_emitting_any_output() {
         assert!(err.contains(reason), "{err}");
     }
 }
+
+#[test]
+fn retained_read_batch_matches_promoted_revisions() {
+    let r = Repo::new();
+    let store = VepoStore::open_readonly(r.0.path()).unwrap();
+    let before = store.list_refs().unwrap();
+    let parent = store.resolve("base").unwrap().id;
+    let pin = parent.as_str();
+    let plan = json!([
+        {"name":"red","edits":[{"path":"tool","replace":"abc","with":"red"}]},
+        {"name":"green","edits":[{"path":"text","replace":"second","with":"green"}]},
+        {"name":"blue","edits":[{"path":"tool","replace":"abc","with":"blue"}]}
+    ]);
+    let bin = env!("CARGO_BIN_EXE_vepo");
+    let mut fork = vec!["fork", "base", "--expected-delta-id", pin];
+    fork.extend(["--variants", "-", "--retain-group", "--json"]);
+    let receipt: Value = serde_json::from_str(&r.run(bin, &fork, &plan.to_string(), true)).unwrap();
+    let group = receipt["group"].as_str().unwrap();
+    let batch = [
+        "variant-group",
+        "read-batch",
+        group,
+        "--name",
+        "blue",
+        "--name",
+    ];
+    let preview = r.cli(&[&batch[..], &["red", "text", "tool", "text"]].concat());
+    assert_eq!(preview["paths"], json!(["text", "tool", "text"]));
+    assert_eq!(preview["blobs"].as_object().unwrap().len(), 3);
+    for (i, content) in ["blue\n", "red\n"].iter().enumerate() {
+        let files = &preview["revisions"][i]["files"];
+        assert_eq!(files[0], files[2]);
+        assert_eq!(files[0]["executable"], false);
+        assert_eq!(files[1]["executable"], true);
+        assert_eq!(
+            preview["blobs"][files[1]["digest"].as_str().unwrap()],
+            *content
+        );
+    }
+    // A bad second choice or a late path error must not leak a partial response.
+    let reject = |args: &[&str]| {
+        let out = Command::new(bin)
+            .current_dir(r.0.path())
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", r.0.path())
+            .args(batch)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+    };
+    for args in [
+        &["missing", "tool"][..],
+        &["blue", "tool"],
+        &["red", "tool", "missing"],
+        &["red", "tool", "link"],
+        &["red", "tool", "../text"],
+    ] {
+        reject(args);
+    }
+    let mut oversized = vec!["red"];
+    oversized.extend(["text"; 2049]);
+    reject(&oversized);
+    assert_eq!(store.list_refs().unwrap(), before);
+
+    // Promote in a different order. The batch rows must follow the caller's order.
+    let mut promote = vec!["variant-group", "promote", group, "--from", "base"];
+    promote.extend(["--expected-delta-id", pin, "red", "blue"]);
+    r.ok(&promote);
+    r.ok(&["variant-group", "drop", group]);
+    reject(&["red", "tool"]);
+    let blue = store.resolve("blue").unwrap().id;
+    let red = store.resolve("red").unwrap().id;
+    let mut expected = r.cli(&[
+        "read-batch",
+        "--delta",
+        blue.as_str(),
+        "--delta",
+        red.as_str(),
+        "text",
+        "tool",
+        "text",
+    ]);
+    expected["group"] = json!(group);
+    expected["parent_delta_id"] = json!(pin);
+    expected["names"] = json!(["blue", "red"]);
+    assert_eq!(preview, expected);
+}
