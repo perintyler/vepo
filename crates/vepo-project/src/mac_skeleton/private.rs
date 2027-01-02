@@ -668,7 +668,12 @@ impl Job<'_> {
         let oid = &self.delta.base.git_oid;
         let progress = crate::StartupProgress::new(opts.startup_progress_path.clone());
         let inventory = inventory(repo, oid, &progress)?;
-        let cache = if inventory.direct(repo, &progress) {
+        // On macOS a fresh write can put every file in the same second
+        // as the index. Git then rehashes them on every read-only status.
+        // Preserve the verified APFS base mtimes for long-lived leases
+        // without backdating files or advancing the index clock.
+        let prefer_clone = cfg!(target_os = "macos") && self.purpose == Use::Lease;
+        let cache = if !prefer_clone && inventory.direct(repo, &progress) {
             None
         } else if !cfg!(target_os = "macos") {
             return Ok(None);
@@ -1510,6 +1515,11 @@ mod tests {
         for path in ["keep.txt", "edit.txt", "overlay.txt", "target/tracked.txt"] {
             fs::write(repo.join(path), b"base").unwrap();
         }
+        // Large enough for direct projection in a one-shot job. A macOS
+        // lease should still clone the verified base and retain its mtimes.
+        for i in 0..2 * GitInventory::BATCH {
+            fs::write(repo.join(format!("sibling-{i}")), b"sibling").unwrap();
+        }
         git(&repo, &["init", "-b", "main"]).unwrap();
         git(&repo, &["add", "-f", "."]).unwrap();
         git(
@@ -1572,6 +1582,14 @@ mod tests {
             let cold = tmp.path().join("cold");
             fs::create_dir(&cold).unwrap();
             job.project(&cold, &opts).unwrap();
+            let cached = base_cache_root(&native.repo_hash)
+                .join(head)
+                .join("tree/keep.txt");
+            let stamp = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+            fs::File::open(&cached)
+                .unwrap()
+                .set_modified(stamp)
+                .unwrap();
             let cached_index = base_cache_root(&native.repo_hash)
                 .join(head)
                 .join("tree/.git/index");
@@ -1583,6 +1601,21 @@ mod tests {
                 .unwrap();
         }
         let mut expected = job.project(&tree, &opts).unwrap();
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            tree.join("keep.txt")
+                .metadata()
+                .unwrap()
+                .modified()
+                .unwrap(),
+            base_cache_root(&native.repo_hash)
+                .join(head)
+                .join("tree/keep.txt")
+                .metadata()
+                .unwrap()
+                .modified()
+                .unwrap()
+        );
         let view = VirtualView::new(&repo, &delta.ops, store.cas());
         job.prepare(&tree, &view, &opts, 0, &mut expected).unwrap();
 
