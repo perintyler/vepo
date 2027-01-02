@@ -67,6 +67,18 @@ impl Repo {
         )
     }
 
+    fn manual_slot(&self) -> PathBuf {
+        let created = self
+            .command(env!("CARGO_BIN_EXE_vepo"), &self.root)
+            .env("VEPO_LEASE_AUTOSAVE_SECS", "0")
+            .env("VEPO_LAZY_SLOT", "0")
+            .args(["slot", "create", "alpha"])
+            .output()
+            .unwrap();
+        assert!(created.status.success(), "{created:?}");
+        PathBuf::from(String::from_utf8(created.stdout).unwrap().trim())
+    }
+
     fn refused(&self, slot: &Path, flags: &[&str]) -> String {
         let Output { status, stderr, .. } = self
             .command(env!("CARGO_BIN_EXE_vepo"), &self.root)
@@ -108,15 +120,7 @@ fn repeated_slot_sync_tracks_structural_edits_and_external_revisions() {
     repo.git(&repo.root, &["add", "*.ts"]);
     repo.git(&repo.root, &["commit", "-qm", "modules"]);
     let base = repo.git(&repo.root, &["rev-parse", "HEAD"]);
-    let created = repo
-        .command(env!("CARGO_BIN_EXE_vepo"), &repo.root)
-        .env("VEPO_LEASE_AUTOSAVE_SECS", "0")
-        .env("VEPO_LAZY_SLOT", "0")
-        .args(["slot", "create", "alpha"])
-        .output()
-        .unwrap();
-    assert!(created.status.success(), "{created:?}");
-    let slot = PathBuf::from(String::from_utf8(created.stdout).unwrap().trim());
+    let slot = repo.manual_slot();
     let store = VepoStore::open(&repo.root).unwrap();
     let sync = |lifted: usize| {
         let reply: serde_json::Value =
@@ -187,6 +191,84 @@ fn repeated_slot_sync_tracks_structural_edits_and_external_revisions() {
         assert_eq!(fs::read_to_string(repo.root.join(path)).unwrap(), source(0));
     }
     assert_eq!(repo.git(&slot, &["rev-parse", "HEAD"]), base);
+    repo.slot(&["remove", "alpha"]);
+}
+
+#[test]
+fn repeated_slot_sync_distinguishes_owned_tracked_and_new_ignored_paths() {
+    use std::os::unix::fs::PermissionsExt;
+    use vepo_core::VepoStore;
+    use vepo_direct::VirtualView;
+
+    let repo = Repo::new();
+    fs::write(repo.root.join("tool"), "run\n").unwrap();
+    repo.git(&repo.root, &["add", "tool"]);
+    repo.git(&repo.root, &["commit", "-qm", "tool"]);
+    let slot = repo.manual_slot();
+    let store = VepoStore::open(&repo.root).unwrap();
+    let sync = |lifted: usize| {
+        let reply: serde_json::Value =
+            serde_json::from_str(&repo.slot(&["sync", "alpha", "--json"])).unwrap();
+        let saved = store.resolve("alpha").unwrap();
+        assert_eq!(reply["lifted"], lifted, "{reply}");
+        assert_eq!(reply["delta_id"], saved.id.as_str());
+        saved
+    };
+
+    fs::write(slot.join("owned"), "first\n").unwrap();
+    let first = sync(1);
+    // A new ignore rule applies to scratch, but cannot hide a Delta addition,
+    // a tracked deletion or a tracked executable-bit change.
+    fs::write(
+        slot.join(".gitignore"),
+        ".vepo/\nowned\nscratch\ntracked\ntool\n",
+    )
+    .unwrap();
+    fs::write(slot.join("owned"), "second\n").unwrap();
+    fs::write(slot.join("scratch"), "ignored\n").unwrap();
+    fs::write(slot.join("new"), "added\n").unwrap();
+    fs::remove_file(slot.join("tracked")).unwrap();
+    let mode =
+        |bits| fs::set_permissions(slot.join("tool"), fs::Permissions::from_mode(bits)).unwrap();
+    mode(0o755);
+    let second = sync(5);
+    assert_ne!(first.id, second.id);
+    let view = VirtualView::for_delta(&repo.root, &second, store.cas());
+    for (path, bytes, executable) in [
+        ("owned", "second\n", false),
+        ("new", "added\n", false),
+        ("tool", "run\n", true),
+    ] {
+        assert_eq!(
+            view.read_file(path).unwrap(),
+            Some((bytes.as_bytes().to_vec(), executable)),
+            "{path}"
+        );
+    }
+    for path in ["tracked", "scratch"] {
+        assert_eq!(view.read_file(path).unwrap(), None, "{path}");
+    }
+    fs::write(slot.join("scratch"), "still ignored\n").unwrap();
+    assert_eq!(sync(0).id, second.id);
+
+    // Reverting to the base removes prior operations. A recreated ignored
+    // path no longer belongs to the Delta after its deletion is saved.
+    fs::remove_file(slot.join("owned")).unwrap();
+    fs::write(slot.join("tracked"), "base\n").unwrap();
+    mode(0o644);
+    let third = sync(3);
+    let view = VirtualView::for_delta(&repo.root, &third, store.cas());
+    assert_eq!(view.read_file("owned").unwrap(), None);
+    assert_eq!(
+        view.read_file("tracked").unwrap(),
+        Some((b"base\n".to_vec(), false))
+    );
+    assert_eq!(
+        view.read_file("tool").unwrap(),
+        Some((b"run\n".to_vec(), false))
+    );
+    fs::write(slot.join("owned"), "now ignored\n").unwrap();
+    assert_eq!(sync(0).id, third.id);
     repo.slot(&["remove", "alpha"]);
 }
 

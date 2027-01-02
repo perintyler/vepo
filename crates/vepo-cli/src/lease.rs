@@ -493,26 +493,37 @@ impl ProjectedEntries {
     ) -> Result<Entry> {
         use vepo_core::OpKind::*;
         let ops = view.operations(path);
-        // Only local edits derived entirely from this leaf. Blobs must still
-        // check the CAS and renames must read their separate source.
-        if ops.is_empty()
-            || !ops.iter().all(|op| {
-                matches!(
-                    op.op,
-                    AddImport { .. }
-                        | RemoveImport { .. }
-                        | AddDecl { .. }
-                        | RemoveDecl { .. }
-                        | ReplaceDecl { .. }
-                        | ReplaceDoc { .. }
-                        | SetKey { .. }
-                        | DeleteKey { .. }
-                        | ReplaceAnchor { .. }
-                )
-            })
-            || view.base_oid().is_none_or(|oid| oid.len() != 40)
-        {
+        if ops.is_empty() || view.base_oid().is_none_or(|oid| oid.len() != 40) {
             return Ok(view.leaf(path)?.entry());
+        }
+        // save_base already authenticated this path for the current visit.
+        // Renames borrow a different Git leaf and must read it independently.
+        let project = || {
+            vepo_direct::source::project_from(path, ops, cas, |source| {
+                if source == path {
+                    Ok(base.clone())
+                } else {
+                    vepo_direct::source::read_base(view.repo_root(), view.base_oid(), source)
+                }
+            })
+        };
+        // Cache only edits derived entirely from this leaf. In particular,
+        // recheck CAS blobs on every visit.
+        if !ops.iter().all(|op| {
+            matches!(
+                op.op,
+                AddImport { .. }
+                    | RemoveImport { .. }
+                    | AddDecl { .. }
+                    | RemoveDecl { .. }
+                    | ReplaceDecl { .. }
+                    | ReplaceDoc { .. }
+                    | SetKey { .. }
+                    | DeleteKey { .. }
+                    | ReplaceAnchor { .. }
+            )
+        }) {
+            return Ok(project()?.entry());
         }
         let mut hash = blake3::Hasher::new();
         serde_json::to_writer(&mut hash, ops)?;
@@ -524,15 +535,7 @@ impl ProjectedEntries {
             }
         }
         // Bind the miss to the exact leaf we hashed above.
-        let entry = vepo_direct::source::project_from(path, ops, cas, |source| {
-            if source != path {
-                return Err(vepo_direct::DirectError::InvalidEdit(format!(
-                    "unexpected projection source for {path}"
-                )));
-            }
-            Ok(base.clone())
-        })?
-        .entry();
+        let entry = project()?.entry();
         if self.0.len() >= 4096 {
             self.0.clear();
         }
@@ -546,12 +549,12 @@ impl ProjectedEntries {
 /// missing object must fail both status and save, even for an ignored name.
 #[cfg(unix)]
 fn save_base(
-    view: &VirtualView<'_>,
+    read: impl FnOnce(&str) -> Result<Leaf, vepo_direct::DirectError>,
     path: &str,
     delta_owned: bool,
     ignore_untracked: impl FnOnce() -> bool,
 ) -> Result<Option<Leaf>> {
-    let base = vepo_direct::source::read_base(view.repo_root(), view.base_oid(), path)?;
+    let base = read(path)?;
     if base == Leaf::Absent && !delta_owned && ignore_untracked() {
         return Ok(None);
     }
@@ -1211,41 +1214,51 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                          paths: &BTreeSet<String>,
                          visit: &mut dyn FnMut(&str, &Leaf, Entry, Entry) -> Result<()>|
      -> Result<usize> {
-        let ignored = slot_ignores(paths)?;
+        // Only paths outside the Delta can reach save_base's untracked
+        // filter. A warm sync often revisits just the already-saved edits.
+        let ignored = if paths.iter().all(|path| ops.contains_key(path)) {
+            BTreeSet::new()
+        } else {
+            slot_ignores(paths)?
+        };
         let view = VirtualView::for_delta(repo_root, cur, store.cas());
-        let mut skipped = 0;
-        for path in paths {
-            if reserved_path(path) || is_overlay(path) {
-                skipped += 1;
-                continue;
-            }
-            if validate_rel_path(path)? != *path {
-                bail!("unrepresentable Slot path {path:?}");
-            }
-            let delta_owned = ops.contains_key(path);
-            let Some(base) = save_base(&view, path, delta_owned, || ignored_local(path, &ignored))?
-            else {
-                skipped += 1;
-                continue;
-            };
-            let previous = if delta_owned {
-                projections
-                    .borrow_mut()
-                    .previous(&view, path, &base, store.cas())?
-            } else {
-                base.entry()
-            };
-            let working = native::watch_entry(&checkout.mount_path, path)
-                .with_context(|| format!("cannot inspect Slot path {path}"))?;
-            match working {
-                None if previous != Entry::Absent => {
-                    bail!("Slot file replaced by a directory at {path}")
+        vepo_direct::source::with_base_reader(view.repo_root(), view.base_oid(), |read| {
+            let mut skipped = 0;
+            for path in paths {
+                if reserved_path(path) || is_overlay(path) {
+                    skipped += 1;
+                    continue;
                 }
-                Some(entry) if entry != previous => visit(path, &base, previous, entry)?,
-                _ => {}
+                if validate_rel_path(path)? != *path {
+                    bail!("unrepresentable Slot path {path:?}");
+                }
+                let delta_owned = ops.contains_key(path);
+                let Some(base) = save_base(&mut *read, path, delta_owned, || {
+                    ignored_local(path, &ignored)
+                })?
+                else {
+                    skipped += 1;
+                    continue;
+                };
+                let previous = if delta_owned {
+                    projections
+                        .borrow_mut()
+                        .previous(&view, path, &base, store.cas())?
+                } else {
+                    base.entry()
+                };
+                let working = native::watch_entry(&checkout.mount_path, path)
+                    .with_context(|| format!("cannot inspect Slot path {path}"))?;
+                match working {
+                    None if previous != Entry::Absent => {
+                        bail!("Slot file replaced by a directory at {path}")
+                    }
+                    Some(entry) if entry != previous => visit(path, &base, previous, entry)?,
+                    _ => {}
+                }
             }
-        }
-        Ok(skipped)
+            Ok(skipped)
+        })
     };
     let mut cur_ops_by_path = group_ops(&cur.ops);
     let mut last_committed_id = cur.id.clone();
@@ -2578,7 +2591,13 @@ fn run_lease_daemon(repo_root: &Path, target: &str) -> Result<()> {
                         for path in remaining {
                             if !is_overlay(&path)
                                 && save_base(
-                                    &view,
+                                    |path| {
+                                        vepo_direct::source::read_base(
+                                            view.repo_root(),
+                                            view.base_oid(),
+                                            path,
+                                        )
+                                    },
                                     &path,
                                     cur_ops_by_path.contains_key(&path),
                                     || ignored_local(&path, &ignored_paths),
@@ -4389,8 +4408,67 @@ mod tests {
         let view =
             VirtualView::new_with_base(fixture.path(), Some("f".repeat(40)), &[], store.cas());
         for delta_owned in [false, true] {
-            assert!(save_base(&view, "ignored", delta_owned, || true).is_err());
+            vepo_direct::source::with_base_reader(view.repo_root(), view.base_oid(), |read| {
+                assert!(save_base(read, "ignored", delta_owned, || true).is_err());
+            });
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn projected_entries_reuse_only_the_current_pinned_leaf() {
+        use vepo_core::OpKind;
+        let fixture = tempfile::tempdir().unwrap();
+        let store = VepoStore::init(fixture.path()).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let empty = VepoStore::init(other.path()).unwrap();
+        let mut entries = ProjectedEntries::default();
+        let mut project = |store: &VepoStore, op| {
+            let edit = DeltaOp {
+                path: "file".into(),
+                key: "file:*".into(),
+                tier: vepo_core::OpTier::Blob,
+                op,
+            };
+            // No Git repository here: only the supplied base can succeed.
+            let view = VirtualView::new_with_base(
+                fixture.path(),
+                Some("a".repeat(40)),
+                &[edit],
+                store.cas(),
+            );
+            let base = Leaf::File(b"original".to_vec(), false);
+            entries.previous(&view, "file", &base, store.cas())
+        };
+        let put = OpKind::PutBlob {
+            blob: store.put_blob(b"updated").unwrap(),
+            executable: true,
+            base_hash: Some(vepo_core::HashId::from_bytes(b"original").0),
+        };
+        assert_eq!(
+            project(&store, put.clone()).unwrap(),
+            Leaf::File(b"updated".to_vec(), true).entry()
+        );
+        assert!(project(&empty, put).is_err());
+        assert_eq!(project(&store, OpKind::DeleteFile).unwrap(), Entry::Absent);
+        assert_eq!(
+            project(
+                &store,
+                OpKind::PutSymlink {
+                    target: "target".into()
+                }
+            )
+            .unwrap(),
+            Leaf::Link(b"target".to_vec()).entry()
+        );
+        assert!(project(
+            &store,
+            OpKind::RenameFile {
+                from: "source".into()
+            }
+        )
+        .is_err());
+        assert!(entries.0.is_empty());
     }
 
     #[cfg(unix)]

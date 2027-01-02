@@ -492,6 +492,41 @@ impl Drop for GcGuard {
     }
 }
 
+// Only the SQLite copy may omit defaults. The canonical serialization of
+// Provenance is part of the Delta ID and the transfer format.
+fn encode_stored_provenance(provenance: &Provenance) -> Result<String, serde_json::Error> {
+    #[derive(Serialize)]
+    struct Stored<'a> {
+        author: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session_id: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        turn: Option<u64>,
+        message: &'a str,
+        created_at: &'a chrono::DateTime<chrono::Utc>,
+        #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        extra: &'a std::collections::BTreeMap<String, String>,
+    }
+
+    // Destructure exhaustively so adding a field requires a storage decision.
+    let Provenance {
+        author,
+        session_id,
+        turn,
+        message,
+        created_at,
+        extra,
+    } = provenance;
+    serde_json::to_string(&Stored {
+        author,
+        session_id: session_id.as_deref(),
+        turn: *turn,
+        message,
+        created_at,
+        extra,
+    })
+}
+
 struct EncodedDelta {
     base_json: String,
     ops_val: rusqlite::types::Value,
@@ -940,7 +975,7 @@ impl VepoStore {
         let conflicts_json = serde_json::to_string(&delta.conflicts)?;
         let ops_val = encode_json_col(ops_json);
         let conflicts_val = encode_json_col(conflicts_json);
-        let prov_json = serde_json::to_string(&delta.provenance)?;
+        let prov_json = encode_stored_provenance(&delta.provenance)?;
         let created_at = delta.provenance.created_at.to_rfc3339();
 
         Ok(EncodedDelta {
@@ -3155,6 +3190,65 @@ mod tests {
         VepoStore::init(&repo).unwrap();
         assert_eq!(VepoStore::open_repo_readonly(&repo).unwrap().root, store);
         assert_eq!(VepoStore::open_readonly(&repo).unwrap().root, repo);
+    }
+
+    #[test]
+    fn compact_provenance_is_storage_only_and_reads_legacy_rows() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let base = test_base(dir.path());
+        let base_json = serde_json::to_string(&base).unwrap();
+
+        for (session, turn, extra) in [
+            ("null", "null", "{}"),
+            (r#""""#, "null", "{}"),
+            ("null", "0", "{}"),
+            ("null", "null", r#"{"key":"value"}"#),
+            (r#""session""#, "42", r#"{"a":"α","z":"\"quoted\""}"#),
+        ] {
+            // Keep these canonical bytes independent of the storage encoder.
+            let wire = format!(
+                r#"{{"author":"agent","session_id":{session},"turn":{turn},"message":"edit","created_at":"2026-01-02T03:04:05Z","extra":{extra}}}"#
+            );
+            let provenance: Provenance = serde_json::from_str(&wire).unwrap();
+            assert_eq!(serde_json::to_string(&provenance).unwrap(), wire);
+            let delta = store
+                .create_delta(Some("current"), vec![], base.clone(), vec![], provenance)
+                .unwrap();
+            let canonical = format!("[[],{base_json},[],[],{wire}]");
+            assert_eq!(delta.id, HashId::from_bytes(canonical.as_bytes()));
+
+            let stored: String = store
+                .conn
+                .query_row(
+                    "SELECT prov_json FROM deltas WHERE id = ?1",
+                    [delta.id.as_str()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let mut expected: serde_json::Value = serde_json::from_str(&wire).unwrap();
+            expected
+                .as_object_mut()
+                .unwrap()
+                .retain(|key, value| !(value.is_null() || key == "extra" && extra == "{}"));
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&stored).unwrap(),
+                expected
+            );
+            assert_eq!(store.get_delta(&delta.id).unwrap(), delta);
+            assert_eq!(store.resolve("current").unwrap(), delta);
+
+            // The pre-compaction layout explicitly stored nulls and the empty map.
+            store
+                .conn
+                .execute(
+                    "UPDATE deltas SET prov_json = ?1 WHERE id = ?2",
+                    params![wire, delta.id.as_str()],
+                )
+                .unwrap();
+            assert_eq!(store.get_delta(&delta.id).unwrap(), delta);
+            assert_eq!(store.resolve("current").unwrap(), delta);
+        }
     }
 
     #[test]
