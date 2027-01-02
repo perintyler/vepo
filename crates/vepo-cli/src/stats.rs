@@ -127,6 +127,16 @@ pub struct SaveReport {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct IntegrationReport {
+    pub by_outcome: BTreeMap<&'static str, usize>,
+    pub queue: LatencySummary,
+    pub evaluation: LatencySummary,
+    pub total: LatencySummary,
+    pub additional_checks: u64,
+    pub checks_reused: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct StatsReport {
     pub schema: u32,
     pub window: String,
@@ -145,6 +155,7 @@ pub struct StatsReport {
     pub declaration_coverage: BTreeMap<Language, DeclarationCoverage>,
     pub failures_by_category: BTreeMap<Outcome, usize>,
     pub saves: SaveReport,
+    pub integration: IntegrationReport,
     /// Leased processes seen running outside their Slot, by observing surface.
     pub slot_bypasses: BTreeMap<SlotBypassSurface, usize>,
 }
@@ -239,7 +250,7 @@ fn op_label_and_duration(ev: &Event) -> Option<(String, u64)> {
         EventKind::McpTool {
             tool, duration_us, ..
         } => (format!("mcp:{}", tool.as_str()), *duration_us),
-        EventKind::SlotBypass { .. } => return None,
+        EventKind::SlotBypass { .. } | EventKind::Integration { .. } => return None,
     })
 }
 
@@ -262,6 +273,12 @@ fn run_context_bucket(leased: bool, context: RunContext, warmth: RunWarmth) -> &
 }
 
 pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
+    let mut integration_outcomes = BTreeMap::new();
+    let mut queue = Vec::new();
+    let mut evaluation = Vec::new();
+    let mut total = Vec::new();
+    let mut additional_checks = 0u64;
+    let mut checks_reused = 0u64;
     let mut commands_total = 0usize;
     let mut active_days: BTreeSet<NaiveDate> = BTreeSet::new();
     let mut build_counts: BTreeMap<(String, bool), usize> = BTreeMap::new();
@@ -374,6 +391,21 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
                     e.2 += tc.blob as u64;
                 }
             }
+            EventKind::Integration {
+                outcome,
+                queue_us,
+                duration_us,
+                additional_checks: attempts,
+                checks_reused: reused,
+            } => {
+                *integration_outcomes.entry(outcome.as_str()).or_insert(0) += 1;
+                queue.push(*queue_us);
+                evaluation.push(*duration_us);
+                // Preserve the pairing. The sum of two p95s is not the p95 of total latency.
+                total.push(queue_us.saturating_add(*duration_us));
+                additional_checks = additional_checks.saturating_add(*attempts);
+                checks_reused = checks_reused.saturating_add(*reused);
+            }
             EventKind::SlotBypass { surface } => {
                 *slot_bypasses.entry(*surface).or_insert(0) += 1;
             }
@@ -430,6 +462,14 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
         build_filter: None,
         total_events: events.len(),
         commands_total,
+        integration: IntegrationReport {
+            by_outcome: integration_outcomes,
+            queue: LatencySummary::from_samples(queue),
+            evaluation: LatencySummary::from_samples(evaluation),
+            total: LatencySummary::from_samples(total),
+            additional_checks,
+            checks_reused,
+        },
         active_days: active_days.len(),
         builds,
         operations,
@@ -549,6 +589,19 @@ pub fn build_compare_report(
             let context = run_context_bucket(*leased, *context, *warmth);
             entries.push((format!("run_context:{context}"), overhead));
         }
+        if let EventKind::Integration {
+            queue_us,
+            duration_us,
+            ..
+        } = &ev.kind
+        {
+            entries.push(("integration:queue".into(), *queue_us));
+            entries.push(("integration:evaluation".into(), *duration_us));
+            entries.push((
+                "integration:total".into(),
+                queue_us.saturating_add(*duration_us),
+            ));
+        }
         for (label, dur) in entries {
             all_ops.insert(label.clone());
             if match_a {
@@ -638,6 +691,29 @@ fn print_stats_human(r: &StatsReport) {
         for (context, summary) in &r.run_context {
             println!("  {:<20} {}", context, summary.format_human());
         }
+        println!();
+    }
+
+    let integration = &r.integration;
+    if integration.total.samples > 0 {
+        println!(
+            "Background integration ({} evaluations):",
+            integration.total.samples
+        );
+        for (outcome, count) in &integration.by_outcome {
+            println!("  {outcome:<20} {count}");
+        }
+        println!("  {:<20} {}", "queue", integration.queue.format_human());
+        println!(
+            "  {:<20} {}",
+            "evaluation",
+            integration.evaluation.format_human()
+        );
+        println!("  {:<20} {}", "total", integration.total.format_human());
+        println!(
+            "  Isolation attempts: {}  |  Checks reused: {}",
+            integration.additional_checks, integration.checks_reused
+        );
         println!();
     }
 
@@ -889,6 +965,72 @@ mod tests {
             assert_eq!(row.a.samples, old);
             assert_eq!(row.b.samples, 1);
         }
+    }
+
+    #[test]
+    fn integration_stats_pair_latencies_and_keep_diagnostics_separate() {
+        use vepo_core::events::{EventBuild, IntegrationOutcome};
+        let mut events: Vec<_> = (1..=20u64)
+            .map(|i| Event {
+                schema: 1,
+                time: Utc::now(),
+                build: EventBuild {
+                    sha: "aaaaaaa".into(),
+                    dirty: false,
+                },
+                repo_id: None,
+                op_id: i.to_string(),
+                parent_op_id: None,
+                kind: EventKind::Integration {
+                    outcome: if i <= 10 {
+                        IntegrationOutcome::Failed
+                    } else {
+                        IntegrationOutcome::Superseded
+                    },
+                    queue_us: i,
+                    duration_us: 21 - i,
+                    additional_checks: if i <= 10 { 3 } else { 0 },
+                    checks_reused: u64::from(i <= 10),
+                },
+            })
+            .collect();
+        let report = build_stats_report(&events, "all".into());
+        assert_eq!(report.commands_total, 0);
+        assert!(report.failures_by_category.is_empty());
+        let json = serde_json::to_value(&report).unwrap();
+        let i = &json["integration"];
+        assert_eq!(
+            i["by_outcome"],
+            serde_json::json!({"failed":10, "superseded":10})
+        );
+        assert_eq!(i["additional_checks"], 30);
+        assert_eq!(i["checks_reused"], 10);
+        assert_eq!(i["queue"]["p95_us"], 19);
+        assert_eq!(i["evaluation"]["p95_us"], 19);
+        assert_eq!(i["total"]["p95_us"], 21);
+        let compare = build_compare_report(&events, "all".into(), "aaaaaaa", "bbbbbbb");
+        assert_eq!(
+            compare.operations["integration:total"].a,
+            report.integration.total
+        );
+        assert_eq!(compare.operations["integration:queue"].b.samples, 0);
+        events[0].kind = EventKind::Integration {
+            outcome: IntegrationOutcome::Failed,
+            queue_us: u64::MAX,
+            duration_us: 1,
+            additional_checks: u64::MAX,
+            checks_reused: u64::MAX,
+        };
+        let saturated = build_stats_report(&events, "all".into()).integration;
+        assert_eq!(saturated.additional_checks, u64::MAX);
+        assert_eq!(saturated.checks_reused, u64::MAX);
+        assert_eq!(
+            build_stats_report(&[], "all".into())
+                .integration
+                .total
+                .samples,
+            0
+        );
     }
 
     #[test]

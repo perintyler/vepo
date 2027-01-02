@@ -87,15 +87,38 @@ case "$bits" in 11*) exit 1 ;; esac
 """
 
 
+def check_events(repo, binary, env, expected):
+    events = []
+    for path in sorted((Path(env["VEPO_DATA_DIR"]) / "events").glob("*.jsonl")):
+        for line in path.read_text().splitlines():
+            event = json.loads(line)
+            if event["kind"] == "integration":
+                assert all(marker not in line for marker in ("private-subset", "full failure", str(repo)))
+                assert event["outcome"] == "failed" and event["repo_id"], event
+                assert event["queue_us"] >= 0 and event["duration_us"] > 0, event
+                events.append((event["additional_checks"], event["checks_reused"]))
+    assert events == expected, events
+
+    report = json.loads(sp.check_output([binary, "stats", "--repo-only", "--json"],
+                                        cwd=repo, env=env, timeout=30))["integration"]
+    assert report["by_outcome"] == {"failed": len(expected)}, report
+    for key in ("queue", "evaluation", "total"):
+        assert report[key]["samples"] == len(expected), report
+    assert report["additional_checks"] == sum(n for n, _ in expected), report
+    assert report["checks_reused"] == sum(n for _, n in expected), report
+
+
 def exercise(root, binary):
     repo, env, ids = fixture(root, binary)
     log = root / "runs"
     plan = dict(groups=[["a"], ["b"], ["c"]], target_ref="refs/heads/main",
                 command=["/bin/sh", "-ec", CHECK, "check", str(log)])
-    for budget in (None, 1, 256):
+    expected = []
+    for budget, enabled in ((None, True), (1, True), (256, True), (1, False)):
         log.write_text("")
         options = {} if budget is None else dict(isolate_budget=budget)
-        with session(repo, binary, env, {**plan, **options}) as call:
+        worker_env = env if enabled else dict(env, VEPO_EVENTS="off")
+        with session(repo, binary, worker_env, {**plan, **options}) as call:
             call("vepo_read", delta="a", path="a")
             row, = call("vepo_status", wait_for_integration=True)["integration"]["candidates"]
             assert row["names"] == list("abc") and row["ids"] == list(ids.values()), row
@@ -127,6 +150,12 @@ def exercise(root, binary):
             assert sorted(runs) == [f"{mask:03b}" for mask in range(8)], runs
         else:
             assert runs == (["111", "000"] if budget else ["111"]), runs
+
+        # The worker has exited. Reading each author's feedback must not count
+        # as another evaluation, and opting out must leave no integration event.
+        if enabled:
+            expected.append((len(runs) - 1, int(budget is not None)))
+        check_events(repo, binary, env, expected)
 
 
 if __name__ == "__main__":

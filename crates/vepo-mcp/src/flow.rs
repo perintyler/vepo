@@ -12,9 +12,12 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex, OnceLock},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
-use vepo_core::store::ReadPins;
+use vepo_core::{
+    events::{record_integration, IntegrationOutcome},
+    store::ReadPins,
+};
 
 #[derive(Clone, PartialEq)]
 struct Key {
@@ -26,7 +29,31 @@ struct Key {
 
 struct Entry {
     key: Key,
+    queued: Instant,
     result: OnceLock<Value>,
+}
+
+// Restrict telemetry to a fixed outcome and counts from completed reports.
+// A discarded evaluation may still have performed useful isolation work.
+fn integration_metrics(active: bool, result: &Value) -> (IntegrationOutcome, u64, u64) {
+    let outcome = if !active {
+        IntegrationOutcome::Superseded
+    } else {
+        match result["status"].as_str() {
+            Some("passed") => IntegrationOutcome::Passed,
+            Some("failed") => IntegrationOutcome::Failed,
+            Some("mutated") => IntegrationOutcome::Mutated,
+            Some("conflict") => IntegrationOutcome::Conflict,
+            Some("integrated") => IntegrationOutcome::Integrated,
+            _ => IntegrationOutcome::Unknown,
+        }
+    };
+    let isolation = &result["isolation"];
+    (
+        outcome,
+        isolation["additional_checks"].as_u64().unwrap_or_default(),
+        isolation["checks_reused"].as_u64().unwrap_or_default(),
+    )
 }
 
 #[derive(Default)]
@@ -51,6 +78,7 @@ impl State {
                 if !self.entries.iter().any(|e| e.key == key) {
                     self.entries.push(Arc::new(Entry {
                         key,
+                        queued: Instant::now(),
                         result: OnceLock::new(),
                     }));
                 }
@@ -241,6 +269,7 @@ impl Session {
         entry: &Arc<Entry>,
     ) -> Result<(Value, ReadPins<'a>), String> {
         let k = &entry.key;
+        let active = || self.state.lock().unwrap().active(entry);
         let fresh = || {
             // Keys come from plan.selections(). Recheck only this candidate's
             // ordered inputs, but always resample the tool, dependencies and Git target.
@@ -257,7 +286,7 @@ impl Session {
                 })
                 // Resampling may race shutdown or a replacement with the same
                 // key. Only the original entry may schedule another subset.
-                && self.state.lock().unwrap().active(entry)
+                && active()
             {
                 Ok(())
             } else {
@@ -266,7 +295,7 @@ impl Session {
         };
         fresh()?;
         let mut v = verify::integrate(
-            &self.repo, store, &k.names, &k.ids, &k.target, &self.plan, &k.profile, &fresh,
+            &self.repo, store, &k.names, &k.ids, &k.target, &self.plan, &k.profile, &fresh, &active,
         )?;
         match v["status"].as_str() {
             Some("conflicts") => v["status"] = json!("conflict"),
@@ -347,6 +376,7 @@ impl Session {
                     state = self.wake.wait(state).unwrap();
                 }
             };
+            let start = Instant::now();
             let result = match self.evaluate(&store, &entry) {
                 Ok((value, pins)) => {
                     retained.push((Arc::clone(&entry), pins));
@@ -354,10 +384,26 @@ impl Session {
                 }
                 Err(why) => json!({"status":"unknown","reason":why}),
             };
+            let elapsed = start.elapsed();
             // A removed entry is detached forever, even across A -> B -> A.
-            let _guard = self.state.lock().unwrap();
-            let _ = entry.result.set(result);
-            self.wake.notify_all();
+            // Snapshot its membership at completion, then release waiters
+            // before doing any event I/O.
+            let (active, report) = {
+                let state = self.state.lock().unwrap();
+                let active = state.active(&entry);
+                let report = entry.result.get_or_init(|| result);
+                self.wake.notify_all();
+                (active, report)
+            };
+            let (outcome, additional, reused) = integration_metrics(active, report);
+            record_integration(
+                &self.repo,
+                outcome,
+                start.duration_since(entry.queued).as_micros() as u64,
+                elapsed.as_micros() as u64,
+                additional,
+                reused,
+            );
         }
     }
 }
@@ -550,6 +596,28 @@ mod tests {
             target: "tip".into(),
             profile: "profile".into(),
         }
+    }
+
+    #[test]
+    fn telemetry_counts_only_reported_checks_and_distinguishes_discarded_results() {
+        use IntegrationOutcome::*;
+        for (status, outcome) in [
+            ("passed", Passed),
+            ("failed", Failed),
+            ("mutated", Mutated),
+            ("conflict", Conflict),
+            ("integrated", Integrated),
+            ("unknown", Unknown),
+            ("unexpected", Unknown),
+        ] {
+            let result = json!({"status":status, "reason":"private", "additional_checks":99});
+            assert_eq!(integration_metrics(true, &result), (outcome, 0, 0));
+            assert_eq!(integration_metrics(false, &result), (Superseded, 0, 0));
+        }
+        let failure = json!({"status":"failed",
+            "isolation":{"additional_checks":7,"checks_reused":1}});
+        assert_eq!(integration_metrics(true, &failure), (Failed, 7, 1));
+        assert_eq!(integration_metrics(false, &failure), (Superseded, 7, 1));
     }
 
     #[test]

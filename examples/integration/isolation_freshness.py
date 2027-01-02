@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import subprocess as sp
 import sys
 import tempfile
 import time
@@ -69,6 +70,13 @@ def exercise(root, binary):
     # runs after the gate, even when every author reads the result again.
     runs = (root / "runs").read_text().splitlines()
     assert runs == ["111", "000", "100", "010", "001", "110", "211"], runs
+    # Read after shutdown so the worker has flushed its final evaluation.
+    report = json.loads(sp.check_output([binary, "stats", "--repo-only", "--json"],
+                                        cwd=repo, env=env, timeout=30))["integration"]
+    assert report["by_outcome"] == {"superseded": 1, "passed": 1}, report
+    assert report["total"]["samples"] == 2, report
+    # The interrupted search returned no report, even though it ran probes.
+    assert report["additional_checks"] == report["checks_reused"] == 0, report
     print("Verified superseded isolation stops before the next subset and exposes no stale feedback.")
 
 

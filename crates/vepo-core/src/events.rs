@@ -477,6 +477,34 @@ impl TierCounts {
     }
 }
 
+/// Final disposition of a background integration attempt. Never store diagnostic text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntegrationOutcome {
+    Passed,
+    Failed,
+    Mutated,
+    Conflict,
+    Integrated,
+    Superseded,
+    #[serde(other)]
+    Unknown,
+}
+
+impl IntegrationOutcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Passed => "passed",
+            Self::Failed => "failed",
+            Self::Mutated => "mutated",
+            Self::Conflict => "conflict",
+            Self::Integrated => "integrated",
+            Self::Superseded => "superseded",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 /// Which vepo entry point observed a leased process running outside its Slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -530,6 +558,13 @@ pub enum EventKind {
         tool: McpToolKind,
         outcome: Outcome,
         duration_us: u64,
+    },
+    Integration {
+        outcome: IntegrationOutcome,
+        queue_us: u64,
+        duration_us: u64,
+        additional_checks: u64,
+        checks_reused: u64,
     },
     /// A process holding a live lease ran with its cwd outside its Slot. Carries no paths.
     SlotBypass { surface: SlotBypassSurface },
@@ -900,6 +935,33 @@ pub fn record_slot_bypass(
     record(&ev);
 }
 
+/// Record one background attempt independently of any tool calls that observe it.
+pub fn record_integration(
+    repo_root: &Path,
+    outcome: IntegrationOutcome,
+    queue_us: u64,
+    duration_us: u64,
+    additional_checks: u64,
+    checks_reused: u64,
+) {
+    if !events_enabled() {
+        return;
+    }
+    let ev = make_event(
+        Some(repo_root),
+        new_op_id(),
+        None,
+        EventKind::Integration {
+            outcome,
+            queue_us,
+            duration_us,
+            additional_checks,
+            checks_reused,
+        },
+    );
+    record(&ev);
+}
+
 pub fn record_mcp_tool(
     repo_root: Option<&Path>,
     op_id: &str,
@@ -952,6 +1014,57 @@ pub fn accumulate_lifted_tiers(
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn integration_payload_contains_only_outcome_timings_and_counts() {
+        for outcome in [
+            IntegrationOutcome::Passed,
+            IntegrationOutcome::Failed,
+            IntegrationOutcome::Mutated,
+            IntegrationOutcome::Conflict,
+            IntegrationOutcome::Integrated,
+            IntegrationOutcome::Superseded,
+            IntegrationOutcome::Unknown,
+        ] {
+            let kind = EventKind::Integration {
+                outcome,
+                queue_us: 10,
+                duration_us: 50,
+                additional_checks: 7,
+                checks_reused: 1,
+            };
+            let row = serde_json::to_value(&kind).unwrap();
+            assert_eq!(
+                row,
+                serde_json::json!({
+                    "kind": "integration", "outcome": outcome.as_str(),
+                    "queue_us": 10, "duration_us": 50, "additional_checks": 7, "checks_reused": 1
+                })
+            );
+            assert_eq!(serde_json::from_value::<EventKind>(row).unwrap(), kind);
+        }
+    }
+
+    #[test]
+    fn future_integration_outcome_keeps_latency_sample() {
+        let row = serde_json::json!({
+            "schema": 1, "time": "2026-12-15T12:00:00Z",
+            "build": {"sha": "abcdef0", "dirty": false}, "op_id": "01234567",
+            "kind": "integration", "outcome": "future_outcome",
+            "queue_us": 12, "duration_us": 34, "additional_checks": 0, "checks_reused": 0
+        });
+        let event: Event = serde_json::from_value(row).unwrap();
+        assert_eq!(
+            event.kind,
+            EventKind::Integration {
+                outcome: IntegrationOutcome::Unknown,
+                queue_us: 12,
+                duration_us: 34,
+                additional_checks: 0,
+                checks_reused: 0,
+            }
+        );
+    }
 
     #[test]
     fn run_context_accepts_legacy_and_future_schema_one_events() {
