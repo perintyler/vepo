@@ -29,6 +29,33 @@ A later request for a successful result in the same batch reports `BatchHit` and
 
 Choose only deterministic, cacheable steps. Vepo rejects unknown step names, noncacheable steps, `Observed` inputs and virtual steps that fail the usual cache eligibility checks. Vepo cannot infer whether sharing is safe. For mutable inputs, set `"cacheable": false` and omit the step from `--batch-only`.
 
+## Test retained alternatives before promotion
+
+Set `FULL_GROUP_ID` to the full `group` value from the [retained fork receipt](INTERFACE_SPEC.md#retain-alternatives-before-choosing-active-refs). For a group containing `small` and `large`, use a native plan that declares all required inputs and has a deterministic, cacheable `test` step.
+
+```sh
+vepo compute batch --variant-group "$FULL_GROUP_ID" small large \
+  --plan plan.json --selected-inputs --batch-only test --jobs 2 --json
+```
+
+To run every choice, replace `small large` with `--all-choices`. This flag requires `--variant-group` and cannot be combined with positional names. Omitting both the names and `--all-choices` is an error.
+
+With `--variant-group`, every positional argument names a choice in that group. A same-named ref has no effect. To test ordinary refs or Delta IDs, run a separate batch without the flag. Each step report carries the retained child's full `delta_id`. Check step results before choosing a winner, since `--json` can exit successfully even when a step fails.
+
+The batch creates no refs and promotes no choices. Once the batch has pinned the parent, dropping the group leaves that run intact. Keep the group until you have promoted any choices you want to retain. Later promotion requires the group to still exist.
+
+## Inspect CLI batch totals
+
+Each completed `vepo compute batch` records one `ComputeBatch` event, including when steps fail. Streaming with `--jsonl` still produces one telemetry event for the whole batch.
+
+```sh
+vepo stats --repo-only --since 24h --json
+```
+
+Look for the optional `compute_batch` object. It sums `batches`, `candidates` and `failed_steps` across matching events. The nested `steps` object counts each outcome separately through `executed`, `cache_hit`, `batch_hit`, `inflight_coalesced`, `early_cutoff` and `skipped_failed_dep`. Background integration has its own `integration` totals.
+
+`wall_ms` sums batch durations and `child_cpu_ms` sums child CPU time. Two overlapping one-second batches contribute 2,000 ms of wall time. To estimate time saved, compare elapsed time against a baseline running the same work.
+
 ## Reuse an executable path on macOS
 
 Use `vepo compute batch --warm-program STEP` when many jobs launch the same standalone executable with different inputs. Repeat the flag for additional steps. Vepo requires macOS with Seatbelt available and rejects the request before execution on unsupported hosts.

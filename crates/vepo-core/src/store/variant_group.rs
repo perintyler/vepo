@@ -214,6 +214,52 @@ impl VepoStore {
         Ok((parent_id, rows))
     }
 
+    /// Select every named child in group order without publishing any refs.
+    /// Keep the parent pinned for the operation even if the group is dropped.
+    pub fn retain_variant_group(
+        &self,
+        group: &str,
+    ) -> Result<(Variants, super::ReadPins<'_>), StoreError> {
+        let _publication = self.acquire_pub_lock()?;
+        let (parent, rows) = self.load_variant_group(group)?;
+        let pins = self.retain_ids(std::iter::once(&parent))?;
+        Ok((rows, pins))
+    }
+
+    /// Select retained children in caller order without publishing them. Their
+    /// blobs are reachable from the exact parent validated by the group loader.
+    /// The returned operation pin protects it even if the group is dropped.
+    pub fn retain_variant_inputs(
+        &self,
+        group: &str,
+        names: &[String],
+    ) -> Result<(Vec<Delta>, super::ReadPins<'_>), StoreError> {
+        if names.is_empty() || names.len() > MAX_ROWS {
+            return Err(StoreError::Refused(format!(
+                "expected between 1 and {MAX_ROWS} variants"
+            )));
+        }
+        let mut requested = std::collections::HashSet::with_capacity(names.len());
+        for name in names {
+            if !requested.insert(name.as_str()) {
+                return Err(StoreError::Refused(format!("repeated variant: {name}")));
+            }
+        }
+        let _publication = self.acquire_pub_lock()?;
+        let (parent, rows) =
+            self.load_variant_group_matching(group, |name| requested.contains(name))?;
+        let mut choices: std::collections::HashMap<_, _> = rows.into_iter().collect();
+        let mut inputs = Vec::with_capacity(names.len());
+        for name in names {
+            let child = choices
+                .remove(name)
+                .ok_or_else(|| StoreError::NotFound(format!("variant {name}")))?;
+            inputs.push(child);
+        }
+        let pins = self.retain_ids(std::iter::once(&parent))?;
+        Ok((inputs, pins))
+    }
+
     /// Drop exactly this group and its dedicated GC pin, leaving promoted refs intact.
     pub fn drop_variant_group(&self, group: &str) -> Result<(), StoreError> {
         let _guard = self.acquire_pub_lock()?;

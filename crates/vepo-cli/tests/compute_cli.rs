@@ -313,6 +313,106 @@ fn native_compute_run_and_batch_accept_hexadecimal_ref_names() {
 }
 
 #[test]
+fn batch_runs_retained_choices_without_resolving_or_moving_same_named_refs() {
+    use serde_json::json;
+
+    let dir = setup_repo();
+    let p = dir.path();
+    let store = vepo_core::VepoStore::open_readonly(p).unwrap();
+    let parent = store.resolve("cand-ok").unwrap().id;
+    let before = store.list_refs().unwrap();
+    let cli = |args: &[&str]| -> Value {
+        let (rc, out, err) = vepo(p, args);
+        assert_eq!(rc, 0, "{args:?}: {out} {err}");
+        serde_json::from_str(&out).unwrap()
+    };
+    // cand-fail already exists with different bytes. The other choice has no ref.
+    let variants = json!([
+        {"name":"cand-fail","edits":[{"path":"app.txt","replace":"app-ok","with":"red"}]},
+        {"name":"blue","edits":[{"path":"app.txt","replace":"app-ok","with":"blue"}]}
+    ]);
+    fs::write(p.join("variants.json"), variants.to_string()).unwrap();
+    let mut fork = vec!["fork", "cand-ok", "--expected-delta-id", parent.as_str()];
+    fork.extend(["--variants", "variants.json", "--retain-group", "--json"]);
+    let receipt = cli(&fork);
+    let group = receipt["group"].as_str().unwrap();
+    let shown = cli(&["variant-group", "show", group, "--json"]);
+    let choices = &shown["variants"];
+    assert_ne!(
+        choices[0]["delta_id"],
+        store.resolve("cand-fail").unwrap().id.as_str()
+    );
+
+    let gate = TempDir::new().unwrap();
+    let marker = gate.path().join("started");
+    let plan = json!({"steps":[{
+        "name":"inspect", "inputs":{"PathPrefixes":["app.txt"]}, "cacheable":false,
+        "env":{"MARKER":marker}, "command":["sh", "-ec", "touch \"$MARKER\"; cat app.txt"]
+    }]});
+    fs::write(p.join("plan.json"), plan.to_string()).unwrap();
+    let batch = |selection: &[&str]| {
+        let mut args = vec!["compute", "batch"];
+        args.extend_from_slice(selection);
+        args.extend(["--plan", "plan.json", "--json"]);
+        vepo(p, &args)
+    };
+    // Validate the whole selection before starting any command. cand-ok is
+    // a real ref, but it isn't a choice in this group.
+    for selection in [
+        &["--variant-group", group, "blue", "cand-ok"][..],
+        &["--variant-group", group, "blue", "blue"],
+        &["--variant-group", group],
+        &["--all-choices"],
+        &["--all-choices", "cand-ok"],
+        &["--variant-group", group, "--all-choices", "blue"],
+        &[],
+    ] {
+        let (rc, out, err) = batch(selection);
+        assert_ne!(rc, 0, "{selection:?}: {out} {err}");
+        assert!(out.is_empty(), "{out}");
+        assert!(!marker.exists(), "{selection:?}");
+    }
+
+    let inspect = |selection: &[&str], expected: &[usize]| {
+        let (rc, out, err) = batch(selection);
+        assert_eq!(rc, 0, "{selection:?}: {out} {err}");
+        fs::remove_file(&marker).expect("each valid selection must run the command");
+        let report: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(report["failed_count"], 0);
+        let reports = &report["reports"];
+        assert_eq!(reports.as_object().unwrap().len(), expected.len());
+        for &i in expected {
+            let (label, content) = [("cand-fail", "red\n"), ("blue", "blue\n")][i];
+            let step = &reports[label][0];
+            assert_eq!(step["delta_id"], choices[i]["delta_id"]);
+            assert_eq!(step["stdout"], content);
+        }
+        assert_eq!(store.list_refs().unwrap(), before);
+        report
+    };
+    inspect(&["--variant-group", group, "blue"], &[1]);
+    inspect(&["--variant-group", group, "blue", "cand-fail"], &[1, 0]);
+    let all = inspect(&["--variant-group", group, "--all-choices"], &[0, 1]);
+
+    let mut promote = vec!["variant-group", "promote", group, "--from", "cand-ok"];
+    promote.extend([
+        "--expected-delta-id",
+        parent.as_str(),
+        "cand-fail",
+        "--as",
+        "selected",
+        "--json",
+    ]);
+    let selected = cli(&promote);
+    let id = &all["reports"]["cand-fail"][0]["delta_id"];
+    assert_eq!(&selected["variants"][0]["delta_id"], id);
+    assert_eq!(
+        store.resolve("selected").unwrap().id.as_str(),
+        id.as_str().unwrap()
+    );
+}
+
+#[test]
 fn batch_only_steps_share_results_within_one_invocation_and_leave_persistent_cache_alone() {
     let dir = setup_repo();
     let p = dir.path();

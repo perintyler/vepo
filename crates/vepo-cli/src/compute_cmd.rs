@@ -32,6 +32,12 @@ pub struct ExecutionArgs {
 
 #[derive(Debug, Args)]
 pub struct BatchExecutionArgs {
+    /// Resolve every target as a named choice in this retained group, without promotion.
+    #[arg(long, value_name = "FULL_GROUP_ID")]
+    variant_group: Option<String>,
+    /// Run every choice in the retained group. Omit positional names.
+    #[arg(long, requires = "variant_group", conflicts_with = "deltas")]
+    all_choices: bool,
     #[command(flatten)]
     execution: ExecutionArgs,
     /// Reuse a cacheable step's successful results only within this batch.
@@ -66,8 +72,8 @@ pub enum ComputeSubcommand {
     },
     /// Execute a compute plan across multiple immutable Deltas with shared caching and CSE
     Batch {
-        /// Target Delta ref names or immutable Delta IDs
-        #[arg(required = true)]
+        /// Delta refs or IDs, or explicit retained choice names with --variant-group.
+        #[arg(required_unless_present = "all_choices")]
         deltas: Vec<String>,
         /// Path to the JSON compute plan file
         #[arg(long)]
@@ -292,8 +298,15 @@ fn run_batch(
     args: BatchExecutionArgs,
 ) -> Result<i32> {
     let store = VepoStore::open(repo_root)?;
-    let inputs =
-        PinnedBatch::resolve(&store, deltas).context("failed to resolve immutable deltas")?;
+    let inputs = match args.variant_group.as_deref() {
+        Some(group) if args.all_choices => PinnedBatch::resolve_all_choices(&store, group)
+            .context("failed to resolve all retained choices")?,
+        Some(group) => PinnedBatch::resolve_group(&store, group, deltas)
+            .context("failed to resolve retained choices")?,
+        None => {
+            PinnedBatch::resolve(&store, deltas).context("failed to resolve immutable deltas")?
+        }
+    };
     let plan = load_plan(repo_root, plan_path)?;
     let engine = open_engine(repo_root, &args.execution)?
         .with_batch_only_steps(args.batch_only)
@@ -307,17 +320,19 @@ fn run_batch(
         })
         .max(1);
 
-    if jsonl {
-        let batch = engine.run_pinned_observed(&inputs, &plan, worker_jobs, |label, report| {
+    let report = if jsonl {
+        engine.run_pinned_observed(&inputs, &plan, worker_jobs, |label, report| {
             BatchEvent::Step { label, report }.emit()
-        })?;
-        BatchEvent::Complete { batch: &batch }.emit()?;
-        return Ok(0);
-    }
+        })?
+    } else {
+        engine.run_pinned(&inputs, &plan, worker_jobs)?
+    };
+    record_batch(repo_root, &report);
 
-    let report = engine.run_pinned(&inputs, &plan, worker_jobs)?;
-
-    if json {
+    if jsonl {
+        BatchEvent::Complete { batch: &report }.emit()?;
+        Ok(0)
+    } else if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
         // Always exit 0 in JSON mode so callers (e.g. benchmark harnesses) can inspect
         // per-candidate pass/fail verdicts in the structured report.
@@ -326,6 +341,30 @@ fn run_batch(
         print_batch_summary(&report);
         Ok(if report.failed_count > 0 { 1 } else { 0 })
     }
+}
+
+// Record only completed CLI batches. Shared engine callers such as integration
+// have their own telemetry. The report's cache_hit_count combines two statuses.
+fn record_batch(repo_root: &Path, report: &BatchReport) {
+    let mut steps = vepo_core::events::IntegrationSteps::default();
+    for step in report.reports.values().flatten() {
+        match step.status {
+            StepStatus::Executed => steps.executed += 1,
+            StepStatus::CacheHit => steps.cache_hit += 1,
+            StepStatus::BatchHit => steps.batch_hit += 1,
+            StepStatus::InflightCoalesced => steps.inflight_coalesced += 1,
+            StepStatus::EarlyCutoff => steps.early_cutoff += 1,
+            StepStatus::SkippedFailedDep => steps.skipped_failed_dep += 1,
+        }
+    }
+    vepo_core::events::record_compute_batch(
+        repo_root,
+        report.reports.len() as u64,
+        report.failed_count as u64,
+        report.total_wall_ms,
+        report.total_cpu_ms,
+        steps,
+    );
 }
 
 fn run_stats(repo_root: &Path, json: bool) -> Result<i32> {

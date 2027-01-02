@@ -632,6 +632,14 @@ pub enum EventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         steps: Option<IntegrationSteps>,
     },
+    /// One direct CLI compute batch, without candidate identities or step output.
+    ComputeBatch {
+        candidates: u64,
+        failed_steps: u64,
+        wall_ms: u64,
+        child_cpu_ms: u64,
+        steps: IntegrationSteps,
+    },
     /// A process holding a live lease ran with its cwd outside its Slot. Carries no paths.
     SlotBypass { surface: SlotBypassSurface },
 }
@@ -1042,6 +1050,33 @@ pub fn record_integration(
     record(&ev);
 }
 
+/// Record a direct `vepo compute batch` report separately from background integration.
+pub fn record_compute_batch(
+    repo_root: &Path,
+    candidates: u64,
+    failed_steps: u64,
+    wall_ms: u64,
+    child_cpu_ms: u64,
+    steps: IntegrationSteps,
+) {
+    if !events_enabled() {
+        return;
+    }
+    let ev = make_event(
+        Some(repo_root),
+        new_op_id(),
+        None,
+        EventKind::ComputeBatch {
+            candidates,
+            failed_steps,
+            wall_ms,
+            child_cpu_ms,
+            steps,
+        },
+    );
+    record(&ev);
+}
+
 pub fn record_mcp_tool(
     repo_root: Option<&Path>,
     op_id: &str,
@@ -1139,6 +1174,37 @@ mod tests {
             );
             assert_eq!(serde_json::from_value::<EventKind>(row).unwrap(), kind);
         }
+    }
+
+    #[test]
+    fn compute_batch_payload_contains_only_counts_and_timings() {
+        let kind = EventKind::ComputeBatch {
+            candidates: 8,
+            failed_steps: 1,
+            wall_ms: 25,
+            child_cpu_ms: 42,
+            steps: IntegrationSteps {
+                executed: 2,
+                cache_hit: 3,
+                batch_hit: 4,
+                inflight_coalesced: 5,
+                early_cutoff: 6,
+                skipped_failed_dep: 7,
+            },
+        };
+        let row = serde_json::to_value(&kind).unwrap();
+        assert_eq!(
+            row,
+            serde_json::json!({
+                "kind": "compute_batch", "candidates": 8, "failed_steps": 1,
+                "wall_ms": 25, "child_cpu_ms": 42,
+                "steps": {
+                    "executed": 2, "cache_hit": 3, "batch_hit": 4,
+                    "inflight_coalesced": 5, "early_cutoff": 6, "skipped_failed_dep": 7
+                }
+            })
+        );
+        assert_eq!(serde_json::from_value::<EventKind>(row).unwrap(), kind);
     }
 
     #[test]

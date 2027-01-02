@@ -138,6 +138,16 @@ pub struct IntegrationReport {
     pub steps: Option<IntegrationSteps>,
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ComputeBatchReport {
+    pub batches: u64,
+    pub candidates: u64,
+    pub failed_steps: u64,
+    pub wall_ms: u64,
+    pub child_cpu_ms: u64,
+    pub steps: IntegrationSteps,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct StatsReport {
     pub schema: u32,
@@ -160,6 +170,8 @@ pub struct StatsReport {
     pub failures_by_category: BTreeMap<Outcome, usize>,
     pub saves: SaveReport,
     pub integration: IntegrationReport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compute_batch: Option<ComputeBatchReport>,
     /// Leased processes seen running outside their Slot, by observing surface.
     pub slot_bypasses: BTreeMap<SlotBypassSurface, usize>,
 }
@@ -254,7 +266,9 @@ fn op_label_and_duration(ev: &Event) -> Option<(String, u64)> {
         EventKind::McpTool {
             tool, duration_us, ..
         } => (format!("mcp:{}", tool.as_str()), *duration_us),
-        EventKind::SlotBypass { .. } | EventKind::Integration { .. } => return None,
+        EventKind::SlotBypass { .. }
+        | EventKind::Integration { .. }
+        | EventKind::ComputeBatch { .. } => return None,
     })
 }
 
@@ -277,6 +291,7 @@ fn run_context_bucket(leased: bool, context: RunContext, warmth: RunWarmth) -> &
 }
 
 pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
+    let mut compute_batch: Option<ComputeBatchReport> = None;
     let mut integration_outcomes = BTreeMap::new();
     let mut queue = Vec::new();
     let mut evaluation = Vec::new();
@@ -408,6 +423,21 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
                     e.2 += tc.blob as u64;
                 }
             }
+            EventKind::ComputeBatch {
+                candidates,
+                failed_steps,
+                wall_ms,
+                child_cpu_ms,
+                steps: counts,
+            } => {
+                let batch = compute_batch.get_or_insert_default();
+                batch.batches = batch.batches.saturating_add(1);
+                batch.candidates = batch.candidates.saturating_add(*candidates);
+                batch.failed_steps = batch.failed_steps.saturating_add(*failed_steps);
+                batch.wall_ms = batch.wall_ms.saturating_add(*wall_ms);
+                batch.child_cpu_ms = batch.child_cpu_ms.saturating_add(*child_cpu_ms);
+                batch.steps.saturating_add_assign(*counts);
+            }
             EventKind::Integration {
                 outcome,
                 queue_us,
@@ -483,6 +513,7 @@ pub fn build_stats_report(events: &[Event], window: String) -> StatsReport {
         build_filter: None,
         total_events: events.len(),
         commands_total,
+        compute_batch,
         integration: IntegrationReport {
             by_outcome: integration_outcomes,
             queue: LatencySummary::from_samples(queue),
@@ -656,6 +687,17 @@ pub fn build_compare_report(
     }
 }
 
+fn print_compute_steps(s: IntegrationSteps) {
+    println!(
+        "  Compute steps: {} executed, {} cache hits, {} batch hits, {} coalesced",
+        s.executed, s.cache_hit, s.batch_hit, s.inflight_coalesced
+    );
+    println!(
+        "  Early cutoffs: {}  |  Skipped after dependency failure: {}",
+        s.early_cutoff, s.skipped_failed_dep
+    );
+}
+
 fn print_stats_human(r: &StatsReport) {
     if r.repo_only {
         println!("Scope: current repository (tagged events only)");
@@ -749,15 +791,22 @@ fn print_stats_human(r: &StatsReport) {
             integration.additional_checks, integration.checks_reused
         );
         if let Some(s) = integration.steps {
-            println!(
-                "  Compute steps: {} executed, {} cache hits, {} batch hits, {} coalesced",
-                s.executed, s.cache_hit, s.batch_hit, s.inflight_coalesced
-            );
-            println!(
-                "  Early cutoffs: {}  |  Skipped after dependency failure: {}",
-                s.early_cutoff, s.skipped_failed_dep
-            );
+            print_compute_steps(s);
         }
+        println!();
+    }
+
+    if let Some(batch) = &r.compute_batch {
+        println!("Compute batches ({}):", batch.batches);
+        println!(
+            "  Candidates: {}  |  Failed steps: {}",
+            batch.candidates, batch.failed_steps
+        );
+        print_compute_steps(batch.steps);
+        println!(
+            "  Summed across batches: {} ms wall time, {} ms child CPU",
+            batch.wall_ms, batch.child_cpu_ms
+        );
         println!();
     }
 
@@ -1053,6 +1102,94 @@ mod tests {
             assert_eq!(row.a.samples, old);
             assert_eq!(row.b.samples, 1);
         }
+    }
+
+    #[test]
+    fn compute_batch_totals_are_optional_saturating_and_separate_from_integration() {
+        use vepo_core::events::{EventBuild, IntegrationOutcome};
+        let event = |id: &str, kind| Event {
+            schema: 1,
+            time: Utc::now(),
+            build: EventBuild {
+                sha: "aaaaaaa".into(),
+                dirty: false,
+            },
+            repo_id: None,
+            op_id: id.into(),
+            parent_op_id: None,
+            kind,
+        };
+        let mut events = vec![event(
+            "integration",
+            EventKind::Integration {
+                outcome: IntegrationOutcome::Passed,
+                queue_us: 1,
+                duration_us: 2,
+                additional_checks: 0,
+                checks_reused: 0,
+                steps: Some(IntegrationSteps {
+                    executed: 99,
+                    ..Default::default()
+                }),
+            },
+        )];
+        let legacy = serde_json::to_value(build_stats_report(&events, "all".into())).unwrap();
+        assert!(legacy.get("compute_batch").is_none());
+        for id in ["first", "second"] {
+            events.push(event(
+                id,
+                EventKind::ComputeBatch {
+                    candidates: 4,
+                    failed_steps: 1,
+                    wall_ms: 10,
+                    child_cpu_ms: 16,
+                    steps: IntegrationSteps {
+                        executed: 3,
+                        cache_hit: 1,
+                        batch_hit: 2,
+                        inflight_coalesced: 4,
+                        early_cutoff: 5,
+                        skipped_failed_dep: 6,
+                    },
+                },
+            ));
+        }
+        let report = build_stats_report(&events, "all".into());
+        assert_eq!(report.commands_total, 0);
+        assert!(report.operations.is_empty());
+        assert!(report.failures_by_category.is_empty());
+        let json = serde_json::to_value(report).unwrap();
+        assert_eq!(json["integration"], legacy["integration"]);
+        assert_eq!(
+            json["compute_batch"],
+            serde_json::json!({
+                "batches": 2, "candidates": 8, "failed_steps": 2, "wall_ms": 20, "child_cpu_ms": 32,
+                "steps": {"executed": 6, "cache_hit": 2, "batch_hit": 4, "inflight_coalesced": 8,
+                          "early_cutoff": 10, "skipped_failed_dep": 12}
+            })
+        );
+        events.push(event(
+            "limit",
+            EventKind::ComputeBatch {
+                candidates: u64::MAX,
+                failed_steps: u64::MAX,
+                wall_ms: u64::MAX,
+                child_cpu_ms: u64::MAX,
+                steps: IntegrationSteps {
+                    executed: u64::MAX,
+                    ..Default::default()
+                },
+            },
+        ));
+        let totals = build_stats_report(&events, "all".into())
+            .compute_batch
+            .unwrap();
+        assert_eq!(totals.batches, 3);
+        assert_eq!(totals.candidates, u64::MAX);
+        assert_eq!(totals.failed_steps, u64::MAX);
+        assert_eq!(totals.wall_ms, u64::MAX);
+        assert_eq!(totals.child_cpu_ms, u64::MAX);
+        assert_eq!(totals.steps.executed, u64::MAX);
     }
 
     #[test]
