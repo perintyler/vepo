@@ -419,6 +419,150 @@ fn batch_only_steps_share_results_within_one_invocation_and_leave_persistent_cac
     }
 }
 
+fn warm_program_plan() -> Value {
+    let build = r#"cat > runner-v1.sh <<'END'
+#!/bin/sh
+set -eu
+cmp ./runner-v1.sh "$0"
+if [ ! "$0" -ef ./runner-v1.sh ] && chmod u+w "$0" 2>/dev/null; then exit 73; fi
+printf '%s\n' "$0" "$1"
+cat app.txt
+END
+chmod +x runner-v1.sh"#;
+    serde_json::json!({"steps":[
+        {"name":"build","command":["sh","-ec",build],"inputs":{"PathPrefixes":["core.txt"]},"outputs":["runner-v1.sh"]},
+        {"name":"test","command":["./runner-v1.sh","test"],"inputs":{"PathPrefixes":["app.txt"]},"deps":["build"]},
+        {"name":"lint","command":["./runner-v1.sh","lint"],"inputs":{"PathPrefixes":["app.txt"]},"deps":["build"]}
+    ]})
+}
+
+fn warm_program_supported() -> bool {
+    cfg!(target_os = "macos")
+        && Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
+            .output()
+            .is_ok_and(|out| out.status.success())
+}
+
+#[test]
+fn warm_program_rejects_unsupported_hosts_and_invalid_steps_before_execution() {
+    use serde_json::json;
+    let dir = setup_repo();
+    let root = dir.path();
+    let reject = |plan: Value, name: &str, reason: &str| {
+        fs::write(root.join("plan.json"), plan.to_string()).unwrap();
+        let (rc, out, err) = vepo(
+            root,
+            &[
+                "compute",
+                "batch",
+                "cand-ok",
+                "--plan",
+                "plan.json",
+                "--warm-program",
+                name,
+                "--json",
+            ],
+        );
+        assert_ne!(rc, 0, "{out} {err}");
+        assert!(err.contains(reason), "{err}");
+        let (rc, stats, err) = vepo(root, &["compute", "stats", "--json"]);
+        assert_eq!(rc, 0, "{err}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&stats).unwrap()["action_count"],
+            0
+        );
+    };
+    if !warm_program_supported() {
+        reject(warm_program_plan(), "test", "Seatbelt");
+        return;
+    }
+    reject(warm_program_plan(), "missing", "unknown warm-program step");
+    reject(warm_program_plan(), "build", "exactly one dependency");
+    let mut multi = warm_program_plan();
+    multi["steps"][2]["deps"] = json!(["build", "test"]);
+    reject(multi, "lint", "exactly one dependency");
+    for program in [
+        "runner-v1.sh",
+        "./dir/tool",
+        "./.",
+        "./..",
+        "./has space",
+        "./café",
+    ] {
+        let mut plan = warm_program_plan();
+        plan["steps"][1]["command"][0] = json!(program);
+        reject(plan, "test", "./NAME");
+    }
+    let mut plan = warm_program_plan();
+    plan["steps"][0]["outputs"] = json!(["runner-v1.sh/nested"]);
+    reject(plan, "test", "output root");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn warm_program_uses_a_protected_stable_executable_and_separate_recipe() {
+    use std::os::unix::fs::PermissionsExt;
+    if !warm_program_supported() {
+        return;
+    }
+    let dir = setup_repo();
+    let root = dir.path();
+    fs::write(root.join("plan.json"), warm_program_plan().to_string()).unwrap();
+    let run = |label: &str, warm: bool| {
+        let mut args = vec![
+            "compute",
+            "batch",
+            label,
+            "--plan",
+            "plan.json",
+            "--jobs",
+            "1",
+            "--json",
+        ];
+        if warm {
+            args.extend(["--warm-program", "test", "--warm-program", "lint"]);
+        }
+        let (rc, out, err) = vepo(root, &args);
+        assert_eq!(rc, 0, "{out} {err}");
+        let batch: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(batch["failed_count"], 0, "{batch}");
+        batch["reports"][label].as_array().unwrap().clone()
+    };
+    let normal = run("cand-ok", false);
+    let warm = run("cand-ok", true);
+    let changed = run("cand-fail", true);
+    let cached = run("cand-ok", true);
+    let store = vepo_project::compute::ComputeStore::open(root).unwrap();
+    let artifact = store
+        .cas()
+        .artifact_dir(normal[0]["artifact_digest"].as_str().unwrap())
+        .canonicalize()
+        .unwrap();
+    let path = warm[1]["stdout"].as_str().unwrap().lines().next().unwrap();
+    assert!(Path::new(path).is_absolute());
+    assert!(Path::new(path)
+        .canonicalize()
+        .unwrap()
+        .starts_with(artifact));
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o555
+    );
+    assert_eq!(warm[0]["status"], "CacheHit");
+    for i in 1..=2 {
+        let name = warm[i]["step_name"].as_str().unwrap();
+        assert_ne!(normal[i]["recipe_digest"], warm[i]["recipe_digest"]);
+        assert_ne!(normal[i]["compute_key"], warm[i]["compute_key"]);
+        assert_eq!(warm[i]["status"], "Executed");
+        assert_eq!(warm[i]["stdout"], format!("{path}\n{name}\napp-ok\n"));
+        assert_eq!(changed[i]["status"], "Executed");
+        assert_eq!(changed[i]["stdout"], format!("{path}\n{name}\napp-fail\n"));
+        assert_eq!(cached[i]["status"], "CacheHit");
+        assert_eq!(cached[i]["stdout"], warm[i]["stdout"]);
+    }
+}
+
 #[test]
 fn batch_only_rejects_unknown_uncacheable_and_observed_steps() {
     let dir = setup_repo();

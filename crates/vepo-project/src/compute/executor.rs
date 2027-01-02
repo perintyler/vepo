@@ -17,12 +17,12 @@ use super::store::{
 };
 use super::ComputeError;
 use ignore::WalkBuilder;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 use tempfile::TempDir;
 use vepo_core::validate_rel_path;
@@ -36,7 +36,7 @@ static JOB_SEQ: AtomicU64 = AtomicU64::new(1);
 /// environment. Using a benign `/usr/bin/true` probe avoids ever letting an untrusted child
 /// spoof a nested-sandbox error to bypass Seatbelt.
 #[cfg(target_os = "macos")]
-fn macos_seatbelt_available() -> bool {
+pub(super) fn macos_seatbelt_available() -> bool {
     use std::sync::OnceLock;
     static AVAILABLE: OnceLock<bool> = OnceLock::new();
     *AVAILABLE.get_or_init(|| {
@@ -85,6 +85,7 @@ pub struct ComputeExecutor {
     compute_root: PathBuf,
     bases_dir: PathBuf,
     jobs_dir: PathBuf,
+    pub(super) warm_programs: HashSet<String>,
 }
 
 impl ComputeExecutor {
@@ -98,6 +99,7 @@ impl ComputeExecutor {
             compute_root: compute_root.to_path_buf(),
             bases_dir,
             jobs_dir,
+            warm_programs: HashSet::new(),
         })
     }
 
@@ -110,7 +112,18 @@ impl ComputeExecutor {
         upstream_artifacts: &BTreeMap<String, String>,
         cas: &ArtifactCas,
     ) -> Result<ExecOutcome, ComputeError> {
-        self.run_job(spec, upstream_artifacts, cas, |dir| {
+        self.execute_step_with_cancel(view, spec, upstream_artifacts, cas, None)
+    }
+
+    pub(super) fn execute_step_with_cancel(
+        &self,
+        view: &VirtualView<'_>,
+        spec: &ComputeSpec,
+        upstream_artifacts: &BTreeMap<String, String>,
+        cas: &ArtifactCas,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<ExecOutcome, ComputeError> {
+        self.run_job(spec, upstream_artifacts, cas, cancel, |dir| {
             self.materialize_native(view, dir)
         })
     }
@@ -124,8 +137,9 @@ impl ComputeExecutor {
         spec: &ComputeSpec,
         upstream_artifacts: &BTreeMap<String, String>,
         cas: &ArtifactCas,
+        cancel: Option<&AtomicBool>,
     ) -> Result<ExecOutcome, ComputeError> {
-        self.run_job(spec, upstream_artifacts, cas, |dir| {
+        self.run_job(spec, upstream_artifacts, cas, cancel, |dir| {
             fs::create_dir(dir)?;
             let mut pending = vec![(String::new(), source)];
             while let Some((prefix, node)) = pending.pop() {
@@ -281,8 +295,10 @@ impl ComputeExecutor {
         spec: &ComputeSpec,
         upstream_artifacts: &BTreeMap<String, String>,
         cas: &ArtifactCas,
+        cancel: Option<&AtomicBool>,
         materialize: impl FnOnce(&Path) -> Result<(), ComputeError>,
     ) -> Result<ExecOutcome, ComputeError> {
+        super::check_cancelled(cancel)?;
         let job = TempJobDir {
             path: tempfile::Builder::new()
                 .prefix("job-")
@@ -300,7 +316,19 @@ impl ComputeExecutor {
         }
 
         // 4. Execute command with isolation and PYTHONDONTWRITEBYTECODE=1.
-        let (exit_code, stdout, stderr, duration_ms, cpu_ms) = self.run_command(&job_dir, spec)?;
+        let warm = if self.warm_programs.contains(&spec.name) {
+            let mut inputs = upstream_artifacts.values();
+            let (Some(digest), None) = (inputs.next(), inputs.next()) else {
+                return Err(ComputeError::InvalidPlan(
+                    "a warm program requires exactly one upstream artifact".into(),
+                ));
+            };
+            Some((cas, digest.as_str()))
+        } else {
+            None
+        };
+        let (exit_code, stdout, stderr, duration_ms, cpu_ms) =
+            self.run_command(&job_dir, spec, warm, cancel)?;
 
         // 5. Capture declared outputs into CAS ONLY when execution succeeded.
         let artifact_digest = if exit_code == 0 && !spec.outputs.is_empty() {
@@ -411,7 +439,10 @@ impl ComputeExecutor {
         &self,
         job_dir: &Path,
         spec: &ComputeSpec,
+        warm: Option<(&ArtifactCas, &str)>,
+        cancel: Option<&AtomicBool>,
     ) -> Result<(i32, String, String, u64, u64), ComputeError> {
+        super::check_cancelled(cancel)?;
         let Some((program, args)) = spec.command.split_first() else {
             return Err(ComputeError::InvalidPlan(
                 "step command cannot be empty".into(),
@@ -467,16 +498,39 @@ impl ComputeExecutor {
                         escape_seatbelt_path(&full_ro)
                     ));
                 }
+                let executable = if let Some((cas, digest)) = warm {
+                    let name = super::engine::warm_program_name(program)?;
+                    let path = cas.warm_program(digest, name, cancel)?;
+                    let artifact = self
+                        .compute_root
+                        .canonicalize()?
+                        .join("artifacts")
+                        .join(digest);
+                    if !path.starts_with(&artifact)
+                        || artifact
+                            .to_str()
+                            .is_none_or(|s| s.chars().any(char::is_control))
+                    {
+                        return Err(ComputeError::ArtifactIntegrity(
+                            "unexpected warm program location".into(),
+                        ));
+                    }
+                    // Keep the verified mirror read-only even after workspace allowances.
+                    append_seatbelt_dir_rule(&mut profile, "deny", &artifact);
+                    path
+                } else {
+                    PathBuf::from(program)
+                };
                 let mut cmd = Command::new("/usr/bin/sandbox-exec");
                 cmd.env_clear()
                     .arg("-p")
                     .arg(&profile)
-                    .arg(program)
+                    .arg(executable)
                     .args(args)
                     .current_dir(job_dir)
                     .envs(&env_map);
 
-                let (code, stdout, stderr, wall_ms, cpu_ms) = spawn_and_measure(&mut cmd)?;
+                let (code, stdout, stderr, wall_ms, cpu_ms) = spawn_and_measure(&mut cmd, cancel)?;
 
                 // Map sandbox-exec execvp failure cleanly without ever re-running unsandboxed.
                 if code == 71
@@ -499,25 +553,20 @@ impl ComputeExecutor {
                 }
                 return Ok((code, stdout, stderr, wall_ms, cpu_ms));
             }
-            apply_readonly_chmod(job_dir, &spec.readonly_paths);
-            let mut fb = Command::new(program);
-            fb.env_clear()
-                .args(args)
-                .current_dir(job_dir)
-                .envs(&env_map);
-            spawn_and_measure(&mut fb)
         }
 
-        #[cfg(not(target_os = "macos"))]
-        {
-            apply_readonly_chmod(job_dir, &spec.readonly_paths);
-            let mut cmd = Command::new(program);
-            cmd.env_clear()
-                .args(args)
-                .current_dir(job_dir)
-                .envs(&env_map);
-            spawn_and_measure(&mut cmd)
+        if warm.is_some() {
+            return Err(ComputeError::Execution(
+                "warm programs require macOS Seatbelt".into(),
+            ));
         }
+        apply_readonly_chmod(job_dir, &spec.readonly_paths);
+        let mut cmd = Command::new(program);
+        cmd.env_clear()
+            .args(args)
+            .current_dir(job_dir)
+            .envs(&env_map);
+        spawn_and_measure(&mut cmd, cancel)
     }
 }
 
@@ -545,7 +594,10 @@ fn append_seatbelt_dir_rule(profile: &mut String, action: &str, dir: &Path) {
 
 /// Spawn `cmd`, drain stdout & stderr concurrently, and reap via `wait4` on Unix to
 /// measure exact per-child CPU time (`ru_utime + ru_stime`) alongside wall time.
-fn spawn_and_measure(cmd: &mut Command) -> Result<(i32, String, String, u64, u64), ComputeError> {
+fn spawn_and_measure(
+    cmd: &mut Command,
+    cancel: Option<&AtomicBool>,
+) -> Result<(i32, String, String, u64, u64), ComputeError> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -558,6 +610,7 @@ fn spawn_and_measure(cmd: &mut Command) -> Result<(i32, String, String, u64, u64
         // wait for that unrelated step to exit. Spawn one step at a time.
         static SPAWN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _one_at_a_time = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
+        super::check_cancelled(cancel)?;
         cmd.spawn()
     };
     let mut child = spawned.map_err(|e| {
@@ -958,7 +1011,7 @@ mod spawn_fd_tests {
         let fds = || {
             let mut cmd = Command::new("/bin/ls");
             cmd.arg("/dev/fd");
-            let (code, stdout, _, _, _) = spawn_and_measure(&mut cmd).unwrap();
+            let (code, stdout, _, _, _) = spawn_and_measure(&mut cmd, None).unwrap();
             assert_eq!(code, 0);
             stdout
         };

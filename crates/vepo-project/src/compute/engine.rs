@@ -141,6 +141,24 @@ impl Executor {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn warm_program_name(argv0: &str) -> Result<&str, ComputeError> {
+    argv0
+        .strip_prefix("./")
+        .filter(|name| {
+            !matches!(*name, "" | "." | "..")
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+        })
+        .ok_or_else(|| {
+            ComputeError::InvalidPlan(
+                "warm-program step requires a direct ./NAME command with a single ASCII basename"
+                    .into(),
+            )
+        })
+}
+
 /// Generalized Shared Computation Engine (Architecture A + O(k) Merkle Subtree Hashing).
 pub struct ComputeEngine {
     repo_root: PathBuf,
@@ -149,6 +167,8 @@ pub struct ComputeEngine {
     executor: Executor,
     merkle_cache: BaseMerkleCache,
     batch_only: HashSet<String>,
+    #[cfg(not(target_os = "macos"))]
+    warm_programs_requested: bool,
 }
 
 type Task = (usize, usize);
@@ -385,6 +405,8 @@ impl ComputeEngine {
             executor,
             merkle_cache,
             batch_only: HashSet::new(),
+            #[cfg(not(target_os = "macos"))]
+            warm_programs_requested: false,
         })
     }
 
@@ -394,6 +416,51 @@ impl ComputeEngine {
     pub fn with_batch_only_steps(mut self, names: Vec<String>) -> Self {
         self.batch_only = names.into_iter().collect();
         self
+    }
+
+    /// Execute named steps directly from their sole dependency's program.
+    /// Unsupported hosts must refuse the request even on a warm cache hit.
+    pub fn with_warm_program_steps(mut self, names: Vec<String>) -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            let (Executor::Native(native) | Executor::Selected(native)) = &mut self.executor;
+            native.warm_programs = names.into_iter().collect();
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.warm_programs_requested = !names.is_empty();
+        }
+        self
+    }
+
+    #[cfg(target_os = "macos")]
+    fn validate_warm_programs(&self, plan: &ComputePlan) -> Result<(), ComputeError> {
+        let (Executor::Native(native) | Executor::Selected(native)) = &self.executor;
+        if !native.warm_programs.is_empty() && !super::executor::macos_seatbelt_available() {
+            return Err(ComputeError::InvalidPlan(
+                "warm-program steps require macOS Seatbelt".into(),
+            ));
+        }
+        for name in &native.warm_programs {
+            let step = plan.steps.iter().find(|s| &s.name == name).ok_or_else(|| {
+                ComputeError::InvalidPlan(format!("unknown warm-program step {name:?}"))
+            })?;
+            let [dep] = step.deps.as_slice() else {
+                return Err(ComputeError::InvalidPlan(format!(
+                    "warm-program step {name:?} requires exactly one dependency"
+                )));
+            };
+            // graph() already checked nonempty commands and unique step names.
+            let program = warm_program_name(&step.command[0])?;
+            if !plan.steps.iter().any(|producer| {
+                &producer.name == dep && producer.outputs.iter().any(|root| root == program)
+            }) {
+                return Err(ComputeError::InvalidPlan(format!(
+                    "warm-program step {name:?} requires {program:?} as an exact output root of {dep:?}"
+                )));
+            }
+        }
+        Ok(())
     }
 
     pub fn store(&self) -> &ComputeStore {
@@ -487,6 +554,12 @@ impl ComputeEngine {
         cancel: Option<&AtomicBool>,
         observe: Option<&StepObserver<'_>>,
     ) -> Result<BatchReport, ComputeError> {
+        #[cfg(not(target_os = "macos"))]
+        if self.warm_programs_requested {
+            return Err(ComputeError::InvalidPlan(
+                "warm-program steps require macOS Seatbelt".into(),
+            ));
+        }
         let _activity = self.store.activity_guard(cancel)?;
         // Virtual mounts independently authenticate every lazily opened file.
         let verification = match &self.executor {
@@ -529,6 +602,8 @@ impl ComputeEngine {
         };
         let t0 = Instant::now();
         let graph = plan.graph(verification.is_some())?;
+        #[cfg(target_os = "macos")]
+        self.validate_warm_programs(plan)?;
         let topo_order = &graph.order;
 
         let step_cacheable: HashMap<&str, bool> = plan
@@ -556,23 +631,29 @@ impl ComputeEngine {
             super::check_cancelled(cancel)?;
             let step = &plan.steps[idx];
             recipe_digests[idx] = match &self.executor {
-                Executor::Native(_) | Executor::Selected(_) => {
+                Executor::Native(native) | Executor::Selected(native) => {
                     let tc_hashes = resolve_toolchain_with_env(
                         &step.toolchain,
                         &step.env,
                         &self.repo_root,
                         &mut tc_batch_cache,
                     )?;
-                    let digest = recipe_digest(step, &tc_hashes)?;
+                    let mut digest = recipe_digest(step, &tc_hashes)?;
                     if matches!(self.executor, Executor::Selected(_)) {
                         // Even FullTree can differ from a clone in filesystem metadata.
                         let mut h = blake3::Hasher::new();
                         h.update(b"vepo.compute.recipe.native-selected.v1\0");
                         h.update(digest.as_bytes());
-                        h.finalize().to_hex().to_string()
-                    } else {
-                        digest
+                        digest = h.finalize().to_hex().to_string();
                     }
+                    if native.warm_programs.contains(&step.name) {
+                        // Preserve the workspace domain as well as the program's launch mode.
+                        let mut h = blake3::Hasher::new();
+                        h.update(b"vepo.compute.recipe.warm-program.v1\0");
+                        h.update(digest.as_bytes());
+                        digest = h.finalize().to_hex().to_string();
+                    }
+                    digest
                 }
                 #[cfg(target_os = "linux")]
                 Executor::Virtual(_) => {
@@ -853,10 +934,11 @@ impl ComputeEngine {
                         spec,
                         &upstream_artifacts,
                         cas,
+                        cancel,
                     )
                 }
                 Executor::Native(native) => {
-                    native.execute_step(&view, spec, &upstream_artifacts, cas)
+                    native.execute_step_with_cancel(&view, spec, &upstream_artifacts, cas, cancel)
                 }
                 #[cfg(target_os = "linux")]
                 Executor::Virtual(runner) => {
