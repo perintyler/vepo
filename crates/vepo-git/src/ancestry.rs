@@ -128,6 +128,7 @@ pub fn is_shallow(repo_root: &Path) -> bool {
 #[derive(Default)]
 pub(super) struct RelationCache {
     by_base: BTreeMap<String, BaseRelation>,
+    walked: bool,
 }
 
 impl RelationCache {
@@ -140,18 +141,58 @@ impl RelationCache {
         }
         // This miss always grows the map, even if the walk fails, so try it once.
         if self.by_base.len() == 4 && super::is_hex_oid(target) && super::is_hex_oid(base) {
-            if let Some(prefix) = recent_ancestors(root, target) {
-                for (oid, behind) in prefix {
-                    self.by_base
-                        .entry(oid)
-                        .or_insert(BaseRelation::Behind { behind });
-                }
-            }
+            self.fill_recent(root, target);
         }
         self.by_base
             .entry(base.to_owned())
             .or_insert_with(|| base_relation(root, base, target))
             .clone()
+    }
+
+    fn fill_recent(&mut self, root: &Path, target: &str) {
+        if self.walked {
+            return;
+        }
+        self.walked = true;
+        if let Some(prefix) = recent_ancestors(root, target) {
+            for (oid, behind) in prefix {
+                self.by_base
+                    .entry(oid)
+                    .or_insert(BaseRelation::Behind { behind });
+            }
+        }
+    }
+
+    /// Only a read-only report supplies the saved bases up front. Keep one-off
+    /// and destructive queries on the existing lazy path.
+    pub(super) fn prefetch<'a>(
+        &mut self,
+        root: &Path,
+        target: &str,
+        bases: impl Iterator<Item = &'a str>,
+    ) {
+        if !super::is_hex_oid(target) {
+            return;
+        }
+        let mut seen = HashSet::new();
+        let mut bases: Vec<_> = bases
+            .filter(|&b| {
+                b != target && b.len() == target.len() && super::is_hex_oid(b) && seen.insert(b)
+            })
+            .take(MAX_COMMITS)
+            .collect();
+        if bases.len() <= 4 {
+            return;
+        }
+        self.fill_recent(root, target);
+        bases.retain(|b| !self.by_base.contains_key(*b));
+        if bases.len() > 4 {
+            if let Some(counts) = ahead_counts(root, target, &bases) {
+                for (oid, ahead) in counts {
+                    self.by_base.insert(oid, BaseRelation::Ahead { ahead });
+                }
+            }
+        }
     }
 }
 
@@ -189,26 +230,59 @@ fn recent_ancestors(root: &Path, target: &str) -> Option<Vec<(String, usize)>> {
     )
 }
 
-// Git's ordinary walk need not be topological. A parent outside the prefix
-// may lead back to a visible commit via a path we cannot see. Avoid asking
-// Git to sort an arbitrarily deep history just to exclude this case.
-fn merge_counts(target: &str, text: &str) -> Option<Vec<(String, usize)>> {
+// Ask Git for exactly the union of saved histories minus target's history.
+// A merged side commit may be in this difference without containing target.
+// Only infer Ahead when a visible path reaches target itself. Every ancestor
+// outside the completed difference is already reachable from target, so it
+// cannot lead back into the difference.
+fn ahead_counts(root: &Path, target: &str, bases: &[&str]) -> Option<Vec<(String, usize)>> {
+    let limit = format!("--max-count={}", MAX_COMMITS + 1);
+    let exclude = format!("^{target}^{{commit}}");
+    let mut args = vec!["rev-list", "--parents", &limit, &exclude];
+    args.extend_from_slice(bases);
+    args.push("--");
+    let out = git(root, &args).ok()?;
+    if !out.status.success() || !out.stderr.is_empty() {
+        return None;
+    }
+    // Read one extra commit so hitting the limit cannot hide a side parent.
+    let walk = bounded_walk(target.len(), std::str::from_utf8(&out.stdout).ok()?)?;
+    let n = walk.ids.len();
+    let boundary = *walk.index.get(target)?;
+    if boundary < n {
+        return None;
+    }
+    let mut counts = Vec::new();
+    for &base in bases {
+        if let Some(seen) = walk.index.get(base).and_then(|&i| walk.reach.get(i)) {
+            if seen[boundary] {
+                counts.push((base.to_owned(), seen[..n].iter().filter(|&&v| v).count()));
+            }
+        }
+    }
+    Some(counts)
+}
+
+struct Walk<'a> {
+    ids: Vec<&'a str>,
+    index: HashMap<&'a str, usize>,
+    reach: Vec<Vec<bool>>,
+}
+
+fn bounded_walk(oid_len: usize, text: &str) -> Option<Walk<'_>> {
     let mut index = HashMap::new();
     let mut rows = Vec::new();
     for line in text.lines() {
         let mut fields = line.split(' ');
         let id = fields.next()?;
         if rows.len() == MAX_COMMITS
-            || id.len() != target.len()
+            || id.len() != oid_len
             || !super::is_hex_oid(id)
             || index.insert(id, rows.len()).is_some()
         {
             return None;
         }
         rows.push((id, fields));
-    }
-    if rows.first()?.0 != target {
-        return None;
     }
 
     // Index all visible rows first, then their distinct unseen parents.
@@ -218,7 +292,7 @@ fn merge_counts(target: &str, text: &str) -> Option<Vec<(String, usize)>> {
     for (i, (_, fields)) in rows.iter().enumerate() {
         for parent in fields.clone() {
             budget = budget.checked_sub(1)?;
-            if parent.len() != target.len() || !super::is_hex_oid(parent) {
+            if parent.len() != oid_len || !super::is_hex_oid(parent) {
                 return None;
             }
             let next = index.len();
@@ -243,12 +317,25 @@ fn merge_counts(target: &str, text: &str) -> Option<Vec<(String, usize)>> {
                 }
             }
         }
-        if i == 0 && seen.contains(&false) {
-            return None;
-        }
         reach.push(seen);
     }
 
+    Some(Walk {
+        ids: rows.into_iter().map(|(id, _)| id).collect(),
+        index,
+        reach,
+    })
+}
+
+// Git's ordinary walk need not be topological. A parent outside the prefix
+// may lead back to a visible commit via a path we cannot see. Avoid asking
+// Git to sort an arbitrarily deep history just to exclude this case.
+fn merge_counts(target: &str, text: &str) -> Option<Vec<(String, usize)>> {
+    let Walk { ids, reach, .. } = bounded_walk(target.len(), text)?;
+    if ids.first()? != &target || reach[0].contains(&false) {
+        return None;
+    }
+    let n = ids.len();
     // A candidate must reach the entire frontier, hence every unseen commit.
     // Also require it to reach any visible node that misses a frontier parent.
     // Every remaining visible node reaches every frontier parent, so no unseen
@@ -259,7 +346,7 @@ fn merge_counts(target: &str, text: &str) -> Option<Vec<(String, usize)>> {
         let seen = &reach[i];
         if !seen[n..].contains(&false) && required.iter().all(|&j| seen[j]) {
             let behind = seen[..n].iter().filter(|&&v| !v).count();
-            counts.push((rows[i].0.to_owned(), behind));
+            counts.push((ids[i].to_owned(), behind));
         }
     }
     Some(counts)
@@ -607,6 +694,42 @@ mod tests {
     }
 
     #[test]
+    fn ahead_walk_rejects_the_extra_row_signaling_truncation() {
+        let text: String = (0..=MAX_COMMITS).map(|i| format!("{i:040x}\n")).collect();
+        assert!(bounded_walk(40, &text).is_none());
+    }
+
+    #[test]
+    fn saved_ahead_counts_include_merged_side_commits_without_classifying_them_as_ahead() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let d = tmp.path();
+        run(d, &["init", "-q", "-b", "main"]);
+        let root = commit(d, "file", "root");
+        let target = commit(d, "file", "tip");
+        let first = commit(d, "file", "first");
+        run(d, &["checkout", "-q", "-b", "side", &root]);
+        let side = commit(d, "side", "diverged");
+        run(d, &["checkout", "-q", "main"]);
+        run(d, &["merge", "-q", "--no-ff", "-m", "merge", "side"]);
+        let merge = run(d, &["rev-parse", "HEAD"]);
+        let fourth = commit(d, "file", "fourth");
+        let fifth = commit(d, "file", "fifth");
+        let mut cache = RelationCache::default();
+        let bases = [&first, &side, &merge, &fourth, &fifth, &root];
+        cache.prefetch(d, &target, bases.iter().map(|s| s.as_str()));
+        assert!(!cache.by_base.contains_key(&side));
+        for (id, ahead) in [(&first, 1), (&merge, 3), (&fourth, 4), (&fifth, 5)] {
+            assert_eq!(cache.by_base.get(id), Some(&BaseRelation::Ahead { ahead }));
+        }
+        for id in bases {
+            assert_eq!(
+                cache.relation(d, id, &target),
+                base_relation(d, id, &target)
+            );
+        }
+    }
+
+    #[test]
     fn pinned_counts_require_commit_endpoints_and_preserve_diagnostics() {
         let tmp = tempfile::TempDir::new().unwrap();
         let d = tmp.path();
@@ -667,6 +790,10 @@ mod tests {
         assert_eq!(
             recent_ancestors(&clone, &local),
             Some(vec![(c1.clone(), 1)])
+        );
+        assert_eq!(
+            ahead_counts(&clone, &c1, &[&local, &c2]),
+            Some(vec![(local, 1)])
         );
         let rel = base_relation(&clone, &c1, &c2);
         assert_eq!(

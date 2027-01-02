@@ -1,5 +1,5 @@
 //! Conflict-only pair queries for status. Keep the full algebra's ordering and IDs.
-use super::{compose_deltas_with_lca, compose_paths, for_each_line_hunk, hunks_overlap};
+use super::{compose_deltas_with_lca, compose_paths, for_each_line_hunk, hunks_overlap, RadarKeys};
 use crate::{Conflict, Delta, DeltaOp, OpKind};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
@@ -243,11 +243,15 @@ impl<'a> RadarInput<'a> {
             .chain(&other.delta.conflicts)
             .map(|c| c.id.as_str())
             .collect();
-        self.pair_conflicts(other, ancestor, true)
-            .into_iter()
-            .filter(|c| !existing.contains(c.id.as_str()))
-            .map(|c| format!("{}::{}", c.path, c.key))
-            .collect()
+        let mut keys = Vec::new();
+        let remaining = self.pair_conflicts(other, ancestor, Some(&mut keys));
+        keys.extend(
+            remaining
+                .into_iter()
+                .filter(|c| !existing.contains(c.id.as_str()))
+                .map(|c| format!("{}::{}", c.path, c.key)),
+        );
+        keys
     }
 
     fn declaration_keys(&self, other: &Self, ancestor: Option<&Self>) -> Option<Vec<String>> {
@@ -329,14 +333,14 @@ impl<'a> RadarInput<'a> {
     /// Identical to composing these two heads and discarding the merged operations.
     /// This result cannot authorize publication or produce a merged Delta.
     pub fn conflicts(&self, other: &Self, ancestor: Option<&RadarInput<'_>>) -> Vec<Conflict> {
-        self.pair_conflicts(other, ancestor, false)
+        self.pair_conflicts(other, ancestor, None)
     }
 
     fn pair_conflicts(
         &self,
         other: &Self,
         ancestor: Option<&RadarInput<'_>>,
-        keys_only: bool,
+        key_prefix: Option<&mut Vec<String>>,
     ) -> Vec<Conflict> {
         let heads = [self.delta, other.delta];
         // Renames can reroute edits across paths. Prior conflicts can suppress
@@ -395,7 +399,10 @@ impl<'a> RadarInput<'a> {
             Vec::new(),
             by_path,
             inherited,
-            keys_only.then_some([self, other]),
+            key_prefix.map(|prefix| RadarKeys {
+                heads: [self, other],
+                prefix,
+            }),
         )
         .conflicts
     }

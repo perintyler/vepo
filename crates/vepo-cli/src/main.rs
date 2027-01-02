@@ -2157,6 +2157,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             }
             let after_load = std::time::Instant::now();
             let mut snapshot = vepo_git::status::HeadStatus::for_report(&repo_root, &store, &head);
+            snapshot.prefetch_relations(loaded.iter().map(|(_, d)| d));
             let statuses: Vec<_> = loaded.iter().map(|(_, d)| snapshot.classify(d)).collect();
             let after_classify = std::time::Instant::now();
             let radar = compute_conflict_radar(&store, &loaded, &statuses)?;
