@@ -415,6 +415,7 @@ impl ArtifactCas {
         let mut entries: Vec<ArtifactEntry> = Vec::with_capacity(rel_paths.len());
         // Independently bound actual bytes before writing each chunk, even
         // if the filesystem reported a shorter file during traversal.
+        let mut pending = Vec::new();
         let mut copy_budget = virtual_mount.then_some(MAX_ARTIFACT_BYTES as u64);
         for rel in &rel_paths {
             super::check_cancelled(cancel)?;
@@ -453,8 +454,12 @@ impl ArtifactCas {
                     fs::create_dir_all(parent)?;
                 }
                 let executable = is_executable_meta(&meta);
-                let (hash, size) =
+                let (hash, size, file) =
                     copy_and_hash_file(&src, &dst, executable, copy_budget.as_mut(), cancel)?;
+                pending.push(file);
+                if pending.len() == SYNC_BATCH {
+                    sync_staged_files(&mut pending)?;
+                }
                 entries.push(ArtifactEntry {
                     rel_path: rel.clone(),
                     kind: "file".into(),
@@ -466,6 +471,7 @@ impl ArtifactCas {
             }
         }
 
+        sync_staged_files(&mut pending)?;
         if virtual_mount {
             // Reject entries a downstream virtual mount would refuse before
             // a digest can escape into either the CAS or the action cache.
@@ -1454,13 +1460,38 @@ fn charge_payload(remaining: &mut u64, bytes: u64) -> Result<(), ComputeError> {
     Ok(())
 }
 
+// macOS full flushes dominate staging many small outputs. Bound open files
+// per publisher and share a dedicated pool across concurrent publications.
+// Other platforms retain serial flushes. Never publish before the last sync.
+const SYNC_BATCH: usize = if cfg!(target_os = "macos") { 8 } else { 1 };
+
+fn sync_staged_files(files: &mut Vec<File>) -> std::io::Result<()> {
+    use rayon::prelude::*;
+    use std::sync::OnceLock;
+    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    if files.len() > 1 {
+        let pool = POOL.get_or_init(|| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(SYNC_BATCH)
+                .build()
+                .ok()
+        });
+        if let Some(pool) = pool {
+            pool.install(|| files.par_iter().try_for_each(File::sync_all))?;
+            files.clear();
+            return Ok(());
+        }
+    }
+    files.drain(..).try_for_each(|file| file.sync_all())
+}
+
 fn copy_and_hash_file(
     src: &Path,
     dst: &Path,
     executable: bool,
     mut remaining: Option<&mut u64>,
     cancel: Option<&AtomicBool>,
-) -> Result<(String, u64), ComputeError> {
+) -> Result<(String, u64, File), ComputeError> {
     let mut r = File::open(src)?;
     let mut w = File::create(dst)?;
     let mut h = blake3::Hasher::new();
@@ -1479,14 +1510,13 @@ fn copy_and_hash_file(
         w.write_all(&buf[..n])?;
         total += n as u64;
     }
-    w.sync_all()?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let mode = if executable { 0o755 } else { 0o644 };
         fs::set_permissions(dst, fs::Permissions::from_mode(mode))?;
     }
-    Ok((h.finalize().to_hex().to_string(), total))
+    Ok((h.finalize().to_hex().to_string(), total, w))
 }
 
 fn is_executable_meta(meta: &fs::Metadata) -> bool {
@@ -1598,6 +1628,7 @@ pub(crate) fn remove_dir_all_writable(dir: &Path) -> std::io::Result<()> {
         Err(e) => return Err(e),
         Ok(meta) if meta.file_type().is_symlink() => return fs::remove_file(dir),
         Ok(meta) if !meta.file_type().is_dir() => {
+            #[cfg(not(unix))]
             let _ = make_writable(dir);
             return fs::remove_file(dir);
         }
@@ -1609,6 +1640,12 @@ pub(crate) fn remove_dir_all_writable(dir: &Path) -> std::io::Result<()> {
         .into_iter()
         .flatten()
     {
+        // Unix unlink checks the parent directory. Changing leaf modes
+        // would also change any hard links outside this temporary tree.
+        #[cfg(unix)]
+        if !entry.file_type().is_dir() {
+            continue;
+        }
         if !entry.file_type().is_symlink() {
             let _ = make_writable(entry.path());
         }
@@ -1620,6 +1657,76 @@ pub(crate) fn remove_dir_all_writable(dir: &Path) -> std::io::Result<()> {
 mod virtual_sealing {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn staging_propagates_sync_failure() {
+        use std::os::fd::OwnedFd;
+        use std::os::unix::net::UnixStream;
+        let (stream, _peer) = UnixStream::pair().unwrap();
+        let mut files = vec![
+            tempfile::tempfile().unwrap(),
+            File::from(OwnedFd::from(stream)),
+        ];
+        assert!(sync_staged_files(&mut files).is_err());
+    }
+
+    #[test]
+    fn staging_includes_partial_final_batch() {
+        let store = TempDir::new().unwrap();
+        let cas = ArtifactCas::open(store.path()).unwrap();
+        let workspace = TempDir::new().unwrap();
+        let out = workspace.path().join("dist");
+        fs::create_dir(&out).unwrap();
+        for i in 0..17 {
+            fs::write(out.join(format!("{i:02}")), [i]).unwrap();
+        }
+        let last = out.join("16");
+        fs::set_permissions(&last, fs::Permissions::from_mode(0o755)).unwrap();
+        let publish = || {
+            cas.publish_outputs(workspace.path(), &["dist".into()])
+                .unwrap()
+                .unwrap()
+        };
+        let digest = publish();
+        assert_eq!(digest, publish());
+        let manifest = cas.verify_artifact(&digest).unwrap();
+        assert!(manifest
+            .entries
+            .iter()
+            .any(|e| e.rel_path == "dist/16" && e.executable));
+        fs::write(last, b"updated").unwrap();
+        let changed = publish();
+        assert_ne!(digest, changed);
+        cas.verify_artifact(&changed).unwrap();
+        cas.verify_artifact(&digest).unwrap();
+    }
+
+    #[test]
+    fn cleanup_keeps_external_link_modes_when_removing_readonly_trees() {
+        let tmp = TempDir::new().unwrap();
+        let outside = tmp.path().join("tool");
+        fs::write(&outside, b"keep").unwrap();
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o555)).unwrap();
+        let tree = tmp.path().join("tree");
+        let nested = tree.join("nested");
+        fs::create_dir_all(&nested).unwrap();
+        fs::hard_link(&outside, nested.join("tool")).unwrap();
+        symlink(&outside, nested.join("link")).unwrap();
+        for dir in [&nested, &tree] {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        remove_dir_all_writable(&tree).unwrap();
+        assert!(!tree.exists());
+        let leaf = tmp.path().join("leaf");
+        fs::hard_link(&outside, &leaf).unwrap();
+        remove_dir_all_writable(&leaf).unwrap();
+        assert!(!leaf.exists());
+        assert_eq!(fs::read(&outside).unwrap(), b"keep");
+        assert_eq!(
+            fs::metadata(&outside).unwrap().permissions().mode() & 0o777,
+            0o555
+        );
+    }
 
     #[test]
     fn virtual_cancellation_releases_sealing_and_repair_waiters() {
