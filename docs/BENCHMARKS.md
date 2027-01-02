@@ -251,6 +251,19 @@ Repeat each workload in both orders and retain the load records. The `--slots` v
 
 Compare `verified_per_min` and `verified_per_cpu_second` only after checking `both_complete`, the accepted IDs and any noise flags. Attempts include failures. CPU totals include the harness and waited-for children, excluding detached services. The simulation excludes model time and token costs. The post-run `du` figure covers the whole fixture and may double count shared extents.
 
+### Previewing retained alternatives
+
+Compare individual `variant-group read` calls with one `variant-group read-batch` request against the same retained group. This example needs a local Vepo repository containing the specified Git commit and a binary that supports both commands.
+
+```sh
+python3 scripts/bench_variant_preview.py --vepo "$VEPO" --repo "$REPO" \
+  --base 4f84ce67ab1005d1de1798811af6619269837bcd \
+  --path crates/vepo-cli/src/mount.rs --needle precious.txt \
+  --replacement 'precious{n}.txt' --count 4096 --sample 32 --rounds 3
+```
+
+Use a public file and a unique literal. Keep the binary, input commit and sample fixed across runs. Check that both arms verified the same choices and left just the seed ref. Compare wall time, child CPU and output bytes separately. This measures the cost of requesting previews. It excludes creating the group, selecting a winner and verifying a change for publication.
+
 ### Retained storage
 
 Use two separate empty directories on independent idle filesystems with the same filesystem settings. Place the source repository, executable and result files outside the measured volumes. Use a full commit ID and a tracked regular text file.
