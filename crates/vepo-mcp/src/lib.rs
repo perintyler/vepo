@@ -5,6 +5,7 @@ mod shared;
 #[cfg(unix)]
 pub use shared::serve_shared;
 mod team;
+mod variant_group;
 mod verify;
 
 use serde::{Deserialize, Serialize};
@@ -896,6 +897,7 @@ fn tool_definitions() -> Vec<Value> {
             }
         }),
         live::definition(),
+        variant_group::definition(),
         json!({
             "name": "vepo_team",
             "description": "Interact with the running Linux team watcher: action=status reads selections and checks; action=submit submits a saved `delta` + `delta_id`.",
@@ -1282,6 +1284,7 @@ fn dispatch_tool<'a>(
             let report = vepo_project::syntax::run(repo_root, request)?;
             serde_json::to_value(report).map_err(|e| e.to_string())
         }
+        "vepo_variant_group" => variant_group::run(repo_root, args),
         "vepo_draft" => {
             let request = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
             let response =
@@ -2973,8 +2976,12 @@ mod tests {
         };
         let first = list(json!({})).result.unwrap();
         let tools = first["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 18, "expected single-page <=20 MCP catalog");
+        assert_eq!(tools.len(), 19, "expected single-page <=20 MCP catalog");
         assert!(first.get("nextCursor").is_none());
+        assert!(tools.iter().any(|t| t["name"] == "vepo_variant_group"
+            && t["inputSchema"]["properties"]["action"]["enum"]
+                == json!(["list", "show", "read_batch", "retain", "promote"])
+            && t["inputSchema"]["additionalProperties"] == false));
         assert!(tools.iter().any(|t| t["name"] == "vepo_run"
             && t["inputSchema"]["properties"]["virtual"]["type"] == "boolean"
             && t["inputSchema"]["additionalProperties"] == false

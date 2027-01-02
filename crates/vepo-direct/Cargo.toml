@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 aho-corasick.workspace = true
+anyhow.workspace = true
 gix.workspace = true
 globset.workspace = true
 ignore.workspace = true

@@ -241,6 +241,46 @@ Add `--retain-group` to the guarded `fork --variants` command to store a set of 
 
 Groups accept up to 4,096 uniquely named choices on one conflict-free parent. Each page of up to 512 choices is limited to 16 MiB of uncompressed data. Use ordinary variants for changes that introduce new binary blobs. Group retention and promotion do not verify or publish changes.
 
+#### Retain, inspect and promote choices over MCP
+
+Use `vepo_variant_group` to prepare choices without claiming names, inspect them and promote only the selected ones. Pass only the fields for the selected action. Omit unused optional fields. Replace the ID placeholders with full 64-character lowercase hexadecimal IDs. Vepo checks the 1 MiB compact JSON receipt limit before writing a group or promoting choices.
+
+**Retain.** Supply the source in `from`, its current full Delta ID in `expected_delta_id` and 1 to 4,096 choices in `variants`. Each choice starts from the same parent. In each edit, supply `path` and either `content` or a literal `replace` and `with` pair. Set `all` for repeated replacements. Either form accepts `expected_digest`.
+
+```json
+{
+  "action": "retain",
+  "from": "base",
+  "expected_delta_id": "<parent-id>",
+  "variants": [
+    {"name":"small","edits":[{"path":"config.py","replace":"batch_size = 32","with":"batch_size = 16"}]},
+    {"name":"large","edits":[{"path":"config.py","replace":"batch_size = 32","with":"batch_size = 64"}]}
+  ]
+}
+```
+
+Save the receipt's `group`, `from`, parent `delta_id` and `count`. If the response is lost, inspect existing groups before retrying. A repeated request can retain another group.
+
+**Inspect.** These actions are read-only.
+
+1. Call `{"action":"list"}` to get `groups` with each group ID and parent `delta_id`. The optional `limit` defaults to 100 and accepts 1 to 1,000. Pass a non-null `next_after` as `after` to continue.
+2. Call `{"action":"show","group":"<group-id>"}` with an ID from the list. The result gives the group, its parent `delta_id` and ordered `variants` with names and child IDs.
+3. Use `read_batch` to request the same files from several choices. Replace the example ID and names with the values from your group.
+
+```json
+{"action":"read_batch","group":"<group-id>","names":["small","large"],"paths":["config.py"]}
+```
+
+Both arrays must be nonempty. Use each name once. The result matches [the CLI batch preview](#retain-alternatives-before-choosing-active-refs), including `names` and `revisions` in request order. The MCP result must fit in 1 MiB of compact JSON before transport wrapping. Binary data counts at its JSON size. If a file batch exceeds this limit, request fewer names or paths, or use the CLI for a larger file.
+
+**Promote.** Send the group ID, the original source ref, the retained parent ID and 1 to 4,096 distinct choice names. For a single choice, an optional `destination` assigns a fresh ref name while preserving the child ID.
+
+```json
+{"action":"promote","group":"<group-id>","from":"base","expected_delta_id":"<parent-id>","names":["small"],"destination":"candidate"}
+```
+
+A moved source ref or an occupied destination prevents the entire promotion. The receipt gives `group`, `from`, parent `delta_id` and the ordered `variants` with destination names and child IDs. If the response is lost, compare the destination IDs with the retained choices before retrying. Promotion leaves the group and its parent pin intact. Release them explicitly with `vepo variant-group drop GROUP` in the CLI. MCP has no drop action for groups.
+
 #### `vepo lease start <ref>` and `vepo slot create <ref>`
 
 On macOS and Linux, a daemon must own the task lock before mounting a Slot. It retains that lock through teardown in addition to the physical directory lock. A competing start joins a matching live owner or refuses. A client must match the responding process to its record before returning the directory or releasing that owner. A timeout does not make a lease stale. Running older daemons can be joined. Avoid concurrent starts with older binaries that do not take the task lock. Leave the persistent `.owner` file in place even when no lease is running.
@@ -617,7 +657,9 @@ Closing stdin normally drains outstanding calls. Keep reading stdout to completi
 
 ### 5.2 MCP Tool Catalog
 
-> **Current tools.** `tools/list` returns 30 tools on the first page. Send its `nextCursor` as `cursor` in the next request to discover `vepo_live`, `vepo_team_submit` and `vepo_team_status`. The full catalog contains 33 tools including `vepo_assumptions`, `vepo_batch_edit`, `vepo_check`, `vepo_compose`, `vepo_conflicts`, `vepo_context`, `vepo_delta_create`, `vepo_delta_list`, `vepo_diff`, `vepo_draft`, `vepo_drop`, `vepo_edit`, `vepo_export`, `vepo_find_files`, `vepo_find_symbol`, `vepo_grep`, `vepo_live`, `vepo_log`, `vepo_logs`, `vepo_mv`, `vepo_read`, `vepo_redo`, `vepo_resolve`, `vepo_rewind`, `vepo_rm`, `vepo_run`, `vepo_splice`, `vepo_status`, `vepo_symbols`, `vepo_syntax`, `vepo_verify`. Parameter names often differ from the catalog below (for example `vepo_grep` takes `max_matches`, `fixed_strings`, `path_prefix`, `glob`; `vepo_resolve` takes `conflict_id`, `side`, `drop`). The Status column summarizes; the server's `tools/list` is authoritative.
+> **Current tools.** `tools/list` returns 19 tools in one response. Use the advertised names and input schemas for calls. The design table below also includes legacy aliases and planned interfaces. For example, use `vepo_delta` with `action: "create"` to create a Delta and `vepo_team` with `action: "status"` to check a team.
+>
+> `vepo_batch_edit`, `vepo_check`, `vepo_compose`, `vepo_delta`, `vepo_diff`, `vepo_draft`, `vepo_edit`, `vepo_export`, `vepo_find_files`, `vepo_grep`, `vepo_live`, `vepo_read`, `vepo_resolve`, `vepo_run`, `vepo_status`, `vepo_syntax`, `vepo_team`, `vepo_variant_group`, `vepo_verify`.
 
 | Category | Tool | Key Params | Target Kind | Returns | Status |
 |---|---|---|---|---|---|
@@ -628,6 +670,7 @@ Closing stdin normally drains outstanding calls. Keep reading stdout to completi
 | | `vepo_log` | `delta?`, `limit?`, `all_dangling?` | `ReadTarget` | `{ schema_version, entries[] }` | `implemented` |
 | | `vepo_history_query` | `delta?`, `grep?`, `symbol?`, `fixed?` | `ReadTarget` | `{ schema_version, timeline[] }` | `planned` (CLI only) |
 | **Read/Search** | `vepo_read` | `delta?`, `path`, `start_line?`, `end_line?`, `symbol?`, `watch?` | `ReadTarget` | `{ schema_version, delta_id, observed_view, path, content, digest, mode, binary, truncated, assumption_id? }` | `partial`: no `watch`. For every read and search tool, only a target that names neither a Delta nor a Git revision is `delta or git ref not found`; a Delta that cannot be loaded or a store query that fails is reported as itself (``cannot resolve `<target>`: <error>``), and an ambiguous Delta ID prefix as `AMBIGUOUS_TARGET` |
+| | `vepo_variant_group` | `action` and [action fields](#retain-inspect-and-promote-choices-over-mcp) | guarded source or retained group | receipt, group page, ordered choices or file batch | `implemented` |
 | | `vepo_grep` | `delta?`, `pattern`, `paths[]?`, `fixed?`, `ignore_case?`, `word_regexp?`, `context_lines?`, `limit?`, `watch?` | `ReadTarget` | `GrepResult` | `partial`: different names; no `watch`; not `GrepResult`. A `glob` that cannot be compiled is an error naming it (``invalid glob `<glob>`: <reason>``) |
 | | `vepo_find_files` | `delta?`, `globs[]?`, `limit?` | `ReadTarget` | `{ schema_version, delta_id, observed_view, paths, complete }` | `partial`: `glob`, `query`, `max_results`. An invalid `glob` is an error naming it |
 | | `vepo_find_symbol` | `delta?`, `name`, `paths[]?` | `ReadTarget` | `{ schema_version, delta_id, observed_view, matches, complete }` | `partial`: `query` instead of `name` |
@@ -880,7 +923,7 @@ Error code → exit code mapping:
 | Existing Command / Surface | Status in v1.0 (design) | Status today |
 |---|---|---|
 | `grep`, `edit`, `run`, `read`, `symbols`, `mv`, `rm` | **Breaking grammar change:** Target moves from optional leading positional arg (`vepo grep fix-auth verifyToken`) to `-t/--target` (`vepo grep -t fix-auth verifyToken`) or scoped implicit context, eliminating `/` ref-vs-path ambiguity. | `planned`: the target is still a required positional argument. |
-| MCP stdio | Bounded transport | [16 MiB per incoming message](#stdio-framing-and-disconnects), including the line ending. Follow `nextCursor` in `tools/list` for additional tools. |
+| MCP stdio | Bounded transport | [16 MiB per incoming message](#stdio-framing-and-disconnects), including the line ending. `tools/list` returns the entire catalog in one response. |
 | `queue` exit codes | **Breaking change:** Partial best-effort and strict partial refusal exit `8` (`PARTIAL`), and empty accepted set exits `6` (`VERIFY_FAILED`) — replacing pre-1.0 `3` and `1`. | `planned`: still `3` and `1`. |
 | `new`, `diff`, `log`, `undo`, `rewind`, `verify`, `compose`, `resolve`, `land`, `export`, `status`, `setup`, `doctor`, `gc`, `stats`, `mcp` | **Retained** (with refinements in §3–§5). | `implemented` as commands; refinements as marked in §3–§5. |
 | `fork` / `rebase` / `ls` | **Aliases** for `new --from` / `restack` / `status`. | `planned`: `fork` and `rebase` are separate commands (no `new --from`, no `restack`); `ls` lists files in a Delta, not status. |

@@ -1,43 +1,12 @@
 //! Each alternative sees the same source. Only the final transaction claims names.
 use anyhow::{ensure, Context, Result};
-use serde::{
-    de::{value::MapAccessDeserializer, MapAccess, Visitor},
-    Deserialize, Deserializer,
-};
 use std::{
     collections::{HashMap, HashSet},
     fs, io,
     path::Path,
 };
-use vepo_core::{HashId, Provenance, VepoStore};
-use vepo_direct::literal;
-
-// Derived structs also accept positional arrays. Require maps at both levels
-// without converting through Value, which would discard duplicate keys.
-struct Object<T>(T);
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct Map<T>(std::marker::PhantomData<T>);
-        impl<'de, T: Deserialize<'de>> Visitor<'de> for Map<T> {
-            type Value = Object<T>;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a JSON object")
-            }
-            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
-            }
-        }
-        d.deserialize_map(Map(std::marker::PhantomData))
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Variant {
-    name: String,
-    edits: Vec<Object<literal::Edit>>,
-}
+use vepo_core::{HashId, VepoStore};
+use vepo_direct::variants::{self, Variant};
 
 pub fn fork(
     root: &Path,
@@ -48,78 +17,42 @@ pub fn fork(
     json: bool,
 ) -> Result<()> {
     // Never hold a store lock while waiting for the client to send input.
-    let requests: Vec<Object<Variant>> = if file == "-" {
+    let requests: Vec<Variant> = if file == "-" {
         serde_json::from_reader(io::stdin().lock())
     } else {
         let input = fs::read(file).with_context(|| format!("cannot read variants file {file}"))?;
         serde_json::from_slice(&input)
     }
     .context("--variants expects a JSON array of objects with name and edits")?;
-    ensure!(!requests.is_empty(), "expected at least one variant");
-    ensure!(
-        !retain_group || requests.len() <= 4096,
-        "a retained group holds at most 4096 variants"
-    );
-    let mut names = HashSet::new();
-    for Object(request) in &requests {
-        super::validate_delta_name(&request.name)?;
-        ensure!(
-            names.insert(&request.name),
-            "duplicate variant: {}",
-            request.name
-        );
-        ensure!(
-            !request.edits.is_empty(),
-            "empty edits for variant {}",
-            request.name
-        );
-    }
-
-    let children = {
-        let store = VepoStore::open(root)?;
-        // Prepared blobs must remain live through the commit, including while
-        // other children are being lifted. The store rechecks the source there.
-        let _guard = store.acquire_pub_lock()?;
-        let parent = literal::resolve(&store, from, Some(expected.as_str()))?;
-        ensure!(!parent.has_conflicts(), "unresolved conflicts in {from}");
-        let prepare = || -> Result<_> {
-            let mut children = Vec::with_capacity(requests.len());
-            for Object(Variant { name, edits }) in requests {
-                let child = literal::prepare_variant(
-                    &store,
-                    root,
-                    &parent,
-                    edits.into_iter().map(|Object(edit)| edit).collect(),
-                    Provenance::new("cli", format!("fork variant {name}")),
-                )
-                .with_context(|| format!("preparing variant {name}"))?;
-                children.push((name, child));
-            }
-            Ok(children)
-        };
-        let children = if retain_group {
-            vepo_lift::ts_lift::with_variant_cache(prepare)
+    let before_publish = || super::test_publish_barrier("fork-variants");
+    if retain_group {
+        let count = requests.len();
+        let group = variants::retain(
+            root,
+            from,
+            expected.as_str(),
+            requests,
+            "cli",
+            before_publish,
+        )?;
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({"group": group, "from": from, "delta_id": expected, "count": count})
+            );
         } else {
-            prepare()
-        }?;
-        super::test_publish_barrier("fork-variants");
-        if retain_group {
-            let group = store.store_variant_group(from, expected, &children)?;
-            drop(_guard);
-            if json {
-                println!(
-                    "{}",
-                    serde_json::json!({"group": group, "from": from, "delta_id": expected, "count": children.len()})
-                );
-            } else {
-                println!("Retained {} alternatives in group {group}", children.len());
-            }
-            return Ok(());
+            println!("Retained {count} alternatives in group {group}");
         }
-        store.put_variants(from, expected, &children)?;
-        children
-    };
-
+        return Ok(());
+    }
+    let children = variants::fork(
+        root,
+        from,
+        expected.as_str(),
+        requests,
+        "cli",
+        before_publish,
+    )?;
     if json {
         let variants = receipts(&children);
         println!(
@@ -301,38 +234,22 @@ pub fn run(root: &Path, command: Command) -> Result<()> {
             from,
             expected_delta_id,
             names,
-            mut destination,
+            destination,
             json,
         } => {
-            if let Some(name) = &destination {
-                ensure!(names.len() == 1, "--as requires exactly one variant");
-                super::validate_delta_name(name)?;
-            }
-            let store = VepoStore::open(root)?;
-            let (parent, selected) = {
-                let _guard = store.acquire_pub_lock()?;
-                let (parent, rows) = store.load_variant_group(&group)?;
-                ensure!(
-                    parent.as_str() == expected_delta_id,
-                    "--expected-delta-id must match the retained parent {}",
-                    parent.as_str()
-                );
-                let mut choices: HashMap<_, _> = rows.into_iter().collect();
-                let mut selected = Vec::with_capacity(names.len());
-                for name in names {
-                    let child = choices
-                        .remove(&name)
-                        .with_context(|| format!("unknown or repeated variant: {name}"))?;
-                    selected.push((destination.take().unwrap_or(name), child));
-                }
-                super::test_publish_barrier("fork-variants");
-                store.put_variants(&from, &parent, &selected)?;
-                (parent, selected)
-            };
+            let selected = variants::promote(
+                root,
+                &group,
+                &from,
+                &expected_delta_id,
+                names,
+                destination,
+                || super::test_publish_barrier("fork-variants"),
+            )?;
             if json {
                 println!(
                     "{}",
-                    serde_json::json!({"group":group, "from":from, "delta_id":parent, "variants":receipts(&selected)})
+                    serde_json::json!({"group":group, "from":from, "delta_id":expected_delta_id, "variants":receipts(&selected)})
                 );
             } else {
                 for (name, child) in selected {

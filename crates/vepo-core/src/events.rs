@@ -148,6 +148,7 @@ pub enum McpToolKind {
     VepoEdit,
     VepoBatchEdit,
     VepoCompose,
+    VepoVariantGroup,
     VepoRun,
     VepoExport,
     VepoStatus,
@@ -175,6 +176,7 @@ impl McpToolKind {
             "vepo_edit" => Self::VepoEdit,
             "vepo_batch_edit" => Self::VepoBatchEdit,
             "vepo_compose" => Self::VepoCompose,
+            "vepo_variant_group" => Self::VepoVariantGroup,
             "vepo_run" | "vepo_check" => Self::VepoRun,
             "vepo_export" => Self::VepoExport,
             "vepo_status" => Self::VepoStatus,
@@ -202,6 +204,7 @@ impl McpToolKind {
             Self::VepoEdit => "vepo_edit",
             Self::VepoBatchEdit => "vepo_batch_edit",
             Self::VepoCompose => "vepo_compose",
+            Self::VepoVariantGroup => "vepo_variant_group",
             Self::VepoRun => "vepo_run",
             Self::VepoExport => "vepo_export",
             Self::VepoStatus => "vepo_status",
@@ -1091,6 +1094,21 @@ pub fn accumulate_lifted_tiers(
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn variant_group_tool_has_a_stable_event_label() {
+        let name = "vepo_variant_group";
+        let tool = McpToolKind::from_tool_name(name);
+        assert_eq!(tool, McpToolKind::VepoVariantGroup);
+        assert_eq!(tool.as_str(), name);
+        let value = serde_json::to_value(tool).unwrap();
+        assert_eq!(value, name);
+        assert_eq!(serde_json::from_value::<McpToolKind>(value).unwrap(), tool);
+        assert_eq!(
+            McpToolKind::from_tool_name("vepo_variant_group_extra"),
+            McpToolKind::Unknown
+        );
+    }
 
     #[test]
     fn integration_payload_contains_only_outcome_timings_and_counts() {
