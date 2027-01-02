@@ -97,6 +97,22 @@ impl PairAncestry<'_> {
     }
 
     pub fn classify(&mut self, a: &DeltaId, b: &DeltaId) -> Result<PairBase, StoreError> {
+        if a == b {
+            return Ok(PairBase::Comparable);
+        }
+        // Use only rows already read by a traversal. Loading both eagerly
+        // could surface an error beyond the walk's single-exit cutoff.
+        if let (Some(left), Some(right)) = (self.parents.get(a), self.parents.get(b)) {
+            match (left.as_slice(), right.as_slice()) {
+                ([], []) => return Ok(PairBase::Independent(None)),
+                // Every path from either head passes through this parent.
+                // It scores two and any deeper common ancestor scores more.
+                ([x], [y]) if x == y && x != a && x != b => {
+                    return Ok(PairBase::Independent(Some(x.clone())));
+                }
+                _ => {}
+            }
+        }
         let graph = Ancestry::load([a, b].into_iter(), |id| self.parents_of(id))?;
         if graph.maximal().count() < 2 {
             Ok(PairBase::Comparable)
@@ -441,6 +457,56 @@ mod tests {
             }
         }
         assert_eq!(cache.parents.len(), ids.len());
+    }
+
+    #[test]
+    fn radar_cached_siblings_and_roots_preserve_read_boundaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TABLE delta_parents(delta_id TEXT, parent_id TEXT, ord INTEGER);
+             INSERT INTO delta_parents VALUES
+                ('a','p',0), ('b','p',0), ('p',NULL,0), ('merge','p',0), ('merge','a',1);",
+            )
+            .unwrap();
+        let [a, b, p, x, y, merge] = ["a", "b", "p", "x", "y", "merge"].map(|s| HashId(s.into()));
+        let mut cache = store.pair_ancestry().unwrap();
+        // Neither identity nor a single edge needs the unreadable parent row.
+        assert!(matches!(
+            cache.classify(&p, &p).unwrap(),
+            PairBase::Comparable
+        ));
+        assert!(matches!(
+            cache.classify(&a, &p).unwrap(),
+            PairBase::Comparable
+        ));
+        for (left, right) in [(&a, &b), (&b, &a)] {
+            assert!(matches!(
+                cache.classify(left, right).unwrap(),
+                PairBase::Independent(Some(id)) if id == p
+            ));
+        }
+        for (left, right) in [(&x, &y), (&y, &x)] {
+            assert!(matches!(
+                cache.classify(left, right).unwrap(),
+                PairBase::Independent(None)
+            ));
+        }
+        assert!(!cache.parents.contains_key(&p));
+        // Sharing one parent does not make a merge independent of its other parent.
+        assert!(matches!(
+            cache.classify(&merge, &a).unwrap(),
+            PairBase::Comparable
+        ));
+        assert!(matches!(
+            cache.classify(&a, &merge).unwrap(),
+            PairBase::Comparable
+        ));
+        // Errors on required rows are still propagated, even after a failed lookup.
+        assert!(cache.classify(&x, &p).is_err());
+        assert!(cache.classify(&x, &p).is_err());
     }
 
     #[test]
