@@ -54,9 +54,25 @@ struct Integration<'a> {
     ids: &'a [String],
     target: &'a str,
     profile: &'a str,
+    selected_compute: Option<&'a ComputePlan>,
     isolate_budget: Option<usize>,
     fresh: &'a dyn Fn() -> Result<(), String>,
     active: &'a dyn Fn() -> bool,
+}
+
+// The selected executor hashes installation_id as part of every recipe.
+// Bind even a warm hit to the trusted plan and tool profile, independently
+// of the author revisions. Native selected steps never mount an installation.
+fn scoped_selected(plan: &ComputePlan, profile: &str) -> Result<ComputePlan, String> {
+    let mut scoped = plan.clone();
+    for step in &mut scoped.steps {
+        step.toolchain.installation_id = Some(digest((
+            "vepo.integration.selected.v1",
+            profile,
+            &step.toolchain.installation_id,
+        ))?);
+    }
+    Ok(scoped)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -72,9 +88,20 @@ pub(super) fn integrate(
     active: &dyn Fn() -> bool,
 ) -> Result<Value, String> {
     blake3::Hash::from_hex(profile).map_err(|_| "invalid integration profile")?;
-    let args = match &plan.virtual_compute {
-        Some(compute) => json!({"deltas":names, "virtual_compute":compute}),
-        None => json!({"deltas":names, "command":plan.command}),
+    // Native selected execution is authorized only by the session plan.
+    // Never accept it from a tool request or silently fall back to a checkout.
+    let selected_compute = plan
+        .selected_compute
+        .as_ref()
+        .map(|p| scoped_selected(p, profile))
+        .transpose()?;
+    let args = match (&plan.virtual_compute, &selected_compute) {
+        (None, Some(_)) if plan.command.is_empty() && plan.isolate_budget.is_none() => {
+            json!({"deltas": names})
+        }
+        (_, Some(_)) => return Err("ambiguous selected integration plan".into()),
+        (Some(compute), None) => json!({"deltas":names, "virtual_compute":compute}),
+        (None, None) => json!({"deltas":names, "command":plan.command}),
     };
     let call = ToolCall {
         name: "vepo_integrate",
@@ -91,6 +118,7 @@ pub(super) fn integrate(
             target,
             profile,
             isolate_budget: plan.isolate_budget,
+            selected_compute: selected_compute.as_ref(),
             fresh,
             active,
         }),
@@ -156,7 +184,7 @@ fn failure_detail(stderr: &str) -> Option<&str> {
 
 // Bind evidence to the ordered action keys and immutable output identities.
 // Cache hits must have the same build ID as the corresponding cold executions.
-fn virtual_report(
+fn compute_report(
     id: &str,
     plan: &ComputePlan,
     steps: &[StepReport],
@@ -170,7 +198,7 @@ fn virtual_report(
             .zip(order)
             .any(|(s, i)| s.delta_id != id || s.step_name != plan.steps[i].name)
     {
-        return Err("incomplete or mismatched virtual computation".into());
+        return Err("incomplete or mismatched computation".into());
     }
     let keys: Vec<_> = steps
         .iter()
@@ -184,7 +212,7 @@ fn virtual_report(
             .iter()
             .any(|s| s.status == StepStatus::SkippedFailedDep)
     {
-        return Err("virtual computation skipped a required step".into());
+        return Err("computation skipped a required step".into());
     }
     let mut report = json!({
         "input_digest": digest(keys)?,
@@ -220,7 +248,7 @@ fn virtual_report(
     ))
 }
 
-fn finalize_virtual_report(
+fn finalize_compute_report(
     (status, report): (&'static str, Value),
     current: impl FnOnce() -> Result<bool, String>,
     cancelled: impl Fn() -> bool,
@@ -361,7 +389,14 @@ fn verify(
     if deltas.is_empty() || deltas.iter().any(|s| s.trim().is_empty()) {
         return Err("expected at least one non-empty Delta ref or ID".into());
     }
-    if let Some(plan) = &virtual_compute {
+    let selected_compute = integration.and_then(|i| i.selected_compute);
+    let compute = selected_compute.or(virtual_compute.as_ref());
+    let execution_mode = if selected_compute.is_some() {
+        "selected"
+    } else {
+        "virtual"
+    };
+    if let Some(plan) = compute {
         if args.get("command").is_some() || plan.steps.is_empty() {
             return Err("expected either command or a nonempty virtual_compute plan".into());
         }
@@ -375,7 +410,7 @@ fn verify(
     if args.get("isolate_budget").is_some()
         && (!matches!(isolate_budget, Some(1..=256))
             || !(2..=16).contains(&deltas.len())
-            || virtual_compute.is_some()
+            || compute.is_some()
             || integration.is_some())
     {
         return Err(
@@ -385,7 +420,7 @@ fn verify(
     }
     let refs: Vec<_> = deltas.iter().map(String::as_str).collect();
     // Only the explicit plan can supply executable behavior for background work.
-    let mut opts = if integration.is_some() || virtual_compute.is_some() {
+    let mut opts = if integration.is_some() || compute.is_some() {
         integration_opts()
     } else {
         MountOpts::for_run(&cfg, refs[0], op_id, RunIntent::Diagnostic, Vec::new())
@@ -431,7 +466,7 @@ fn verify(
         // subset of the original revisions would not explain that result.
         if let Some(budget) = background.isolate_budget.filter(|budget| {
             (1..=256).contains(budget)
-                && virtual_compute.is_none()
+                && compute.is_none()
                 && (2..=16).contains(&inputs.len())
                 && inputs[0].base.git_oid == background.target
         }) {
@@ -492,8 +527,8 @@ fn verify(
     // Hash argv and config instead of reflecting potentially sensitive values.
     let config_digest = digest(&cfg)?;
     let server = server_digest()?;
-    let command_digest = match &virtual_compute {
-        Some(plan) => digest(("virtual", plan))?,
+    let command_digest = match compute {
+        Some(plan) => digest((execution_mode, plan))?,
         None => digest(&command)?,
     };
     let finish = |status: &str, mut report: Value| -> Result<Value, String> {
@@ -509,8 +544,8 @@ fn verify(
             "delta_name": opts.delta_name,
             "projected_digest": report["input_digest"],
         });
-        if virtual_compute.is_some() {
-            report["execution"] = json!("virtual");
+        if compute.is_some() {
+            report["execution"] = json!(execution_mode);
         }
         report["delta_id"] = json!(source.id.0);
         report["base_oid"] = json!(source.base.git_oid);
@@ -554,8 +589,13 @@ fn verify(
             },
         )
     };
-    if let Some(plan) = &virtual_compute {
-        let result = ComputeEngine::open_virtual(repo).and_then(|engine| {
+    if let Some(plan) = compute {
+        let engine = if selected_compute.is_some() {
+            ComputeEngine::open_selected_temporary(repo)
+        } else {
+            ComputeEngine::open_virtual(repo)
+        };
+        let result = engine.and_then(|engine| {
             engine.run_plan_with_cancel(store, source.id.as_str(), plan, cancellation)
         });
         if cancelled() {
@@ -565,8 +605,8 @@ fn verify(
             Ok(steps) => steps,
             Err(e) => return finish("error", json!({"reason":e.to_string()})),
         };
-        let result = virtual_report(source.id.as_str(), plan, &steps, integration.is_some())?;
-        let (status, report) = finalize_virtual_report(result, current, cancelled)?;
+        let result = compute_report(source.id.as_str(), plan, &steps, integration.is_some())?;
+        let (status, report) = finalize_compute_report(result, current, cancelled)?;
         return finish(status, report);
     }
     if (integration.is_some() || isolate_budget.is_some())
@@ -700,6 +740,27 @@ mod integration_flow {
     use super::*;
 
     #[test]
+    fn selected_compute_is_plan_only_and_scoped_to_each_profile() {
+        let steps = json!({"steps":[
+            {"name":"a","command":["/bin/true"]},
+            {"name":"b","command":["/bin/false"]}
+        ]});
+        assert!(Request::deserialize(&json!({"deltas":["a"],"selected_compute":steps})).is_err());
+        let plan: ComputePlan = serde_json::from_value(steps).unwrap();
+        let first = scoped_selected(&plan, "one").unwrap();
+        assert_eq!(first, scoped_selected(&plan, "one").unwrap());
+        let second = scoped_selected(&plan, "two").unwrap();
+        for (a, b) in first.steps.iter().zip(second.steps) {
+            assert!(a.toolchain.installation_id.is_some());
+            assert_ne!(a.toolchain.installation_id, b.toolchain.installation_id);
+        }
+        assert!(plan
+            .steps
+            .iter()
+            .all(|s| s.toolchain.installation_id.is_none()));
+    }
+
+    #[test]
     fn virtual_cancellation_discards_output_before_and_during_freshness_check() {
         let result = || {
             (
@@ -709,7 +770,7 @@ mod integration_flow {
         };
         let discarded = ("cancelled", json!({}));
         assert_eq!(
-            finalize_virtual_report(result(), || panic!("already cancelled"), || true).unwrap(),
+            finalize_compute_report(result(), || panic!("already cancelled"), || true).unwrap(),
             discarded
         );
 
@@ -724,7 +785,7 @@ mod integration_flow {
                     blocked.recv().unwrap();
                     Ok(true)
                 };
-                finalize_virtual_report(result(), current, cancelled)
+                finalize_compute_report(result(), current, cancelled)
             });
             wait_for_check.recv().unwrap();
             flag.store(true, Ordering::Release);
@@ -775,17 +836,17 @@ mod integration_flow {
             exit_code: -1,
             ..failure.clone()
         };
-        assert!(virtual_report("revision", &plan, std::slice::from_ref(&failure), true).is_err());
+        assert!(compute_report("revision", &plan, std::slice::from_ref(&failure), true).is_err());
         let reports = [failure.clone(), skipped.clone()];
-        assert!(virtual_report("other", &plan, &reports, true).is_err());
-        let (status, r) = virtual_report("revision", &plan, &reports, true).unwrap();
+        assert!(compute_report("other", &plan, &reports, true).is_err());
+        let (status, r) = compute_report("revision", &plan, &reports, true).unwrap();
         assert_eq!(status, "failed");
         assert_eq!(r["exit_code"], 27);
         assert_eq!(r["detail"], "fix me");
         assert!(!r.to_string().contains("private"));
         assert!(!r.to_string().contains("sensitive"));
         failure.exit_code = 0;
-        assert!(virtual_report("revision", &plan, &[failure, skipped], true).is_err());
+        assert!(compute_report("revision", &plan, &[failure, skipped], true).is_err());
     }
 
     #[test]

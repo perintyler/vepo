@@ -366,6 +366,18 @@ impl ComputeEngine {
         })
     }
 
+    /// Use the process temporary directory for disposable selected workspaces.
+    /// The shared MCP listener inherits a private directory from its guardian,
+    /// which can then clean up even when the listener cannot run destructors.
+    /// Cache records and artifacts stay in the regular repository store.
+    pub fn open_selected_temporary(repo_root: impl AsRef<Path>) -> Result<Self, ComputeError> {
+        Self::open_with(repo_root.as_ref(), |repo, root| {
+            let mut executor = ComputeExecutor::new(repo, root)?;
+            executor.jobs_dir = std::env::temp_dir();
+            Ok(Executor::Selected(executor))
+        })
+    }
+
     fn selected_repo(&self) -> Result<vepo_direct::PinnedRepo<'_>, ComputeError> {
         vepo_direct::PinnedRepo::open(&self.repo_root)
             .map_err(|e| ComputeError::Execution(format!("opening selected inputs: {e}")))

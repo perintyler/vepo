@@ -102,6 +102,36 @@ pub(super) fn identity(repo: &Path, plan: &Plan) -> Result<String, String> {
             hash.update(recipe.as_bytes());
         }
         None
+    } else if let Some(compute) = &plan.selected_compute {
+        use vepo_project::compute::key::{recipe_digest, resolve_toolchain_with_env};
+
+        let cfg = vepo_core::VepoConfig::load(repo);
+        hash.update(
+            &serde_json::to_vec(&("selected", compute, &plan.inputs, &cfg))
+                .map_err(|e| e.to_string())?,
+        );
+        // The plan includes argv[0] in each absolute tool list. Match the
+        // native executor's environment and hash each tool once per observation.
+        let mut cache = std::collections::HashMap::new();
+        for step in &compute.steps {
+            let tools = resolve_toolchain_with_env(&step.toolchain, &step.env, repo, &mut cache)
+                .map_err(|e| e.to_string())?;
+            let recipe = recipe_digest(step, &tools).map_err(|e| e.to_string())?;
+            hash.update(recipe.as_bytes());
+            // The recipe covers file bytes but not installation changes
+            // through a symlink, or permission changes to an executable.
+            for tool in tools.keys() {
+                let resolved = fs::canonicalize(tool).map_err(|e| e.to_string())?;
+                hash.update(blake3::hash(resolved.as_os_str().as_encoded_bytes()).as_bytes());
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let meta = fs::metadata(resolved).map_err(|e| e.to_string())?;
+                    hash.update(&meta.permissions().mode().to_le_bytes());
+                }
+            }
+        }
+        None
     } else {
         let tool = Path::new(plan.command.first().ok_or("missing command")?);
         // Keep the original profile byte-for-byte when isolation is absent.
@@ -259,6 +289,8 @@ mod tests {
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
             virtual_compute: None,
+            selected_compute: None,
+            trusted_selected: false,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![],
         };
@@ -292,6 +324,8 @@ mod tests {
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
             virtual_compute: None,
+            selected_compute: None,
+            trusted_selected: false,
             command: vec!["/bin/sh".into()],
             inputs: vec![],
         };
@@ -326,6 +360,8 @@ mod tests {
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
             virtual_compute: None,
+            selected_compute: None,
+            trusted_selected: false,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![],
         };
@@ -355,6 +391,54 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn selected_tracks_native_recipe_and_tool_installation() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let dir = std::env::temp_dir().join(format!("vepo-mcp-selected-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let first = dir.join("first");
+        let second = dir.join("second");
+        let link = dir.join("tool");
+        for path in [&first, &second] {
+            fs::write(path, "a").unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        symlink(&first, &link).unwrap();
+        let mut plan: Plan = serde_json::from_value(serde_json::json!({
+            "groups":[["a"]], "target_ref":"refs/heads/main", "trusted_selected":true,
+            "selected_compute":{"steps":[{
+                "name":"check","command":["/bin/sh"],
+                "toolchain":{"binaries":["/bin/sh",link]}
+            }]}
+        }))
+        .unwrap();
+        let original = identity(&dir, &plan).unwrap();
+        fs::write(dir.join("unrelated"), "ignored").unwrap();
+        assert_eq!(identity(&dir, &plan).unwrap(), original);
+        fs::remove_file(&link).unwrap();
+        symlink(&second, &link).unwrap();
+        let moved = identity(&dir, &plan).unwrap();
+        assert_ne!(moved, original);
+        fs::set_permissions(&second, fs::Permissions::from_mode(0o700)).unwrap();
+        let mode = identity(&dir, &plan).unwrap();
+        assert_ne!(mode, moved);
+        fs::write(&second, "b").unwrap();
+        let bytes = identity(&dir, &plan).unwrap();
+        assert_ne!(bytes, mode);
+        plan.selected_compute.as_mut().unwrap().steps[0]
+            .env
+            .insert("OPT".into(), "1".into());
+        let env = identity(&dir, &plan).unwrap();
+        assert_ne!(env, bytes);
+        fs::write(dir.join("vepo.toml"), "check_cmd = 'unused'").unwrap();
+        assert_ne!(identity(&dir, &plan).unwrap(), env);
+        fs::remove_file(&second).unwrap();
+        assert!(identity(&dir, &plan).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn tracks_tool_and_input_bytes_and_effective_config() {
         let dir = std::env::temp_dir().join(format!("vepo-mcp-identity-{}", std::process::id()));
@@ -369,6 +453,8 @@ mod tests {
             target_ref: Some("refs/heads/main".into()),
             target_oid: None,
             virtual_compute: None,
+            selected_compute: None,
+            trusted_selected: false,
             command: vec![tool.to_str().unwrap().into()],
             inputs: vec![input.clone()],
         };

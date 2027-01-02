@@ -13,6 +13,7 @@ python3 -IB examples/integration/oracle.py "$binary"
 python3 -IB examples/integration/external.py "$binary"
 python3 -IB examples/integration/feedback.py "$binary"
 python3 -B examples/integration/isolation.py "$binary"
+python3 -B examples/integration/selected.py "$binary"
 python3 -B examples/integration/isolation_freshness.py "$binary"
 python3 -IB examples/integration/motion.py "$binary"
 python3 -IB examples/integration/motion.py "$binary" --fixed
@@ -39,7 +40,7 @@ Launch `vepo mcp --integrate /absolute/path/plan.json` in an initialized reposit
 }
 ```
 
-Adapt the executable and dependencies to the environment. One name per group forms an ordered combination. Different groups are required together. Names within a group are alternatives. Limit plans to 32 groups, 16 combinations and 64 KiB. Use distinct saved Delta names on one base in one repository. Missing and empty roles do not produce work.
+Adapt the executable and dependencies to the environment. One name per group forms an ordered combination. Different groups are required together. Names within a group are alternatives. Limit plans to 32 groups and 64 KiB. Private commands allow 16 combinations. Compute plans allow 32. Use distinct saved Delta names on one base in one repository. Missing and empty roles do not produce work.
 
 For diagnostic exploration against a fixed commit, replace the plan’s `target_ref` field with `target_oid` and the full lowercase commit ID from `git rev-parse --verify HEAD^{commit}`. Supply exactly one field. Vepo authenticates the local commit and root tree on each observation without resolving a branch. An unavailable object, abbreviation, revision expression or tag object cannot serve as the pin. Keep the commit reachable during the session.
 
@@ -50,6 +51,31 @@ Use guarded `vepo_edit` or `vepo_batch_edit` and `vepo_read` with explicit parti
 Ordinary `vepo_status` observes without starting more work. At handoff, use `vepo_status` with `{"wait_for_integration":true}` to wait for the outstanding batch to finish or be superseded. Other calls remain usable. Inspect the returned IDs and statuses because a newer batch can already be pending. No polling is necessary for a stable batch. Requests use the locally observed target, without a network fetch.
 
 To wait for the plan without computing repository status, call `vepo_status` with `{"wait_for_integration":true,"integration_only":true}`. This requires an integrating server. Omit `summary` and `target_ref`. The response contains only `integration`, with the same candidate rows and exact author, Git target and checker freshness rules. A superseding edit can still leave a replacement pending. This option does not expose author feedback. Use a participating read for that. Older servers may ignore unknown fields, so verify the response shape when measuring performance.
+
+## Reuse checks across revisions
+
+On macOS and Linux, use `selected_compute` for trusted, deterministic steps. This plan checks shell syntax. Editing only the documentation can reuse the successful step while producing a new candidate and build ID.
+
+```json
+{
+  "target_ref": "refs/heads/main",
+  "groups": [["script"], ["docs"]],
+  "trusted_selected": true,
+  "selected_compute": {
+    "steps": [{
+      "name": "syntax",
+      "command": ["/bin/sh", "-n", "test.sh"],
+      "inputs": {"PathPrefixes": ["test.sh"]}
+    }]
+  }
+}
+```
+
+Each step gets its selected files and declared dependency artifacts. Use `PathPrefixes` or `Globs` to narrow the default `FullTree`. Declare producer `outputs` and list producers by name in consumer `deps`. Inspect `execution` and `steps` on full candidate rows. [The runnable example](selected.py) checks reuse after a docs edit, a rebuild whose output stays identical, a failure and a repair.
+
+Run `vepo stats --repo-only --json` to inspect `integration.steps`. Vepo sums observed step statuses across recorded integration attempts. Reading the same result again adds no steps. The first example session checks six candidates that produce seven executions (including failed checks), four cache hits and one early cutoff. The counters also distinguish batch hits, concurrent requests sharing one execution and steps skipped after a dependency failed. The second session supersedes a running check and confirms both executions count while only the current result reaches the author. These counters do not estimate time saved.
+
+**Trust requirement.** Native steps can read the host and follow symlinks outside the workspace. Use only trusted authors and commands. Keep symlink targets, indirect tools, libraries and other ambient inputs fixed for the lifetime of cached results, including across MCP restarts. Declare additional executables in `toolchain.binaries` using absolute paths. Set `cacheable` to `false` for steps that cannot safely reuse results. Listing external files in the top-level `inputs` disables step caching throughout the plan. Neither option forces a new check on every read of a completed candidate.
 
 ## Reduce response size
 
@@ -82,7 +108,7 @@ A trusted checker can share one diagnostic by writing a line such as `VEPO_FEEDB
 
 Before enabling isolation, replace the example’s plain `unittest` command with a trusted checker that reserves exit 1 for assertion failures. For example, a missing fixture in `setUp` also makes `unittest` exit 1. Have the checker return 2 for setup errors, including runs that also have failed assertions. Then add `"isolate_budget": 7` to the plan. The limit is an integer from 1 to 256 per failing combination, including attempts that cannot run. With three groups, seven attempts cover the base, three single changes and three pairs. If both parser alternatives fail, the plan can spend up to 14 extra attempts. Omit the field to disable the search.
 
-Use 2–16 groups and a trusted, repeatable private `command` that exits 0 on success and 1 only for an assertion failure. Keep dependencies stable and avoid external side effects. The worker reuses the full failure once and starts with the base. Changed inputs, detected setup or compile errors and other exit codes cannot establish a failure. Checks with duplicate revision IDs or a rebase skip isolation. Plans using `virtual_compute` cannot enable it.
+Use 2–16 groups and a trusted, repeatable private `command` that exits 0 on success and 1 only for an assertion failure. Keep dependencies stable and avoid external side effects. The worker reuses the full failure once and starts with the base. Changed inputs, detected setup or compile errors and other exit codes cannot establish a failure. Checks with duplicate revision IDs or a rebase skip isolation. Compute plans cannot enable it.
 
 Look for `isolation.minimal_failures` on the failed row in `integration.candidates` or in matching `integration.feedback`. Each listed group failed while every proper subset passed. When `isolation.complete` is false, other failing groups may remain undiscovered. To keep feedback small on every read, automatic integration omits `isolation.observations` and retains all other isolation fields. For full observations, run `vepo_verify` explicitly with the pinned IDs, command and budget. This runs a new check. Neither report includes raw subset output. Recheck the saved IDs, target and profile before acting. Superseded checks can still finish and affect external services even though their results cannot replace newer work.
 
@@ -109,4 +135,4 @@ The session retains only current entries. One worker executes a check at a time,
 
 Private checks use a fresh scratch directory and do not inject Compose or Wrangler overrides from the host checkout. Plan any required port isolation explicitly. If a workspace might silently use a cached package installation, automatic integration can return unknown. Provide a stable installation and verify the exact dependency inputs before relying on the result.
 
-Keep external dependencies stable and declare relevant immutable files in `inputs`. The command, executable, declared files, dependency keys and configuration are fingerprinted. Keep PATH, host tools and indirect dependencies fixed, including optional Git merge helpers such as mergiraf. Sampling cannot detect a mutation restored between observations. Arbitrary ambient environment changes and installed package contents are not sealed. There is no cross-session verification cache. This implementation uses the native private diagnostic backend. It does not require Linux Live or implement a virtual filesystem.
+Keep external dependencies stable and declare relevant immutable files in `inputs`. The command, executable, declared files, dependency keys and configuration are fingerprinted. Keep PATH, host tools and indirect dependencies fixed, including optional Git merge helpers such as mergiraf. Sampling cannot detect a mutation restored between observations. Arbitrary ambient environment changes and installed package contents are not sealed. The session keeps candidate verdicts in memory. Compute plans can reuse successful step results across sessions.
