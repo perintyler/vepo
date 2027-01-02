@@ -190,9 +190,13 @@ def exercise(root, binary, shared):
                               ("lib", "lib", "shared")]:
         run(binary, "new", name)
         before = json.loads(run(binary, "read", name, path, "--json"))
-        run(binary, "edit", name, path, "--expected-delta-id", before["delta_id"],
-            "--replace", "base", "--with", value)
-        ids[name] = json.loads(run(binary, "read", name, path, "--json"))["delta_id"]
+        receipt = json.loads(run(
+            binary, "edit", name, path, "--expected-delta-id", before["delta_id"],
+            "--replace", "base", "--with", value, "--json"))
+        assert receipt["target"] == name and receipt["previous_delta_id"] == before["delta_id"], receipt
+        assert receipt["ops_count"] > 0 and receipt["submission"] is None, receipt
+        assert len(receipt["delta_id"]) == 64 and receipt["delta_id"] != before["delta_id"], receipt
+        ids[name] = receipt["delta_id"]
 
     source = root / "clients.py"
     source.write_bytes(Path(__file__).read_bytes())
