@@ -131,14 +131,22 @@ def verify_result(repo: Path, base_sha: str, tasks: list[dict], accepted: list[s
     # Batch reads avoid per-path subprocess overhead in the timed verifier.
     ids = {oid for _, oid in [*base.values(), *final.values()]}
     data = git("cat-file", "--batch", data=b"".join(oid + b"\n" for oid in ids))
+    # Advance a cursor instead of copying the remaining batch after each blob.
+    header = re.compile(rb"([a-f0-9]{40}(?:[a-f0-9]{24})?) blob (0|[1-9][0-9]{0,19})\n")
     blobs = {}
+    offset = 0
     for oid in ids:
-        header, _, data = data.partition(b"\n")
-        got, kind, length = header.split()
-        size = int(length)
-        if got != oid or kind != b"blob" or data[size:size+1] != b"\n":
+        match = header.match(data, offset)
+        if not match or match[1] != oid:
+            raise RuntimeError("invalid Git blob header")
+        start = match.end()
+        end = start + int(match[2])
+        if end >= len(data) or data[end:end + 1] != b"\n":
             raise RuntimeError("invalid Git blob response")
-        blobs[oid], data = data[:size], data[size+1:]
+        blobs[oid] = data[start:end]
+        offset = end + 1
+    if offset != len(data):
+        raise RuntimeError("unexpected trailing Git blob data")
 
     for path, edits in changes.items():
         try:
