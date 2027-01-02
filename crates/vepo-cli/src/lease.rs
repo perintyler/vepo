@@ -3422,6 +3422,13 @@ pub fn end_lease_resp(
 
 /// Return all currently alive lease metadata records for `repo_root`.
 pub fn list_active_leases(repo_root: &Path) -> Result<Vec<LeaseMeta>> {
+    matching_active_leases(repo_root, |_| true)
+}
+
+fn matching_active_leases(
+    repo_root: &Path,
+    matches_target: impl Fn(&LeaseMeta) -> bool,
+) -> Result<Vec<LeaseMeta>> {
     let dir = repo_root.join(".vepo").join("leases");
     if !dir.is_dir() {
         return Ok(Vec::new());
@@ -3440,7 +3447,7 @@ pub fn list_active_leases(repo_root: &Path) -> Result<Vec<LeaseMeta>> {
             else {
                 continue;
             };
-            if p != lease_meta_path(repo_root, &meta.delta) {
+            if p != lease_meta_path(repo_root, &meta.delta) || !matches_target(&meta) {
                 continue;
             }
             let Ok(Some((pid, reply))) = owner::ping(repo_root, &meta.delta) else {
@@ -3545,20 +3552,21 @@ pub fn slot_reports(_repo_root: &Path) -> Vec<SlotReport> {
 
 /// Resolve an active slot by Delta name OR by a path equal to / inside its `slot_dir`.
 pub fn resolve_slot_target(repo_root: &Path, target_or_path: &str) -> Result<Option<LeaseMeta>> {
-    let leases = list_active_leases(repo_root)?;
+    let canonical = |path: &str| fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
+    // Unrelated daemons can be busy checkpointing. Filter their registrations
+    // before pinging, but still verify the live owner of every candidate.
+    let candidate = canonical(target_or_path);
+    let leases = matching_active_leases(repo_root, |meta| {
+        meta.delta == target_or_path || candidate.starts_with(canonical(&meta.slot_dir))
+    })?;
     if let Some(m) = leases.iter().find(|m| m.delta == target_or_path) {
         return Ok(Some(m.clone()));
     }
-    let candidate = Path::new(target_or_path);
-    let canon_cand = fs::canonicalize(candidate).unwrap_or_else(|_| candidate.to_path_buf());
-    for m in leases {
-        let slot_p = Path::new(&m.slot_dir);
-        let canon_slot = fs::canonicalize(slot_p).unwrap_or_else(|_| slot_p.to_path_buf());
-        if canon_cand == canon_slot || canon_cand.starts_with(&canon_slot) {
-            return Ok(Some(m));
-        }
-    }
-    Ok(None)
+    // A path or symlink may have moved while waiting for the owner to respond.
+    let candidate = canonical(target_or_path);
+    Ok(leases
+        .into_iter()
+        .find(|m| candidate.starts_with(canonical(&m.slot_dir))))
 }
 
 pub fn cmd_lease_end(

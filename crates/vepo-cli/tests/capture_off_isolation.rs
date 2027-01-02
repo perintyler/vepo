@@ -748,6 +748,65 @@ fn mcp_leased_capture_run_warns_when_only_the_run_profile_cannot_nest() {
     f.lease_end("work");
 }
 
+#[test]
+fn slot_sync_by_nested_path_does_not_ping_unrelated_leases() {
+    use std::io::Read;
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    let mut f = Fixture::new(0);
+    f.vepo_ok(&["new", "work"]);
+    f.vepo_ok(&["new", "other"]);
+    let slot = f.lease_start("work");
+    let nested = slot.join("src/nested");
+    fs::create_dir(&nested).unwrap();
+    let bytes = "saved via nested path\nsecond line";
+    fs::write(nested.join("note.txt"), bytes).unwrap();
+
+    // Give the unrelated registration the same schema as the real daemon's.
+    let registration = |name: &str| {
+        let hash = blake3::hash(name.as_bytes()).to_hex();
+        f.repo
+            .join(".vepo/leases")
+            .join(format!("{}.json", &hash[..16]))
+    };
+    let mut other: Value =
+        serde_json::from_slice(&fs::read(registration("work")).unwrap()).unwrap();
+    let sock = vepo_project::lease_client::lease_sock_path(&f.repo, "other");
+    let other_dir = f.skeleton_dir.join("other");
+    fs::create_dir(&other_dir).unwrap();
+    other["delta"] = json!("other");
+    other["slot_dir"] = json!(other_dir);
+    other["sock_path"] = json!(sock);
+    other["pid"] = json!(std::process::id());
+    fs::write(registration("other"), serde_json::to_vec(&other).unwrap()).unwrap();
+    let listener = UnixListener::bind(&sock).unwrap();
+    let probe = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut first = [0];
+        stream.read_exact(&mut first).is_ok() && first == [0]
+    });
+
+    let (rc, out, err) = f.vepo(&["slot", "sync", nested.to_str().unwrap(), "--json"]);
+    // Wake accept after sync. Any earlier connection (even an immediate EOF) fails.
+    let mut wake = UnixStream::connect(&sock);
+    if let Ok(stream) = &mut wake {
+        let _ = stream.write_all(&[0]);
+    }
+    fs::remove_file(sock).unwrap();
+    fs::remove_file(registration("other")).unwrap();
+    let untouched = probe.join().unwrap();
+    drop(wake);
+    assert!(untouched, "sync contacted an unrelated lease");
+    assert_eq!(rc, 0, "{err}");
+    let reply: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(reply["delta"], "work");
+    let saved = reply["delta_id"].as_str().unwrap();
+    let file: Value =
+        serde_json::from_str(&f.vepo_ok(&["read", saved, "src/nested/note.txt", "--json"]))
+            .unwrap();
+    assert_eq!(file["content"], bytes);
+}
+
 /// No child before a complete sync. After the child even a nominally
 /// successful checkpoint from a different Slot cannot confirm the save.
 #[test]
