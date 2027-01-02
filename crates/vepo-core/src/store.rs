@@ -1020,6 +1020,58 @@ impl VepoStore {
         Ok(existing)
     }
 
+    /// Create all destinations at one resolved revision or leave every ref
+    /// and its history unchanged. A full ID must identify that exact source
+    /// even in a store with legacy hex-named refs.
+    pub fn fork_many(
+        &self,
+        from: &str,
+        names: &[String],
+        expected: Option<&DeltaId>,
+    ) -> Result<Delta, StoreError> {
+        if names.is_empty() {
+            return Err(StoreError::Refused(
+                "fork requires at least one destination".into(),
+            ));
+        }
+        let mut seen = std::collections::HashSet::with_capacity(names.len());
+        for name in names {
+            crate::validate_ref_name(name)
+                .map_err(|why| StoreError::Refused(format!("invalid delta name: {why}")))?;
+            if !seen.insert(name) {
+                return Err(StoreError::Refused(format!(
+                    "duplicate fork destination: {name}"
+                )));
+            }
+        }
+
+        let _publication = self.acquire_pub_lock()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let source = self.resolve(from)?;
+        if from.len() == crate::DELTA_ID_LEN
+            && from.bytes().all(|b| b.is_ascii_hexdigit())
+            && !source.id.as_str().eq_ignore_ascii_case(from)
+        {
+            return Err(StoreError::Refused(format!(
+                "a Delta ref shadows immutable input ID {from}"
+            )));
+        }
+        if let Some(id) = expected {
+            if source.id != *id {
+                return Err(StoreError::ConcurrentUpdate {
+                    name: from.into(),
+                    expected: id.0.clone(),
+                    actual: source.id.0,
+                });
+            }
+        }
+        for name in names {
+            Self::write_ref(&tx, name, &source.id, RefCondition::Absent)?;
+        }
+        tx.commit()?;
+        Ok(source)
+    }
+
     pub fn delete_ref(&self, name: &str) -> Result<bool, StoreError> {
         let now = chrono::Utc::now().to_rfc3339();
         self.conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -4250,6 +4302,84 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap()
+    }
+
+    #[test]
+    fn fork_many_checks_the_source_and_all_destinations_before_publication() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let chain = linear_history(&store, dir.path(), 2);
+        let (old, tip) = (&chain[0].id, &chain[1].id);
+        let names = ["alpha".into(), "beta".into()];
+        assert!(matches!(
+            store.fork_many("line", &names, Some(old)),
+            Err(StoreError::ConcurrentUpdate { expected, actual, .. })
+                if expected == old.0 && actual == tip.0
+        ));
+        assert!(store.fork_many("line", &[], None).is_err());
+        for bad in ["alpha", "bad..name", tip.as_str()] {
+            assert!(store
+                .fork_many("line", &["alpha".into(), bad.into()], None)
+                .is_err());
+        }
+        assert!(matches!(
+            store.fork_many("line", &["alpha".into(), "line".into()], None),
+            Err(StoreError::RefExists(name)) if name == "line"
+        ));
+        assert_eq!(
+            store.list_refs().unwrap(),
+            vec![("line".into(), tip.clone())]
+        );
+        assert!(store.list_op_log(10, Some("alpha")).unwrap().is_empty());
+
+        // Legacy exact names normally take precedence, even over a full ID.
+        store.set_ref(old.as_str(), tip).unwrap();
+        assert_eq!(store.resolve(old.as_str()).unwrap().id, *tip);
+        assert!(matches!(
+            store.fork_many(old.as_str(), &names, Some(tip)),
+            Err(StoreError::Refused(_))
+        ));
+        let result = store
+            .fork_many(&tip.0.to_ascii_uppercase(), &names, None)
+            .unwrap();
+        assert_eq!(result.id, *tip);
+        for name in &names {
+            assert_eq!(store.resolve(name).unwrap().id, *tip);
+            let entries = store.list_op_log(10, Some(name)).unwrap();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].action, "create");
+            assert_eq!(entries[0].old_delta_id, None);
+            assert_eq!(entries[0].new_delta_id.as_deref(), Some(tip.as_str()));
+        }
+    }
+
+    #[test]
+    fn fork_many_rolls_back_refs_history_and_redo_on_late_log_failure() {
+        let dir = TempDir::new().unwrap();
+        let store = VepoStore::init(dir.path()).unwrap();
+        let chain = linear_history(&store, dir.path(), 2);
+        let names = ["first".into(), "last".into()];
+        store.push_redo("first", &chain[0].id).unwrap();
+        store
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER refuse_last BEFORE INSERT ON op_log
+                 WHEN NEW.ref_name = 'last' BEGIN SELECT RAISE(IGNORE); END;",
+            )
+            .unwrap();
+        let tip = &chain[1].id;
+        assert!(store.fork_many("line", &names, Some(tip)).is_err());
+        for name in &names {
+            assert!(store.get_ref_id(name).unwrap().is_none());
+            assert!(store.list_op_log(10, Some(name)).unwrap().is_empty());
+        }
+        assert_eq!(redo_depth(&store, "first"), 1);
+        store
+            .conn
+            .execute_batch("DROP TRIGGER refuse_last")
+            .unwrap();
+        assert_eq!(store.fork_many("line", &names, Some(tip)).unwrap().id, *tip);
+        assert_eq!(redo_depth(&store, "first"), 0);
     }
 
     #[test]
