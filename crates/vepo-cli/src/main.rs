@@ -268,6 +268,9 @@ enum Cmd {
         /// Replace an existing Delta ref of the same name
         #[arg(long)]
         force: bool,
+        /// Report the created name, full Delta ID and stored Git base
+        #[arg(long)]
+        json: bool,
     },
     /// Fork an existing Delta ref/ID into one or more new named refs
     Fork {
@@ -2040,6 +2043,7 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
             author,
             base,
             force,
+            json,
         } => {
             validate_delta_name(&name)?;
             let store = VepoStore::open(&repo_root)?;
@@ -2053,17 +2057,26 @@ fn run_cli(cli: Cli, repo_root: PathBuf, op_id: &str) -> Result<()> {
                 &name,
                 BaseRef {
                     repo_root: repo_root.display().to_string(),
-                    git_oid: base_oid.clone(),
+                    git_oid: base_oid,
                 },
                 vec![],
                 Provenance::new(author, format!("new delta {name}")),
                 force,
             )?;
-            println!(
-                "Created delta `{name}` ({}) anchored at {}",
-                d.id.short(),
-                &base_oid[..base_oid.len().min(12)]
-            );
+            if json {
+                // Another writer can already have advanced the named ref.
+                test_publish_barrier("new-receipt");
+                println!("{}", serde_json::json!({
+                    "name": name, "delta_id": d.id, "base_oid": d.base.git_oid,
+                }));
+            } else {
+                let base_oid = &d.base.git_oid;
+                println!(
+                    "Created delta `{name}` ({}) anchored at {}",
+                    d.id.short(),
+                    &base_oid[..base_oid.len().min(12)]
+                );
+            }
         }
         Cmd::Fork {
             from,

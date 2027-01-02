@@ -228,6 +228,50 @@ fn mcp_new_and_fork_require_explicit_force() {
 }
 
 #[test]
+fn new_receipt_identifies_creation_after_ref_and_head_advance() {
+    let f = Fixture::new();
+    let base = vepo_git::pin_host_head(&f.repo).unwrap().head_oid;
+    let args = ["new", "created", "--json"];
+    let child = f.pause_writer(&args, "new-receipt");
+    let created = f.store().resolve("created").unwrap();
+    f.ok(&[
+        "edit",
+        "created",
+        FILE,
+        "--replace",
+        "a + b",
+        "--with",
+        "42",
+        "--expected-delta-id",
+        created.id.as_str(),
+    ]);
+    let newer = f.store().resolve("created").unwrap().id;
+    let advance = std::process::Command::new("git")
+        .current_dir(&f.repo)
+        .args(["commit", "--allow-empty", "-qm", "advance HEAD"])
+        .output()
+        .unwrap();
+    let out = f.resume_writer(child, "new-receipt");
+    assert!(advance.status.success(), "{advance:?}");
+    assert!(out.status.success(), "{out:?}");
+    assert_ne!(vepo_git::pin_host_head(&f.repo).unwrap().head_oid, base);
+    assert_eq!(created.base.git_oid, base);
+    assert_ne!(newer, created.id);
+    let receipt: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        receipt,
+        serde_json::json!({
+            "name": "created", "delta_id": created.id.as_str(), "base_oid": base
+        })
+    );
+
+    let duplicate = f.run(&args);
+    assert!(!duplicate.status.success(), "{duplicate:?}");
+    assert!(duplicate.stdout.is_empty(), "{duplicate:?}");
+    assert_eq!(f.store().resolve("created").unwrap().id, newer);
+}
+
+#[test]
 fn edit_receipt_identifies_its_write_after_the_ref_advances() {
     let f = Fixture::new();
     let before = f.store().resolve("work").unwrap().id;
